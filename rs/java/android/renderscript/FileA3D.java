@@ -16,6 +16,9 @@
 
 package android.renderscript;
 
+import static java.lang.ref.Reference.reachabilityFence;
+
+import android.annotation.Hide;
 import android.compat.annotation.UnsupportedAppUsage;
 import android.content.res.AssetManager;
 import android.content.res.Resources;
@@ -24,7 +27,6 @@ import java.io.File;
 import java.io.InputStream;
 
 /**
- * @hide
  * @deprecated in API 16
  * FileA3D allows users to load RenderScript objects from files
  * or resources stored on disk. It could be used to load items
@@ -34,8 +36,8 @@ import java.io.InputStream;
  *
  * When successfully loaded, FileA3D will contain a list of
  * index entries for all the objects stored inside it.
- *
- **/
+ */
+@Hide
 @Deprecated
 public class FileA3D extends BaseObj {
 
@@ -304,7 +306,11 @@ public class FileA3D extends BaseObj {
         long fileId = 0;
         if (is instanceof AssetManager.AssetInputStream) {
             long asset = ((AssetManager.AssetInputStream) is).getNativeAsset();
-            fileId = rs.nFileA3DCreateFromAssetStream(asset);
+            try {
+                fileId = rs.nFileA3DCreateFromAssetStream(asset);
+            } finally {
+                reachabilityFence(is);
+            }
         } else {
             throw new RSRuntimeException("Unsupported asset stream");
         }

@@ -23,7 +23,9 @@ import android.companion.virtual.computercontrol.IInteractiveMirror;
 import android.companion.virtual.computercontrol.InteractiveMirror;
 import android.graphics.Insets;
 import android.gui.DropInputMode;
+import android.os.Binder;
 import android.util.Slog;
+import android.view.Display;
 import android.view.DisplayInfo;
 import android.view.SurfaceControl;
 
@@ -55,6 +57,11 @@ final class InteractiveMirrorImpl extends IInteractiveMirror.Stub {
         void onInteractiveChanged(boolean isInteractive);
 
         /**
+         * Called when the display ID of the host window changes.
+         */
+        void onHostDisplayIdChanged(int displayId);
+
+        /**
          * Called when the mirror requests insets to be propagated to the display.
          */
         void onRequestedInsetsChanged();
@@ -74,6 +81,10 @@ final class InteractiveMirrorImpl extends IInteractiveMirror.Stub {
     private final SurfaceControl mMirrorLeash;
     private final Supplier<SurfaceControl.Transaction> mTransactionSupplier;
     private final InputManagerInternal mInputManagerInternal;
+    // Callbacks for events on this interactive mirror.
+    // NOTE: To avoid lock-reversal deadlocks with session-level locks (such as
+    // mInteractiveMirrors), no callback methods must be invoked while holding the
+    // mirror object lock (`synchronized (this)`).
     private final InteractiveMirrorImplCallback mCallback;
     private final IResultReceiver mA11yEmbeddedConnectionReceiver;
 
@@ -85,10 +96,14 @@ final class InteractiveMirrorImpl extends IInteractiveMirror.Stub {
     @Nullable
     private Boolean mIsInteractive = null;
     @GuardedBy("this")
+    private int mHostDisplayId = Display.INVALID_DISPLAY;
+    // Insets are in the mirror's coordinate space.
+    @GuardedBy("this")
     @Nullable
     private Insets mRequestedInsets = null;
+    // The scale maps the mirror's coordinate space to the session display's coordinate space.
     @GuardedBy("this")
-    private float mScale = 1.f;
+    private float mMirrorToSessionDisplayScale = 1.f;
 
     InteractiveMirrorImpl(WindowManagerInternal.DisplayMirror mirror,
             IResultReceiver a11yEmbeddedConnectionReceiver,
@@ -130,9 +145,29 @@ final class InteractiveMirrorImpl extends IInteractiveMirror.Stub {
 
     /** Updates whether this mirror is allowed to be interactive. */
     void updateInteractivity(boolean isInteractiveAllowed, SurfaceControl.Transaction transaction) {
+        boolean changed = false;
+        boolean newInteractiveValue = false;
+
         synchronized (this) {
             mIsInteractivityAllowed = isInteractiveAllowed;
-            applyInteractivityLocked(transaction);
+            final boolean targetInteractive = mIsInteractivityAllowed && mIsInteractiveRequested;
+            if (mIsInteractive == null || targetInteractive != mIsInteractive) {
+                mIsInteractive = targetInteractive;
+                newInteractiveValue = targetInteractive;
+                changed = true;
+
+                Slog.v(TAG, "Updating user interactivity: interactions are "
+                        + (targetInteractive ? "" : "not ") + "allowed");
+                transaction.setDropInputMode(mMirror.getMirrorSurfaceControl(),
+                        targetInteractive ? DropInputMode.OBSCURED_ALLOW_PARENT_CROP
+                                : DropInputMode.ALL);
+            }
+        }
+
+        if (changed) {
+            final boolean finalInteractive = newInteractiveValue;
+            Binder.withCleanCallingIdentity(() ->
+                    mCallback.onInteractiveChanged(finalInteractive));
         }
     }
 
@@ -149,44 +184,67 @@ final class InteractiveMirrorImpl extends IInteractiveMirror.Stub {
     @RequiresNoPermission
     @Override
     public void setInteractive(boolean interactive) {
+        boolean changed = false;
+        boolean newInteractiveValue = false;
+
         synchronized (this) {
             mIsInteractiveRequested = interactive;
-            try (var transaction = mTransactionSupplier.get()) {
-                applyInteractivityLocked(transaction);
-                transaction.apply();
+            final boolean targetInteractive = mIsInteractivityAllowed && mIsInteractiveRequested;
+            if (mIsInteractive == null || targetInteractive != mIsInteractive) {
+                mIsInteractive = targetInteractive;
+                newInteractiveValue = targetInteractive;
+                changed = true;
+
+                try (var transaction = mTransactionSupplier.get()) {
+                    Slog.v(TAG, "Updating user interactivity: interactions are "
+                            + (targetInteractive ? "" : "not ") + "allowed");
+                    transaction.setDropInputMode(mMirror.getMirrorSurfaceControl(),
+                            targetInteractive ? DropInputMode.OBSCURED_ALLOW_PARENT_CROP
+                                    : DropInputMode.ALL);
+                    transaction.apply();
+                }
             }
         }
-    }
 
-    @GuardedBy("this")
-    private void applyInteractivityLocked(SurfaceControl.Transaction transaction) {
-        final boolean interactive = mIsInteractivityAllowed && mIsInteractiveRequested;
-        if (mIsInteractive != null && interactive == mIsInteractive) {
-            return;
+        if (changed) {
+            final boolean finalInteractive = newInteractiveValue;
+            Binder.withCleanCallingIdentity(() ->
+                    mCallback.onInteractiveChanged(finalInteractive));
         }
-        mIsInteractive = interactive;
-        Slog.v(TAG, "Updating user interactivity: interactions are "
-                + (interactive ? "" : "not ") + "allowed");
-        transaction.setDropInputMode(mMirror.getMirrorSurfaceControl(),
-                interactive ? DropInputMode.NONE : DropInputMode.ALL);
-        mCallback.onInteractiveChanged(interactive);
     }
 
     @RequiresNoPermission
     @Override
-    public void resize(int width, int height) {
-        if (width <= 0 || height <= 0) {
+    public void setHostDisplayId(int displayId) {
+        boolean changed = false;
+        synchronized (this) {
+            if (mHostDisplayId != displayId) {
+                mHostDisplayId = displayId;
+                changed = true;
+            }
+        }
+        if (changed) {
+            Binder.withCleanCallingIdentity(() -> mCallback.onHostDisplayIdChanged(displayId));
+        }
+    }
+
+    int getHostDisplayId() {
+        synchronized (this) {
+            return mHostDisplayId;
+        }
+    }
+
+    @RequiresNoPermission
+    @Override
+    public void updateScale(float sessionToMirrorScale) {
+        if (sessionToMirrorScale <= 0) {
             return;
         }
 
-        final float sx = ((float) mDisplayInfo.logicalWidth) / width;
-        final float sy = ((float) mDisplayInfo.logicalHeight) / height;
         synchronized (this) {
-            mScale = Math.max(sx, sy);
-            // The overall scale is the max due to letterboxing / pillarboxing
-            // TODO(b/448309877): Figure out if we need a different scale mechanism here.
+            mMirrorToSessionDisplayScale = 1.f / sessionToMirrorScale;
             mInputManagerInternal.setAccessibilityPointerIconScaleFactor(mDisplayInfo.displayId,
-                    mScale);
+                    mMirrorToSessionDisplayScale);
         }
     }
 
@@ -196,20 +254,23 @@ final class InteractiveMirrorImpl extends IInteractiveMirror.Stub {
         synchronized (this) {
             mRequestedInsets = insets;
         }
-        mCallback.onRequestedInsetsChanged();
+        Binder.withCleanCallingIdentity(mCallback::onRequestedInsetsChanged);
     }
 
+    /** Get the insets requested by this mirror, in the session display's coordinate space. */
     @NonNull
     Insets getRequestedInsets() {
         synchronized (this) {
-            return mRequestedInsets != null ? Insets.scale(mRequestedInsets, mScale) : Insets.NONE;
+            return mRequestedInsets != null
+                    ? Insets.scale(mRequestedInsets, mMirrorToSessionDisplayScale)
+                    : Insets.NONE;
         }
     }
 
     @RequiresNoPermission
     @Override
     public void close() {
-        mCallback.onClose(this);
+        Binder.withCleanCallingIdentity(() -> mCallback.onClose(this));
     }
 
     /**

@@ -17,11 +17,6 @@
 package com.android.server.wm;
 
 import static android.app.ActivityTaskManager.INVALID_TASK_ID;
-import static android.internal.perfetto.protos.Windowmanagerservice.BackNavigationProto.ANIMATION_IN_PROGRESS;
-import static android.internal.perfetto.protos.Windowmanagerservice.BackNavigationProto.ANIMATION_RUNNING;
-import static android.internal.perfetto.protos.Windowmanagerservice.BackNavigationProto.LAST_BACK_TYPE;
-import static android.internal.perfetto.protos.Windowmanagerservice.BackNavigationProto.MAIN_OPEN_ACTIVITY;
-import static android.internal.perfetto.protos.Windowmanagerservice.BackNavigationProto.SHOW_WALLPAPER;
 import static android.view.Display.INVALID_DISPLAY;
 import static android.view.Display.TYPE_INTERNAL;
 import static android.view.RemoteAnimationTarget.MODE_CLOSING;
@@ -35,9 +30,13 @@ import static android.window.SystemOverrideOnBackInvokedCallback.OVERRIDE_FINISH
 import static android.window.SystemOverrideOnBackInvokedCallback.OVERRIDE_UNDEFINED;
 
 import static com.android.internal.protolog.WmProtoLogGroups.WM_DEBUG_BACK_PREVIEW;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.BackNavigationProto.ANIMATION_IN_PROGRESS;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.BackNavigationProto.ANIMATION_RUNNING;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.BackNavigationProto.LAST_BACK_TYPE;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.BackNavigationProto.MAIN_OPEN_ACTIVITY;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.BackNavigationProto.SHOW_WALLPAPER;
 import static com.android.server.wm.SurfaceAnimator.ANIMATION_TYPE_PREDICT_BACK;
 import static com.android.server.wm.WindowManagerService.UPDATE_FOCUS_NORMAL;
-import static com.android.window.flags.Flags.fixCrossActivityBackAnimationInBubbles;
 import static com.android.window.flags.Flags.enableAnimationOnBackNavigationInterception;
 
 import android.annotation.BinderThread;
@@ -54,6 +53,7 @@ import android.os.RemoteCallback;
 import android.os.RemoteException;
 import android.os.SystemProperties;
 import android.text.TextUtils;
+import android.tracing.changelogging.TrackedField;
 import android.util.Pair;
 import android.util.Slog;
 import android.util.proto.ProtoOutputStream;
@@ -68,11 +68,11 @@ import android.window.IWindowlessStartingSurfaceCallback;
 import android.window.OnBackInvokedCallbackInfo;
 import android.window.SystemOverrideOnBackInvokedCallback;
 import android.window.TaskSnapshot;
-import android.window.TaskSnapshotManager;
 
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.policy.TransitionAnimation;
 import com.android.internal.protolog.ProtoLog;
+import com.android.window.flags.Flags;
 
 import java.io.PrintWriter;
 import java.util.ArrayList;
@@ -85,11 +85,15 @@ import java.util.Objects;
 class BackNavigationController {
     private static final String TAG = "CoreBackPreview";
     private WindowManagerService mWindowManagerService;
+    @TrackedField(proto = ANIMATION_IN_PROGRESS)
     private boolean mBackAnimationInProgress;
+    @TrackedField(proto = LAST_BACK_TYPE)
     private @BackNavigationInfo.BackTargetType int mLastBackType;
+    @TrackedField(proto = SHOW_WALLPAPER)
     private boolean mShowWallpaper;
     private Runnable mPendingAnimation;
     private final NavigationMonitor mNavigationMonitor = new NavigationMonitor();
+    @TrackedField(isProtoInlined = true)
     private AnimationHandler mAnimationHandler;
 
     private final ArrayList<WindowContainer> mTmpOpenApps = new ArrayList<>();
@@ -219,10 +223,32 @@ class BackNavigationController {
                 window = currentTask != null
                         ? currentTask.getWindow(WindowState::isFocused) : null;
             }
-
             if (window == null) {
+                final BackNavigationInfo info = tryRouteEmbeddedWindowInTransientLaunch(
+                        adapter.mOriginDisplayId, infoBuilder, currentTask);
+                if (info != null) {
+                    return info;
+                }
                 Slog.e(TAG, "Window is null, returning null.");
                 return null;
+            }
+
+            final DisplayContent dc = wmService.mRoot.getDisplayContent(
+                    adapter.mOriginDisplayId);
+            final DisplayContent focusedDisplay = window.getDisplayContent();
+            // Special case: If the gesture started on a display that is used as a fallback
+            // display for IME, we bypass the standard back callback (which would fail to
+            // animate/hide the IME due to display mismatch) and instead fallback to key
+            // injection targeting the focused display (where the app is).
+            if (dc != null && dc.isUsedAsFallbackDisplayForIme(focusedDisplay)
+                    && dc.getImeContainer().isVisible()) {
+                infoBuilder.setType(BackNavigationInfo.TYPE_UNDEFINED);
+                infoBuilder.setOnBackInvokedCallback(null);
+                infoBuilder.setTargetDisplayId(focusedDisplay.mDisplayId);
+                ProtoLog.d(WM_DEBUG_BACK_PREVIEW,
+                        "Fallback IME: bypass callback, inject key to display %d",
+                        focusedDisplay.mDisplayId);
+                return infoBuilder.build();
             }
 
             // Updating the window to the most recently used one among the embedded windows
@@ -233,18 +259,24 @@ class BackNavigationController {
             if (!window.getDisplayContent().getImeContainer().isVisible()) {
                 window = mWindowManagerService.getMostRecentUsedEmbeddedWindowForBack(window);
             }
-            if (!window.isDrawn()) {
-                ProtoLog.d(WM_DEBUG_BACK_PREVIEW,
-                        "Focused window didn't have a valid surface drawn.");
-                return null;
-            }
-
             final TransitionController tc = window.mTransitionController;
             // Allow transient launch target to receive onBack event.
             if (tc.inTransition() && !tc.hasTransientLaunch(window.getDisplayContent())) {
                 infoBuilder.setType(BackNavigationInfo.TYPE_IN_TRANSITION);
                 ProtoLog.d(WM_DEBUG_BACK_PREVIEW, "A transition is happening.");
                 return infoBuilder.build();
+            }
+
+            final BackNavigationInfo standaloneInfo = tryRouteEmbeddedWindowInTransientLaunch(
+                    adapter.mOriginDisplayId, infoBuilder, window.getTask());
+            if (standaloneInfo != null) {
+                return standaloneInfo;
+            }
+
+            if (!window.isDrawn()) {
+                ProtoLog.d(WM_DEBUG_BACK_PREVIEW,
+                        "Focused window didn't have a valid surface drawn.");
+                return null;
             }
 
             currentActivity = window.mActivityRecord;
@@ -512,6 +544,49 @@ class BackNavigationController {
             mLastBackType = backType;
             return infoBuilder.build();
         }
+    }
+
+    @Nullable
+    private BackNavigationInfo tryRouteEmbeddedWindowInTransientLaunch(int displayId,
+            @NonNull BackNavigationInfo.Builder infoBuilder, @Nullable Task task) {
+        if (!Flags.delegateEmbeddedWindowFocusToHost()) {
+            return null;
+        }
+        if (displayId == INVALID_DISPLAY) {
+            return null;
+        }
+        final DisplayContent dc = mWindowManagerService.mRoot.getDisplayContent(displayId);
+        if (dc == null || !dc.mTransitionController.hasTransientLaunch(dc)) {
+            return null;
+        }
+        final EmbeddedWindowController.EmbeddedWindow topEw = mWindowManagerService
+                .mEmbeddedWindowController.getTopFocusedStandaloneEmbeddedWindow(displayId);
+        if (topEw == null) {
+            return null;
+        }
+        return createBackNavigationInfoForEmbeddedWindow(topEw, infoBuilder, task);
+    }
+
+    @Nullable
+    private BackNavigationInfo createBackNavigationInfoForEmbeddedWindow(
+            @NonNull EmbeddedWindowController.EmbeddedWindow ew,
+            @NonNull BackNavigationInfo.Builder infoBuilder, @Nullable Task task) {
+        final OnBackInvokedCallbackInfo cbInfo = ew.getOnBackInvokedCallbackInfo();
+        if (cbInfo == null) {
+            return null;
+        }
+        infoBuilder.setOnBackInvokedCallback(cbInfo.getCallback());
+        infoBuilder.setAnimationCallback(cbInfo.isAnimationCallback());
+        infoBuilder.setType(BackNavigationInfo.TYPE_CALLBACK);
+        infoBuilder.setOnBackNavigationDone(new RemoteCallback(result ->
+                onBackNavigationDone(result, BackNavigationInfo.TYPE_CALLBACK)));
+        mLastBackType = BackNavigationInfo.TYPE_CALLBACK;
+        if (task != null) {
+            infoBuilder.setFocusedTaskId(task.mTaskId);
+        }
+        ProtoLog.d(WM_DEBUG_BACK_PREVIEW,
+                "Using standalone embedded window callback: %s", ew);
+        return infoBuilder.build();
     }
 
     /**
@@ -848,7 +923,7 @@ class BackNavigationController {
             @NonNull ActivityRecord currentActivity) {
         final ActivityRecord root = currentTask.getRootActivity(false /*ignoreRelinquishIdentity*/,
                 true /*setToBottomIfNone*/);
-        return (!fixCrossActivityBackAnimationInBubbles() || root == currentActivity)
+        return root == currentActivity
                 && currentActivity.mAtmService.mTaskOrganizerController
                         .shouldInterceptBackPressedOnRootTask(currentTask.getRootTask());
     }
@@ -958,7 +1033,8 @@ class BackNavigationController {
             if (isMonitorForRemote()) {
                 mObserver.sendResult(null /* result */);
             }
-            if (isMonitorAnimation() && canCancelAnimations()) {
+            if ((com.android.window.flags.Flags.clearBackAnimationsOnCancelledNavigation()
+                    || isMonitorAnimation()) && canCancelAnimations()) {
                 clearBackAnimations(true /* cancel */);
             }
             if (mCurrentAnimationBuilder != null) {
@@ -1161,6 +1237,7 @@ class BackNavigationController {
         private final WindowManagerService mWindowManagerService;
         private BackWindowAnimationAdaptor mCloseAdaptor;
         private BackWindowAnimationAdaptorWrapper mOpenAnimAdaptor;
+        @TrackedField(proto = ANIMATION_RUNNING)
         private boolean mComposed;
         private int mSwitchType = UNKNOWN;
 
@@ -1330,7 +1407,7 @@ class BackNavigationController {
         }
 
         boolean isSupportWindowlessSurface() {
-            return mWindowManagerService.mAtmService.mTaskOrganizerController
+            return mWindowManagerService.mStartingSurfaceController
                     .isSupportWindowlessStartingSurface();
         }
 
@@ -1663,10 +1740,7 @@ class BackNavigationController {
                         represent.allowEnterPip);
             }
 
-            void createStartingSurface(@Nullable TaskSnapshot snapshot) {
-                if (snapshot == null) {
-                    return;
-                }
+            void createStartingSurface(@NonNull TaskSnapshot snapshot) {
                 if (mAdaptors[0].mSwitchType == DIALOG_CLOSE) {
                     return;
                 }
@@ -1699,7 +1773,7 @@ class BackNavigationController {
                 final Configuration openConfig = chooseActivity
                         ? mainActivity.getConfiguration() : openTask.getConfiguration();
                 // TODO (b/456635330) replace RemoteAnimationTarget as activity or task.
-                mRequestedStartingSurfaceId = openTask.mAtmService.mTaskOrganizerController
+                mRequestedStartingSurfaceId = openTask.mWmService.mStartingSurfaceController
                         .addWindowlessStartingSurface(openTask, mainActivity,
                                 chooseActivity ? mainActivity.getSurfaceControl()
                                         : switchType == TASK_SWITCH ? openTask.getSurfaceControl()
@@ -1743,7 +1817,7 @@ class BackNavigationController {
                 if (mRequestedStartingSurfaceId == INVALID_TASK_ID) {
                     return;
                 }
-                mAdaptors[0].mTarget.mWmService.mAtmService.mTaskOrganizerController
+                mAdaptors[0].mTarget.mWmService.mStartingSurfaceController
                         .removeWindowlessStartingSurface(mRequestedStartingSurfaceId,
                                 !openTransitionMatch,
                                 mHasImeSurface && deferForIme /* deferRemove */);
@@ -1922,7 +1996,6 @@ class BackNavigationController {
             WindowContainer mCloseTarget;
             WindowContainer[] mOpenTargets;
             boolean mIsLaunchBehind;
-            TaskSnapshot mSnapshot;
 
             ScheduleAnimationBuilder(BackAnimationAdapter adapter,
                     NavigationMonitor monitor) {
@@ -1940,19 +2013,6 @@ class BackNavigationController {
             ScheduleAnimationBuilder setIsLaunchBehind(boolean launchBehind) {
                 mIsLaunchBehind = launchBehind;
                 return this;
-            }
-
-            // WC must be Activity/TaskFragment/Task
-            boolean containTarget(@NonNull WindowContainer wc) {
-                if (mOpenTargets != null) {
-                    for (int i = mOpenTargets.length - 1; i >= 0; --i) {
-                        if (wc == mOpenTargets[i] || mOpenTargets[i].hasChild(wc)
-                                || wc.hasChild(mOpenTargets[i])) {
-                            return true;
-                        }
-                    }
-                }
-                return wc == mCloseTarget || mCloseTarget.hasChild(wc) || wc.hasChild(mCloseTarget);
             }
 
             private Transition prepareTransitionIfNeeded(ActivityRecord[] visibleOpenActivities,
@@ -1987,29 +2047,6 @@ class BackNavigationController {
                 return prepareOpen;
             }
 
-            /**
-             * Apply preview strategy on the opening target
-             *
-             * @param openAnimationAdaptor The animator who can create starting surface.
-             * @param visibleOpenActivities  The visible activities in opening targets.
-             */
-            private void applyPreviewStrategy(
-                    @NonNull BackWindowAnimationAdaptorWrapper openAnimationAdaptor,
-                    @NonNull ActivityRecord[] visibleOpenActivities) {
-                if (isSupportWindowlessSurface() && mShowWindowlessSurface && !mIsLaunchBehind) {
-                    boolean activitiesAreDrawn = false;
-                    for (int i = visibleOpenActivities.length - 1; i >= 0; --i) {
-                        // If the activity hasn't stopped, it's window should remain drawn.
-                        activitiesAreDrawn |= visibleOpenActivities[i].firstWindowDrawn;
-                    }
-                    // Don't create starting surface if previous activities haven't stopped or
-                    // the snapshot does not exist.
-                    if (mSnapshot != null || !activitiesAreDrawn) {
-                        openAnimationAdaptor.createStartingSurface(mSnapshot);
-                    }
-                }
-            }
-
             @Nullable Runnable build() {
                 if (mOpenTargets == null || mCloseTarget == null || mOpenTargets.length == 0) {
                     return null;
@@ -2022,16 +2059,28 @@ class BackNavigationController {
                     return null;
                 }
 
-                if (!shouldLaunchBehind && mShowWindowlessSurface) {
-                    mSnapshot = getSnapshot(mOpenTargets[0], openingActivities);
-                }
-
                 if (!composeAnimations(this, openingActivities)) {
                     return null;
                 }
-                mCloseTarget.mTransitionController.mSnapshotController
-                        .mActivitySnapshotController.clearOnBackPressedActivities();
-                applyPreviewStrategy(mOpenAnimAdaptor, openingActivities);
+                if (!shouldLaunchBehind && mShowWindowlessSurface) {
+                    final TaskSnapshot snapshot = getSnapshot(mOpenTargets[0], openingActivities);
+                    if (snapshot != null) {
+                        try {
+                            boolean activitiesAreDrawn = false;
+                            for (int i = openingActivities.length - 1; i >= 0; --i) {
+                                // If the activity hasn't stopped, it's window should remain drawn.
+                                activitiesAreDrawn |= openingActivities[i].firstWindowDrawn;
+                            }
+                            // Don't create starting surface if previous activities haven't stopped
+                            // or the snapshot does not exist.
+                            if (!activitiesAreDrawn) {
+                                mOpenAnimAdaptor.createStartingSurface(snapshot);
+                            }
+                        } finally {
+                            snapshot.removeReference(TaskSnapshot.REFERENCE_ADD_STARTING);
+                        }
+                    }
+                }
 
                 final IBackAnimationFinishedCallback callback = makeAnimationFinishedCallback();
                 final RemoteAnimationTarget[] targets = getAnimationTargets();
@@ -2177,8 +2226,6 @@ class BackNavigationController {
 
         for (int i = affects.size() - 1; i >= 0; --i) {
             final ActivityRecord activity = affects.get(i);
-            activity.mTransitionController.mSnapshotController
-                    .mActivitySnapshotController.addOnBackPressedActivity(activity);
             activity.mLaunchTaskBehind = true;
 
             ProtoLog.d(WM_DEBUG_BACK_PREVIEW,
@@ -2208,9 +2255,6 @@ class BackNavigationController {
                 activity.commitVisibility(false /* visible */, false /* performLayout */,
                         true /* fromTransition */);
             }
-            // Ignore all change
-            activity.mTransitionController.mSnapshotController
-                    .mActivitySnapshotController.clearOnBackPressedActivities();
         }
     }
 
@@ -2277,9 +2321,7 @@ class BackNavigationController {
             ActivityRecord[] visibleOpenActivities) {
         TaskSnapshot snapshot = null;
         if (w.asTask() != null) {
-            final Task task = w.asTask();
-            snapshot = task.mRootWindowContainer.mWindowManager.mTaskSnapshotController
-                    .getSnapshot(task.mTaskId, TaskSnapshotManager.RESOLUTION_ANY);
+            snapshot = StartingSurfaceController.getTaskSnapshotForStarting(w.asTask());
         } else {
             ActivityRecord ar = w.asActivityRecord();
             if (ar == null && w.asTaskFragment() != null) {
@@ -2288,10 +2330,19 @@ class BackNavigationController {
             if (ar != null) {
                 snapshot = ar.mWmService.mSnapshotController.mActivitySnapshotController
                         .getSnapshot(visibleOpenActivities);
+                if (snapshot != null) {
+                    snapshot.addReference(TaskSnapshot.REFERENCE_ADD_STARTING);
+                }
             }
         }
-
-        return isSnapshotCompatible(snapshot, visibleOpenActivities) ? snapshot : null;
+        if (snapshot != null) {
+            if (isSnapshotCompatible(snapshot, visibleOpenActivities)) {
+                return snapshot;
+            } else {
+                snapshot.removeReference(TaskSnapshot.REFERENCE_ADD_STARTING);
+            }
+        }
+        return null;
     }
 
     static boolean isSnapshotCompatible(@Nullable TaskSnapshot snapshot,

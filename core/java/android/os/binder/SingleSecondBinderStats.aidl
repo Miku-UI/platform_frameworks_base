@@ -22,11 +22,31 @@ package android.os.binder;
  * @hide
  */
 parcelable SingleSecondBinderStats {
+    /** The sum of squared microsecond durations of the measured calls. */
+    long durationMicrosSquaredSum;
+
+    /** The sum of squared microsecond durations of the measured CPU time. */
+    long cpuTimeMicrosSquaredSum;
+
+    /** The sum of size of the measured parcels */
+    long parcelSizeSum;
+
+    /** The number of transactions with parcel size detected. */
+    long parcelSizeCount;
+
     /** Interface descriptor of the binder call. */
     String interfaceDescriptor;
 
     /** Aidl method name of the binder call or "#<transaction code>". */
     String aidlMethod;
+
+    /**
+     * The latency data. Each data point is the duration of a call
+     * represented using a logarithmic scale.
+     * There should be exactly durationCount number of data points
+     * and the value should lie between [0, 99]
+     */
+    byte[] durationBinIndices;
 
     /** The UID of the service being called. */
     int clientUid;
@@ -40,9 +60,6 @@ parcelable SingleSecondBinderStats {
     /** Total execution duration for the measured calls. */
     int durationMicrosSum;
 
-    /** The sum of squared microsecond durations of the measured calls. */
-    long durationMicrosSquaredSum;
-
     /**
      * Number of calls for which CPU time was measured.
      * CPU time is sampled because it is expensive to collect.
@@ -52,14 +69,30 @@ parcelable SingleSecondBinderStats {
     /** The sum of microsecond durations of the measured CPU time. */
     int cpuTimeMicrosSum;
 
-    /** The sum of squared microsecond durations of the measured CPU time. */
-    long cpuTimeMicrosSquaredSum;
+    /** Parcels with at least 100KiB of size. */
+    int parcelsWithOver100KibData;
+
+    /** True if the call is blocking the main thread. */
+    boolean isBlockingMainThread;
 
     /**
-     * The latency data. Each data point is the duration of a call
-     * represented using a logarithmic scale.
-     * There should be exactly durationCount number of data points
-     * and the value should lie between [0, 99]
+     *  Client Process State. The enum is defined in BinderCallsReported in
+     *  stats/atoms/framework/framework_extension_atoms.proto
      */
-    byte[] durationBinIndices;
+    byte clientProcessState;
+
+    /** The client process state is unspecified. */
+    const byte CLIENT_PROCESS_STATE_UNSPECIFIED = 0;
+
+    /** The client process is a persistent system process. */
+    const byte CLIENT_PROCESS_STATE_PERSISTENT = 1;
+
+    /** The client process is in the foreground. */
+    const byte CLIENT_PROCESS_STATE_FOREGROUND = 2;
+
+    /** The client process is in the background. */
+    const byte CLIENT_PROCESS_STATE_BACKGROUND = 3;
+
+    /** The client process is cached. */
+    const byte CLIENT_PROCESS_STATE_CACHED = 4;
 }

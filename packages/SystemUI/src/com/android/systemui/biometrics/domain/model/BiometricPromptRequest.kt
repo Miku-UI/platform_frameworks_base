@@ -51,6 +51,9 @@ sealed class BiometricPromptRequest(
     val fallbackOptions: List<FallbackOption>
         get() = promptInfo.fallbackOptions
 
+    val authenticationPurpose: Int
+        get() = promptInfo.authenticationPurpose
+
     val componentNameForConfirmDeviceCredentialActivity: ComponentName?
         get() = promptInfo.realCallerForConfirmDeviceCredentialActivity
 
@@ -74,6 +77,9 @@ sealed class BiometricPromptRequest(
             val credDescription = promptInfo.deviceCredentialDescription
             return if (!credDescription.isNullOrEmpty()) credDescription.toString() else description
         }
+
+    val isDelayedAuthEnabled: Boolean
+        get() = promptInfo.isDelayedAuthEnabled
 
     /** Prompt using one or more biometrics. */
     class Biometric(

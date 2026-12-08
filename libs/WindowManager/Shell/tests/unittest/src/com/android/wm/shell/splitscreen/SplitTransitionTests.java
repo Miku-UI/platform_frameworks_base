@@ -94,14 +94,13 @@ import com.android.launcher3.icons.IconProvider;
 import com.android.testing.wm.util.ChangeBuilder;
 import com.android.testing.wm.util.MockToken;
 import com.android.testing.wm.util.TransitionInfoBuilder;
-import com.android.wm.shell.Flags;
 import com.android.wm.shell.RootDisplayAreaOrganizer;
 import com.android.wm.shell.RootTaskDisplayAreaOrganizer;
 import com.android.wm.shell.ShellTaskOrganizer;
 import com.android.wm.shell.ShellTestCase;
 import com.android.wm.shell.TestRunningTaskInfoBuilder;
 import com.android.wm.shell.TestShellExecutor;
-import com.android.wm.shell.bubbles.BubbleController;
+import com.android.wm.shell.bubbles.BubbleHelper;
 import com.android.wm.shell.common.DisplayController;
 import com.android.wm.shell.common.DisplayImeController;
 import com.android.wm.shell.common.DisplayInsetsController;
@@ -162,7 +161,7 @@ public class SplitTransitionTests extends ShellTestCase {
     private FakeDesktopState mDesktopState;
     @Mock private IActivityTaskManager mActivityTaskManager;
     @Mock private MSDLPlayer mMSDLPlayer;
-    @Mock private BubbleController mBubbleController;
+    @Mock private BubbleHelper mBubbleHelper;
     private final TestShellExecutor mTestShellExecutor = new TestShellExecutor();
     private SplitLayout mSplitLayout;
     private StageTaskListener mMainStage;
@@ -188,6 +187,7 @@ public class SplitTransitionTests extends ShellTestCase {
         MockitoAnnotations.initMocks(this);
         mDesktopState = new FakeDesktopState();
         doReturn(mMainExecutor).when(mTransitions).getMainExecutor();
+        doReturn(mContext).when(mTransitions).getContext();
         doReturn(mock(SurfaceControl.Transaction.class)).when(mTransactionPool).acquire();
         doReturn(mock(WindowContainerToken.class))
                 .when(mRootDisplayAreaOrganizer).getDisplayTokenForDisplay(anyInt());
@@ -195,14 +195,14 @@ public class SplitTransitionTests extends ShellTestCase {
         mMainStage = spy(new StageTaskListener(mContext, mTaskOrganizer, DEFAULT_DISPLAY, mock(
                 StageTaskListener.StageListenerCallbacks.class), mSyncQueue,
                 mIconProvider, Optional.of(mWindowDecorViewModel), STAGE_TYPE_MAIN,
-                Optional.of(mBubbleController)));
+                Optional.of(mBubbleHelper)));
         mMainStage.onTaskAppeared(
                 new TestRunningTaskInfoBuilder("MainStage").build(),
                 createMockSurface());
         mSideStage = spy(new StageTaskListener(mContext, mTaskOrganizer, DEFAULT_DISPLAY, mock(
                 StageTaskListener.StageListenerCallbacks.class), mSyncQueue,
                 mIconProvider, Optional.of(mWindowDecorViewModel), STAGE_TYPE_SIDE,
-                Optional.of(mBubbleController)));
+                Optional.of(mBubbleHelper)));
         mSideStage.onTaskAppeared(
                 new TestRunningTaskInfoBuilder("SideStage").build(),
                 createMockSurface());
@@ -654,13 +654,17 @@ public class SplitTransitionTests extends ShellTestCase {
 
         // The full transition contains the change of displayId for mMainChild, and can also
         // include the launcher becoming visible underneath.
-        TransitionInfo info = new TransitionInfoBuilder(TRANSIT_OPEN, 0)
-                .addChange(TRANSIT_TO_FRONT, TransitionInfo.FLAG_SHOW_WALLPAPER, mHomeTask)
-                .addChange(TRANSIT_TO_FRONT, TransitionInfo.FLAG_IS_WALLPAPER)
-                .addChange(new ChangeBuilder(movedMainChild, TRANSIT_CHANGE)
-                        .moveToDisplay(DEFAULT_DISPLAY, mSecondaryDisplayAreaInfo.displayId)
-                        .build())
-                .build();
+        TransitionInfo info =
+                new TransitionInfoBuilder(TRANSIT_OPEN, 0)
+                        .addChange(TRANSIT_TO_FRONT, TransitionInfo.FLAG_SHOW_WALLPAPER, mHomeTask)
+                        .addChange(TRANSIT_TO_FRONT, TransitionInfo.FLAG_IS_WALLPAPER)
+                        .addChange(
+                                ChangeBuilder.forTask(movedMainChild, TRANSIT_CHANGE)
+                                        .moveToDisplay(
+                                                DEFAULT_DISPLAY,
+                                                mSecondaryDisplayAreaInfo.displayId)
+                                        .build())
+                        .build();
 
         // Simulate the transition. Split does not need to play it, but does need to know about it.
         assertFalse("Display-move transition should not be played by StageCoordinator",
@@ -685,7 +689,6 @@ public class SplitTransitionTests extends ShellTestCase {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_FLEXIBLE_TWO_APP_SPLIT)
     public void testRequestingFocusFor9010Launch() throws RemoteException {
         enterSplit(SNAP_TO_2_90_10);
         mSplitScreenTransitions.mPendingEnter.mFinishedCallback.onFinished(
@@ -696,7 +699,6 @@ public class SplitTransitionTests extends ShellTestCase {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_FLEXIBLE_TWO_APP_SPLIT)
     public void testRequestingFocusFor1090Launch() throws RemoteException {
         enterSplit(SNAP_TO_2_10_90);
         mSplitScreenTransitions.mPendingEnter.mFinishedCallback.onFinished(

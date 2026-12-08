@@ -17,6 +17,7 @@ package com.android.wm.shell.windowdecor.common.viewhost
 
 import android.content.Context
 import android.content.res.Configuration
+import android.graphics.Matrix
 import android.graphics.PixelFormat
 import android.graphics.Region
 import android.os.Trace.TRACE_TAG_WINDOW_MANAGER
@@ -26,7 +27,9 @@ import android.view.View
 import android.view.WindowManager
 import android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
 import android.view.WindowManager.LayoutParams.TYPE_APPLICATION_CAPTION_BAR
+import android.view.WindowlessWindowManager
 import android.widget.FrameLayout
+import android.window.WindowContainerToken
 import androidx.tracing.Trace
 import com.android.app.tracing.traceSection
 import com.android.internal.annotations.VisibleForTesting
@@ -87,19 +90,30 @@ class ReusableWindowDecorViewHost(
     }
 
     override fun updateView(
+        taskToken: WindowContainerToken,
         view: View,
         attrs: WindowManager.LayoutParams,
         configuration: Configuration,
         touchableRegion: Region?,
         onDrawTransaction: SurfaceControl.Transaction?,
+        onDrawCallback: WindowlessWindowManager.ResizeCompleteCallback?,
     ) {
         Trace.beginSection("ReusableWindowDecorViewHost#updateView")
         clearCurrentUpdateJob()
-        updateViewHost(view, attrs, configuration, touchableRegion, onDrawTransaction)
+        updateViewHost(
+            taskToken,
+            view,
+            attrs,
+            configuration,
+            touchableRegion,
+            onDrawTransaction,
+            onDrawCallback,
+        )
         Trace.endSection()
     }
 
     override fun updateViewAsync(
+        taskToken: WindowContainerToken,
         view: View,
         attrs: WindowManager.LayoutParams,
         configuration: Configuration,
@@ -110,11 +124,13 @@ class ReusableWindowDecorViewHost(
         currentUpdateJob =
             mainScope.launch {
                 updateViewHost(
+                    taskToken,
                     view,
                     attrs,
                     configuration,
                     touchableRegion,
                     onDrawTransaction = null,
+                    onDrawCallback = null,
                 )
             }
         Trace.endSection()
@@ -124,13 +140,19 @@ class ReusableWindowDecorViewHost(
         traceSection(traceTag = TRACE_TAG_WINDOW_MANAGER, name = "$TAG#reset") {
             clearCurrentUpdateJob()
             updateViewHost(
+                taskToken = null,
                 view = null,
                 defaultLayoutParams,
                 context.resources.configuration,
                 touchableRegion = null,
                 onDrawTransaction = null,
+                onDrawCallback = null,
             )
         }
+
+    override fun setWindowMatrix(matrix: Matrix) {
+        viewHostAdapter.setWindowMatrix(matrix)
+    }
 
     override fun release(t: SurfaceControl.Transaction) {
         clearCurrentUpdateJob()
@@ -138,11 +160,13 @@ class ReusableWindowDecorViewHost(
     }
 
     private fun updateViewHost(
+        taskToken: WindowContainerToken?,
         view: View?,
         attrs: WindowManager.LayoutParams,
         configuration: Configuration,
         touchableRegion: Region?,
         onDrawTransaction: SurfaceControl.Transaction?,
+        onDrawCallback: WindowlessWindowManager.ResizeCompleteCallback?,
     ) {
         Trace.beginSection("ReusableWindowDecorViewHost#updateViewHost")
         rootView.layoutDirection = configuration.layoutDirection
@@ -155,7 +179,7 @@ class ReusableWindowDecorViewHost(
                 rootView.addView(view)
             }
         }
-        viewHostAdapter.updateView(rootView, attrs)
+        viewHostAdapter.updateView(rootView, attrs, taskToken, onDrawCallback)
         Trace.endSection()
     }
 

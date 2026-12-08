@@ -126,6 +126,9 @@
     <item type="id" name="action_snooze_assistant_suggestion_1"/>
     <item type="id" name="action_snooze"/>
 
+    <!-- Accessibility actions for heads up notifications -->
+    <item type="id" name="action_hide"/>
+
     <!-- For StatusIconContainer to tag its icon views -->
     <item type="id" name="status_bar_view_state_tag" />
 
@@ -149,6 +152,9 @@
 
     <!-- Global Actions Menu -->
     <item type="id" name="global_actions_view" />
+
+    <!-- Inline Power Menu for large screens -->
+    <item type="id" name="large_screen_power_menu" />
 
     <!-- NotificationPanelView -->
     <item type="id" name="notification_panel" />
@@ -313,7 +319,4 @@
     <item type="id" name="quick_settings_container" />
     <item type="id" name="quick_settings_panel" />
     <item type="id" name="qs_footer_actions" />
-
-    <!-- Identifier for the phishing animated smart action. -->
-    <item type="id" name="is_phishing_animated_action" />
 </resources>

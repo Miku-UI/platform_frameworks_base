@@ -20,13 +20,19 @@ import static android.app.WindowConfiguration.WINDOWING_MODE_FULLSCREEN;
 import static android.app.WindowConfiguration.WINDOWING_MODE_PINNED;
 import static android.view.WindowManager.TRANSIT_CHANGE;
 import static android.view.WindowManager.TRANSIT_OPEN;
+import static android.view.WindowManager.TRANSIT_TO_FRONT;
 
 import static com.android.wm.shell.transition.Transitions.TRANSIT_EXIT_PIP;
 import static com.android.wm.shell.transition.Transitions.TRANSIT_EXIT_PIP_TO_SPLIT;
 
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.ArgumentMatchers.same;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.when;
@@ -43,7 +49,7 @@ import android.content.Intent;
 import android.content.res.Resources;
 import android.graphics.Rect;
 import android.os.IBinder;
-import android.platform.test.annotations.EnableFlags;
+import android.platform.test.annotations.RequiresFlagsEnabled;
 import android.platform.test.flag.junit.FlagsParameterization;
 import android.platform.test.flag.junit.SetFlagsRule;
 import android.testing.TestableLooper;
@@ -69,6 +75,7 @@ import com.android.wm.shell.common.pip.PipBoundsAlgorithm;
 import com.android.wm.shell.common.pip.PipBoundsState;
 import com.android.wm.shell.common.pip.PipDesktopState;
 import com.android.wm.shell.common.pip.PipDisplayLayoutState;
+import com.android.wm.shell.desktopmode.desktoptaskshandlers.DesktopTasksTransitionHandler;
 import com.android.wm.shell.pip2.PipSurfaceTransactionHelper;
 import com.android.wm.shell.pip2.animation.PipAlphaAnimator;
 import com.android.wm.shell.pip2.animation.PipExpandAnimator;
@@ -76,6 +83,8 @@ import com.android.wm.shell.pip2.phone.PipInteractionHandler;
 import com.android.wm.shell.pip2.phone.PipScheduler;
 import com.android.wm.shell.pip2.phone.PipTransitionState;
 import com.android.wm.shell.splitscreen.SplitScreenController;
+import com.android.wm.shell.windowdecor.TaskLayerPropertyHandoverTarget;
+import com.android.wm.shell.windowdecor.TaskLayerPropertyHandoverTargetById;
 
 import org.junit.Before;
 import org.junit.Rule;
@@ -99,7 +108,7 @@ import java.util.Optional;
 
 @SmallTest
 @TestableLooper.RunWithLooper
-@EnableFlags(Flags.FLAG_ENABLE_PIP2)
+@RequiresFlagsEnabled(Flags.FLAG_ENABLE_PIP2)
 @RunWith(ParameterizedAndroidJunit4.class)
 public class PipExpandHandlerTest {
     @Mock private Context mMockContext;
@@ -111,6 +120,7 @@ public class PipExpandHandlerTest {
     @Mock private PipInteractionHandler mMockPipInteractionHandler;
     @Mock private PipScheduler mMockPipScheduler;
     @Mock private SplitScreenController mMockSplitScreenController;
+    @Mock private DesktopTasksTransitionHandler mMockDesktopTasksTransitionHandler;
 
     @Mock private IBinder mMockTransitionToken;
     @Mock private TransitionRequestInfo mMockRequestInfo;
@@ -140,6 +150,9 @@ public class PipExpandHandlerTest {
     private static final int TASk_ID = 1;
 
     private PipExpandHandler mPipExpandHandler;
+
+    @Mock
+    private PipExpandHandler.PipExpandAnimatorSupplier mMockPipExpandAnimatorSupplier;
 
     @Mock
     private PipSurfaceTransactionHelper mPipSurfaceTransactionHelper;
@@ -176,11 +189,12 @@ public class PipExpandHandlerTest {
                 mMockPipBoundsState,
                 mMockPipBoundsAlgorithm, mMockPipTransitionState, mMockPipDisplayLayoutState,
                 mMockPipDesktopState, mMockPipInteractionHandler, mMockPipScheduler,
-                Optional.of(mMockSplitScreenController), mMockDisplayController);
-        mPipExpandHandler.setPipExpandAnimatorSupplier(
-                (context, pipSurfaceTransactionHelper, leash, startTransaction,
-                        finishTransaction, baseBounds, startBounds, endBounds,
-                        sourceRectHint, rotation, isPipInDesktopMode) -> mMockPipExpandAnimator);
+                Optional.of(mMockSplitScreenController), mMockDisplayController,
+                mMockDesktopTasksTransitionHandler);
+        when(mMockPipExpandAnimatorSupplier.get(
+                any(), any(), any(), any(), any(), any(), any(), any(), any(), anyInt(), any(),
+                anyBoolean())).thenReturn(mMockPipExpandAnimator);
+        mPipExpandHandler.setPipExpandAnimatorSupplier(mMockPipExpandAnimatorSupplier);
         mPipExpandHandler.setPipExpandAlphaAnimatorSupplier(
                 (context, pipSurfaceTransactionHelper, leash, startTransaction,
                         finishTransaction, FADE_IN) -> mMockPipAlphaAnimator);
@@ -202,6 +216,42 @@ public class PipExpandHandlerTest {
                 mMockTransitionToken, mMockRequestInfo);
 
         assertNotNull(wct);
+    }
+
+    @Test
+    public void handleRequest_exitPipFromRecents_returnsWct() {
+        mSetFlagsRule.enableFlags(Flags.FLAG_ENABLE_PIP_ON_ANY_APP_SWITCH);
+        final ActivityManager.RunningTaskInfo pipTaskInfo = createPipTaskInfo(
+                TASk_ID, WINDOWING_MODE_PINNED, new PictureInPictureParams.Builder().build());
+        when(mMockPipTransitionState.isInPip()).thenReturn(true);
+        when(mMockPipTransitionState.getPipTaskInfo()).thenReturn(pipTaskInfo);
+        when(mMockRequestInfo.getType()).thenReturn(TRANSIT_TO_FRONT);
+        when(mMockRequestInfo.getTriggerTask()).thenReturn(pipTaskInfo);
+        when(mMockSplitScreenController.isLaunchToSplit(pipTaskInfo)).thenReturn(false);
+        when(mMockPipScheduler.getExitPipViaExpandTransaction())
+                .thenReturn(new WindowContainerTransaction());
+
+        WindowContainerTransaction wct = mPipExpandHandler.handleRequest(
+                mMockTransitionToken, mMockRequestInfo);
+
+        assertNotNull(wct);
+    }
+
+    @Test
+    public void handleRequest_launchPipToSplit_returnsNull() {
+        mSetFlagsRule.enableFlags(Flags.FLAG_ENABLE_PIP_ON_ANY_APP_SWITCH);
+        final ActivityManager.RunningTaskInfo pipTaskInfo = createPipTaskInfo(
+                TASk_ID, WINDOWING_MODE_PINNED, new PictureInPictureParams.Builder().build());
+        when(mMockPipTransitionState.isInPip()).thenReturn(true);
+        when(mMockPipTransitionState.getPipTaskInfo()).thenReturn(pipTaskInfo);
+        when(mMockRequestInfo.getType()).thenReturn(TRANSIT_TO_FRONT);
+        when(mMockRequestInfo.getTriggerTask()).thenReturn(pipTaskInfo);
+        when(mMockSplitScreenController.isLaunchToSplit(pipTaskInfo)).thenReturn(true);
+
+        WindowContainerTransaction wct = mPipExpandHandler.handleRequest(
+                mMockTransitionToken, mMockRequestInfo);
+
+        assertNull(wct);
     }
 
     @Test
@@ -261,6 +311,68 @@ public class PipExpandHandlerTest {
                 .runOnMainSync(mAnimatorCallbackArgumentCaptor.getValue());
         verify(mMockPipInteractionHandler, times(1)).begin(any(),
                 eq(PipInteractionHandler.INTERACTION_EXIT_PIP));
+
+        verify(mMockPipExpandAnimatorSupplier).get(
+                same(mMockContext),
+                same(mPipSurfaceTransactionHelper),
+                any(),
+                any(),
+                any(),
+                any(),
+                any(),
+                any(),
+                any(),
+                anyInt(),
+                isNull(),
+                anyBoolean());
+    }
+
+    @Test
+    public void startAnimation_transitExit_startExpandAnimator_withHandoverTarget() {
+        final TaskLayerPropertyHandoverTarget mockTarget =
+                mock(TaskLayerPropertyHandoverTarget.class);
+        final TaskLayerPropertyHandoverTargetById mockHandover =
+                mock(TaskLayerPropertyHandoverTargetById.class);
+        when(mockHandover.getTarget(anyInt())).thenReturn(mockTarget);
+        when(mMockDesktopTasksTransitionHandler.getTaskLayerPropertyHandoverTargetById())
+                .thenReturn(mockHandover);
+
+        final ActivityManager.RunningTaskInfo pipTaskInfo = createPipTaskInfo(
+                1, WINDOWING_MODE_FULLSCREEN, new PictureInPictureParams.Builder().build());
+
+        final TransitionInfo info = getExpandFromPipTransitionInfo(
+                TRANSIT_EXIT_PIP, pipTaskInfo, null /* lastParent */,
+                DEFAULT_DISPLAY_ID /* startDisplayId */, DEFAULT_DISPLAY_ID /* endDisplayId */,
+                false /* toSplit */);
+        final WindowContainerToken pipToken = pipTaskInfo.getToken();
+        when(mMockPipTransitionState.getPipTaskToken()).thenReturn(pipToken);
+
+        mPipExpandHandler.startAnimation(mMockTransitionToken, info, mStartT, mFinishT,
+                (wct) -> {});
+
+        verify(mMockPipExpandAnimator, times(1)).start();
+        verify(mMockPipBoundsState, times(1)).saveReentryState(SNAP_FRACTION);
+
+        verify(mMockPipExpandAnimator, times(1))
+                .setAnimationStartCallback(mAnimatorCallbackArgumentCaptor.capture());
+        InstrumentationRegistry.getInstrumentation()
+                .runOnMainSync(mAnimatorCallbackArgumentCaptor.getValue());
+        verify(mMockPipInteractionHandler, times(1)).begin(any(),
+                eq(PipInteractionHandler.INTERACTION_EXIT_PIP));
+
+        verify(mMockPipExpandAnimatorSupplier).get(
+                same(mMockContext),
+                same(mPipSurfaceTransactionHelper),
+                any(),
+                any(),
+                any(),
+                any(),
+                any(),
+                any(),
+                any(),
+                anyInt(),
+                same(mockTarget),
+                anyBoolean());
     }
 
     @Test

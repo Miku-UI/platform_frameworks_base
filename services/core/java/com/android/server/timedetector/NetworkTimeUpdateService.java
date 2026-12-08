@@ -35,6 +35,7 @@ import android.os.ResultReceiver;
 import android.os.ShellCallback;
 import android.os.SystemClock;
 import android.provider.Settings;
+import android.timezone.flags.Flags;
 import android.util.IndentingPrintWriter;
 import android.util.LocalLog;
 import android.util.Log;
@@ -122,12 +123,14 @@ public class NetworkTimeUpdateService extends Binder {
                     @Override
                     public void scheduleNextRefresh(
                             @ElapsedRealtimeLong long elapsedRealtimeMillis) {
-                        alarmManager.cancel(mOnAlarmListener);
 
+                        alarmManager.cancel(mOnAlarmListener);
                         String alarmTag = "NetworkTimeUpdateService.POLL";
                         Handler handler = null; // Use the main thread
                         alarmManager.set(
-                                AlarmManager.ELAPSED_REALTIME,
+                                Flags.useElapsedRealtimeWakeupForNetworkTimeUpdateService()
+                                        ? AlarmManager.ELAPSED_REALTIME_WAKEUP
+                                        : AlarmManager.ELAPSED_REALTIME,
                                 elapsedRealtimeMillis,
                                 alarmTag,
                                 mOnAlarmListener,
@@ -350,6 +353,24 @@ public class NetworkTimeUpdateService extends Binder {
     @VisibleForTesting
     static class EngineImpl implements Engine {
 
+        private static class RefreshResult {
+            final boolean isSuccessful;
+            @Nullable final String failureReason;
+
+            RefreshResult(boolean isSuccessful, @Nullable String failureReason) {
+                this.isSuccessful = isSuccessful;
+                this.failureReason = failureReason;
+            }
+
+            static RefreshResult success() {
+                return new RefreshResult(true, null);
+            }
+
+            static RefreshResult failure(@Nullable String reason) {
+                return new RefreshResult(false, reason);
+            }
+        }
+
         /**
          * A log that records the decisions to fetch a network time update. This is logged in bug
          * reports to assist with debugging issues with network time suggestions.
@@ -435,10 +456,14 @@ public class NetworkTimeUpdateService extends Binder {
         @Override
         public boolean forceRefreshForTests(
                 @NonNull Network network, @NonNull RefreshCallbacks refreshCallbacks) {
-            boolean refreshSuccessful = tryRefresh(network);
-            logToDebugAndDumpsys("forceRefreshForTests: refreshSuccessful=" + refreshSuccessful);
+            RefreshResult refreshResult = tryRefresh(network);
+            logToDebugAndDumpsys(
+                    "forceRefreshForTests: refreshSuccessful="
+                            + refreshResult.isSuccessful
+                            + ", failureReason="
+                            + refreshResult.failureReason);
 
-            if (refreshSuccessful) {
+            if (refreshResult.isSuccessful) {
                 TimeResult cachedTimeResult = mNtpTrustedTime.getCachedTimeResult();
                 if (cachedTimeResult == null) {
                     logToDebugAndDumpsys(
@@ -450,7 +475,7 @@ public class NetworkTimeUpdateService extends Binder {
                             refreshCallbacks);
                 }
             }
-            return refreshSuccessful;
+            return refreshResult.isSuccessful;
         }
 
         @Override
@@ -490,10 +515,13 @@ public class NetworkTimeUpdateService extends Binder {
             }
 
             boolean refreshSuccessful = false;
+            String refreshFailureReason = null;
             if (shouldAttemptRefresh) {
                 // This is a blocking call. Deliberately invoked without holding the "this" monitor
                 // to avoid blocking other logic that wants to use the "this" monitor, e.g. dump().
-                refreshSuccessful = tryRefresh(network);
+                RefreshResult refreshResult = tryRefresh(network);
+                refreshSuccessful = refreshResult.isSuccessful;
+                refreshFailureReason = refreshResult.failureReason;
             }
 
             synchronized (this) {
@@ -648,6 +676,8 @@ public class NetworkTimeUpdateService extends Binder {
                                 + shouldAttemptRefresh
                                 + ", refreshSuccessful="
                                 + refreshSuccessful
+                                + ", refreshFailureReason="
+                                + refreshFailureReason
                                 + ", currentElapsedRealtimeMillis="
                                 + formatElapsedRealtimeMillis(currentElapsedRealtimeMillis)
                                 + ", latestTimeResult="
@@ -692,12 +722,17 @@ public class NetworkTimeUpdateService extends Binder {
          * the attempt was successful. The latest successful refresh result can be found in {@link
          * NtpTrustedTime#getCachedTimeResult()}.
          */
-        private boolean tryRefresh(@NonNull Network network) {
+        private RefreshResult tryRefresh(@NonNull Network network) {
             long currentElapsedRealtimeMillis = mElapsedRealtimeMillisSupplier.get();
             synchronized (this) {
                 mLastRefreshAttemptElapsedRealtimeMillis = currentElapsedRealtimeMillis;
             }
-            return mNtpTrustedTime.forceRefresh(network);
+            boolean success = mNtpTrustedTime.forceRefresh(network);
+            if (success) {
+                return RefreshResult.success();
+            } else {
+                return RefreshResult.failure(mNtpTrustedTime.getLastFailureReason());
+            }
         }
 
         /**

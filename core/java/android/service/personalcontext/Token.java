@@ -17,6 +17,8 @@
 package android.service.personalcontext;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
+import android.annotation.Nullable;
 import android.annotation.SystemApi;
 import android.os.Parcel;
 import android.os.Parcelable;
@@ -32,8 +34,6 @@ import java.util.concurrent.atomic.AtomicLong;
  * included in a hint, indicates that insights generated from the hint should only go to the
  * specific renderer associated with this token. If included in an insight, indicates the insight
  * should only be sent to the specific renderer associated with this token.
- *
- * @hide
  */
 @SystemApi
 @FlaggedApi(Flags.FLAG_ENABLE_PERSONAL_CONTEXT_SERVICE)
@@ -47,10 +47,20 @@ public final class Token implements Parcelable {
 
     /**
      * Creates a new {@link Token}.
-     * @hide
      */
+    @Hide
     public Token() {
         mId = ID_SEQUENCE.incrementAndGet();
+    }
+
+    @Hide
+    public Token(long id) {
+        mId = id;
+    }
+
+    @Hide
+    public long getId() {
+        return mId;
     }
 
     private Token(Parcel in) {
@@ -96,5 +106,49 @@ public final class Token implements Parcelable {
     @Override
     public String toString() {
         return "Token{" + mId + "}";
+    }
+
+    /**
+     * Converts a service-side {@link Token} to its app-side counterpart
+     * {@link android.app.personalcontext.Token}.
+     *
+     * @param token the service-side token to convert, or null
+     * @return the converted app-side token, or null if the input is null
+     */
+    @Hide
+    @Nullable
+    public static android.app.personalcontext.Token toApp(@Nullable Token token) {
+        if (token == null) {
+            return null;
+        }
+        return new android.app.personalcontext.Token(token.getId());
+    }
+
+    /**
+     * Converts an app-side {@link android.app.personalcontext.Token} to its service-side
+     * counterpart {@link Token}.
+     *
+     * @param token the app-side token to convert, or null
+     * @return the converted service-side token, or null if the input is null
+     */
+    @Hide
+    @Nullable
+    public static Token toService(@Nullable android.app.personalcontext.Token token) {
+        if (token == null) {
+            return null;
+        }
+        return new Token(token.getId());
+    }
+
+    /**
+     * Converts this service-side {@link Token} instance to its app-side counterpart
+     * {@link android.app.personalcontext.Token}.
+     *
+     * @return a new app-side Token instance with the same ID
+     */
+    @Hide
+    @NonNull
+    public android.app.personalcontext.Token toAppPersonalContextPackageToken() {
+        return new android.app.personalcontext.Token(mId);
     }
 }

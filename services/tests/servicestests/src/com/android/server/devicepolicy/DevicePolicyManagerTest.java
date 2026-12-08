@@ -22,6 +22,8 @@ import static android.app.Notification.EXTRA_TITLE;
 import static android.app.admin.DevicePolicyManager.ACTION_CHECK_POLICY_COMPLIANCE;
 import static android.app.admin.DevicePolicyManager.DELEGATION_APP_RESTRICTIONS;
 import static android.app.admin.DevicePolicyManager.DELEGATION_CERT_INSTALL;
+import static android.app.admin.DevicePolicyManager.DELEGATION_NETWORK_LOGGING;
+import static android.app.admin.DevicePolicyManager.DELEGATION_SECURITY_LOGGING;
 import static android.app.admin.DevicePolicyManager.DEVICE_OWNER_TYPE_DEFAULT;
 import static android.app.admin.DevicePolicyManager.DEVICE_OWNER_TYPE_FINANCED;
 import static android.app.admin.DevicePolicyManager.ID_TYPE_BASE_INFO;
@@ -41,6 +43,7 @@ import static android.app.admin.DevicePolicyManager.PASSWORD_COMPLEXITY_HIGH;
 import static android.app.admin.DevicePolicyManager.PASSWORD_COMPLEXITY_LOW;
 import static android.app.admin.DevicePolicyManager.PASSWORD_COMPLEXITY_MEDIUM;
 import static android.app.admin.DevicePolicyManager.PASSWORD_COMPLEXITY_NONE;
+import static android.app.admin.DevicePolicyManager.POLICY_SCOPE_USER;
 import static android.app.admin.DevicePolicyManager.PRIVATE_DNS_SET_NO_ERROR;
 import static android.app.admin.DevicePolicyManager.WIFI_SECURITY_ENTERPRISE_192;
 import static android.app.admin.DevicePolicyManager.WIFI_SECURITY_ENTERPRISE_EAP;
@@ -77,13 +80,14 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.ArgumentMatchers.intThat;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.ArgumentMatchers.longThat;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.nullable;
 import static org.mockito.Mockito.reset;
@@ -101,10 +105,13 @@ import static org.testng.Assert.assertTrue;
 import static java.util.Collections.emptyList;
 
 import android.Manifest.permission;
+import android.accounts.Account;
+import android.annotation.UserIdInt;
 import android.app.Activity;
 import android.app.AppOpsManager;
 import android.app.Notification;
 import android.app.PendingIntent;
+import android.app.admin.BooleanPolicyValue;
 import android.app.admin.DeviceAdminReceiver;
 import android.app.admin.DevicePolicyIdentifiers;
 import android.app.admin.DevicePolicyManager;
@@ -112,18 +119,36 @@ import android.app.admin.DevicePolicyManagerInternal;
 import android.app.admin.DevicePolicyManagerLiteInternal;
 import android.app.admin.EnforcingAdmin;
 import android.app.admin.FactoryResetProtectionPolicy;
+import android.app.admin.IDeviceProvisioningCallback;
+import android.app.admin.IntegerPolicyValue;
+import android.app.admin.MultiuserManagedDeviceProvisioningParamsTransport;
+import android.app.admin.NetworkEvent;
 import android.app.admin.PasswordMetrics;
 import android.app.admin.PreferentialNetworkServiceConfig;
 import android.app.admin.SystemUpdatePolicy;
+import android.app.admin.UnsupportedHardwareException;
 import android.app.admin.WifiSsidPolicy;
+import android.app.admin.dataleakprevention.AppDestinationMatcher;
+import android.app.admin.dataleakprevention.AppMatcher;
+import android.app.admin.dataleakprevention.AppSourceMatcher;
+import android.app.admin.dataleakprevention.DataLeakPreventionRule;
+import android.app.admin.dataleakprevention.DataLeakPreventionRules;
+import android.app.admin.dataleakprevention.DestinationMatcher;
+import android.app.admin.dataleakprevention.EnforcementAction;
+import android.app.admin.dataleakprevention.TransferAction;
+import android.app.admin.dataleakprevention.TransferActionMatcher;
 import android.app.admin.flags.Flags;
 import android.app.admin.metadata.GeneratedPolicyMetadata;
 import android.app.admin.metadata.PolicyMetadata;
+import android.app.admin.policy.AdvancedSecurityOverrides;
+import android.app.admin.policy.DataLeakPrevention;
+import android.app.admin.policy.Reporting;
 import android.app.role.RoleManager;
 import android.content.BroadcastReceiver;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.pm.ActivityInfo;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
@@ -141,6 +166,7 @@ import android.os.Bundle;
 import android.os.IpcDataCache;
 import android.os.PersistableBundle;
 import android.os.Process;
+import android.os.SystemClock;
 import android.os.UserHandle;
 import android.os.UserManager;
 import android.platform.test.annotations.DisableFlags;
@@ -150,6 +176,7 @@ import android.platform.test.annotations.RequiresFlagsDisabled;
 import android.platform.test.annotations.RequiresFlagsEnabled;
 import android.platform.test.flag.junit.CheckFlagsRule;
 import android.platform.test.flag.junit.DeviceFlagsValueProvider;
+import android.platform.test.flag.junit.SetFlagsRule;
 import android.provider.DeviceConfig;
 import android.provider.Settings;
 import android.security.KeyChain;
@@ -172,6 +199,7 @@ import com.android.internal.widget.LockPatternUtils;
 import com.android.internal.widget.LockscreenCredential;
 import com.android.server.LocalServices;
 import com.android.server.SystemService;
+import com.android.server.dataleakprevention.DataLeakPreventionManagerInternal;
 import com.android.server.devicepolicy.DevicePolicyManagerService.RestrictionsListener;
 import com.android.server.devicepolicy.handlers.PolicyDefinitionFactory;
 import com.android.server.locksettings.EscrowTokenStateChangeCallback;
@@ -204,15 +232,21 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 
 /**
  * Tests for DevicePolicyManager( and DevicePolicyManagerService).
  *
  * <p>Run this test with:
  *
- * {@code atest FrameworksServicesTests:com.android.server.devicepolicy.DevicePolicyManagerTest}
- *
+ * <p>{@code atest FrameworksServicesTests:com.android.server.devicepolicy.DevicePolicyManagerTest}
  */
 @SmallTest
 @Presubmit
@@ -220,9 +254,10 @@ public class DevicePolicyManagerTest extends DpmTestBase {
 
     private static final String TAG = DevicePolicyManagerTest.class.getSimpleName();
 
-    private static final List<String> OWNER_SETUP_PERMISSIONS = Arrays.asList(
-            permission.MANAGE_DEVICE_ADMINS, permission.MANAGE_PROFILE_AND_DEVICE_OWNERS,
-            permission.MANAGE_USERS, permission.INTERACT_ACROSS_USERS_FULL);
+    private static final List<String> OWNER_SETUP_PERMISSIONS =
+            Arrays.asList(
+                    permission.MANAGE_DEVICE_ADMINS, permission.MANAGE_PROFILE_AND_DEVICE_OWNERS,
+                    permission.MANAGE_USERS, permission.INTERACT_ACROSS_USERS_FULL);
     public static final String NOT_DEVICE_OWNER_MSG = "does not own the device";
     public static final String NOT_PROFILE_OWNER_MSG = "does not own the profile";
     public static final String NOT_ORG_OWNED_PROFILE_OWNER_MSG =
@@ -233,13 +268,13 @@ public class DevicePolicyManagerTest extends DpmTestBase {
     @Rule
     public final CheckFlagsRule mCheckFlagsRule = DeviceFlagsValueProvider.createCheckFlagsRule();
 
+    @Rule public final SetFlagsRule mSetFlagsRule = new SetFlagsRule();
+
     // TODO replace all instances of this with explicit {@link #mServiceContext}.
-    @Deprecated
-    private DpmMockContext mContext;
+    @Deprecated private DpmMockContext mContext;
 
     private DpmMockContext mServiceContext;
     private DpmMockContext mAdmin1Context;
-    public DevicePolicyManager dpm;
     public DevicePolicyManager parentDpm;
     public DevicePolicyManagerServiceTestable dpms;
 
@@ -251,27 +286,30 @@ public class DevicePolicyManagerTest extends DpmTestBase {
      * openssl req -new -x509 -days 3650 -extensions v3_ca -keyout cakey.pem -out cacert.pem
      */
     private static final String TEST_CA =
-            "-----BEGIN CERTIFICATE-----\n" +
-            "MIIDXTCCAkWgAwIBAgIJAK9Tl/F9V8kSMA0GCSqGSIb3DQEBCwUAMEUxCzAJBgNV\n" +
-            "BAYTAkFVMRMwEQYDVQQIDApTb21lLVN0YXRlMSEwHwYDVQQKDBhJbnRlcm5ldCBX\n" +
-            "aWRnaXRzIFB0eSBMdGQwHhcNMTUwMzA2MTczMjExWhcNMjUwMzAzMTczMjExWjBF\n" +
-            "MQswCQYDVQQGEwJBVTETMBEGA1UECAwKU29tZS1TdGF0ZTEhMB8GA1UECgwYSW50\n" +
-            "ZXJuZXQgV2lkZ2l0cyBQdHkgTHRkMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIB\n" +
-            "CgKCAQEAvItOutsE75WBTgTyNAHt4JXQ3JoseaGqcC3WQij6vhrleWi5KJ0jh1/M\n" +
-            "Rpry7Fajtwwb4t8VZa0NuM2h2YALv52w1xivql88zce/HU1y7XzbXhxis9o6SCI+\n" +
-            "oVQSbPeXRgBPppFzBEh3ZqYTVhAqw451XhwdA4Aqs3wts7ddjwlUzyMdU44osCUg\n" +
-            "kVg7lfPf9sTm5IoHVcfLSCWH5n6Nr9sH3o2ksyTwxuOAvsN11F/a0mmUoPciYPp+\n" +
-            "q7DzQzdi7akRG601DZ4YVOwo6UITGvDyuAAdxl5isovUXqe6Jmz2/myTSpAKxGFs\n" +
-            "jk9oRoG6WXWB1kni490GIPjJ1OceyQIDAQABo1AwTjAdBgNVHQ4EFgQUH1QIlPKL\n" +
-            "p2OQ/AoLOjKvBW4zK3AwHwYDVR0jBBgwFoAUH1QIlPKLp2OQ/AoLOjKvBW4zK3Aw\n" +
-            "DAYDVR0TBAUwAwEB/zANBgkqhkiG9w0BAQsFAAOCAQEAcMi4voMMJHeQLjtq8Oky\n" +
-            "Azpyk8moDwgCd4llcGj7izOkIIFqq/lyqKdtykVKUWz2bSHO5cLrtaOCiBWVlaCV\n" +
-            "DYAnnVLM8aqaA6hJDIfaGs4zmwz0dY8hVMFCuCBiLWuPfiYtbEmjHGSmpQTG6Qxn\n" +
-            "ZJlaK5CZyt5pgh5EdNdvQmDEbKGmu0wpCq9qjZImwdyAul1t/B0DrsWApZMgZpeI\n" +
-            "d2od0VBrCICB1K4p+C51D93xyQiva7xQcCne+TAnGNy9+gjQ/MyR8MRpwRLv5ikD\n" +
-            "u0anJCN8pXo6IMglfMAsoton1J6o5/ae5uhC6caQU8bNUsCK570gpNfjkzo6rbP0\n" +
-            "wQ==\n" +
-            "-----END CERTIFICATE-----\n";
+            "-----BEGIN CERTIFICATE-----\n"
+                    + "MIIDXTCCAkWgAwIBAgIJAK9Tl/F9V8kSMA0GCSqGSIb3DQEBCwUAMEUxCzAJBgNV\n"
+                    + "BAYTAkFVMRMwEQYDVQQIDApTb21lLVN0YXRlMSEwHwYDVQQKDBhJbnRlcm5ldCBX\n"
+                    + "aWRnaXRzIFB0eSBMdGQwHhcNMTUwMzA2MTczMjExWhcNMjUwMzAzMTczMjExWjBF\n"
+                    + "MQswCQYDVQQGEwJBVTETMBEGA1UECAwKU29tZS1TdGF0ZTEhMB8GA1UECgwYSW50\n"
+                    + "ZXJuZXQgV2lkZ2l0cyBQdHkgTHRkMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIB\n"
+                    + "CgKCAQEAvItOutsE75WBTgTyNAHt4JXQ3JoseaGqcC3WQij6vhrleWi5KJ0jh1/M\n"
+                    + "Rpry7Fajtwwb4t8VZa0NuM2h2YALv52w1xivql88zce/HU1y7XzbXhxis9o6SCI+\n"
+                    + "oVQSbPeXRgBPppFzBEh3ZqYTVhAqw451XhwdA4Aqs3wts7ddjwlUzyMdU44osCUg\n"
+                    + "kVg7lfPf9sTm5IoHVcfLSCWH5n6Nr9sH3o2ksyTwxuOAvsN11F/a0mmUoPciYPp+\n"
+                    + "q7DzQzdi7akRG601DZ4YVOwo6UITGvDyuAAdxl5isovUXqe6Jmz2/myTSpAKxGFs\n"
+                    + "jk9oRoG6WXWB1kni490GIPjJ1OceyQIDAQABo1AwTjAdBgNVHQ4EFgQUH1QIlPKL\n"
+                    + "p2OQ/AoLOjKvBW4zK3AwHwYDVR0jBBgwFoAUH1QIlPKLp2OQ/AoLOjKvBW4zK3Aw\n"
+                    + "DAYDVR0TBAUwAwEB/zANBgkqhkiG9w0BAQsFAAOCAQEAcMi4voMMJHeQLjtq8Oky\n"
+                    + "Azpyk8moDwgCd4llcGj7izOkIIFqq/lyqKdtykVKUWz2bSHO5cLrtaOCiBWVlaCV\n"
+                    + "DYAnnVLM8aqaA6hJDIfaGs4zmwz0dY8hVMFCuCBiLWuPfiYtbEmjHGSmpQTG6Qxn\n"
+                    + "ZJlaK5CZyt5pgh5EdNdvQmDEbKGmu0wpCq9qjZImwdyAul1t/B0DrsWApZMgZpeI\n"
+                    + "d2od0VBrCICB1K4p+C51D93xyQiva7xQcCne+TAnGNy9+gjQ/MyR8MRpwRLv5ikD\n"
+                    + "u0anJCN8pXo6IMglfMAsoton1J6o5/ae5uhC6caQU8bNUsCK570gpNfjkzo6rbP0\n"
+                    + "wQ==\n"
+                    + "-----END CERTIFICATE-----\n";
+
+    // App id of `admin1` from `DpmTestBase`.
+    private static final int DPM_TEST_ADMIN1_APP_ID = 10138;
 
     // Constants for testing setManagedProfileMaximumTimeOff:
     // Profile maximum time off value
@@ -300,15 +338,13 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         mContext = getContext();
         mServiceContext = mContext;
         mServiceContext.binder.callingUid = DpmMockContext.CALLER_UID;
-        when(getServices().userManagerInternal.getUserIds()).thenReturn(new int[]{0});
+        when(getServices().userManagerInternal.getUserIds()).thenReturn(new int[] {0});
         doReturn(true)
                 .when(getServices().packageManager)
                 .hasSystemFeature(eq(PackageManager.FEATURE_DEVICE_ADMIN));
         doReturn(Collections.singletonList(new ResolveInfo()))
-                .when(getServices().packageManager).queryBroadcastReceiversAsUser(
-                        any(Intent.class),
-                        anyInt(),
-                        any(UserHandle.class));
+                .when(getServices().packageManager)
+                .queryBroadcastReceiversAsUser(any(Intent.class), anyInt(), any(UserHandle.class));
 
         // Make createContextAsUser to work.
         mContext.packageName = "com.android.frameworks.servicestests";
@@ -337,16 +373,15 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         when(getServices().lockPatternUtils.hasSecureLockScreen()).thenReturn(true);
         when(getServices().storageManager.isFileBasedEncryptionEnabled()).thenReturn(true);
 
-        mIsAutomotive = mContext.getPackageManager()
-                .hasSystemFeature(PackageManager.FEATURE_AUTOMOTIVE);
+        mIsAutomotive =
+                mContext.getPackageManager().hasSystemFeature(PackageManager.FEATURE_AUTOMOTIVE);
 
-        final String TEST_STRING = "{count, plural,\n"
-                + "        =1    {Test for exactly 1 cert out of 4}\n"
-                + "        other {Test for exactly # certs out of 4}\n"
-                + "}";
-        doReturn(TEST_STRING)
-                .when(mContext.resources)
-                .getString(R.string.ssl_ca_cert_warning);
+        final String TEST_STRING =
+                "{count, plural,\n"
+                        + "        =1    {Test for exactly 1 cert out of 4}\n"
+                        + "        other {Test for exactly # certs out of 4}\n"
+                        + "}";
+        doReturn(TEST_STRING).when(mContext.resources).getString(R.string.ssl_ca_cert_warning);
     }
 
     private TransferOwnershipMetadataManager getMockTransferMetadataManager() {
@@ -369,8 +404,8 @@ public class DevicePolicyManagerTest extends DpmTestBase {
 
         dpm = new DevicePolicyManagerTestable(mContext, dpms);
 
-        parentDpm = new DevicePolicyManagerTestable(mServiceContext, dpms,
-                /* parentInstance= */true);
+        parentDpm =
+                new DevicePolicyManagerTestable(mServiceContext, dpms, /* parentInstance= */ true);
 
         mContext.binder.restoreCallingIdentity(ident);
     }
@@ -380,48 +415,63 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         final Map<Pair<String, UserHandle>, Bundle> appRestrictions = new HashMap<>();
 
         // UM.setApplicationRestrictions() will save to appRestrictions.
-        doAnswer((Answer<Void>) invocation -> {
-            String pkg = (String) invocation.getArguments()[0];
-            Bundle bundle = (Bundle) invocation.getArguments()[1];
-            UserHandle user = (UserHandle) invocation.getArguments()[2];
+        doAnswer(
+                        (Answer<Void>)
+                                invocation -> {
+                                    String pkg = (String) invocation.getArguments()[0];
+                                    Bundle bundle = (Bundle) invocation.getArguments()[1];
+                                    UserHandle user = (UserHandle) invocation.getArguments()[2];
 
-            appRestrictions.put(Pair.create(pkg, user), bundle);
+                                    appRestrictions.put(Pair.create(pkg, user), bundle);
 
-            return null;
-        }).when(getServices().userManager).setApplicationRestrictions(
-                anyString(), nullable(Bundle.class), any(UserHandle.class));
+                                    return null;
+                                })
+                .when(getServices().userManager)
+                .setApplicationRestrictions(
+                        anyString(), nullable(Bundle.class), any(UserHandle.class));
 
         // UM.getApplicationRestrictions() will read from appRestrictions.
-        doAnswer((Answer<Bundle>) invocation -> {
-            String pkg = (String) invocation.getArguments()[0];
-            UserHandle user = (UserHandle) invocation.getArguments()[1];
+        doAnswer(
+                        (Answer<Bundle>)
+                                invocation -> {
+                                    String pkg = (String) invocation.getArguments()[0];
+                                    UserHandle user = (UserHandle) invocation.getArguments()[1];
 
-            return appRestrictions.get(Pair.create(pkg, user));
-        }).when(getServices().userManager).getApplicationRestrictions(
-                anyString(), any(UserHandle.class));
+                                    return appRestrictions.get(Pair.create(pkg, user));
+                                })
+                .when(getServices().userManager)
+                .getApplicationRestrictions(anyString(), any(UserHandle.class));
 
         // Emulate UserManager.setUserRestriction/getUserRestrictions
         final Map<UserHandle, Bundle> userRestrictions = new HashMap<>();
 
-        doAnswer((Answer<Void>) invocation -> {
-            String key = (String) invocation.getArguments()[0];
-            boolean value = (Boolean) invocation.getArguments()[1];
-            UserHandle user = (UserHandle) invocation.getArguments()[2];
-            Bundle userBundle = userRestrictions.getOrDefault(user, new Bundle());
-            userBundle.putBoolean(key, value);
+        doAnswer(
+                        (Answer<Void>)
+                                invocation -> {
+                                    String key = (String) invocation.getArguments()[0];
+                                    boolean value = (Boolean) invocation.getArguments()[1];
+                                    UserHandle user = (UserHandle) invocation.getArguments()[2];
+                                    Bundle userBundle =
+                                            userRestrictions.getOrDefault(user, new Bundle());
+                                    userBundle.putBoolean(key, value);
 
-            userRestrictions.put(user, userBundle);
-            return null;
-        }).when(getServices().userManager).setUserRestriction(
-                anyString(), anyBoolean(), any(UserHandle.class));
+                                    userRestrictions.put(user, userBundle);
+                                    return null;
+                                })
+                .when(getServices().userManager)
+                .setUserRestriction(anyString(), anyBoolean(), any(UserHandle.class));
 
-        doAnswer((Answer<Boolean>) invocation -> {
-            String key = (String) invocation.getArguments()[0];
-            UserHandle user = (UserHandle) invocation.getArguments()[1];
-            Bundle userBundle = userRestrictions.getOrDefault(user, new Bundle());
-            return userBundle.getBoolean(key);
-        }).when(getServices().userManager).hasUserRestriction(
-                anyString(), any(UserHandle.class));
+        doAnswer(
+                        (Answer<Boolean>)
+                                invocation -> {
+                                    String key = (String) invocation.getArguments()[0];
+                                    UserHandle user = (UserHandle) invocation.getArguments()[1];
+                                    Bundle userBundle =
+                                            userRestrictions.getOrDefault(user, new Bundle());
+                                    return userBundle.getBoolean(key);
+                                })
+                .when(getServices().userManager)
+                .hasUserRestriction(anyString(), any(UserHandle.class));
 
         // Add the first secondary user.
         getServices().addUser(CALLER_USER_HANDLE, 0, UserManager.USER_TYPE_FULL_SECONDARY);
@@ -432,20 +482,22 @@ public class DevicePolicyManagerTest extends DpmTestBase {
 
         mServiceContext.binder.callingUid =
                 UserHandle.getUid(CALLER_USER_HANDLE, DpmMockContext.SYSTEM_UID);
-        runAsCaller(mServiceContext, dpms, dpm -> {
-            // PO needs to be a DA.
-            dpm.setActiveAdmin(admin, /*replace=*/ false);
-            // Fire!
-            assertThat(dpm.setProfileOwner(admin, CALLER_USER_HANDLE)).isTrue();
-            // Check
-            assertThat(dpm.getProfileOwnerAsUser(CALLER_USER_HANDLE)).isEqualTo(admin);
-        });
+        runAsCaller(
+                mServiceContext,
+                dpms,
+                dpm -> {
+                    // PO needs to be a DA.
+                    dpm.setActiveAdmin(admin, /* replace= */ false);
+                    // Fire!
+                    assertThat(dpm.setProfileOwner(admin, CALLER_USER_HANDLE)).isTrue();
+                    // Check
+                    assertThat(dpm.getProfileOwnerAsUser(CALLER_USER_HANDLE)).isEqualTo(admin);
+                });
 
         mServiceContext.binder.restoreCallingIdentity(ident);
     }
 
     @Test
-    @RequiresFlagsDisabled(Flags.FLAG_REMOVE_DEVICE_ADMIN_FEATURE_CHECKS)
     public void testHasNoFeature() throws Exception {
         doReturn(false)
                 .when(getServices().packageManager)
@@ -453,8 +505,8 @@ public class DevicePolicyManagerTest extends DpmTestBase {
 
         new DevicePolicyManagerServiceTestable(getServices(), mContext);
 
-        // If the device has no DPMS feature, it shouldn't register the local service.
-        assertThat(LocalServices.getService(DevicePolicyManagerInternal.class)).isNull();
+        // The local service is now registered even when the device has no DPMS feature.
+        assertThat(LocalServices.getService(DevicePolicyManagerInternal.class)).isNotNull();
 
         // But should still register the lite one
         assertThat(LocalServices.getService(DevicePolicyManagerLiteInternal.class)).isNotNull();
@@ -463,13 +515,258 @@ public class DevicePolicyManagerTest extends DpmTestBase {
     @Test
     public void testCreatePolicyHandlers_includesAllMetadata() throws Exception {
         var generatedPolicyDefinitions = PolicyDefinitionFactory.buildAll();
-        var handlers = DevicePolicyManagerService.createPolicyHandlers(
-                dpms, generatedPolicyDefinitions);
+        var handlers =
+                DevicePolicyManagerService.createPolicyHandlers(dpms, generatedPolicyDefinitions);
 
         for (PolicyMetadata<?> metadata : GeneratedPolicyMetadata.getAllPolicyMetadata()) {
             assertThat(handlers).containsKey(metadata.getId().getId());
             assertThat(handlers.get(metadata.getId().getId())).isNotNull();
         }
+    }
+
+    @RequiresFlagsEnabled({Flags.FLAG_POLICY_STREAMLINING_LOGIN_SCREEN})
+    @Test
+    public void testPolicyHandlerDelegate_storePolicy_loginScreen() throws Exception {
+        setDeviceOwner();
+        initializeDpms();
+
+        var delegate = dpms.new PolicyHandlerDelegate();
+        var caller =
+                new CallerIdentity(
+                        DpmMockContext.CALLER_PID,
+                        DpmMockContext.CALLER_SYSTEM_USER_UID,
+                        admin1.getPackageName(),
+                        admin1);
+        var definition = PolicyDefinition.COMMON_CRITERIA_MODE;
+        var value = new IntegerPolicyValue(DevicePolicyManager.COMMON_CRITERIA_MODE_ENABLED);
+
+        delegate.storePolicy(
+                caller, definition, DevicePolicyManager.POLICY_SCOPE_LOGIN_SCREEN, value);
+
+        assertThat(delegate.getResolvedDeviceWidePolicy(definition)).isEqualTo(value.getValue());
+    }
+
+    @Test
+    public void testDeviceAdmins_getDpcType() throws Exception {
+        mContext.callerPermissions.add(permission.MANAGE_DEVICE_ADMINS);
+        mContext.callerPermissions.add(permission.MANAGE_PROFILE_AND_DEVICE_OWNERS);
+        mContext.callerPermissions.add(permission.INTERACT_ACROSS_USERS_FULL);
+        mContext.callerPermissions.add(permission.INTERACT_ACROSS_USERS);
+
+        setDeviceOwner();
+        setUpPackageManagerForAdmin(admin2, DpmMockContext.CALLER_UID);
+        setAsProfileOwner(admin2);
+
+        final int managedProfileUserId = 15;
+        final int managedProfileAdminUid = UserHandle.getUid(managedProfileUserId, 2048);
+        when(getServices()
+                        .userManager
+                        .hasUserRestriction(
+                                eq(UserManager.DISALLOW_ADD_MANAGED_PROFILE),
+                                any(UserHandle.class)))
+                .thenReturn(false);
+        addManagedProfile(admin3, managedProfileAdminUid, admin3);
+
+        final int userWithoutDpcId = 16;
+        getServices().addUser(userWithoutDpcId, 0, UserManager.USER_TYPE_FULL_SECONDARY);
+
+        initializeDpms();
+
+        // System user has DO (Component caller and UID-only caller)
+        assertThat(dpms.mDeviceAdmins.getDpcType(UserHandle.USER_SYSTEM))
+                .isEqualTo(DevicePolicyManager.DEVICE_OWNER);
+        assertThat(
+                        dpms.mDeviceAdmins.getDpcType(
+                                new CallerIdentity(
+                                        DpmMockContext.CALLER_PID,
+                                        DpmMockContext.CALLER_SYSTEM_USER_UID,
+                                        admin1.getPackageName(),
+                                        admin1)))
+                .isEqualTo(DevicePolicyManager.DEVICE_OWNER);
+        assertThat(
+                        dpms.mDeviceAdmins.getDpcType(
+                                new CallerIdentity(
+                                        DpmMockContext.CALLER_PID,
+                                        DpmMockContext.CALLER_SYSTEM_USER_UID,
+                                        admin1.getPackageName(),
+                                        /* componentName= */ null)))
+                .isEqualTo(DevicePolicyManager.DEVICE_OWNER);
+
+        // Secondary user has PO, unaffiliated initially (Component caller and UID-only caller)
+        assertThat(dpms.mDeviceAdmins.getDpcType(CALLER_USER_HANDLE))
+                .isEqualTo(DevicePolicyManager.UNAFFILIATED_FULL_USER_PROFILE_OWNER);
+        assertThat(
+                        dpms.mDeviceAdmins.getDpcType(
+                                new CallerIdentity(
+                                        DpmMockContext.CALLER_PID,
+                                        DpmMockContext.CALLER_UID,
+                                        admin2.getPackageName(),
+                                        admin2)))
+                .isEqualTo(DevicePolicyManager.UNAFFILIATED_FULL_USER_PROFILE_OWNER);
+        assertThat(
+                        dpms.mDeviceAdmins.getDpcType(
+                                new CallerIdentity(
+                                        DpmMockContext.CALLER_PID,
+                                        DpmMockContext.CALLER_UID,
+                                        admin2.getPackageName(),
+                                        /* componentName= */ null)))
+                .isEqualTo(DevicePolicyManager.UNAFFILIATED_FULL_USER_PROFILE_OWNER);
+
+        // Set matching affiliation IDs so secondary user PO becomes affiliated
+        final Set<String> affiliationIds = Set.of("test_id");
+        mContext.binder.callingUid = DpmMockContext.CALLER_SYSTEM_USER_UID;
+        dpm.setAffiliationIds(admin1, affiliationIds);
+        mContext.binder.callingUid = DpmMockContext.CALLER_UID;
+        dpm.setAffiliationIds(admin2, affiliationIds);
+
+        assertThat(dpms.mDeviceAdmins.getDpcType(CALLER_USER_HANDLE))
+                .isEqualTo(DevicePolicyManager.AFFILIATED_FULL_USER_PROFILE_OWNER);
+        assertThat(
+                        dpms.mDeviceAdmins.getDpcType(
+                                new CallerIdentity(
+                                        DpmMockContext.CALLER_PID,
+                                        DpmMockContext.CALLER_UID,
+                                        admin2.getPackageName(),
+                                        admin2)))
+                .isEqualTo(DevicePolicyManager.AFFILIATED_FULL_USER_PROFILE_OWNER);
+        assertThat(
+                        dpms.mDeviceAdmins.getDpcType(
+                                new CallerIdentity(
+                                        DpmMockContext.CALLER_PID,
+                                        DpmMockContext.CALLER_UID,
+                                        admin2.getPackageName(),
+                                        /* componentName= */ null)))
+                .isEqualTo(DevicePolicyManager.AFFILIATED_FULL_USER_PROFILE_OWNER);
+
+        // Managed profile PO (personal)
+        assertThat(dpms.mDeviceAdmins.getDpcType(managedProfileUserId))
+                .isEqualTo(DevicePolicyManager.MANAGED_PROFILE_OWNER_OF_PERSONAL_OWNED_DEVICE);
+        assertThat(
+                        dpms.mDeviceAdmins.getDpcType(
+                                new CallerIdentity(
+                                        DpmMockContext.CALLER_PID,
+                                        managedProfileAdminUid,
+                                        admin3.getPackageName(),
+                                        admin3)))
+                .isEqualTo(DevicePolicyManager.MANAGED_PROFILE_OWNER_OF_PERSONAL_OWNED_DEVICE);
+        assertThat(
+                        dpms.mDeviceAdmins.getDpcType(
+                                new CallerIdentity(
+                                        DpmMockContext.CALLER_PID,
+                                        managedProfileAdminUid,
+                                        admin3.getPackageName(),
+                                        /* componentName= */ null)))
+                .isEqualTo(DevicePolicyManager.MANAGED_PROFILE_OWNER_OF_PERSONAL_OWNED_DEVICE);
+
+        // Managed profile PO (organization-owned)
+        configureProfileOwnerOfOrgOwnedDevice(admin3, managedProfileUserId);
+        assertThat(dpms.mDeviceAdmins.getDpcType(managedProfileUserId))
+                .isEqualTo(DevicePolicyManager.MANAGED_PROFILE_OWNER_OF_ORGANIZATION_OWNED_DEVICE);
+        assertThat(
+                        dpms.mDeviceAdmins.getDpcType(
+                                new CallerIdentity(
+                                        DpmMockContext.CALLER_PID,
+                                        managedProfileAdminUid,
+                                        admin3.getPackageName(),
+                                        admin3)))
+                .isEqualTo(DevicePolicyManager.MANAGED_PROFILE_OWNER_OF_ORGANIZATION_OWNED_DEVICE);
+        assertThat(
+                        dpms.mDeviceAdmins.getDpcType(
+                                new CallerIdentity(
+                                        DpmMockContext.CALLER_PID,
+                                        managedProfileAdminUid,
+                                        admin3.getPackageName(),
+                                        /* componentName= */ null)))
+                .isEqualTo(DevicePolicyManager.MANAGED_PROFILE_OWNER_OF_ORGANIZATION_OWNED_DEVICE);
+
+        // Financed Device Owner
+        mContext.callerPermissions.add(permission.MANAGE_PROFILE_AND_DEVICE_OWNERS);
+        mContext.binder.callingUid = DpmMockContext.CALLER_SYSTEM_USER_UID;
+        dpm.setDeviceOwnerType(admin1, DEVICE_OWNER_TYPE_FINANCED);
+        assertThat(dpms.mDeviceAdmins.getDpcType(UserHandle.USER_SYSTEM))
+                .isEqualTo(DevicePolicyManager.FINANCED_DEVICE_OWNER);
+        assertThat(
+                        dpms.mDeviceAdmins.getDpcType(
+                                new CallerIdentity(
+                                        DpmMockContext.CALLER_PID,
+                                        DpmMockContext.CALLER_SYSTEM_USER_UID,
+                                        admin1.getPackageName(),
+                                        admin1)))
+                .isEqualTo(DevicePolicyManager.FINANCED_DEVICE_OWNER);
+        assertThat(
+                        dpms.mDeviceAdmins.getDpcType(
+                                new CallerIdentity(
+                                        DpmMockContext.CALLER_PID,
+                                        DpmMockContext.CALLER_SYSTEM_USER_UID,
+                                        admin1.getPackageName(),
+                                        /* componentName= */ null)))
+                .isEqualTo(DevicePolicyManager.FINANCED_DEVICE_OWNER);
+
+        // User without DPC
+        assertThat(dpms.mDeviceAdmins.getDpcType(userWithoutDpcId))
+                .isEqualTo(DevicePolicyManager.NOT_A_DPC);
+        assertThat(
+                        dpms.mDeviceAdmins.getDpcType(
+                                new CallerIdentity(
+                                        DpmMockContext.CALLER_PID,
+                                        UserHandle.getUid(userWithoutDpcId, 2048),
+                                        "com.random.app",
+                                        null)))
+                .isEqualTo(DevicePolicyManager.NOT_A_DPC);
+
+        // Non-admin caller on user with DO
+        assertThat(
+                        dpms.mDeviceAdmins.getDpcType(
+                                new CallerIdentity(
+                                        DpmMockContext.CALLER_PID,
+                                        UserHandle.getUid(UserHandle.USER_SYSTEM, 2048),
+                                        "com.random.app",
+                                        null)))
+                .isEqualTo(DevicePolicyManager.NOT_A_DPC);
+
+        // Non-admin caller on secondary user with PO
+        assertThat(
+                        dpms.mDeviceAdmins.getDpcType(
+                                new CallerIdentity(
+                                        DpmMockContext.CALLER_PID,
+                                        UserHandle.getUid(CALLER_USER_HANDLE, 2048),
+                                        "com.random.app",
+                                        null)))
+                .isEqualTo(DevicePolicyManager.NOT_A_DPC);
+    }
+
+    @Test
+    public void testDeviceAdmins_getDpcType_profileOwnerOnUser0() throws Exception {
+        mContext.callerPermissions.add(permission.MANAGE_DEVICE_ADMINS);
+        mContext.callerPermissions.add(permission.MANAGE_PROFILE_AND_DEVICE_OWNERS);
+        mContext.callerPermissions.add(permission.INTERACT_ACROSS_USERS_FULL);
+        mContext.callerPermissions.add(permission.INTERACT_ACROSS_USERS);
+
+        mContext.binder.callingUid = DpmMockContext.CALLER_SYSTEM_USER_UID;
+        setUpPackageManagerForAdmin(admin1, DpmMockContext.CALLER_SYSTEM_USER_UID);
+        dpm.setActiveAdmin(admin1, /* replace= */ false, UserHandle.USER_SYSTEM);
+        assertThat(dpm.setProfileOwner(admin1, UserHandle.USER_SYSTEM)).isTrue();
+
+        initializeDpms();
+
+        assertThat(dpms.mDeviceAdmins.getDpcType(UserHandle.USER_SYSTEM))
+                .isEqualTo(DevicePolicyManager.PROFILE_OWNER_ON_USER_0);
+        assertThat(
+                        dpms.mDeviceAdmins.getDpcType(
+                                new CallerIdentity(
+                                        DpmMockContext.CALLER_PID,
+                                        DpmMockContext.CALLER_SYSTEM_USER_UID,
+                                        admin1.getPackageName(),
+                                        admin1)))
+                .isEqualTo(DevicePolicyManager.PROFILE_OWNER_ON_USER_0);
+        assertThat(
+                        dpms.mDeviceAdmins.getDpcType(
+                                new CallerIdentity(
+                                        DpmMockContext.CALLER_PID,
+                                        DpmMockContext.CALLER_SYSTEM_USER_UID,
+                                        admin1.getPackageName(),
+                                        /* componentName= */ null)))
+                .isEqualTo(DevicePolicyManager.PROFILE_OWNER_ON_USER_0);
     }
 
     @Test
@@ -482,19 +779,20 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         // Active admin in CALLER_USER_HANDLE
         final int ANOTHER_UID = UserHandle.getUid(CALLER_USER_HANDLE, 1306);
         setUpPackageManagerForFakeAdmin(adminAnotherPackage, ANOTHER_UID, admin2);
-        dpm.setActiveAdmin(adminAnotherPackage, /* replace =*/ false, CALLER_USER_HANDLE);
+        dpm.setActiveAdmin(adminAnotherPackage, /* replace= */ false, CALLER_USER_HANDLE);
         assertThat(dpm.isAdminActiveAsUser(adminAnotherPackage, CALLER_USER_HANDLE)).isTrue();
 
         initializeDpms();
 
         // Verify
-        verify(getServices().usageStatsManagerInternal).setActiveAdminApps(
-                MockUtils.checkApps(admin1.getPackageName()),
-                eq(UserHandle.USER_SYSTEM));
-        verify(getServices().usageStatsManagerInternal).setActiveAdminApps(
-                MockUtils.checkApps(admin2.getPackageName(),
-                        adminAnotherPackage.getPackageName()),
-                eq(CALLER_USER_HANDLE));
+        verify(getServices().usageStatsManagerInternal)
+                .setActiveAdminApps(
+                        MockUtils.checkApps(admin1.getPackageName()), eq(UserHandle.USER_SYSTEM));
+        verify(getServices().usageStatsManagerInternal)
+                .setActiveAdminApps(
+                        MockUtils.checkApps(
+                                admin2.getPackageName(), adminAnotherPackage.getPackageName()),
+                        eq(CALLER_USER_HANDLE));
         verify(getServices().usageStatsManagerInternal).onAdminDataAvailable();
         verify(getServices().networkPolicyManagerInternal).onAdminDataAvailable();
     }
@@ -507,40 +805,86 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         initializeDpms();
 
         // Verify
-        verify(getServices().usageStatsManagerInternal).setActiveAdminApps(
-                null, CALLER_USER_HANDLE);
-        verify(getServices().usageStatsManagerInternal).setActiveAdminApps(
-                null, ANOTHER_USER_ID);
+        verify(getServices().usageStatsManagerInternal)
+                .setActiveAdminApps(null, CALLER_USER_HANDLE);
+        verify(getServices().usageStatsManagerInternal).setActiveAdminApps(null, ANOTHER_USER_ID);
         verify(getServices().usageStatsManagerInternal).onAdminDataAvailable();
         verify(getServices().networkPolicyManagerInternal).onAdminDataAvailable();
     }
 
-    /**
-     * Caller doesn't have proper permissions.
-     */
+    /** Caller doesn't have proper permissions. */
     @Test
     public void testSetActiveAdmin_SecurityException() {
         // 1. Failure cases.
 
         // Caller doesn't have MANAGE_DEVICE_ADMINS.
-        assertExpectException(SecurityException.class, /* messageRegex= */ null,
+        assertExpectException(
+                SecurityException.class,
+                /* messageRegex= */ null,
                 () -> dpm.setActiveAdmin(admin1, false));
 
         // Caller has MANAGE_DEVICE_ADMINS, but for different user.
         mContext.callerPermissions.add(android.Manifest.permission.MANAGE_DEVICE_ADMINS);
 
-        assertExpectException(SecurityException.class, /* messageRegex= */ null,
+        assertExpectException(
+                SecurityException.class,
+                /* messageRegex= */ null,
                 () -> dpm.setActiveAdmin(admin1, false, CALLER_USER_HANDLE + 1));
     }
 
+    private void clearSetActiveAdminInteractions() {
+        clearInvocations(mContext.spiedContext);
+    }
+
+    private void setUpAdminBroadcastPending(int userHandle) {
+        dpms.mDeviceAdmins.getUserData(userHandle).mAdminBroadcastPending = true;
+        synchronized (dpms.getLockObject()) {
+            dpms.saveSettingsLocked(userHandle);
+        }
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_FIX_DEVICE_ADMIN_ENABLED_RACE_CONDITION)
+    public void testAdminBroadcastPending_userNotRunning_defersBroadcast() throws Exception {
+        setAsProfileOwner(admin1);
+        clearSetActiveAdminInteractions();
+        setUpAdminBroadcastPending(CALLER_USER_HANDLE);
+        when(getServices().userManagerInternal.isUserRunning(CALLER_USER_HANDLE)).thenReturn(false);
+
+        sendBroadcastWithUser(dpms, Intent.ACTION_USER_STARTED, CALLER_USER_HANDLE);
+
+        verify(mContext.spiedContext, never())
+                .sendBroadcastAsUser(
+                        MockUtils.checkIntentAction(
+                                DeviceAdminReceiver.ACTION_DEVICE_ADMIN_ENABLED),
+                        any(),
+                        any(),
+                        any());
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_FIX_DEVICE_ADMIN_ENABLED_RACE_CONDITION)
+    public void testAdminBroadcastPending_userRunning_sendsBroadcast() throws Exception {
+        setAsProfileOwner(admin1);
+        clearSetActiveAdminInteractions();
+        setUpAdminBroadcastPending(CALLER_USER_HANDLE);
+        when(getServices().userManagerInternal.isUserRunning(CALLER_USER_HANDLE)).thenReturn(true);
+
+        sendBroadcastWithUser(dpms, Intent.ACTION_USER_UNLOCKED, CALLER_USER_HANDLE);
+
+        verify(mContext.spiedContext)
+                .sendBroadcastAsUser(
+                        MockUtils.checkIntentAction(
+                                DeviceAdminReceiver.ACTION_DEVICE_ADMIN_ENABLED),
+                        MockUtils.checkUserHandle(CALLER_USER_HANDLE),
+                        eq(null),
+                        any(Bundle.class));
+    }
+
     /**
-     * Test for:
-     * {@link DevicePolicyManager#setActiveAdmin}
-     * with replace=false and replace=true
-     * {@link DevicePolicyManager#isAdminActive}
-     * {@link DevicePolicyManager#isAdminActiveAsUser}
-     * {@link DevicePolicyManager#getActiveAdmins}
-     * {@link DevicePolicyManager#getActiveAdminsAsUser}
+     * Test for: {@link DevicePolicyManager#setActiveAdmin} with replace=false and replace=true
+     * {@link DevicePolicyManager#isAdminActive} {@link DevicePolicyManager#isAdminActiveAsUser}
+     * {@link DevicePolicyManager#getActiveAdmins} {@link DevicePolicyManager#getActiveAdminsAsUser}
      */
     @Test
     public void testSetActiveAdmin() throws Exception {
@@ -548,33 +892,36 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         mContext.callerPermissions.add(android.Manifest.permission.MANAGE_DEVICE_ADMINS);
 
         // 2. Call the API.
-        dpm.setActiveAdmin(admin1, /* replace =*/ false);
+        dpm.setActiveAdmin(admin1, /* replace= */ false);
 
         // 3. Verify internal calls.
 
         // Check if the boradcast is sent.
-        verify(mContext.spiedContext).sendBroadcastAsUser(
-                MockUtils.checkIntentAction(
-                        DevicePolicyManager.ACTION_DEVICE_POLICY_MANAGER_STATE_CHANGED),
-                MockUtils.checkUserHandle(CALLER_USER_HANDLE),
-                eq(null),
-                any(Bundle.class));
-        verify(mContext.spiedContext).sendBroadcastAsUser(
-                MockUtils.checkIntentAction(
-                        DeviceAdminReceiver.ACTION_DEVICE_ADMIN_ENABLED),
-                MockUtils.checkUserHandle(CALLER_USER_HANDLE),
-                eq(null),
-                any(Bundle.class));
+        verify(mContext.spiedContext)
+                .sendBroadcastAsUser(
+                        MockUtils.checkIntentAction(
+                                DevicePolicyManager.ACTION_DEVICE_POLICY_MANAGER_STATE_CHANGED),
+                        MockUtils.checkUserHandle(CALLER_USER_HANDLE),
+                        eq(null),
+                        any(Bundle.class));
+        verify(mContext.spiedContext)
+                .sendBroadcastAsUser(
+                        MockUtils.checkIntentAction(
+                                DeviceAdminReceiver.ACTION_DEVICE_ADMIN_ENABLED),
+                        MockUtils.checkUserHandle(CALLER_USER_HANDLE),
+                        eq(null),
+                        any(Bundle.class));
 
-        verify(getServices().ipackageManager, times(1)).setApplicationEnabledSetting(
-                eq(admin1.getPackageName()),
-                eq(PackageManager.COMPONENT_ENABLED_STATE_DEFAULT),
-                eq(PackageManager.DONT_KILL_APP),
-                eq(CALLER_USER_HANDLE),
-                anyString());
+        verify(getServices().ipackageManager, times(1))
+                .setApplicationEnabledSetting(
+                        eq(admin1.getPackageName()),
+                        eq(PackageManager.COMPONENT_ENABLED_STATE_DEFAULT),
+                        eq(PackageManager.DONT_KILL_APP),
+                        eq(CALLER_USER_HANDLE),
+                        anyString());
 
-        verify(getServices().usageStatsManagerInternal).onActiveAdminAdded(
-                admin1.getPackageName(), CALLER_USER_HANDLE);
+        verify(getServices().usageStatsManagerInternal)
+                .onActiveAdminAdded(admin1.getPackageName(), CALLER_USER_HANDLE);
 
         // TODO Verify other calls too.
 
@@ -596,10 +943,10 @@ public class DevicePolicyManagerTest extends DpmTestBase {
 
         // Next, add one more admin.
         // Before doing so, update the application info, now it's enabled.
-        setUpPackageManagerForAdmin(admin2, DpmMockContext.CALLER_UID,
-                PackageManager.COMPONENT_ENABLED_STATE_DEFAULT);
+        setUpPackageManagerForAdmin(
+                admin2, DpmMockContext.CALLER_UID, PackageManager.COMPONENT_ENABLED_STATE_DEFAULT);
 
-        dpm.setActiveAdmin(admin2, /* replace =*/ false);
+        dpm.setActiveAdmin(admin2, /* replace= */ false);
 
         // Now we have two admins.
         assertThat(dpm.isAdminActive(admin1)).isTrue();
@@ -608,24 +955,27 @@ public class DevicePolicyManagerTest extends DpmTestBase {
 
         // Admin2 was already enabled, so setApplicationEnabledSetting() shouldn't have called
         // again.  (times(1) because it was previously called for admin1)
-        verify(getServices().ipackageManager, times(1)).setApplicationEnabledSetting(
-                eq(admin1.getPackageName()),
-                eq(PackageManager.COMPONENT_ENABLED_STATE_DEFAULT),
-                eq(PackageManager.DONT_KILL_APP),
-                eq(CALLER_USER_HANDLE),
-                anyString());
+        verify(getServices().ipackageManager, times(1))
+                .setApplicationEnabledSetting(
+                        eq(admin1.getPackageName()),
+                        eq(PackageManager.COMPONENT_ENABLED_STATE_DEFAULT),
+                        eq(PackageManager.DONT_KILL_APP),
+                        eq(CALLER_USER_HANDLE),
+                        anyString());
 
         // times(2) because it was previously called for admin1 which is in the same package
         // as admin2.
-        verify(getServices().usageStatsManagerInternal, times(2)).onActiveAdminAdded(
-                admin2.getPackageName(), CALLER_USER_HANDLE);
+        verify(getServices().usageStatsManagerInternal, times(2))
+                .onActiveAdminAdded(admin2.getPackageName(), CALLER_USER_HANDLE);
 
         // 4. Add the same admin1 again without replace, which should throw.
-        assertExpectException(IllegalArgumentException.class, /* messageRegex= */ null,
-                () -> dpm.setActiveAdmin(admin1, /* replace =*/ false));
+        assertExpectException(
+                IllegalArgumentException.class,
+                /* messageRegex= */ null,
+                () -> dpm.setActiveAdmin(admin1, /* replace= */ false));
 
         // 5. Add the same admin1 again with replace, which should succeed.
-        dpm.setActiveAdmin(admin1, /* replace =*/ true);
+        dpm.setActiveAdmin(admin1, /* replace= */ true);
 
         // TODO make sure it's replaced.
 
@@ -642,8 +992,10 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         // Another user has no admins.
         mContext.callerPermissions.add("android.permission.INTERACT_ACROSS_USERS_FULL");
 
-        assertThat(DpmTestUtils.getListSizeAllowingNull(
-        dpm.getActiveAdminsAsUser(CALLER_USER_HANDLE + 1))).isEqualTo(0);
+        assertThat(
+                        DpmTestUtils.getListSizeAllowingNull(
+                                dpm.getActiveAdminsAsUser(CALLER_USER_HANDLE + 1)))
+                .isEqualTo(0);
 
         mContext.callerPermissions.remove("android.permission.INTERACT_ACROSS_USERS_FULL");
     }
@@ -661,11 +1013,10 @@ public class DevicePolicyManagerTest extends DpmTestBase {
 
         mContext.callerPermissions.add(android.Manifest.permission.MANAGE_DEVICE_ADMINS);
 
-        dpm.setActiveAdmin(admin1, /* replace =*/ false);
+        dpm.setActiveAdmin(admin1, /* replace= */ false);
 
         mMockContext.binder.callingUid = ANOTHER_ADMIN_UID;
-        dpm.setActiveAdmin(admin2, /* replace =*/ false);
-
+        dpm.setActiveAdmin(admin2, /* replace= */ false);
 
         mMockContext.binder.callingUid = DpmMockContext.CALLER_UID;
         assertThat(dpm.isAdminActive(admin1)).isTrue();
@@ -676,27 +1027,24 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         assertThat(dpm.isAdminActive(admin2)).isTrue();
     }
 
-    /**
-     * Test for:
-     * {@link DevicePolicyManager#setActiveAdmin}
-     * with replace=false
-     */
+    /** Test for: {@link DevicePolicyManager#setActiveAdmin} with replace=false */
     @Test
     public void testSetActiveAdmin_twiceWithoutReplace() throws Exception {
         // 1. Make sure the caller has proper permissions.
         mContext.callerPermissions.add(android.Manifest.permission.MANAGE_DEVICE_ADMINS);
 
-        dpm.setActiveAdmin(admin1, /* replace =*/ false);
+        dpm.setActiveAdmin(admin1, /* replace= */ false);
         assertThat(dpm.isAdminActive(admin1)).isTrue();
 
         // Add the same admin1 again without replace, which should throw.
-        assertExpectException(IllegalArgumentException.class, /* messageRegex= */ null,
-                () -> dpm.setActiveAdmin(admin1, /* replace =*/ false));
+        assertExpectException(
+                IllegalArgumentException.class,
+                /* messageRegex= */ null,
+                () -> dpm.setActiveAdmin(admin1, /* replace= */ false));
     }
 
     /**
-     * Test for:
-     * {@link DevicePolicyManager#setActiveAdmin} when the admin isn't protected with
+     * Test for: {@link DevicePolicyManager#setActiveAdmin} when the admin isn't protected with
      * BIND_DEVICE_ADMIN.
      */
     @Test
@@ -704,39 +1052,38 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         // 1. Make sure the caller has proper permissions.
         mContext.callerPermissions.add(android.Manifest.permission.MANAGE_DEVICE_ADMINS);
 
-        assertExpectException(IllegalArgumentException.class,
+        assertExpectException(
+                IllegalArgumentException.class,
                 /* messageRegex= */ permission.BIND_DEVICE_ADMIN,
-                () -> dpm.setActiveAdmin(adminNoPerm, /* replace =*/ false));
+                () -> dpm.setActiveAdmin(adminNoPerm, /* replace= */ false));
         assertThat(dpm.isAdminActive(adminNoPerm)).isFalse();
 
         // Change the target API level to MNC.  Now it can be set as DA.
-        setUpPackageManagerForAdmin(adminNoPerm, DpmMockContext.CALLER_UID, null,
-                VERSION_CODES.M);
-        dpm.setActiveAdmin(adminNoPerm, /* replace =*/ false);
+        setUpPackageManagerForAdmin(adminNoPerm, DpmMockContext.CALLER_UID, null, VERSION_CODES.M);
+        dpm.setActiveAdmin(adminNoPerm, /* replace= */ false);
         assertThat(dpm.isAdminActive(adminNoPerm)).isTrue();
 
         // TODO Test the "load from the file" case where DA will still be loaded even without
         // BIND_DEVICE_ADMIN and target API is N.
     }
 
-    /**
-     * Test for:
-     * {@link DevicePolicyManager#removeActiveAdmin}
-     */
+    /** Test for: {@link DevicePolicyManager#removeActiveAdmin} */
     @Test
     public void testRemoveActiveAdmin_SecurityException() {
         mContext.callerPermissions.add(android.Manifest.permission.MANAGE_DEVICE_ADMINS);
 
         // Add admin.
 
-        dpm.setActiveAdmin(admin1, /* replace =*/ false);
+        dpm.setActiveAdmin(admin1, /* replace= */ false);
 
         assertThat(dpm.isAdminActive(admin1)).isTrue();
 
         assertThat(dpm.isRemovingAdmin(admin1, CALLER_USER_HANDLE)).isFalse();
 
         // Directly call the DPMS method with a different userid, which should fail.
-        assertExpectException(SecurityException.class, /* messageRegex =*/ null,
+        assertExpectException(
+                SecurityException.class,
+                /* messageRegex= */ null,
                 () -> dpms.removeActiveAdmin(admin1, CALLER_USER_HANDLE + 1));
 
         // Try to remove active admin with a different caller userid should fail too, without
@@ -746,7 +1093,9 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         // Change the caller, and call into DPMS directly with a different user-id.
 
         mContext.binder.callingUid = 1234567;
-        assertExpectException(SecurityException.class, /* messageRegex =*/ null,
+        assertExpectException(
+                SecurityException.class,
+                /* messageRegex= */ null,
                 () -> dpms.removeActiveAdmin(admin1, CALLER_USER_HANDLE));
     }
 
@@ -762,7 +1111,7 @@ public class DevicePolicyManagerTest extends DpmTestBase {
 
         // Add admin.
 
-        dpm.setActiveAdmin(admin1, /* replace =*/ false);
+        dpm.setActiveAdmin(admin1, /* replace= */ false);
 
         assertThat(dpm.isAdminActive(admin1)).isTrue();
 
@@ -770,27 +1119,25 @@ public class DevicePolicyManagerTest extends DpmTestBase {
 
         // 1. User not unlocked.
         setUserUnlocked(CALLER_USER_HANDLE, false);
-        assertExpectException(IllegalStateException.class,
+        assertExpectException(
+                IllegalStateException.class,
                 /* messageRegex= */ "User must be running and unlocked",
                 () -> dpm.removeActiveAdmin(admin1));
 
         assertThat(dpm.isRemovingAdmin(admin1, CALLER_USER_HANDLE)).isFalse();
-        verify(getServices().usageStatsManagerInternal, times(0)).setActiveAdminApps(
-                null, CALLER_USER_HANDLE);
+        verify(getServices().usageStatsManagerInternal, times(0))
+                .setActiveAdminApps(null, CALLER_USER_HANDLE);
 
         // 2. User unlocked.
         setUserUnlocked(CALLER_USER_HANDLE, true);
 
         dpm.removeActiveAdmin(admin1);
         assertThat(dpm.isAdminActiveAsUser(admin1, CALLER_USER_HANDLE)).isFalse();
-        verify(getServices().usageStatsManagerInternal).setActiveAdminApps(
-                null, CALLER_USER_HANDLE);
+        verify(getServices().usageStatsManagerInternal)
+                .setActiveAdminApps(null, CALLER_USER_HANDLE);
     }
 
-    /**
-     * Test for:
-     * {@link DevicePolicyManager#removeActiveAdmin}
-     */
+    /** Test for: {@link DevicePolicyManager#removeActiveAdmin} */
     @Test
     public void testRemoveActiveAdmin_fromDifferentUserWithINTERACT_ACROSS_USERS_FULL() {
         mContext.callerPermissions.add(android.Manifest.permission.MANAGE_DEVICE_ADMINS);
@@ -798,7 +1145,7 @@ public class DevicePolicyManagerTest extends DpmTestBase {
 
         // Add admin1.
 
-        dpm.setActiveAdmin(admin1, /* replace =*/ false);
+        dpm.setActiveAdmin(admin1, /* replace= */ false);
 
         assertThat(dpm.isAdminActive(admin1)).isTrue();
         assertThat(dpm.isRemovingAdmin(admin1, CALLER_USER_HANDLE)).isFalse();
@@ -811,16 +1158,13 @@ public class DevicePolicyManagerTest extends DpmTestBase {
 
         dpms.removeActiveAdmin(admin1, CALLER_USER_HANDLE);
         assertThat(dpm.isAdminActiveAsUser(admin1, CALLER_USER_HANDLE)).isFalse();
-        verify(getServices().usageStatsManagerInternal).setActiveAdminApps(
-                null, CALLER_USER_HANDLE);
+        verify(getServices().usageStatsManagerInternal)
+                .setActiveAdminApps(null, CALLER_USER_HANDLE);
 
         // TODO DO Still can't be removed in this case.
     }
 
-    /**
-     * Test for:
-     * {@link DevicePolicyManager#removeActiveAdmin}
-     */
+    /** Test for: {@link DevicePolicyManager#removeActiveAdmin} */
     @Test
     public void testRemoveActiveAdmin_sameUserNoMANAGE_DEVICE_ADMINS() {
         // Need MANAGE_DEVICE_ADMINS for setActiveAdmin.  We'll remove it later.
@@ -828,47 +1172,50 @@ public class DevicePolicyManagerTest extends DpmTestBase {
 
         // Add admin1.
 
-        dpm.setActiveAdmin(admin1, /* replace =*/ false);
+        dpm.setActiveAdmin(admin1, /* replace= */ false);
 
         assertThat(dpm.isAdminActive(admin1)).isTrue();
         assertThat(dpm.isRemovingAdmin(admin1, CALLER_USER_HANDLE)).isFalse();
 
         // Broadcast from saveSettingsLocked().
-        verify(mContext.spiedContext, times(1)).sendBroadcastAsUser(
-                MockUtils.checkIntentAction(
-                        DevicePolicyManager.ACTION_DEVICE_POLICY_MANAGER_STATE_CHANGED),
-                MockUtils.checkUserHandle(CALLER_USER_HANDLE),
-                eq(null),
-                any(Bundle.class));
+        verify(mContext.spiedContext, times(1))
+                .sendBroadcastAsUser(
+                        MockUtils.checkIntentAction(
+                                DevicePolicyManager.ACTION_DEVICE_POLICY_MANAGER_STATE_CHANGED),
+                        MockUtils.checkUserHandle(CALLER_USER_HANDLE),
+                        eq(null),
+                        any(Bundle.class));
 
         // Remove.  No permissions, but same user, so it'll work.
         mContext.callerPermissions.clear();
         dpm.removeActiveAdmin(admin1);
 
-        verify(mContext.spiedContext).sendOrderedBroadcastAsUser(
-                MockUtils.checkIntentAction(
-                        DeviceAdminReceiver.ACTION_DEVICE_ADMIN_DISABLED),
-                MockUtils.checkUserHandle(CALLER_USER_HANDLE),
-                isNull(),
-                eq(AppOpsManager.OP_NONE),
-                any(Bundle.class),
-                any(BroadcastReceiver.class),
-                eq(dpms.mHandler),
-                eq(Activity.RESULT_OK),
-                isNull(),
-                isNull());
+        verify(mContext.spiedContext)
+                .sendOrderedBroadcastAsUser(
+                        MockUtils.checkIntentAction(
+                                DeviceAdminReceiver.ACTION_DEVICE_ADMIN_DISABLED),
+                        MockUtils.checkUserHandle(CALLER_USER_HANDLE),
+                        isNull(),
+                        eq(AppOpsManager.OP_NONE),
+                        any(Bundle.class),
+                        any(BroadcastReceiver.class),
+                        eq(dpms.mHandler),
+                        eq(Activity.RESULT_OK),
+                        isNull(),
+                        isNull());
 
         assertThat(dpm.isAdminActiveAsUser(admin1, CALLER_USER_HANDLE)).isFalse();
-        verify(getServices().usageStatsManagerInternal).setActiveAdminApps(
-                null, CALLER_USER_HANDLE);
+        verify(getServices().usageStatsManagerInternal)
+                .setActiveAdminApps(null, CALLER_USER_HANDLE);
 
         // Again broadcast from saveSettingsLocked().
-        verify(mContext.spiedContext, times(2)).sendBroadcastAsUser(
-                MockUtils.checkIntentAction(
-                        DevicePolicyManager.ACTION_DEVICE_POLICY_MANAGER_STATE_CHANGED),
-                MockUtils.checkUserHandle(CALLER_USER_HANDLE),
-                eq(null),
-                any(Bundle.class));
+        verify(mContext.spiedContext, times(2))
+                .sendBroadcastAsUser(
+                        MockUtils.checkIntentAction(
+                                DevicePolicyManager.ACTION_DEVICE_POLICY_MANAGER_STATE_CHANGED),
+                        MockUtils.checkUserHandle(CALLER_USER_HANDLE),
+                        eq(null),
+                        any(Bundle.class));
 
         // TODO Check other internal calls.
     }
@@ -879,93 +1226,124 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         mContext.callerPermissions.add(android.Manifest.permission.MANAGE_DEVICE_ADMINS);
 
         // Add admin1.
-        dpm.setActiveAdmin(admin1, /* replace =*/ false);
+        dpm.setActiveAdmin(admin1, /* replace= */ false);
 
         assertThat(dpm.isAdminActive(admin1)).isTrue();
         assertThat(dpm.isRemovingAdmin(admin1, CALLER_USER_HANDLE)).isFalse();
 
         // Add admin2.
-        dpm.setActiveAdmin(admin2, /* replace =*/ false);
+        dpm.setActiveAdmin(admin2, /* replace= */ false);
 
         assertThat(dpm.isAdminActive(admin2)).isTrue();
         assertThat(dpm.isRemovingAdmin(admin2, CALLER_USER_HANDLE)).isFalse();
 
         // Broadcast from saveSettingsLocked().
-        verify(mContext.spiedContext, times(2)).sendBroadcastAsUser(
-                MockUtils.checkIntentAction(
-                        DevicePolicyManager.ACTION_DEVICE_POLICY_MANAGER_STATE_CHANGED),
-                MockUtils.checkUserHandle(CALLER_USER_HANDLE),
-                eq(null),
-                any(Bundle.class));
+        verify(mContext.spiedContext, times(2))
+                .sendBroadcastAsUser(
+                        MockUtils.checkIntentAction(
+                                DevicePolicyManager.ACTION_DEVICE_POLICY_MANAGER_STATE_CHANGED),
+                        MockUtils.checkUserHandle(CALLER_USER_HANDLE),
+                        eq(null),
+                        any(Bundle.class));
 
         // Remove.  No permissions, but same user, so it'll work.
         mContext.callerPermissions.clear();
         dpm.removeActiveAdmin(admin1);
 
-        verify(mContext.spiedContext).sendOrderedBroadcastAsUser(
-                MockUtils.checkIntentAction(
-                        DeviceAdminReceiver.ACTION_DEVICE_ADMIN_DISABLED),
-                MockUtils.checkUserHandle(CALLER_USER_HANDLE),
-                isNull(),
-                eq(AppOpsManager.OP_NONE),
-                any(Bundle.class),
-                any(BroadcastReceiver.class),
-                eq(dpms.mHandler),
-                eq(Activity.RESULT_OK),
-                isNull(),
-                isNull());
+        verify(mContext.spiedContext)
+                .sendOrderedBroadcastAsUser(
+                        MockUtils.checkIntentAction(
+                                DeviceAdminReceiver.ACTION_DEVICE_ADMIN_DISABLED),
+                        MockUtils.checkUserHandle(CALLER_USER_HANDLE),
+                        isNull(),
+                        eq(AppOpsManager.OP_NONE),
+                        any(Bundle.class),
+                        any(BroadcastReceiver.class),
+                        eq(dpms.mHandler),
+                        eq(Activity.RESULT_OK),
+                        isNull(),
+                        isNull());
 
         assertThat(dpm.isAdminActiveAsUser(admin1, CALLER_USER_HANDLE)).isFalse();
-        verify(getServices().usageStatsManagerInternal).setActiveAdminApps(
-                MockUtils.checkApps(admin2.getPackageName()),
-                eq(CALLER_USER_HANDLE));
+        verify(getServices().usageStatsManagerInternal)
+                .setActiveAdminApps(
+                        MockUtils.checkApps(admin2.getPackageName()), eq(CALLER_USER_HANDLE));
 
         // Again broadcast from saveSettingsLocked().
-        verify(mContext.spiedContext, times(3)).sendBroadcastAsUser(
-                MockUtils.checkIntentAction(
-                        DevicePolicyManager.ACTION_DEVICE_POLICY_MANAGER_STATE_CHANGED),
-                MockUtils.checkUserHandle(CALLER_USER_HANDLE),
-                eq(null),
-                any(Bundle.class));
+        verify(mContext.spiedContext, times(3))
+                .sendBroadcastAsUser(
+                        MockUtils.checkIntentAction(
+                                DevicePolicyManager.ACTION_DEVICE_POLICY_MANAGER_STATE_CHANGED),
+                        MockUtils.checkUserHandle(CALLER_USER_HANDLE),
+                        eq(null),
+                        any(Bundle.class));
     }
 
-    /**
-     * Test for:
-     * {@link DevicePolicyManager#forceRemoveActiveAdmin(ComponentName, int)}
-     */
+    /** Test for: {@link DevicePolicyManager#forceRemoveActiveAdmin(ComponentName, int)} */
+    @RequiresFlagsEnabled(Flags.FLAG_FORCE_REMOVE_ADMIN_SKIP_FEATURE_CHECK_FOR_RETAIL_DEMO)
+    @Test
+    public void testForceRemoveActiveAdmin_DeviceAdminFeatureOff_RetailDemo() throws Exception {
+        mContext.callerPermissions.add(android.Manifest.permission.MANAGE_DEVICE_ADMINS);
+        setup_DeviceAdminFeatureOff();
+        clearInvocations(getServices().usageStatsManagerInternal);
+
+        mContext.binder.callingUid = DpmMockContext.CALLER_UID;
+        when(mServiceContext.resources.getString(R.string.config_retailDemoPackage))
+                .thenReturn(admin1.getPackageName());
+        mContext.callerPermissions.add(
+                android.Manifest.permission.MANAGE_PROFILE_AND_DEVICE_OWNERS);
+
+        // Add admin.
+        setupPackageInPackageManager(
+                admin1.getPackageName(),
+                /* userId= */ CALLER_USER_HANDLE,
+                /* appId= */ DPM_TEST_ADMIN1_APP_ID,
+                /* flags= */ ApplicationInfo.FLAG_TEST_ONLY);
+        dpm.setActiveAdmin(admin1, /* replace= */ false);
+        assertThat(dpm.isAdminActive(admin1)).isTrue();
+
+        dpms.forceRemoveActiveAdmin(admin1, CALLER_USER_HANDLE);
+
+        // Verify
+        assertThat(dpm.isAdminActiveAsUser(admin1, CALLER_USER_HANDLE)).isFalse();
+        verify(getServices().usageStatsManagerInternal)
+                .setActiveAdminApps(null, CALLER_USER_HANDLE);
+    }
+
+    /** Test for: {@link DevicePolicyManager#forceRemoveActiveAdmin(ComponentName, int)} */
     @Test
     public void testForceRemoveActiveAdmin_nonShellCaller() throws Exception {
         mContext.callerPermissions.add(android.Manifest.permission.MANAGE_DEVICE_ADMINS);
 
         // Add admin.
-        setupPackageInPackageManager(admin1.getPackageName(),
+        setupPackageInPackageManager(
+                admin1.getPackageName(),
                 /* userId= */ CALLER_USER_HANDLE,
-                /* appId= */ 10138,
+                /* appId= */ DPM_TEST_ADMIN1_APP_ID,
                 /* flags= */ ApplicationInfo.FLAG_TEST_ONLY);
-        dpm.setActiveAdmin(admin1, /* replace =*/ false);
+        dpm.setActiveAdmin(admin1, /* replace= */ false);
         assertThat(dpm.isAdminActive(admin1)).isTrue();
 
         // Calling from a non-shell uid should fail with a SecurityException
         mContext.binder.callingUid = 123456;
-        assertExpectException(SecurityException.class,
-                /* messageRegex = */ null,
+        assertExpectException(
+                SecurityException.class,
+                /* messageRegex= */ null,
                 () -> dpms.forceRemoveActiveAdmin(admin1, CALLER_USER_HANDLE));
     }
 
-    /**
-     * Test for:
-     * {@link DevicePolicyManager#forceRemoveActiveAdmin(ComponentName, int)}
-     */
+    /** Test for: {@link DevicePolicyManager#forceRemoveActiveAdmin(ComponentName, int)} */
     @Test
     public void testForceRemoveActiveAdmin_nonShellCallerWithPermission() throws Exception {
         mContext.callerPermissions.add(android.Manifest.permission.MANAGE_DEVICE_ADMINS);
 
         // Add admin.
-        setupPackageInPackageManager(admin1.getPackageName(),
+        setupPackageInPackageManager(
+                admin1.getPackageName(),
                 /* userId= */ CALLER_USER_HANDLE,
-                /* appId= */ 10138,
+                /* appId= */ DPM_TEST_ADMIN1_APP_ID,
                 /* flags= */ ApplicationInfo.FLAG_TEST_ONLY);
-        dpm.setActiveAdmin(admin1, /* replace =*/ false);
+        dpm.setActiveAdmin(admin1, /* replace= */ false);
         assertThat(dpm.isAdminActive(admin1)).isTrue();
 
         mContext.binder.callingUid = 123456;
@@ -976,24 +1354,22 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         mContext.callerPermissions.add(android.Manifest.permission.INTERACT_ACROSS_USERS_FULL);
         // Verify
         assertThat(dpm.isAdminActiveAsUser(admin1, CALLER_USER_HANDLE)).isFalse();
-        verify(getServices().usageStatsManagerInternal).setActiveAdminApps(
-                null, CALLER_USER_HANDLE);
+        verify(getServices().usageStatsManagerInternal)
+                .setActiveAdminApps(null, CALLER_USER_HANDLE);
     }
 
-    /**
-     * Test for:
-     * {@link DevicePolicyManager#forceRemoveActiveAdmin(ComponentName, int)}
-     */
+    /** Test for: {@link DevicePolicyManager#forceRemoveActiveAdmin(ComponentName, int)} */
     @Test
     public void testForceRemoveActiveAdmin_ShellCaller() throws Exception {
         mContext.callerPermissions.add(android.Manifest.permission.MANAGE_DEVICE_ADMINS);
 
         // Add admin.
-        setupPackageInPackageManager(admin1.getPackageName(),
+        setupPackageInPackageManager(
+                admin1.getPackageName(),
                 /* userId= */ CALLER_USER_HANDLE,
-                /* appId= */ 10138,
+                /* appId= */ DPM_TEST_ADMIN1_APP_ID,
                 /* flags= */ ApplicationInfo.FLAG_TEST_ONLY);
-        dpm.setActiveAdmin(admin1, /* replace =*/ false);
+        dpm.setActiveAdmin(admin1, /* replace= */ false);
         assertThat(dpm.isAdminActive(admin1)).isTrue();
 
         mContext.binder.callingUid = Process.SHELL_UID;
@@ -1002,14 +1378,14 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         mContext.callerPermissions.add(android.Manifest.permission.INTERACT_ACROSS_USERS_FULL);
         // Verify
         assertThat(dpm.isAdminActiveAsUser(admin1, CALLER_USER_HANDLE)).isFalse();
-        verify(getServices().usageStatsManagerInternal).setActiveAdminApps(
-                null, CALLER_USER_HANDLE);
+        verify(getServices().usageStatsManagerInternal)
+                .setActiveAdminApps(null, CALLER_USER_HANDLE);
     }
 
     /**
      * Test for: {@link DevicePolicyManager#setPasswordHistoryLength(ComponentName, int)}
      *
-     * Validates that when the password history length is set, it is persisted after rebooting
+     * <p>Validates that when the password history length is set, it is persisted after rebooting
      */
     @Test
     public void testSaveAndLoadPasswordHistoryLength_persistedAfterReboot() throws Exception {
@@ -1041,7 +1417,7 @@ public class DevicePolicyManagerTest extends DpmTestBase {
     /**
      * Test for: {@link DevicePolicyManager#reportPasswordChanged}
      *
-     * Validates that when the password for a user changes, the notification broadcast intent
+     * <p>Validates that when the password for a user changes, the notification broadcast intent
      * {@link DeviceAdminReceiver#ACTION_PASSWORD_CHANGED} is sent to managed profile owners, in
      * addition to ones in the original user.
      */
@@ -1060,25 +1436,26 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         addManagedProfile(admin1, MANAGED_PROFILE_ADMIN_UID, admin1);
 
         // Change the parent user's password.
-        dpm.reportPasswordChanged(new PasswordMetrics(CREDENTIAL_TYPE_PASSWORD),
-                UserHandle.USER_SYSTEM);
+        dpm.reportPasswordChanged(
+                new PasswordMetrics(CREDENTIAL_TYPE_PASSWORD), UserHandle.USER_SYSTEM);
 
         // The managed profile owner should receive this broadcast.
         final Intent intent = new Intent(DeviceAdminReceiver.ACTION_PASSWORD_CHANGED);
         intent.setComponent(admin1);
         intent.putExtra(Intent.EXTRA_USER, UserHandle.of(UserHandle.USER_SYSTEM));
 
-        verify(mContext.spiedContext, times(1)).sendBroadcastAsUser(
-                MockUtils.checkIntent(intent),
-                MockUtils.checkUserHandle(MANAGED_PROFILE_USER_ID),
-                eq(null),
-                any(Bundle.class));
+        verify(mContext.spiedContext, times(1))
+                .sendBroadcastAsUser(
+                        MockUtils.checkIntent(intent),
+                        MockUtils.checkUserHandle(MANAGED_PROFILE_USER_ID),
+                        eq(null),
+                        any(Bundle.class));
     }
 
     /**
      * Test for: @{link DevicePolicyManager#reportPasswordChanged}
      *
-     * Validates that when the password for a managed profile changes, the notification broadcast
+     * <p>Validates that when the password for a managed profile changes, the notification broadcast
      * intent {@link DeviceAdminReceiver#ACTION_PASSWORD_CHANGED} is only sent to the profile, not
      * its parent.
      */
@@ -1093,31 +1470,34 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         // Configure system as having separate profile challenge.
         mContext.binder.callingUid = DpmMockContext.SYSTEM_UID;
         mContext.packageName = admin1.getPackageName();
-        doReturn(true).when(getServices().lockPatternUtils)
+        doReturn(true)
+                .when(getServices().lockPatternUtils)
                 .isSeparateProfileChallengeEnabled(MANAGED_PROFILE_USER_ID);
 
         // Add a managed profile belonging to the system user.
         addManagedProfile(admin1, MANAGED_PROFILE_ADMIN_UID, admin1);
 
         // Change the profile's password.
-        dpm.reportPasswordChanged(new PasswordMetrics(CREDENTIAL_TYPE_PASSWORD),
-                MANAGED_PROFILE_USER_ID);
+        dpm.reportPasswordChanged(
+                new PasswordMetrics(CREDENTIAL_TYPE_PASSWORD), MANAGED_PROFILE_USER_ID);
 
         // Both the device owner and the managed profile owner should receive this broadcast.
         final Intent intent = new Intent(DeviceAdminReceiver.ACTION_PASSWORD_CHANGED);
         intent.setComponent(admin1);
         intent.putExtra(Intent.EXTRA_USER, UserHandle.of(MANAGED_PROFILE_USER_ID));
 
-        verify(mContext.spiedContext, never()).sendBroadcastAsUser(
-                MockUtils.checkIntent(intent),
-                MockUtils.checkUserHandle(UserHandle.USER_SYSTEM),
-                eq(null),
-                any(Bundle.class));
-        verify(mContext.spiedContext, times(1)).sendBroadcastAsUser(
-                MockUtils.checkIntent(intent),
-                MockUtils.checkUserHandle(MANAGED_PROFILE_USER_ID),
-                eq(null),
-                any(Bundle.class));
+        verify(mContext.spiedContext, never())
+                .sendBroadcastAsUser(
+                        MockUtils.checkIntent(intent),
+                        MockUtils.checkUserHandle(UserHandle.USER_SYSTEM),
+                        eq(null),
+                        any(Bundle.class));
+        verify(mContext.spiedContext, times(1))
+                .sendBroadcastAsUser(
+                        MockUtils.checkIntent(intent),
+                        MockUtils.checkUserHandle(MANAGED_PROFILE_USER_ID),
+                        eq(null),
+                        any(Bundle.class));
     }
 
     /**
@@ -1130,7 +1510,8 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         // Try to set a profile owner on the same user, which should fail.
         setUpPackageManagerForAdmin(admin2, DpmMockContext.CALLER_SYSTEM_USER_UID);
         dpm.setActiveAdmin(admin2, /* refreshing= */ true, UserHandle.USER_SYSTEM);
-        assertExpectException(IllegalStateException.class,
+        assertExpectException(
+                IllegalStateException.class,
                 /* messageRegex= */ "already has a device owner",
                 () -> dpm.setProfileOwner(admin2, UserHandle.USER_SYSTEM));
 
@@ -1155,10 +1536,10 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         setUpPackageManagerForAdmin(admin1, DpmMockContext.CALLER_SYSTEM_USER_UID);
 
         // Check various get APIs.
-        checkGetDeviceOwnerInfoApi(dpm, /* hasDeviceOwner =*/ false);
+        checkGetDeviceOwnerInfoApi(dpm, /* hasDeviceOwner= */ false);
 
         // DO needs to be an DA.
-        dpm.setActiveAdmin(admin1, /* replace =*/ false);
+        dpm.setActiveAdmin(admin1, /* replace= */ false);
 
         // Fire!
         assertThat(dpm.setDeviceOwner(admin1, UserHandle.USER_SYSTEM)).isTrue();
@@ -1168,7 +1549,7 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         assertThat(dpm.getDeviceOwnerComponentOnAnyUser()).isEqualTo(admin1);
 
         // Check various get APIs.
-        checkGetDeviceOwnerInfoApi(dpm, /* hasDeviceOwner =*/ true);
+        checkGetDeviceOwnerInfoApi(dpm, /* hasDeviceOwner= */ true);
 
         // getDeviceOwnerComponent should *NOT* return the admin1 component for other users.
         mContext.binder.callingUid = DpmMockContext.CALLER_UID;
@@ -1178,21 +1559,29 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         mContext.binder.callingUid = DpmMockContext.CALLER_SYSTEM_USER_UID;
 
         // Verify internal calls.
-        verify(getServices().userManager, times(1)).setUserRestriction(
-                eq(UserManager.DISALLOW_ADD_MANAGED_PROFILE),
-                eq(true), eq(UserHandle.SYSTEM));
+        verify(getServices().userManager, times(1))
+                .setUserRestriction(
+                        eq(UserManager.DISALLOW_ADD_MANAGED_PROFILE),
+                        eq(true),
+                        eq(UserHandle.SYSTEM));
 
-        verify(getServices().userManager, times(1)).setUserRestriction(
-                eq(UserManager.DISALLOW_ADD_CLONE_PROFILE),
-                eq(true), eq(UserHandle.SYSTEM));
+        verify(getServices().userManager, times(1))
+                .setUserRestriction(
+                        eq(UserManager.DISALLOW_ADD_CLONE_PROFILE),
+                        eq(true),
+                        eq(UserHandle.SYSTEM));
 
-        verify(getServices().userManager, times(1)).setUserRestriction(
-                eq(UserManager.DISALLOW_ADD_PRIVATE_PROFILE),
-                eq(true), eq(UserHandle.SYSTEM));
+        verify(getServices().userManager, times(1))
+                .setUserRestriction(
+                        eq(UserManager.DISALLOW_ADD_PRIVATE_PROFILE),
+                        eq(true),
+                        eq(UserHandle.SYSTEM));
 
-        verify(mContext.spiedContext, times(1)).sendBroadcastAsUser(
-                MockUtils.checkIntentAction(DevicePolicyManager.ACTION_DEVICE_OWNER_CHANGED),
-                MockUtils.checkUserHandle(UserHandle.USER_SYSTEM));
+        verify(mContext.spiedContext, times(1))
+                .sendBroadcastAsUser(
+                        MockUtils.checkIntentAction(
+                                DevicePolicyManager.ACTION_DEVICE_OWNER_CHANGED),
+                        MockUtils.checkUserHandle(UserHandle.USER_SYSTEM));
 
         assertThat(dpm.getDeviceOwnerComponentOnAnyUser()).isEqualTo(admin1);
     }
@@ -1204,10 +1593,11 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         mContext.callerPermissions.add(permission.INTERACT_ACROSS_USERS);
         mContext.callerPermissions.add(permission.MANAGE_USERS);
 
-        when(getServices().iactivityManager.getCurrentUser()).thenReturn(
-                new UserInfo(DpmMockContext.CALLER_USER_HANDLE, "caller",  /* flags=*/ 0));
+        when(getServices().iactivityManager.getCurrentUser())
+                .thenReturn(
+                        new UserInfo(DpmMockContext.CALLER_USER_HANDLE, "caller", /* flags= */ 0));
         // Check various get APIs.
-        checkGetDeviceOwnerInfoApi(dpm, /* hasDeviceOwner =*/ false);
+        checkGetDeviceOwnerInfoApi(dpm, /* hasDeviceOwner= */ false);
 
         final long ident = mServiceContext.binder.clearCallingIdentity();
 
@@ -1217,19 +1607,22 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         setUpPackageManagerForAdmin(admin1, DpmMockContext.CALLER_UID);
 
         // Set device owner
-        runAsCaller(mServiceContext, dpms, dpm -> {
-            // DO needs to be a DA
-            dpm.setActiveAdmin(admin1, /* replace =*/ false, UserHandle.USER_SYSTEM);
-            // DO should be set on headless system user
-            assertThat(dpm.setDeviceOwner(admin1, UserHandle.USER_SYSTEM)).isTrue();
-            // PO should be set on calling user.
-            assertThat(dpm.getProfileOwnerAsUser(CALLER_USER_HANDLE)).isEqualTo(admin1);
-        });
+        runAsCaller(
+                mServiceContext,
+                dpms,
+                dpm -> {
+                    // DO needs to be a DA
+                    dpm.setActiveAdmin(admin1, /* replace= */ false, UserHandle.USER_SYSTEM);
+                    // DO should be set on headless system user
+                    assertThat(dpm.setDeviceOwner(admin1, UserHandle.USER_SYSTEM)).isTrue();
+                    // PO should be set on calling user.
+                    assertThat(dpm.getProfileOwnerAsUser(CALLER_USER_HANDLE)).isEqualTo(admin1);
+                });
 
         mServiceContext.binder.restoreCallingIdentity(ident);
 
         // Check various get APIs.
-        checkGetDeviceOwnerInfoApi(dpm, /* hasDeviceOwner =*/ true);
+        checkGetDeviceOwnerInfoApi(dpm, /* hasDeviceOwner= */ true);
 
         // Add MANAGE_USERS or test purpose.
         mContext.callerPermissions.add(permission.MANAGE_USERS);
@@ -1246,9 +1639,11 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         assertThat(dpm.getDeviceOwnerComponentOnAnyUser()).isEqualTo(admin1);
 
         // Verify internal calls.
-        verify(mContext.spiedContext).sendBroadcastAsUser(
-                MockUtils.checkIntentAction(DevicePolicyManager.ACTION_DEVICE_OWNER_CHANGED),
-                MockUtils.checkUserHandle(UserHandle.USER_SYSTEM));
+        verify(mContext.spiedContext)
+                .sendBroadcastAsUser(
+                        MockUtils.checkIntentAction(
+                                DevicePolicyManager.ACTION_DEVICE_OWNER_CHANGED),
+                        MockUtils.checkUserHandle(UserHandle.USER_SYSTEM));
     }
 
     private void checkGetDeviceOwnerInfoApi(DevicePolicyManager dpm, boolean hasDeviceOwner) {
@@ -1348,13 +1743,19 @@ public class DevicePolicyManagerTest extends DpmTestBase {
             assertThat(dpm.getDeviceOwnerComponentOnCallingUser()).isEqualTo(null);
         }
 
-        assertExpectException(SecurityException.class, /* messageRegex =*/ null,
+        assertExpectException(
+                SecurityException.class,
+                /* messageRegex= */ null,
                 () -> dpm.isDeviceOwnerAppOnAnyUser(admin1.getPackageName()));
-        assertExpectException(SecurityException.class, /* messageRegex =*/ null,
+        assertExpectException(
+                SecurityException.class,
+                /* messageRegex= */ null,
                 dpm::getDeviceOwnerComponentOnAnyUser);
-        assertExpectException(SecurityException.class, /* messageRegex =*/ null,
-                dpm::getDeviceOwnerUserId);
-        assertExpectException(SecurityException.class, /* messageRegex =*/ null,
+        assertExpectException(
+                SecurityException.class, /* messageRegex= */ null, dpm::getDeviceOwnerUserId);
+        assertExpectException(
+                SecurityException.class,
+                /* messageRegex= */ null,
                 dpm::getDeviceOwnerNameOnAnyUser);
 
         mContext.binder.callingUid = DpmMockContext.CALLER_UID;
@@ -1363,13 +1764,19 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         assertThat(dpm.isDeviceOwnerAppOnCallingUser(admin1.getPackageName())).isFalse();
         assertThat(dpm.getDeviceOwnerComponentOnCallingUser()).isEqualTo(null);
 
-        assertExpectException(SecurityException.class, /* messageRegex =*/ null,
+        assertExpectException(
+                SecurityException.class,
+                /* messageRegex= */ null,
                 () -> dpm.isDeviceOwnerAppOnAnyUser(admin1.getPackageName()));
-        assertExpectException(SecurityException.class, /* messageRegex =*/ null,
+        assertExpectException(
+                SecurityException.class,
+                /* messageRegex= */ null,
                 dpm::getDeviceOwnerComponentOnAnyUser);
-        assertExpectException(SecurityException.class, /* messageRegex =*/ null,
-                dpm::getDeviceOwnerUserId);
-        assertExpectException(SecurityException.class, /* messageRegex =*/ null,
+        assertExpectException(
+                SecurityException.class, /* messageRegex= */ null, dpm::getDeviceOwnerUserId);
+        assertExpectException(
+                SecurityException.class,
+                /* messageRegex= */ null,
                 dpm::getDeviceOwnerNameOnAnyUser);
 
         // Restore.
@@ -1377,10 +1784,7 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         mContext.callerPermissions.addAll(origPermissions);
     }
 
-
-    /**
-     * Test for: {@link DevicePolicyManager#setDeviceOwner} Package doesn't exist.
-     */
+    /** Test for: {@link DevicePolicyManager#setDeviceOwner} Package doesn't exist. */
     @Test
     public void testSetDeviceOwner_noSuchPackage() {
         mContext.callerPermissions.add(permission.MANAGE_DEVICE_ADMINS);
@@ -1391,23 +1795,53 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         // Call from a process on the system user.
         mContext.binder.callingUid = DpmMockContext.CALLER_SYSTEM_USER_UID;
 
-        assertExpectException(IllegalArgumentException.class,
+        assertExpectException(
+                IllegalArgumentException.class,
                 /* messageRegex= */ "Invalid component",
-                () -> dpm.setDeviceOwner(new ComponentName("a.b.c", ".def"),
-                        UserHandle.USER_SYSTEM));
+                () ->
+                        dpm.setDeviceOwner(
+                                new ComponentName("a.b.c", ".def"), UserHandle.USER_SYSTEM));
+    }
+
+    @Test
+    @RequiresFlagsEnabled(Flags.FLAG_SINGLE_USER_DEVICE_MANAGEMENT_MODES_CONFIG_ENABLED)
+    public void testSetDeviceOwner_singleUserDeviceManagementOff() throws Exception {
+        when(mServiceContext.resources.getBoolean(
+                        R.bool.config_disableSingleUserDeviceManagementModes))
+                .thenReturn(true);
+        mServiceContext.permissions.add(permission.MANAGE_DEVICE_ADMINS);
+        mServiceContext.permissions.add(permission.MANAGE_USERS);
+        mServiceContext.permissions.add(permission.MANAGE_PROFILE_AND_DEVICE_OWNERS);
+        mServiceContext.permissions.add(permission.INTERACT_ACROSS_USERS_FULL);
+
+        // In this test, change the caller user to "system".
+        mServiceContext.binder.callingUid = DpmMockContext.CALLER_SYSTEM_USER_UID;
+
+        // Make sure admin1 is installed on system user.
+        setUpPackageManagerForAdmin(admin1, DpmMockContext.CALLER_SYSTEM_USER_UID);
+
+        // DO needs to be a DA.
+        dpm.setActiveAdmin(admin1, /* replace= */ false);
+
+        // Fire!
+        assertThat(dpm.setDeviceOwner(admin1, UserHandle.USER_SYSTEM)).isFalse();
+        // Check various get APIs.
+        checkGetDeviceOwnerInfoApi(dpm, /* hasDeviceOwner= */ false);
     }
 
     @Test
     public void testSetDeviceOwner_failures() throws Exception {
         // TODO Test more failure cases.  Basically test all chacks in enforceCanSetDeviceOwner().
         // Package doesn't exist and caller is not system
-        assertExpectException(SecurityException.class,
+        assertExpectException(
+                SecurityException.class,
                 /* messageRegex= */ "Calling identity is not authorized",
                 () -> dpm.setDeviceOwner(admin1, UserHandle.USER_SYSTEM));
 
         // Package exists, but caller is not system
         setUpPackageManagerForAdmin(admin1, DpmMockContext.CALLER_SYSTEM_USER_UID);
-        assertExpectException(SecurityException.class,
+        assertExpectException(
+                SecurityException.class,
                 /* messageRegex= */ "Calling identity is not authorized",
                 () -> dpm.setDeviceOwner(admin1, UserHandle.USER_SYSTEM));
     }
@@ -1423,19 +1857,23 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         // Set admin1 as a DA to the secondary user.
         setUpPackageManagerForAdmin(admin1, DpmMockContext.CALLER_UID);
 
-        dpm.setActiveAdmin(admin1, /* replace =*/ false);
+        dpm.setActiveAdmin(admin1, /* replace= */ false);
 
         // Set admin 1 as the DO to the system user.
 
         mContext.binder.callingUid = DpmMockContext.CALLER_SYSTEM_USER_UID;
         setUpPackageManagerForAdmin(admin1, DpmMockContext.CALLER_SYSTEM_USER_UID);
-        dpm.setActiveAdmin(admin1, /* replace =*/ false);
+        dpm.setActiveAdmin(admin1, /* replace= */ false);
         assertThat(dpm.setDeviceOwner(admin1, UserHandle.USER_SYSTEM)).isTrue();
         assertThat(dpm.getDeviceOwnerComponentOnAnyUser()).isEqualTo(admin1);
 
         dpm.addUserRestriction(admin1, UserManager.DISALLOW_ADD_USER);
-        when(getServices().userManager.hasUserRestriction(eq(UserManager.DISALLOW_ADD_USER),
-                MockUtils.checkUserHandle(UserHandle.USER_SYSTEM))).thenReturn(true);
+        when(getServices()
+                        .userManager
+                        .hasUserRestriction(
+                                eq(UserManager.DISALLOW_ADD_USER),
+                                MockUtils.checkUserHandle(UserHandle.USER_SYSTEM)))
+                .thenReturn(true);
 
         assertThat(dpm.isAdminActive(admin1)).isTrue();
         assertThat(dpm.isRemovingAdmin(admin1, UserHandle.USER_SYSTEM)).isFalse();
@@ -1444,12 +1882,13 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         when(getServices().userManager.getUserRestrictions()).thenReturn(new Bundle());
 
         // Now call clear.
-        getServices().addTestPackageUid(admin1.getPackageName(),
-                DpmMockContext.CALLER_SYSTEM_USER_UID);
+        getServices()
+                .addTestPackageUid(admin1.getPackageName(), DpmMockContext.CALLER_SYSTEM_USER_UID);
 
         // But first pretend the user is locked.  Then it should fail.
         when(getServices().userManager.isUserUnlocked(anyInt())).thenReturn(false);
-        assertExpectException(IllegalStateException.class,
+        assertExpectException(
+                IllegalStateException.class,
                 /* messageRegex= */ "User must be running and unlocked",
                 () -> dpm.clearDeviceOwnerApp(admin1.getPackageName()));
 
@@ -1459,32 +1898,41 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         // Now DO shouldn't be set.
         assertThat(dpm.getDeviceOwnerComponentOnAnyUser()).isNull();
 
-        verify(getServices().userManager).setUserRestriction(eq(UserManager.DISALLOW_ADD_USER),
-                eq(false),
-                MockUtils.checkUserHandle(UserHandle.USER_SYSTEM));
+        verify(getServices().userManager)
+                .setUserRestriction(
+                        eq(UserManager.DISALLOW_ADD_USER),
+                        eq(false),
+                        MockUtils.checkUserHandle(UserHandle.USER_SYSTEM));
 
         verify(getServices().userManager)
-                .setUserRestriction(eq(UserManager.DISALLOW_ADD_CLONE_PROFILE), eq(false),
-                MockUtils.checkUserHandle(UserHandle.USER_SYSTEM));
+                .setUserRestriction(
+                        eq(UserManager.DISALLOW_ADD_CLONE_PROFILE),
+                        eq(false),
+                        MockUtils.checkUserHandle(UserHandle.USER_SYSTEM));
 
         verify(getServices().userManager)
-                .setUserRestriction(eq(UserManager.DISALLOW_ADD_PRIVATE_PROFILE), eq(false),
-                MockUtils.checkUserHandle(UserHandle.USER_SYSTEM));
+                .setUserRestriction(
+                        eq(UserManager.DISALLOW_ADD_PRIVATE_PROFILE),
+                        eq(false),
+                        MockUtils.checkUserHandle(UserHandle.USER_SYSTEM));
 
-        verify(getServices().userManagerInternal).setDevicePolicyUserRestrictions(
-                eq(UserHandle.USER_SYSTEM), MockUtils.checkUserRestrictions(),
-                MockUtils.checkUserRestrictions(UserHandle.USER_SYSTEM), eq(true));
+        verify(getServices().userManagerInternal)
+                .setDevicePolicyUserRestrictions(
+                        eq(UserHandle.USER_SYSTEM), MockUtils.checkUserRestrictions(),
+                        MockUtils.checkUserRestrictions(UserHandle.USER_SYSTEM), eq(true));
 
-        verify(getServices().usageStatsManagerInternal).setActiveAdminApps(
-                null, UserHandle.USER_SYSTEM);
+        verify(getServices().usageStatsManagerInternal)
+                .setActiveAdminApps(null, UserHandle.USER_SYSTEM);
 
         assertThat(dpm.isAdminActiveAsUser(admin1, UserHandle.USER_SYSTEM)).isFalse();
 
         // ACTION_DEVICE_OWNER_CHANGED should be sent twice, once for setting the device owner
         // and once for clearing it.
-        verify(mContext.spiedContext, times(2)).sendBroadcastAsUser(
-                MockUtils.checkIntentAction(DevicePolicyManager.ACTION_DEVICE_OWNER_CHANGED),
-                MockUtils.checkUserHandle(UserHandle.USER_SYSTEM));
+        verify(mContext.spiedContext, times(2))
+                .sendBroadcastAsUser(
+                        MockUtils.checkIntentAction(
+                                DevicePolicyManager.ACTION_DEVICE_OWNER_CHANGED),
+                        MockUtils.checkUserHandle(UserHandle.USER_SYSTEM));
         // TODO Check other calls.
     }
 
@@ -1496,29 +1944,29 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         // Set admin1 as a DA to the secondary user.
         mContext.binder.callingUid = DpmMockContext.CALLER_SYSTEM_USER_UID;
         setUpPackageManagerForAdmin(admin1, DpmMockContext.CALLER_SYSTEM_USER_UID);
-        dpm.setActiveAdmin(admin1, /* replace =*/ false);
+        dpm.setActiveAdmin(admin1, /* replace= */ false);
         assertThat(dpm.setDeviceOwner(admin1, UserHandle.USER_SYSTEM)).isTrue();
 
-        verify(getServices().ibackupManager, times(1)).setBackupServiceActive(
-                eq(UserHandle.USER_SYSTEM), eq(false));
+        verify(getServices().ibackupManager, times(1))
+                .setBackupServiceActive(eq(UserHandle.USER_SYSTEM), eq(false));
 
         dpm.clearDeviceOwnerApp(admin1.getPackageName());
 
-        verify(getServices().ibackupManager, times(1)).setBackupServiceActive(
-                eq(UserHandle.USER_SYSTEM), eq(true));
+        verify(getServices().ibackupManager, times(1))
+                .setBackupServiceActive(eq(UserHandle.USER_SYSTEM), eq(true));
     }
 
     @Test
     public void testProfileOwnerBackupActivateDeactivate() throws Exception {
         setAsProfileOwner(admin1);
 
-        verify(getServices().ibackupManager, times(1)).setBackupServiceActive(
-                eq(CALLER_USER_HANDLE), eq(false));
+        verify(getServices().ibackupManager, times(1))
+                .setBackupServiceActive(eq(CALLER_USER_HANDLE), eq(false));
 
         dpm.clearProfileOwner(admin1);
 
-        verify(getServices().ibackupManager, times(1)).setBackupServiceActive(
-                eq(CALLER_USER_HANDLE), eq(true));
+        verify(getServices().ibackupManager, times(1))
+                .setBackupServiceActive(eq(CALLER_USER_HANDLE), eq(true));
     }
 
     @Test
@@ -1531,13 +1979,13 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         // Set admin1 as a DA to the secondary user.
         setUpPackageManagerForAdmin(admin1, DpmMockContext.CALLER_UID);
 
-        dpm.setActiveAdmin(admin1, /* replace =*/ false);
+        dpm.setActiveAdmin(admin1, /* replace= */ false);
 
         // Set admin 1 as the DO to the system user.
 
         mContext.binder.callingUid = DpmMockContext.CALLER_SYSTEM_USER_UID;
         setUpPackageManagerForAdmin(admin1, DpmMockContext.CALLER_SYSTEM_USER_UID);
-        dpm.setActiveAdmin(admin1, /* replace =*/ false);
+        dpm.setActiveAdmin(admin1, /* replace= */ false);
         assertThat(dpm.setDeviceOwner(admin1, UserHandle.USER_SYSTEM)).isTrue();
         assertThat(dpm.getDeviceOwnerComponentOnAnyUser()).isEqualTo(admin1);
 
@@ -1546,8 +1994,9 @@ public class DevicePolicyManagerTest extends DpmTestBase {
 
         // Now call clear.
         getServices().addTestPackageUid(admin1.getPackageName(), DpmMockContext.CALLER_UID);
-        assertExpectException(SecurityException.class,
-                /* messageRegex =*/ "clearDeviceOwner can only be called by the device owner",
+        assertExpectException(
+                SecurityException.class,
+                /* messageRegex= */ "clearDeviceOwner can only be called by the device owner",
                 () -> dpm.clearDeviceOwnerApp(admin1.getPackageName()));
 
         // DO shouldn't be removed.
@@ -1557,7 +2006,7 @@ public class DevicePolicyManagerTest extends DpmTestBase {
     /**
      * Test for: {@link DevicePolicyManager#clearDeviceOwnerApp(String)}
      *
-     * Validates that when the device owner is removed, the reset password token is cleared
+     * <p>Validates that when the device owner is removed, the reset password token is cleared
      */
     @Test
     @Ignore("b/277916462")
@@ -1570,20 +2019,25 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         setUpPackageManagerForAdmin(admin1, DpmMockContext.CALLER_SYSTEM_USER_UID);
 
         // Set admin1 to active admin and device owner
-        dpm.setActiveAdmin(admin1, /* replace =*/ false);
+        dpm.setActiveAdmin(admin1, /* replace= */ false);
         dpm.setDeviceOwner(admin1, UserHandle.USER_SYSTEM);
 
         // Add reset password token
         final long handle = 12000;
         final byte[] token = new byte[32];
-        when(getServices().lockSettingsInternal.addEscrowToken(eq(token),
-                eq(UserHandle.USER_SYSTEM), nullable(EscrowTokenStateChangeCallback.class)))
+        when(getServices()
+                        .lockSettingsInternal
+                        .addEscrowToken(
+                                eq(token),
+                                eq(UserHandle.USER_SYSTEM),
+                                nullable(EscrowTokenStateChangeCallback.class)))
                 .thenReturn(handle);
         assertThat(dpm.setResetPasswordToken(admin1, token)).isTrue();
 
         // Assert reset password token is active
-        when(getServices().lockSettingsInternal.isEscrowTokenActive(eq(handle),
-                eq(UserHandle.USER_SYSTEM)))
+        when(getServices()
+                        .lockSettingsInternal
+                        .isEscrowTokenActive(eq(handle), eq(UserHandle.USER_SYSTEM)))
                 .thenReturn(true);
         assertThat(dpm.isResetPasswordTokenActive(admin1)).isTrue();
 
@@ -1591,8 +2045,8 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         dpm.clearDeviceOwnerApp(admin1.getPackageName());
 
         // Verify password reset password token was removed
-        verify(getServices().lockSettingsInternal).removeEscrowToken(eq(handle),
-                eq(UserHandle.USER_SYSTEM));
+        verify(getServices().lockSettingsInternal)
+                .removeEscrowToken(eq(handle), eq(UserHandle.USER_SYSTEM));
     }
 
     @Test
@@ -1606,12 +2060,16 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         // Try setting DO on the same user, which should fail.
         setUpPackageManagerForAdmin(admin2, DpmMockContext.CALLER_UID);
         mServiceContext.binder.callingUid = DpmMockContext.SYSTEM_UID;
-        runAsCaller(mServiceContext, dpms, dpm -> {
-            dpm.setActiveAdmin(admin2, /* refreshing= */ true, CALLER_USER_HANDLE);
-            assertExpectException(IllegalStateException.class,
-                    /* messageRegex= */ "already has a profile owner",
-                    () -> dpm.setDeviceOwner(admin2, CALLER_USER_HANDLE));
-        });
+        runAsCaller(
+                mServiceContext,
+                dpms,
+                dpm -> {
+                    dpm.setActiveAdmin(admin2, /* refreshing= */ true, CALLER_USER_HANDLE);
+                    assertExpectException(
+                            IllegalStateException.class,
+                            /* messageRegex= */ "already has a profile owner",
+                            () -> dpm.setDeviceOwner(admin2, CALLER_USER_HANDLE));
+                });
     }
 
     @Test
@@ -1624,9 +2082,9 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         assertThat(dpm.isRemovingAdmin(admin1, CALLER_USER_HANDLE)).isFalse();
 
         // First try when the user is locked, which should fail.
-        when(getServices().userManager.isUserUnlocked(anyInt()))
-                .thenReturn(false);
-        assertExpectException(IllegalStateException.class,
+        when(getServices().userManager.isUserUnlocked(anyInt())).thenReturn(false);
+        assertExpectException(
+                IllegalStateException.class,
                 /* messageRegex= */ "User must be running and unlocked",
                 () -> dpm.clearProfileOwner(admin1));
 
@@ -1637,21 +2095,23 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         // Check
         assertThat(dpm.isProfileOwnerApp(admin1.getPackageName())).isFalse();
         assertThat(dpm.isAdminActiveAsUser(admin1, CALLER_USER_HANDLE)).isFalse();
-        verify(getServices().usageStatsManagerInternal).setActiveAdminApps(
-                null, CALLER_USER_HANDLE);
+        verify(getServices().usageStatsManagerInternal)
+                .setActiveAdminApps(null, CALLER_USER_HANDLE);
     }
 
     @Test
     public void testSetProfileOwner_failures() throws Exception {
         // TODO Test more failure cases.  Basically test all chacks in enforceCanSetProfileOwner().
         // Package doesn't exist and caller is not system
-        assertExpectException(SecurityException.class,
+        assertExpectException(
+                SecurityException.class,
                 /* messageRegex= */ "Calling identity is not authorized",
                 () -> dpm.setProfileOwner(admin1, UserHandle.USER_SYSTEM));
 
         // Package exists, but caller is not system
         setUpPackageManagerForAdmin(admin1, DpmMockContext.CALLER_SYSTEM_USER_UID);
-        assertExpectException(SecurityException.class,
+        assertExpectException(
+                SecurityException.class,
                 /* messageRegex= */ "Calling identity is not authorized",
                 () -> dpm.setProfileOwner(admin1, UserHandle.USER_SYSTEM));
     }
@@ -1689,18 +2149,18 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         setUpPackageManagerForAdmin(admin2, ANOTHER_ADMIN_UID);
 
         // Set active admins to the users.
-        dpm.setActiveAdmin(admin1, /* replace =*/ false);
-        dpm.setActiveAdmin(admin3, /* replace =*/ false);
+        dpm.setActiveAdmin(admin1, /* replace= */ false);
+        dpm.setActiveAdmin(admin3, /* replace= */ false);
 
-        dpm.setActiveAdmin(admin1, /* replace =*/ false, CALLER_USER_HANDLE);
-        dpm.setActiveAdmin(admin2, /* replace =*/ false, CALLER_USER_HANDLE);
+        dpm.setActiveAdmin(admin1, /* replace= */ false, CALLER_USER_HANDLE);
+        dpm.setActiveAdmin(admin2, /* replace= */ false, CALLER_USER_HANDLE);
 
-        dpm.setActiveAdmin(admin2, /* replace =*/ false, ANOTHER_USER_ID);
+        dpm.setActiveAdmin(admin2, /* replace= */ false, ANOTHER_USER_ID);
 
         // Set DO on the system user which is only allowed during first boot.
         setUserSetupCompleteForUser(false, UserHandle.USER_SYSTEM);
         assertThat(dpm.setDeviceOwner(admin3, UserHandle.USER_SYSTEM)).isTrue();
-        assertThat(dpms.getDeviceOwnerComponent(/* callingUserOnly =*/ false)).isEqualTo(admin3);
+        assertThat(dpms.getDeviceOwnerComponent(/* callingUserOnly= */ false)).isEqualTo(admin3);
 
         // Then check getDeviceOwnerAdminLocked().
         ActiveAdmin deviceOwner = getDeviceOwner();
@@ -1744,9 +2204,186 @@ public class DevicePolicyManagerTest extends DpmTestBase {
     }
 
     @Test
+    public void testSetApplicationRestrictions_maxRestrictions_concurrent() throws Exception {
+        setAsProfileOwner(admin1);
+        mContext.packageName = admin1.getPackageName();
+
+        int totalThreads = 1010;
+        int expectedFailures = 10;
+        int expectedSuccesses = 1000;
+
+        ExecutorService executor = Executors.newFixedThreadPool(50);
+        CountDownLatch latch = new CountDownLatch(1);
+        CountDownLatch doneLatch = new CountDownLatch(totalThreads);
+        AtomicInteger successCount = new AtomicInteger();
+        AtomicInteger failureCount = new AtomicInteger();
+
+        for (int i = 0; i < totalThreads; i++) {
+            final String pkgName = "pkg" + i;
+            executor.execute(
+                    () -> {
+                        try {
+                            latch.await();
+                            boolean done = false;
+                            while (!done) {
+                                try {
+                                    Bundle rest = new Bundle();
+                                    rest.putString("KEY", "VALUE");
+                                    dpm.setApplicationRestrictions(admin1, pkgName, rest);
+                                    successCount.incrementAndGet();
+                                    done = true;
+                                } catch (IllegalStateException e) {
+                                    if (e.getMessage() != null
+                                            && e.getMessage()
+                                                    .contains(
+                                                            "Cannot set application restrictions on"
+                                                                    + " more than")) {
+                                        failureCount.incrementAndGet();
+                                        done = true;
+                                    } else {
+                                        SystemClock.sleep(10);
+                                    }
+                                } catch (Exception e) {
+                                    // Retry on Mockito/SQLite exceptions
+                                    SystemClock.sleep(10);
+                                }
+                            }
+                        } catch (Exception e) {
+                            // Ignore await interruptions
+                        } finally {
+                            doneLatch.countDown();
+                        }
+                    });
+        }
+
+        latch.countDown();
+        boolean completed = doneLatch.await(120, TimeUnit.SECONDS);
+        executor.shutdownNow();
+
+        if (!completed) {
+            fail(
+                    "Test timed out! Threads stuck. Success count so far: "
+                            + successCount.get()
+                            + ", Failures so far: "
+                            + failureCount.get());
+        }
+
+        assertThat(successCount.get()).isEqualTo(expectedSuccesses);
+        assertThat(failureCount.get()).isEqualTo(expectedFailures);
+    }
+
+    @Test
+    public void testSetApplicationRestrictions_maxRestrictions_singleAdmin() {
+        setAsProfileOwner(admin1);
+        mContext.packageName = admin1.getPackageName();
+
+        // Profile owner sets restrictions for 1000 packages
+        for (int i = 0; i < 1000; i++) {
+            Bundle rest = new Bundle();
+            rest.putString("KEY", "VALUE");
+            dpm.setApplicationRestrictions(admin1, "pkg" + i, rest);
+        }
+
+        // Setting one more package restriction should throw IllegalStateException
+        Bundle rest = new Bundle();
+        rest.putString("KEY", "VALUE");
+        assertExpectException(
+                IllegalStateException.class,
+                "Cannot set application restrictions on more than",
+                () -> dpm.setApplicationRestrictions(admin1, "pkg1000", rest));
+    }
+
+    @Test
+    public void testSetApplicationRestrictions_maxRestrictions_delegatedApp() throws Exception {
+        setAsProfileOwner(admin1);
+        mContext.packageName = admin1.getPackageName();
+
+        // Profile owner sets restrictions for 500 packages
+        for (int i = 0; i < 500; i++) {
+            Bundle rest = new Bundle();
+            rest.putString("KEY", "VALUE");
+            dpm.setApplicationRestrictions(admin1, "po_pkg_" + i, rest);
+        }
+
+        final String delegatePackage = "com.google.app.restrictions.manager";
+        final int delegateAppId = 20987;
+        final int delegateUid = setupPackageInPackageManager(delegatePackage, delegateAppId);
+        dpm.setApplicationRestrictionsManagingPackage(admin1, delegatePackage);
+
+        mContext.binder.callingUid = delegateUid;
+        mContext.packageName = delegatePackage;
+
+        // Delegate sets restrictions for 500 packages, reaching the 1000 limit combined
+        for (int i = 0; i < 500; i++) {
+            Bundle rest = new Bundle();
+            rest.putString("KEY", "VALUE");
+            dpm.setApplicationRestrictions(null, "delegate_pkg_" + i, rest);
+        }
+
+        // Setting one more package restriction should throw IllegalStateException
+        Bundle rest = new Bundle();
+        rest.putString("KEY", "VALUE");
+        assertExpectException(
+                IllegalStateException.class,
+                "Cannot set application restrictions on more than",
+                () -> dpm.setApplicationRestrictions(null, "delegate_pkg_501", rest));
+    }
+
+    @Test
+    public void testSetApplicationRestrictions_maxRestrictions_multipleAdmins() throws Exception {
+        // Profile owner in CALLER_USER_HANDLE (admin2)
+        setAsProfileOwner(admin2);
+
+        // A fake role holder in CALLER_USER_HANDLE
+        String roleHolderPackage = "com.fake.role.holder";
+        doReturn(Arrays.asList(roleHolderPackage))
+                .when(getServices().roleManagerForMock)
+                .getRoleHoldersAsUser(
+                        RoleManager.ROLE_DEVICE_POLICY_MANAGEMENT,
+                        UserHandle.of(DpmMockContext.CALLER_USER_HANDLE));
+
+        // Mock the UID for the role holder
+        int roleHolderUid = UserHandle.getUid(DpmMockContext.CALLER_USER_HANDLE, 10555);
+        doReturn(roleHolderUid)
+                .when(getServices().packageManagerInternal)
+                .getPackageUid(
+                        eq(roleHolderPackage), anyLong(), eq(DpmMockContext.CALLER_USER_HANDLE));
+        getServices().addTestPackageUid(roleHolderPackage, roleHolderUid);
+
+        // Profile owner sets restrictions for 500 packages
+        // setAsProfileOwner automatically restores the calling identity, so we must set it back
+        mContext.binder.callingUid = DpmMockContext.CALLER_UID;
+        mContext.packageName = admin2.getPackageName();
+        for (int i = 0; i < 500; i++) {
+            Bundle rest = new Bundle();
+            rest.putString("KEY", "VALUE");
+            dpm.setApplicationRestrictions(admin2, "po_pkg_" + i, rest);
+        }
+
+        // Role holder sets restrictions for 500 packages
+        mContext.binder.callingUid = roleHolderUid;
+        mContext.packageName = roleHolderPackage;
+        for (int i = 0; i < 500; i++) {
+            Bundle rest = new Bundle();
+            rest.putString("KEY", "VALUE");
+            dpm.setApplicationRestrictions(null, "rh_pkg_" + i, rest);
+        }
+
+        // Now we restrict the 1001st package via Profile Owner, should throw limit reached
+        mContext.binder.callingUid = DpmMockContext.CALLER_UID;
+        mContext.packageName = admin2.getPackageName();
+        Bundle rest = new Bundle();
+        rest.putString("KEY", "VALUE");
+        assertExpectException(
+                IllegalStateException.class,
+                "Cannot set application restrictions on more than",
+                () -> dpm.setApplicationRestrictions(admin2, "po_pkg_extra", rest));
+    }
+
+    @Test
     @RequiresFlagsEnabled(FLAG_SECURE_ACCESS_TO_RESTRICTED_RCS_MESSAGES)
     public void testMessagesArchivalApp_grantAndRevokeReadRestrictedMessagesAppOp()
-        throws Exception {
+            throws Exception {
         String messagesArchivalKey = "messages_archival";
         final int userId = CALLER_USER_HANDLE;
         String defaultSmsPackage = "com.test.default.sms.app";
@@ -1756,14 +2393,16 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         int firstRcsArchivalAppId = 10112;
         int secondRcsArchivalAppId = 10113;
         setupPackageInPackageManager(defaultSmsPackage, CALLER_USER_HANDLE, defaultSmsAppId, 0);
-        setupPackageInPackageManager(firstRcsArchivalAppPackage,CALLER_USER_HANDLE,
-                firstRcsArchivalAppId, 0);
-        setupPackageInPackageManager(secondRcsArchivalAppPackage, CALLER_USER_HANDLE,
-                secondRcsArchivalAppId, 0);
+        setupPackageInPackageManager(
+                firstRcsArchivalAppPackage, CALLER_USER_HANDLE, firstRcsArchivalAppId, 0);
+        setupPackageInPackageManager(
+                secondRcsArchivalAppPackage, CALLER_USER_HANDLE, secondRcsArchivalAppId, 0);
         setAsProfileOwner(admin1);
         mContext.packageName = admin1.getPackageName();
-        when(getServices().roleManagerForMock.getRoleHoldersAsUser(
-                RoleManager.ROLE_SMS, UserHandle.of(CALLER_USER_HANDLE)))
+        when(getServices()
+                        .roleManagerForMock
+                        .getRoleHoldersAsUser(
+                                RoleManager.ROLE_SMS, UserHandle.of(CALLER_USER_HANDLE)))
                 .thenReturn(List.of(defaultSmsPackage));
 
         // Grant read restricted messages app op to the first RCS archival app.
@@ -1772,11 +2411,12 @@ public class DevicePolicyManagerTest extends DpmTestBase {
             restrictions.putString(messagesArchivalKey, firstRcsArchivalAppPackage);
             dpm.setApplicationRestrictions(admin1, defaultSmsPackage, restrictions);
 
-            verify(getServices().appOpsManager).setMode(
-                    AppOpsManager.OP_READ_RESTRICTED_MESSAGES,
-                    UserHandle.getUid(userId, firstRcsArchivalAppId),
-                    firstRcsArchivalAppPackage,
-                    AppOpsManager.MODE_ALLOWED);
+            verify(getServices().appOpsManager)
+                    .setMode(
+                            AppOpsManager.OP_READ_RESTRICTED_MESSAGES,
+                            UserHandle.getUid(userId, firstRcsArchivalAppId),
+                            firstRcsArchivalAppPackage,
+                            AppOpsManager.MODE_ALLOWED);
             Bundle returned = dpm.getApplicationRestrictions(admin1, defaultSmsPackage);
             assertThat(returned.get(messagesArchivalKey)).isEqualTo(firstRcsArchivalAppPackage);
         }
@@ -1788,16 +2428,18 @@ public class DevicePolicyManagerTest extends DpmTestBase {
             restrictions.putString(messagesArchivalKey, secondRcsArchivalAppPackage);
             dpm.setApplicationRestrictions(admin1, defaultSmsPackage, restrictions);
 
-            verify(getServices().appOpsManager).setMode(
-                    AppOpsManager.OP_READ_RESTRICTED_MESSAGES,
-                    UserHandle.getUid(userId, secondRcsArchivalAppId),
-                    secondRcsArchivalAppPackage,
-                    AppOpsManager.MODE_ALLOWED);
-            verify(getServices().appOpsManager).setMode(
-                    AppOpsManager.OP_READ_RESTRICTED_MESSAGES,
-                    UserHandle.getUid(userId, firstRcsArchivalAppId),
-                    firstRcsArchivalAppPackage,
-                    AppOpsManager.MODE_DEFAULT);
+            verify(getServices().appOpsManager)
+                    .setMode(
+                            AppOpsManager.OP_READ_RESTRICTED_MESSAGES,
+                            UserHandle.getUid(userId, secondRcsArchivalAppId),
+                            secondRcsArchivalAppPackage,
+                            AppOpsManager.MODE_ALLOWED);
+            verify(getServices().appOpsManager)
+                    .setMode(
+                            AppOpsManager.OP_READ_RESTRICTED_MESSAGES,
+                            UserHandle.getUid(userId, firstRcsArchivalAppId),
+                            firstRcsArchivalAppPackage,
+                            AppOpsManager.MODE_DEFAULT);
             Bundle returned = dpm.getApplicationRestrictions(admin1, defaultSmsPackage);
             assertThat(returned.get(messagesArchivalKey)).isEqualTo(secondRcsArchivalAppPackage);
         }
@@ -1808,11 +2450,12 @@ public class DevicePolicyManagerTest extends DpmTestBase {
             restrictions.putString(messagesArchivalKey, "");
             dpm.setApplicationRestrictions(admin1, defaultSmsPackage, restrictions);
 
-            verify(getServices().appOpsManager).setMode(
-                    AppOpsManager.OP_READ_RESTRICTED_MESSAGES,
-                    UserHandle.getUid(userId, secondRcsArchivalAppId),
-                    secondRcsArchivalAppPackage,
-                    AppOpsManager.MODE_DEFAULT);
+            verify(getServices().appOpsManager)
+                    .setMode(
+                            AppOpsManager.OP_READ_RESTRICTED_MESSAGES,
+                            UserHandle.getUid(userId, secondRcsArchivalAppId),
+                            secondRcsArchivalAppPackage,
+                            AppOpsManager.MODE_DEFAULT);
             Bundle returned = dpm.getApplicationRestrictions(admin1, defaultSmsPackage);
             assertThat(returned.get(messagesArchivalKey)).isEqualTo("");
         }
@@ -1828,8 +2471,8 @@ public class DevicePolicyManagerTest extends DpmTestBase {
      */
     private int setupPackageInPackageManager(final String packageName, final int appId)
             throws Exception {
-        return setupPackageInPackageManager(packageName, CALLER_USER_HANDLE, appId,
-                ApplicationInfo.FLAG_HAS_CODE);
+        return setupPackageInPackageManager(
+                packageName, CALLER_USER_HANDLE, appId, ApplicationInfo.FLAG_HAS_CODE);
     }
 
     /**
@@ -1841,45 +2484,58 @@ public class DevicePolicyManagerTest extends DpmTestBase {
      * @param flags flags to set in the ApplicationInfo for this package
      * @return the UID of the package as known by the mock package manager
      */
-    private int setupPackageInPackageManager(final String packageName, int userId, final int appId,
-            int flags) throws Exception {
+    private int setupPackageInPackageManager(
+            final String packageName, int userId, final int appId, int flags) throws Exception {
         final int uid = UserHandle.getUid(userId, appId);
         // Make the PackageManager return the package instead of throwing NameNotFoundException
         final PackageInfo pi = new PackageInfo();
         pi.applicationInfo = new ApplicationInfo();
         pi.applicationInfo.flags = flags;
         pi.applicationInfo.uid = uid;
-        doReturn(pi).when(getServices().ipackageManager).getPackageInfo(
-                eq(packageName),
-                longThat(flg -> (flg & PackageManager.MATCH_ANY_USER) == 0),
-                eq(userId));
-        doReturn(pi).when(getServices().ipackageManager).getPackageInfo(
-                eq(packageName),
-                longThat(flg -> (flg & PackageManager.MATCH_ANY_USER) != 0),
-                anyInt());
-        doReturn(pi.applicationInfo).when(getServices().ipackageManager).getApplicationInfo(
-                eq(packageName),
-                longThat(flg -> (flg & PackageManager.MATCH_ANY_USER) == 0),
-                eq(userId));
-        doReturn(pi.applicationInfo).when(getServices().ipackageManager).getApplicationInfo(
-                eq(packageName),
-                longThat(flg -> (flg & PackageManager.MATCH_ANY_USER) != 0),
-                anyInt());
-        doReturn(pi.applicationInfo).when(getServices().packageManager).getApplicationInfoAsUser(
-                eq(packageName),
-                intThat(flg -> (flg & PackageManager.MATCH_ANY_USER) == 0),
-                anyInt());
-        doReturn(pi.applicationInfo).when(getServices().packageManager).getApplicationInfoAsUser(
-                eq(packageName),
-                intThat(flg -> (flg & PackageManager.MATCH_ANY_USER) != 0),
-                anyInt());
+        doReturn(pi)
+                .when(getServices().ipackageManager)
+                .getPackageInfo(
+                        eq(packageName),
+                        longThat(flg -> (flg & PackageManager.MATCH_ANY_USER) == 0),
+                        eq(userId));
+        doReturn(pi)
+                .when(getServices().ipackageManager)
+                .getPackageInfo(
+                        eq(packageName),
+                        longThat(flg -> (flg & PackageManager.MATCH_ANY_USER) != 0),
+                        anyInt());
+        doReturn(pi.applicationInfo)
+                .when(getServices().ipackageManager)
+                .getApplicationInfo(
+                        eq(packageName),
+                        longThat(flg -> (flg & PackageManager.MATCH_ANY_USER) == 0),
+                        eq(userId));
+        doReturn(pi.applicationInfo)
+                .when(getServices().ipackageManager)
+                .getApplicationInfo(
+                        eq(packageName),
+                        longThat(flg -> (flg & PackageManager.MATCH_ANY_USER) != 0),
+                        anyInt());
+        doReturn(pi.applicationInfo)
+                .when(getServices().packageManager)
+                .getApplicationInfoAsUser(
+                        eq(packageName),
+                        intThat(flg -> (flg & PackageManager.MATCH_ANY_USER) == 0),
+                        anyInt());
+        doReturn(pi.applicationInfo)
+                .when(getServices().packageManager)
+                .getApplicationInfoAsUser(
+                        eq(packageName),
+                        intThat(flg -> (flg & PackageManager.MATCH_ANY_USER) != 0),
+                        anyInt());
         doReturn(true).when(getServices().ipackageManager).isPackageAvailable(packageName, userId);
         // Setup application UID with the PackageManager
         getServices().addTestPackageUid(packageName, uid);
         // Associate packageName to uid
         doReturn(packageName).when(getServices().ipackageManager).getNameForUid(eq(uid));
-        doReturn(new String[]{packageName})
-                .when(getServices().ipackageManager).getPackagesForUid(eq(uid));
+        doReturn(new String[] {packageName})
+                .when(getServices().ipackageManager)
+                .getPackagesForUid(eq(uid));
         return uid;
     }
 
@@ -1913,9 +2569,11 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         // a notification should be shown saying that there are two certificates left to approve.
         final String TEST_STRING_RESULT = "Test for exactly 2 certs out of 4";
         verify(getServices().notificationManager, timeout(1000))
-                .notifyAsUser(anyString(), anyInt(), argThat(hasExtra(EXTRA_TITLE,
-                        TEST_STRING_RESULT
-                )), eq(user));
+                .notifyAsUser(
+                        anyString(),
+                        anyInt(),
+                        argThat(hasExtra(EXTRA_TITLE, TEST_STRING_RESULT)),
+                        eq(user));
     }
 
     @Test
@@ -1924,7 +2582,8 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         Intent intent = new Intent(Intent.ACTION_PACKAGE_REMOVED);
         intent.setData(Uri.parse("package:" + packageName));
         dpms.mReceiver.setPendingResult(
-                new BroadcastReceiver.PendingResult(Activity.RESULT_OK,
+                new BroadcastReceiver.PendingResult(
+                        Activity.RESULT_OK,
                         "resultData",
                         /* resultExtras= */ null,
                         BroadcastReceiver.PendingResult.TYPE_UNREGISTERED,
@@ -1960,8 +2619,8 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         final String CERT_DELEGATE = "com.delegate.certs";
         final String RESTRICTIONS_DELEGATE = "com.delegate.apprestrictions";
         final int CERT_DELEGATE_UID = setupPackageInPackageManager(CERT_DELEGATE, 20988);
-        final int RESTRICTIONS_DELEGATE_UID = setupPackageInPackageManager(RESTRICTIONS_DELEGATE,
-                20989);
+        final int RESTRICTIONS_DELEGATE_UID =
+                setupPackageInPackageManager(RESTRICTIONS_DELEGATE, 20989);
 
         // On delegation
         mContext.binder.callingUid = DpmMockContext.CALLER_UID;
@@ -1972,15 +2631,15 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         // DPMS correctly stores and retrieves the delegates
         DevicePolicyData policy = dpms.mDeviceAdmins.mUserData.get(userHandle);
         assertThat(policy.mDelegationMap.size()).isEqualTo(2);
-        MoreAsserts.assertContentsInAnyOrder(policy.mDelegationMap.get(CERT_DELEGATE),
-            DELEGATION_CERT_INSTALL);
-        MoreAsserts.assertContentsInAnyOrder(dpm.getDelegatedScopes(admin1, CERT_DELEGATE),
-            DELEGATION_CERT_INSTALL);
+        MoreAsserts.assertContentsInAnyOrder(
+                policy.mDelegationMap.get(CERT_DELEGATE), DELEGATION_CERT_INSTALL);
+        MoreAsserts.assertContentsInAnyOrder(
+                dpm.getDelegatedScopes(admin1, CERT_DELEGATE), DELEGATION_CERT_INSTALL);
         assertThat(dpm.getCertInstallerPackage(admin1)).isEqualTo(CERT_DELEGATE);
-        MoreAsserts.assertContentsInAnyOrder(policy.mDelegationMap.get(RESTRICTIONS_DELEGATE),
-            DELEGATION_APP_RESTRICTIONS);
-        MoreAsserts.assertContentsInAnyOrder(dpm.getDelegatedScopes(admin1, RESTRICTIONS_DELEGATE),
-            DELEGATION_APP_RESTRICTIONS);
+        MoreAsserts.assertContentsInAnyOrder(
+                policy.mDelegationMap.get(RESTRICTIONS_DELEGATE), DELEGATION_APP_RESTRICTIONS);
+        MoreAsserts.assertContentsInAnyOrder(
+                dpm.getDelegatedScopes(admin1, RESTRICTIONS_DELEGATE), DELEGATION_APP_RESTRICTIONS);
         assertThat(dpm.getApplicationRestrictionsManagingPackage(admin1))
                 .isEqualTo(RESTRICTIONS_DELEGATE);
 
@@ -1988,7 +2647,9 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         mContext.binder.callingUid = RESTRICTIONS_DELEGATE_UID;
         mContext.packageName = RESTRICTIONS_DELEGATE;
 
-        assertExpectException(SecurityException.class, /* messageRegex =*/ null,
+        assertExpectException(
+                SecurityException.class,
+                /* messageRegex= */ null,
                 () -> dpm.installCaCert(null, null));
 
         // On calling install certificate APIs from an authorized process
@@ -2011,7 +2672,9 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         // DPMS does not allow access to ex-delegate
         mContext.binder.callingUid = CERT_DELEGATE_UID;
         mContext.packageName = CERT_DELEGATE;
-        assertExpectException(SecurityException.class, /* messageRegex =*/ null,
+        assertExpectException(
+                SecurityException.class,
+                /* messageRegex= */ null,
                 () -> dpm.installCaCert(null, null));
 
         // But still allows access to other existing delegates
@@ -2034,8 +2697,9 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         final String nonDelegateExceptionMessageRegex =
                 "Caller with uid \\d+ is not com.google.app.restrictions.manager";
         final int appRestrictionsManagerAppId = 20987;
-        final int appRestrictionsManagerUid = setupPackageInPackageManager(
-                appRestrictionsManagerPackage, appRestrictionsManagerAppId);
+        final int appRestrictionsManagerUid =
+                setupPackageInPackageManager(
+                        appRestrictionsManagerPackage, appRestrictionsManagerAppId);
 
         // appRestrictionsManager package shouldn't be able to manage restrictions as the PO hasn't
         // delegated that permission yet.
@@ -2044,7 +2708,9 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         assertThat(dpm.isCallerApplicationRestrictionsManagingPackage()).isFalse();
         final Bundle rest = new Bundle();
         rest.putString("KEY_STRING", "Foo1");
-        assertExpectException(SecurityException.class, INVALID_CALLING_IDENTITY_MSG,
+        assertExpectException(
+                SecurityException.class,
+                INVALID_CALLING_IDENTITY_MSG,
                 () -> dpm.setApplicationRestrictions(null, "pkg1", rest));
 
         // Check via the profile owner that no restrictions were set.
@@ -2053,10 +2719,12 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         assertThat(dpm.getApplicationRestrictions(admin1, "pkg1").size()).isEqualTo(0);
 
         // Check the API does not allow setting a non-existent package
-        assertExpectException(PackageManager.NameNotFoundException.class,
+        assertExpectException(
+                PackageManager.NameNotFoundException.class,
                 /* messageRegex= */ nonExistAppRestrictionsManagerPackage,
-                () -> dpm.setApplicationRestrictionsManagingPackage(
-                        admin1, nonExistAppRestrictionsManagerPackage));
+                () ->
+                        dpm.setApplicationRestrictionsManagingPackage(
+                                admin1, nonExistAppRestrictionsManagerPackage));
 
         // Let appRestrictionsManagerPackage manage app restrictions
         dpm.setApplicationRestrictionsManagingPackage(admin1, appRestrictionsManagerPackage);
@@ -2073,10 +2741,12 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         assertThat(returned.get("KEY_STRING")).isEqualTo("Foo1");
 
         // The same app running on a separate user shouldn't be able to manage app restrictions.
-        mContext.binder.callingUid = UserHandle.getUid(
-                UserHandle.USER_SYSTEM, appRestrictionsManagerAppId);
+        mContext.binder.callingUid =
+                UserHandle.getUid(UserHandle.USER_SYSTEM, appRestrictionsManagerAppId);
         assertThat(dpm.isCallerApplicationRestrictionsManagingPackage()).isFalse();
-        assertExpectException(SecurityException.class, nonDelegateExceptionMessageRegex,
+        assertExpectException(
+                SecurityException.class,
+                nonDelegateExceptionMessageRegex,
                 () -> dpm.setApplicationRestrictions(null, "pkg1", rest));
 
         // The DPM is still able to manage app restrictions, even if it allowed another app to do it
@@ -2093,7 +2763,9 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         mContext.binder.callingUid = appRestrictionsManagerUid;
         mContext.packageName = appRestrictionsManagerPackage;
         assertThat(dpm.isCallerApplicationRestrictionsManagingPackage()).isFalse();
-        assertExpectException(SecurityException.class, INVALID_CALLING_IDENTITY_MSG,
+        assertExpectException(
+                SecurityException.class,
+                INVALID_CALLING_IDENTITY_MSG,
                 () -> dpm.setApplicationRestrictions(null, "pkg1", null));
     }
 
@@ -2114,62 +2786,64 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         setUpPackageManagerForAdmin(admin1, DpmMockContext.CALLER_SYSTEM_USER_UID);
 
         // Call.
-        dpm.setActiveAdmin(admin1, /* replace =*/ false, UserHandle.USER_SYSTEM);
+        dpm.setActiveAdmin(admin1, /* replace= */ false, UserHandle.USER_SYSTEM);
         assertThat(dpm.setDeviceOwner(admin1, UserHandle.USER_SYSTEM)).isTrue();
 
         assertNoDeviceOwnerRestrictions();
         reset(getServices().userManagerInternal);
 
         dpm.addUserRestriction(admin1, UserManager.DISALLOW_ADD_USER);
-        verify(getServices().userManagerInternal).setDevicePolicyUserRestrictions(
-                eq(UserHandle.USER_SYSTEM),
-                MockUtils.checkUserRestrictions(UserManager.DISALLOW_ADD_USER),
-                MockUtils.checkUserRestrictions(UserHandle.USER_SYSTEM), eq(true));
+        verify(getServices().userManagerInternal)
+                .setDevicePolicyUserRestrictions(
+                        eq(UserHandle.USER_SYSTEM),
+                        MockUtils.checkUserRestrictions(UserManager.DISALLOW_ADD_USER),
+                        MockUtils.checkUserRestrictions(UserHandle.USER_SYSTEM),
+                        eq(true));
         reset(getServices().userManagerInternal);
 
         dpm.addUserRestriction(admin1, UserManager.DISALLOW_OUTGOING_CALLS);
-        verify(getServices().userManagerInternal).setDevicePolicyUserRestrictions(
-                eq(UserHandle.USER_SYSTEM),
-                MockUtils.checkUserRestrictions(UserManager.DISALLOW_ADD_USER),
-                MockUtils.checkUserRestrictions(UserHandle.USER_SYSTEM,
-                        UserManager.DISALLOW_OUTGOING_CALLS),
-                eq(true));
+        verify(getServices().userManagerInternal)
+                .setDevicePolicyUserRestrictions(
+                        eq(UserHandle.USER_SYSTEM),
+                        MockUtils.checkUserRestrictions(UserManager.DISALLOW_ADD_USER),
+                        MockUtils.checkUserRestrictions(
+                                UserHandle.USER_SYSTEM, UserManager.DISALLOW_OUTGOING_CALLS),
+                        eq(true));
         reset(getServices().userManagerInternal);
 
         DpmTestUtils.assertRestrictions(
                 DpmTestUtils.newRestrictions(
                         UserManager.DISALLOW_ADD_USER, UserManager.DISALLOW_OUTGOING_CALLS),
-                getDeviceOwner().ensureUserRestrictions()
-        );
+                getDeviceOwner().ensureUserRestrictions());
         DpmTestUtils.assertRestrictions(
                 DpmTestUtils.newRestrictions(
                         UserManager.DISALLOW_ADD_USER, UserManager.DISALLOW_OUTGOING_CALLS),
-                dpm.getUserRestrictions(admin1)
-        );
+                dpm.getUserRestrictions(admin1));
 
         dpm.clearUserRestriction(admin1, UserManager.DISALLOW_ADD_USER);
-        verify(getServices().userManagerInternal).setDevicePolicyUserRestrictions(
-                eq(UserHandle.USER_SYSTEM),
-                MockUtils.checkUserRestrictions(),
-                MockUtils.checkUserRestrictions(UserHandle.USER_SYSTEM,
-                        UserManager.DISALLOW_OUTGOING_CALLS),
-                eq(true));
+        verify(getServices().userManagerInternal)
+                .setDevicePolicyUserRestrictions(
+                        eq(UserHandle.USER_SYSTEM),
+                        MockUtils.checkUserRestrictions(),
+                        MockUtils.checkUserRestrictions(
+                                UserHandle.USER_SYSTEM, UserManager.DISALLOW_OUTGOING_CALLS),
+                        eq(true));
         reset(getServices().userManagerInternal);
 
         DpmTestUtils.assertRestrictions(
                 DpmTestUtils.newRestrictions(UserManager.DISALLOW_OUTGOING_CALLS),
-                getDeviceOwner().ensureUserRestrictions()
-        );
+                getDeviceOwner().ensureUserRestrictions());
         DpmTestUtils.assertRestrictions(
                 DpmTestUtils.newRestrictions(UserManager.DISALLOW_OUTGOING_CALLS),
-                dpm.getUserRestrictions(admin1)
-        );
+                dpm.getUserRestrictions(admin1));
 
         dpm.clearUserRestriction(admin1, UserManager.DISALLOW_OUTGOING_CALLS);
-        verify(getServices().userManagerInternal).setDevicePolicyUserRestrictions(
-                eq(UserHandle.USER_SYSTEM),
-                MockUtils.checkUserRestrictions(),
-                MockUtils.checkUserRestrictions(UserHandle.USER_SYSTEM), eq(true));
+        verify(getServices().userManagerInternal)
+                .setDevicePolicyUserRestrictions(
+                        eq(UserHandle.USER_SYSTEM),
+                        MockUtils.checkUserRestrictions(),
+                        MockUtils.checkUserRestrictions(UserHandle.USER_SYSTEM),
+                        eq(true));
         reset(getServices().userManagerInternal);
 
         assertNoDeviceOwnerRestrictions();
@@ -2179,11 +2853,14 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         dpm.addUserRestriction(admin1, UserManager.DISALLOW_ADJUST_VOLUME);
         reset(getServices().userManagerInternal);
         dpm.addUserRestriction(admin1, UserManager.DISALLOW_UNMUTE_MICROPHONE);
-        verify(getServices().userManagerInternal).setDevicePolicyUserRestrictions(
-                eq(UserHandle.USER_SYSTEM),
-                MockUtils.checkUserRestrictions(UserManager.DISALLOW_ADJUST_VOLUME,
-                        UserManager.DISALLOW_UNMUTE_MICROPHONE),
-                MockUtils.checkUserRestrictions(UserHandle.USER_SYSTEM), eq(true));
+        verify(getServices().userManagerInternal)
+                .setDevicePolicyUserRestrictions(
+                        eq(UserHandle.USER_SYSTEM),
+                        MockUtils.checkUserRestrictions(
+                                UserManager.DISALLOW_ADJUST_VOLUME,
+                                UserManager.DISALLOW_UNMUTE_MICROPHONE),
+                        MockUtils.checkUserRestrictions(UserHandle.USER_SYSTEM),
+                        eq(true));
         reset(getServices().userManagerInternal);
 
         dpm.clearUserRestriction(admin1, UserManager.DISALLOW_ADJUST_VOLUME);
@@ -2192,27 +2869,35 @@ public class DevicePolicyManagerTest extends DpmTestBase {
 
         // More tests.
         dpm.addUserRestriction(admin1, UserManager.DISALLOW_ADD_USER);
-        verify(getServices().userManagerInternal).setDevicePolicyUserRestrictions(
-                eq(UserHandle.USER_SYSTEM),
-                MockUtils.checkUserRestrictions(UserManager.DISALLOW_ADD_USER),
-                MockUtils.checkUserRestrictions(UserHandle.USER_SYSTEM), eq(true));
+        verify(getServices().userManagerInternal)
+                .setDevicePolicyUserRestrictions(
+                        eq(UserHandle.USER_SYSTEM),
+                        MockUtils.checkUserRestrictions(UserManager.DISALLOW_ADD_USER),
+                        MockUtils.checkUserRestrictions(UserHandle.USER_SYSTEM),
+                        eq(true));
         reset(getServices().userManagerInternal);
 
         dpm.addUserRestriction(admin1, UserManager.DISALLOW_FUN);
-        verify(getServices().userManagerInternal).setDevicePolicyUserRestrictions(
-                eq(UserHandle.USER_SYSTEM),
-                MockUtils.checkUserRestrictions(UserManager.DISALLOW_FUN,
-                        UserManager.DISALLOW_ADD_USER),
-                MockUtils.checkUserRestrictions(UserHandle.USER_SYSTEM), eq(true));
+        verify(getServices().userManagerInternal)
+                .setDevicePolicyUserRestrictions(
+                        eq(UserHandle.USER_SYSTEM),
+                        MockUtils.checkUserRestrictions(
+                                UserManager.DISALLOW_FUN, UserManager.DISALLOW_ADD_USER),
+                        MockUtils.checkUserRestrictions(UserHandle.USER_SYSTEM),
+                        eq(true));
         reset(getServices().userManagerInternal);
 
         dpm.setCameraDisabled(admin1, true);
-        verify(getServices().userManagerInternal).setDevicePolicyUserRestrictions(
-                eq(UserHandle.USER_SYSTEM),
-                // DISALLOW_CAMERA will be applied globally.
-                MockUtils.checkUserRestrictions(UserManager.DISALLOW_FUN,
-                        UserManager.DISALLOW_ADD_USER, UserManager.DISALLOW_CAMERA),
-                MockUtils.checkUserRestrictions(UserHandle.USER_SYSTEM), eq(true));
+        verify(getServices().userManagerInternal)
+                .setDevicePolicyUserRestrictions(
+                        eq(UserHandle.USER_SYSTEM),
+                        // DISALLOW_CAMERA will be applied globally.
+                        MockUtils.checkUserRestrictions(
+                                UserManager.DISALLOW_FUN,
+                                UserManager.DISALLOW_ADD_USER,
+                                UserManager.DISALLOW_CAMERA),
+                        MockUtils.checkUserRestrictions(UserHandle.USER_SYSTEM),
+                        eq(true));
         reset(getServices().userManagerInternal);
     }
 
@@ -2233,35 +2918,44 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         mContext.callerPermissions.add(permission.MANAGE_DEVICE_ADMINS);
         mContext.callerPermissions.add(permission.INTERACT_ACROSS_USERS_FULL);
 
-        setUpPackageManagerForAdmin(admin1, DpmMockContext.CALLER_SYSTEM_USER_UID, null,
-                Build.VERSION_CODES.Q);
-        dpm.setActiveAdmin(admin1, /* replace =*/ false, UserHandle.USER_SYSTEM);
-
+        setUpPackageManagerForAdmin(
+                admin1, DpmMockContext.CALLER_SYSTEM_USER_UID, null, Build.VERSION_CODES.Q);
+        dpm.setActiveAdmin(admin1, /* replace= */ false, UserHandle.USER_SYSTEM);
 
         mContext.binder.callingUid = DpmMockContext.CALLER_SYSTEM_USER_UID;
         boolean originalCameraDisabled = dpm.getCameraDisabled(admin1);
-        assertExpectException(SecurityException.class, /* messageRegex= */ null,
+        assertExpectException(
+                SecurityException.class,
+                /* messageRegex= */ null,
                 () -> dpm.setCameraDisabled(admin1, true));
         assertThat(dpm.getCameraDisabled(admin1)).isEqualTo(originalCameraDisabled);
 
         int originalKeyguardDisabledFeatures = dpm.getKeyguardDisabledFeatures(admin1);
-        assertExpectException(SecurityException.class, /* messageRegex= */ null,
-                () -> dpm.setKeyguardDisabledFeatures(admin1,
-                        DevicePolicyManager.KEYGUARD_DISABLE_FEATURES_ALL));
+        assertExpectException(
+                SecurityException.class,
+                /* messageRegex= */ null,
+                () ->
+                        dpm.setKeyguardDisabledFeatures(
+                                admin1, DevicePolicyManager.KEYGUARD_DISABLE_FEATURES_ALL));
         assertThat(dpm.getKeyguardDisabledFeatures(admin1))
                 .isEqualTo(originalKeyguardDisabledFeatures);
 
         long originalPasswordExpirationTimeout = dpm.getPasswordExpirationTimeout(admin1);
-        assertExpectException(SecurityException.class, /* messageRegex= */ null,
+        assertExpectException(
+                SecurityException.class,
+                /* messageRegex= */ null,
                 () -> dpm.setPasswordExpirationTimeout(admin1, 1234));
         assertThat(dpm.getPasswordExpirationTimeout(admin1))
                 .isEqualTo(originalPasswordExpirationTimeout);
 
         if (isDeprecatedPasswordApisSupported()) {
             int originalPasswordQuality = dpm.getPasswordQuality(admin1);
-            assertExpectException(SecurityException.class, /* messageRegex= */ null,
-                    () -> dpm.setPasswordQuality(admin1,
-                            DevicePolicyManager.PASSWORD_QUALITY_NUMERIC));
+            assertExpectException(
+                    SecurityException.class,
+                    /* messageRegex= */ null,
+                    () ->
+                            dpm.setPasswordQuality(
+                                    admin1, DevicePolicyManager.PASSWORD_QUALITY_NUMERIC));
             assertThat(dpm.getPasswordQuality(admin1)).isEqualTo(originalPasswordQuality);
         }
     }
@@ -2273,113 +2967,153 @@ public class DevicePolicyManagerTest extends DpmTestBase {
 
         DpmTestUtils.assertRestrictions(
                 DpmTestUtils.newRestrictions(),
-                dpms.getProfileOwnerAdminLocked(CALLER_USER_HANDLE).ensureUserRestrictions()
-        );
+                dpms.getProfileOwnerAdminLocked(CALLER_USER_HANDLE).ensureUserRestrictions());
 
         dpm.addUserRestriction(admin1, UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES);
-        verify(getServices().userManagerInternal).setDevicePolicyUserRestrictions(
-                eq(CALLER_USER_HANDLE),
-                MockUtils.checkUserRestrictions(),
-                MockUtils.checkUserRestrictions(CALLER_USER_HANDLE,
-                        UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES),
-                eq(false));
+        verify(getServices().userManagerInternal)
+                .setDevicePolicyUserRestrictions(
+                        eq(CALLER_USER_HANDLE),
+                        MockUtils.checkUserRestrictions(),
+                        MockUtils.checkUserRestrictions(
+                                CALLER_USER_HANDLE, UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES),
+                        eq(false));
 
         dpm.addUserRestriction(admin1, UserManager.DISALLOW_OUTGOING_CALLS);
-        verify(getServices().userManagerInternal).setDevicePolicyUserRestrictions(
-                eq(CALLER_USER_HANDLE),
-                MockUtils.checkUserRestrictions(),
-                MockUtils.checkUserRestrictions(CALLER_USER_HANDLE,
-                        UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES,
-                        UserManager.DISALLOW_OUTGOING_CALLS),
-                eq(false));
+        verify(getServices().userManagerInternal)
+                .setDevicePolicyUserRestrictions(
+                        eq(CALLER_USER_HANDLE),
+                        MockUtils.checkUserRestrictions(),
+                        MockUtils.checkUserRestrictions(
+                                CALLER_USER_HANDLE,
+                                UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES,
+                                UserManager.DISALLOW_OUTGOING_CALLS),
+                        eq(false));
 
         DpmTestUtils.assertRestrictions(
                 DpmTestUtils.newRestrictions(
                         UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES,
-                        UserManager.DISALLOW_OUTGOING_CALLS
-                ),
-                dpms.getProfileOwnerAdminLocked(CALLER_USER_HANDLE)
-                        .ensureUserRestrictions()
-        );
+                        UserManager.DISALLOW_OUTGOING_CALLS),
+                dpms.getProfileOwnerAdminLocked(CALLER_USER_HANDLE).ensureUserRestrictions());
         DpmTestUtils.assertRestrictions(
                 DpmTestUtils.newRestrictions(
                         UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES,
-                        UserManager.DISALLOW_OUTGOING_CALLS
-                ),
-                dpm.getUserRestrictions(admin1)
-        );
+                        UserManager.DISALLOW_OUTGOING_CALLS),
+                dpm.getUserRestrictions(admin1));
 
         dpm.clearUserRestriction(admin1, UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES);
-        verify(getServices().userManagerInternal).setDevicePolicyUserRestrictions(
-                eq(CALLER_USER_HANDLE),
-                MockUtils.checkUserRestrictions(),
-                MockUtils.checkUserRestrictions(CALLER_USER_HANDLE,
-                        UserManager.DISALLOW_OUTGOING_CALLS),
-                eq(false));
+        verify(getServices().userManagerInternal)
+                .setDevicePolicyUserRestrictions(
+                        eq(CALLER_USER_HANDLE),
+                        MockUtils.checkUserRestrictions(),
+                        MockUtils.checkUserRestrictions(
+                                CALLER_USER_HANDLE, UserManager.DISALLOW_OUTGOING_CALLS),
+                        eq(false));
 
         DpmTestUtils.assertRestrictions(
-                DpmTestUtils.newRestrictions(
-                        UserManager.DISALLOW_OUTGOING_CALLS
-                ),
-                dpms.getProfileOwnerAdminLocked(CALLER_USER_HANDLE)
-                        .ensureUserRestrictions()
-        );
+                DpmTestUtils.newRestrictions(UserManager.DISALLOW_OUTGOING_CALLS),
+                dpms.getProfileOwnerAdminLocked(CALLER_USER_HANDLE).ensureUserRestrictions());
         DpmTestUtils.assertRestrictions(
-                DpmTestUtils.newRestrictions(
-                        UserManager.DISALLOW_OUTGOING_CALLS
-                ),
-                dpm.getUserRestrictions(admin1)
-        );
+                DpmTestUtils.newRestrictions(UserManager.DISALLOW_OUTGOING_CALLS),
+                dpm.getUserRestrictions(admin1));
 
         dpm.clearUserRestriction(admin1, UserManager.DISALLOW_OUTGOING_CALLS);
-        verify(getServices().userManagerInternal).setDevicePolicyUserRestrictions(
-                eq(CALLER_USER_HANDLE),
-                MockUtils.checkUserRestrictions(),
-                MockUtils.checkUserRestrictions(CALLER_USER_HANDLE), eq(false));
+        verify(getServices().userManagerInternal)
+                .setDevicePolicyUserRestrictions(
+                        eq(CALLER_USER_HANDLE),
+                        MockUtils.checkUserRestrictions(),
+                        MockUtils.checkUserRestrictions(CALLER_USER_HANDLE),
+                        eq(false));
 
         DpmTestUtils.assertRestrictions(
                 DpmTestUtils.newRestrictions(),
-                dpms.getProfileOwnerAdminLocked(CALLER_USER_HANDLE)
-                        .ensureUserRestrictions()
-        );
+                dpms.getProfileOwnerAdminLocked(CALLER_USER_HANDLE).ensureUserRestrictions());
         DpmTestUtils.assertRestrictions(
-                DpmTestUtils.newRestrictions(),
-                dpm.getUserRestrictions(admin1)
-        );
+                DpmTestUtils.newRestrictions(), dpm.getUserRestrictions(admin1));
 
         // DISALLOW_ADJUST_VOLUME and DISALLOW_UNMUTE_MICROPHONE can be set by PO too, even
         // though when DO sets them they'll be applied globally.
         dpm.addUserRestriction(admin1, UserManager.DISALLOW_ADJUST_VOLUME);
 
         dpm.addUserRestriction(admin1, UserManager.DISALLOW_UNMUTE_MICROPHONE);
-        verify(getServices().userManagerInternal).setDevicePolicyUserRestrictions(
-                eq(CALLER_USER_HANDLE),
-                MockUtils.checkUserRestrictions(),
-                MockUtils.checkUserRestrictions(CALLER_USER_HANDLE,
-                        UserManager.DISALLOW_ADJUST_VOLUME,
-                        UserManager.DISALLOW_UNMUTE_MICROPHONE),
-                eq(false));
+        verify(getServices().userManagerInternal)
+                .setDevicePolicyUserRestrictions(
+                        eq(CALLER_USER_HANDLE),
+                        MockUtils.checkUserRestrictions(),
+                        MockUtils.checkUserRestrictions(
+                                CALLER_USER_HANDLE,
+                                UserManager.DISALLOW_ADJUST_VOLUME,
+                                UserManager.DISALLOW_UNMUTE_MICROPHONE),
+                        eq(false));
 
         dpm.setCameraDisabled(admin1, true);
-        verify(getServices().userManagerInternal).setDevicePolicyUserRestrictions(
-                eq(CALLER_USER_HANDLE),
-                MockUtils.checkUserRestrictions(),
-                MockUtils.checkUserRestrictions(CALLER_USER_HANDLE,
-                        UserManager.DISALLOW_ADJUST_VOLUME,
-                        UserManager.DISALLOW_UNMUTE_MICROPHONE,
-                        UserManager.DISALLOW_CAMERA),
-                eq(false));
+        verify(getServices().userManagerInternal)
+                .setDevicePolicyUserRestrictions(
+                        eq(CALLER_USER_HANDLE),
+                        MockUtils.checkUserRestrictions(),
+                        MockUtils.checkUserRestrictions(
+                                CALLER_USER_HANDLE,
+                                UserManager.DISALLOW_ADJUST_VOLUME,
+                                UserManager.DISALLOW_UNMUTE_MICROPHONE,
+                                UserManager.DISALLOW_CAMERA),
+                        eq(false));
         reset(getServices().userManagerInternal);
 
         // TODO Make sure restrictions are written to the file.
+    }
+
+    @Test
+    @RequiresFlagsEnabled(Flags.FLAG_ENABLE_ADD_USER_DISABLED_FOR_MULTIUSER_MANAGEMENT_PO)
+    public void testSetDisallowAddUser_onMumDevice_flagEnabled() {
+        setAsProfileOwner(admin1);
+
+        // Make device multiuser-managed
+        dpms.mDeviceAdmins
+                .getOwners()
+                .setMultiuserManagedDeviceProvisioningState(
+                        DevicePolicyManager.MULTIUSER_MANAGED_DEVICE_PROVISIONING_STATE_COMPLETED);
+
+        // Call addUserRestriction and verify it succeeds
+        dpm.addUserRestriction(admin1, UserManager.DISALLOW_ADD_USER);
+
+        verify(getServices().userManagerInternal, Mockito.atLeastOnce())
+                .setUserRestriction(CALLER_USER_HANDLE, UserManager.DISALLOW_ADD_USER, true);
+    }
+
+    @Test
+    @RequiresFlagsEnabled(Flags.FLAG_ENABLE_ADD_USER_DISABLED_FOR_MULTIUSER_MANAGEMENT_PO)
+    public void testSetDisallowAddUser_notMumDevice_flagEnabled() {
+        setAsProfileOwner(admin1);
+
+        // Do NOT make device multiuser-managed
+
+        // Call addUserRestriction and verify it throws SecurityException
+        assertThrows(
+                SecurityException.class,
+                () -> dpm.addUserRestriction(admin1, UserManager.DISALLOW_ADD_USER));
+    }
+
+    @Test
+    @RequiresFlagsDisabled(Flags.FLAG_ENABLE_ADD_USER_DISABLED_FOR_MULTIUSER_MANAGEMENT_PO)
+    public void testSetDisallowAddUser_onMumDevice_flagDisabled() {
+        setAsProfileOwner(admin1);
+
+        // Make device multiuser-managed
+        dpms.mDeviceAdmins
+                .getOwners()
+                .setMultiuserManagedDeviceProvisioningState(
+                        DevicePolicyManager.MULTIUSER_MANAGED_DEVICE_PROVISIONING_STATE_COMPLETED);
+
+        // Call addUserRestriction and verify it throws SecurityException
+        assertThrows(
+                SecurityException.class,
+                () -> dpm.addUserRestriction(admin1, UserManager.DISALLOW_ADD_USER));
     }
 
     private static final Set<String> PROFILE_OWNER_ORGANIZATION_OWNED_GLOBAL_RESTRICTIONS =
             Sets.newSet(
                     UserManager.DISALLOW_AIRPLANE_MODE,
                     UserManager.DISALLOW_CONFIG_DATE_TIME,
-                    UserManager.DISALLOW_CONFIG_PRIVATE_DNS
-            );
+                    UserManager.DISALLOW_CONFIG_PRIVATE_DNS);
 
     private static final Set<String> PROFILE_OWNER_ORGANIZATION_OWNED_LOCAL_RESTRICTIONS =
             Sets.newSet(
@@ -2400,8 +3134,7 @@ public class DevicePolicyManagerTest extends DpmTestBase {
                     UserManager.DISALLOW_SMS,
                     UserManager.DISALLOW_USB_FILE_TRANSFER,
                     UserManager.DISALLOW_MOUNT_PHYSICAL_MEDIA,
-                    UserManager.DISALLOW_UNMUTE_MICROPHONE
-            );
+                    UserManager.DISALLOW_UNMUTE_MICROPHONE);
 
     @Test
     @Ignore("b/277916462")
@@ -2424,59 +3157,58 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         }
 
         parentDpm.setCameraDisabled(admin1, true);
-        verify(getServices().userManagerInternal).setDevicePolicyUserRestrictions(
-                eq(CALLER_USER_HANDLE),
-                MockUtils.checkUserRestrictions(),
-                MockUtils.checkUserRestrictions(UserHandle.USER_SYSTEM,
-                        UserManager.DISALLOW_CAMERA),
-                eq(false));
+        verify(getServices().userManagerInternal)
+                .setDevicePolicyUserRestrictions(
+                        eq(CALLER_USER_HANDLE),
+                        MockUtils.checkUserRestrictions(),
+                        MockUtils.checkUserRestrictions(
+                                UserHandle.USER_SYSTEM, UserManager.DISALLOW_CAMERA),
+                        eq(false));
         DpmTestUtils.assertRestrictions(
                 DpmTestUtils.newRestrictions(UserManager.DISALLOW_CAMERA),
                 dpms.getProfileOwnerAdminLocked(CALLER_USER_HANDLE)
                         .getParentActiveAdmin()
-                        .getEffectiveRestrictions()
-        );
+                        .getEffectiveRestrictions());
 
         parentDpm.setCameraDisabled(admin1, false);
         DpmTestUtils.assertRestrictions(
                 DpmTestUtils.newRestrictions(),
                 dpms.getProfileOwnerAdminLocked(CALLER_USER_HANDLE)
                         .getParentActiveAdmin()
-                        .getEffectiveRestrictions()
-        );
+                        .getEffectiveRestrictions());
         reset(getServices().userManagerInternal);
     }
 
     private void addAndRemoveGlobalUserRestrictionOnParentDpm(String restriction) {
         parentDpm.addUserRestriction(admin1, restriction);
-        verify(getServices().userManagerInternal).setDevicePolicyUserRestrictions(
-                eq(CALLER_USER_HANDLE),
-                MockUtils.checkUserRestrictions(restriction),
-                MockUtils.checkUserRestrictions(CALLER_USER_HANDLE),
-                eq(false));
+        verify(getServices().userManagerInternal)
+                .setDevicePolicyUserRestrictions(
+                        eq(CALLER_USER_HANDLE),
+                        MockUtils.checkUserRestrictions(restriction),
+                        MockUtils.checkUserRestrictions(CALLER_USER_HANDLE),
+                        eq(false));
         parentDpm.clearUserRestriction(admin1, restriction);
         DpmTestUtils.assertRestrictions(
                 DpmTestUtils.newRestrictions(),
                 dpms.getProfileOwnerAdminLocked(CALLER_USER_HANDLE)
                         .getParentActiveAdmin()
-                        .getEffectiveRestrictions()
-        );
+                        .getEffectiveRestrictions());
     }
 
     private void addAndRemoveLocalUserRestrictionOnParentDpm(String restriction) {
         parentDpm.addUserRestriction(admin1, restriction);
-        verify(getServices().userManagerInternal).setDevicePolicyUserRestrictions(
-                eq(CALLER_USER_HANDLE),
-                MockUtils.checkUserRestrictions(),
-                MockUtils.checkUserRestrictions(UserHandle.USER_SYSTEM, restriction),
-                eq(false));
+        verify(getServices().userManagerInternal)
+                .setDevicePolicyUserRestrictions(
+                        eq(CALLER_USER_HANDLE),
+                        MockUtils.checkUserRestrictions(),
+                        MockUtils.checkUserRestrictions(UserHandle.USER_SYSTEM, restriction),
+                        eq(false));
         parentDpm.clearUserRestriction(admin1, restriction);
         DpmTestUtils.assertRestrictions(
                 DpmTestUtils.newRestrictions(),
                 dpms.getProfileOwnerAdminLocked(CALLER_USER_HANDLE)
                         .getParentActiveAdmin()
-                        .getEffectiveRestrictions()
-        );
+                        .getEffectiveRestrictions());
     }
 
     @Test
@@ -2495,7 +3227,7 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         // Make sure admin1 is installed on system user.
         setUpPackageManagerForAdmin(admin1, DpmMockContext.CALLER_SYSTEM_USER_UID);
 
-        dpm.setActiveAdmin(admin1, /* replace =*/ false, UserHandle.USER_SYSTEM);
+        dpm.setActiveAdmin(admin1, /* replace= */ false, UserHandle.USER_SYSTEM);
         assertThat(dpm.setDeviceOwner(admin1, UserHandle.USER_SYSTEM)).isTrue();
 
         assertNoDeviceOwnerRestrictions();
@@ -2510,9 +3242,7 @@ public class DevicePolicyManagerTest extends DpmTestBase {
 
     private void assertNoDeviceOwnerRestrictions() {
         DpmTestUtils.assertRestrictions(
-                DpmTestUtils.newRestrictions(),
-                getDeviceOwner().getEffectiveRestrictions()
-        );
+                DpmTestUtils.newRestrictions(), getDeviceOwner().getEffectiveRestrictions());
     }
 
     @Test
@@ -2520,35 +3250,40 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         mContext.binder.callingUid = DpmMockContext.CALLER_SYSTEM_USER_UID;
         setupDeviceOwner();
 
-        when(getServices().persistentDataBlockManagerInternal.getAllowedUid()).thenReturn(
-                DpmMockContext.CALLER_UID);
+        when(getServices().persistentDataBlockManagerInternal.getAllowedUid())
+                .thenReturn(DpmMockContext.CALLER_UID);
 
-        FactoryResetProtectionPolicy policy = new FactoryResetProtectionPolicy.Builder()
-                .setFactoryResetProtectionAccounts(new ArrayList<>())
-                .setFactoryResetProtectionEnabled(false)
-                .build();
+        FactoryResetProtectionPolicy policy =
+                new FactoryResetProtectionPolicy.Builder()
+                        .setFactoryResetProtectionAccounts(new ArrayList<>())
+                        .setFactoryResetProtectionEnabled(false)
+                        .build();
         dpm.setFactoryResetProtectionPolicy(admin1, policy);
 
         FactoryResetProtectionPolicy result = dpm.getFactoryResetProtectionPolicy(admin1);
         assertThat(result).isEqualTo(policy);
         assertPoliciesAreEqual(policy, result);
 
-        verify(mContext.spiedContext).sendBroadcastAsUser(
-                MockUtils.checkIntentAction(
-                        DevicePolicyManager.ACTION_RESET_PROTECTION_POLICY_CHANGED),
-                MockUtils.checkUserHandle(CALLER_USER_HANDLE),
-                eq(android.Manifest.permission.MANAGE_FACTORY_RESET_PROTECTION));
+        verify(mContext.spiedContext)
+                .sendBroadcastAsUser(
+                        MockUtils.checkIntentAction(
+                                DevicePolicyManager.ACTION_RESET_PROTECTION_POLICY_CHANGED),
+                        MockUtils.checkUserHandle(CALLER_USER_HANDLE),
+                        eq(android.Manifest.permission.MANAGE_FACTORY_RESET_PROTECTION));
     }
 
     @Test
     public void testSetFactoryResetProtectionPolicyFailWithPO() throws Exception {
         setupProfileOwner();
 
-        FactoryResetProtectionPolicy policy = new FactoryResetProtectionPolicy.Builder()
-                .setFactoryResetProtectionEnabled(false)
-                .build();
+        FactoryResetProtectionPolicy policy =
+                new FactoryResetProtectionPolicy.Builder()
+                        .setFactoryResetProtectionEnabled(false)
+                        .build();
 
-        assertExpectException(SecurityException.class, null,
+        assertExpectException(
+                SecurityException.class,
+                null,
                 () -> dpm.setFactoryResetProtectionPolicy(admin1, policy));
     }
 
@@ -2558,16 +3293,17 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         setupProfileOwner();
         configureProfileOwnerOfOrgOwnedDevice(admin1, CALLER_USER_HANDLE);
 
-        when(getServices().persistentDataBlockManagerInternal.getAllowedUid()).thenReturn(
-                DpmMockContext.CALLER_UID);
+        when(getServices().persistentDataBlockManagerInternal.getAllowedUid())
+                .thenReturn(DpmMockContext.CALLER_UID);
 
         List<String> accounts = new ArrayList<>();
         accounts.add("Account 1");
         accounts.add("Account 2");
 
-        FactoryResetProtectionPolicy policy = new FactoryResetProtectionPolicy.Builder()
-                .setFactoryResetProtectionAccounts(accounts)
-                .build();
+        FactoryResetProtectionPolicy policy =
+                new FactoryResetProtectionPolicy.Builder()
+                        .setFactoryResetProtectionAccounts(accounts)
+                        .build();
 
         dpm.setFactoryResetProtectionPolicy(admin1, policy);
 
@@ -2575,68 +3311,73 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         assertThat(result).isEqualTo(policy);
         assertPoliciesAreEqual(policy, result);
 
-        verify(mContext.spiedContext, times(2)).sendBroadcastAsUser(
-                MockUtils.checkIntentAction(
-                        DevicePolicyManager.ACTION_DEVICE_POLICY_MANAGER_STATE_CHANGED),
-                MockUtils.checkUserHandle(CALLER_USER_HANDLE),
-                eq(null),
-                any(Bundle.class));
-        verify(mContext.spiedContext).sendBroadcastAsUser(
-                MockUtils.checkIntentAction(
-                        DevicePolicyManager.ACTION_PROFILE_OWNER_CHANGED),
-                MockUtils.checkUserHandle(CALLER_USER_HANDLE));
-        verify(mContext.spiedContext).sendBroadcastAsUser(
-                MockUtils.checkIntentAction(
-                        DevicePolicyManager.ACTION_RESET_PROTECTION_POLICY_CHANGED),
-                MockUtils.checkUserHandle(CALLER_USER_HANDLE),
-                eq(android.Manifest.permission.MANAGE_FACTORY_RESET_PROTECTION));
+        verify(mContext.spiedContext, times(2))
+                .sendBroadcastAsUser(
+                        MockUtils.checkIntentAction(
+                                DevicePolicyManager.ACTION_DEVICE_POLICY_MANAGER_STATE_CHANGED),
+                        MockUtils.checkUserHandle(CALLER_USER_HANDLE),
+                        eq(null),
+                        any(Bundle.class));
+        verify(mContext.spiedContext)
+                .sendBroadcastAsUser(
+                        MockUtils.checkIntentAction(
+                                DevicePolicyManager.ACTION_PROFILE_OWNER_CHANGED),
+                        MockUtils.checkUserHandle(CALLER_USER_HANDLE));
+        verify(mContext.spiedContext)
+                .sendBroadcastAsUser(
+                        MockUtils.checkIntentAction(
+                                DevicePolicyManager.ACTION_RESET_PROTECTION_POLICY_CHANGED),
+                        MockUtils.checkUserHandle(CALLER_USER_HANDLE),
+                        eq(android.Manifest.permission.MANAGE_FACTORY_RESET_PROTECTION));
     }
 
     @Test
-    public void testGetFactoryResetProtectionPolicyWithFrpManagementAgent()
-            throws Exception {
+    public void testGetFactoryResetProtectionPolicyWithFrpManagementAgent() throws Exception {
         mContext.binder.callingUid = DpmMockContext.CALLER_SYSTEM_USER_UID;
         setupDeviceOwner();
-        when(getServices().persistentDataBlockManagerInternal.getAllowedUid()).thenReturn(
-                DpmMockContext.CALLER_UID);
+        when(getServices().persistentDataBlockManagerInternal.getAllowedUid())
+                .thenReturn(DpmMockContext.CALLER_UID);
 
-        FactoryResetProtectionPolicy policy = new FactoryResetProtectionPolicy.Builder()
-                .setFactoryResetProtectionAccounts(new ArrayList<>())
-                .setFactoryResetProtectionEnabled(false)
-                .build();
+        FactoryResetProtectionPolicy policy =
+                new FactoryResetProtectionPolicy.Builder()
+                        .setFactoryResetProtectionAccounts(new ArrayList<>())
+                        .setFactoryResetProtectionEnabled(false)
+                        .build();
 
         dpm.setFactoryResetProtectionPolicy(admin1, policy);
 
         mContext.callerPermissions.add(permission.MANAGE_DEVICE_ADMINS);
         mContext.binder.callingUid = DpmMockContext.CALLER_UID;
-        dpm.setActiveAdmin(admin1, /*replace=*/ false);
+        dpm.setActiveAdmin(admin1, /* replace= */ false);
         FactoryResetProtectionPolicy result = dpm.getFactoryResetProtectionPolicy(null);
         assertThat(result).isEqualTo(policy);
         assertPoliciesAreEqual(policy, result);
 
-        verify(mContext.spiedContext).sendBroadcastAsUser(
-                MockUtils.checkIntentAction(
-                        DevicePolicyManager.ACTION_RESET_PROTECTION_POLICY_CHANGED),
-                MockUtils.checkUserHandle(CALLER_USER_HANDLE),
-                eq(android.Manifest.permission.MANAGE_FACTORY_RESET_PROTECTION));
+        verify(mContext.spiedContext)
+                .sendBroadcastAsUser(
+                        MockUtils.checkIntentAction(
+                                DevicePolicyManager.ACTION_RESET_PROTECTION_POLICY_CHANGED),
+                        MockUtils.checkUserHandle(CALLER_USER_HANDLE),
+                        eq(android.Manifest.permission.MANAGE_FACTORY_RESET_PROTECTION));
     }
 
-    private void assertPoliciesAreEqual(FactoryResetProtectionPolicy expectedPolicy,
+    private void assertPoliciesAreEqual(
+            FactoryResetProtectionPolicy expectedPolicy,
             FactoryResetProtectionPolicy actualPolicy) {
-        assertThat(actualPolicy.isFactoryResetProtectionEnabled()).isEqualTo(
-                expectedPolicy.isFactoryResetProtectionEnabled());
-        assertAccountsAreEqual(expectedPolicy.getFactoryResetProtectionAccounts(),
+        assertThat(actualPolicy.isFactoryResetProtectionEnabled())
+                .isEqualTo(expectedPolicy.isFactoryResetProtectionEnabled());
+        assertAccountsAreEqual(
+                expectedPolicy.getFactoryResetProtectionAccounts(),
                 actualPolicy.getFactoryResetProtectionAccounts());
     }
 
-    private void assertAccountsAreEqual(List<String> expectedAccounts,
-            List<String> actualAccounts) {
+    private void assertAccountsAreEqual(
+            List<String> expectedAccounts, List<String> actualAccounts) {
         assertThat(actualAccounts).containsExactlyElementsIn(expectedAccounts);
     }
 
     @Test
-    public void testSetPermittedInputMethodsWithPOOfOrganizationOwnedDevice()
-            throws Exception {
+    public void testSetPermittedInputMethodsWithPOOfOrganizationOwnedDevice() throws Exception {
         String packageName = "com.google.pkg.one";
         setupProfileOwner();
         configureProfileOwnerOfOrgOwnedDevice(admin1, CALLER_USER_HANDLE);
@@ -2654,7 +3395,9 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         // Don't allow specific third party input methods
         final List<String> inputMethods = Collections.singletonList(packageName);
 
-        assertExpectException(IllegalArgumentException.class, /* messageRegex= */ "Permitted "
+        assertExpectException(
+                IllegalArgumentException.class,
+                /* messageRegex= */ "Permitted "
                         + "input methods must allow all input methods or only system input methods "
                         + "when called on the parent instance of an organization-owned device",
                 () -> parentDpm.setPermittedInputMethods(admin1, inputMethods));
@@ -2674,34 +3417,51 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         assertThat(parentDpm.getPermittedInputMethods(admin1)).isEmpty();
     }
 
-
     @Test
     public void testGetProxyParameters() throws Exception {
         assertThat(dpm.getProxyParameters(inetAddrProxy("192.0.2.1", 1234), emptyList()))
                 .isEqualTo(new Pair<>("192.0.2.1:1234", ""));
-        assertThat(dpm.getProxyParameters(inetAddrProxy("192.0.2.1", 1234),
-                listOf("one.example.com  ", "  two.example.com ")))
+        assertThat(
+                        dpm.getProxyParameters(
+                                inetAddrProxy("192.0.2.1", 1234),
+                                listOf("one.example.com  ", "  two.example.com ")))
                 .isEqualTo(new Pair<>("192.0.2.1:1234", "one.example.com,two.example.com"));
         assertThat(dpm.getProxyParameters(hostnameProxy("proxy.example.com", 1234), emptyList()))
                 .isEqualTo(new Pair<>("proxy.example.com:1234", ""));
-        assertThat(dpm.getProxyParameters(hostnameProxy("proxy.example.com", 1234),
-                listOf("excluded.example.com")))
+        assertThat(
+                        dpm.getProxyParameters(
+                                hostnameProxy("proxy.example.com", 1234),
+                                listOf("excluded.example.com")))
                 .isEqualTo(new Pair<>("proxy.example.com:1234", "excluded.example.com"));
 
-        assertThrows(IllegalArgumentException.class, () -> dpm.getProxyParameters(
-                inetAddrProxy("192.0.2.1", 0), emptyList()));
-        assertThrows(IllegalArgumentException.class, () -> dpm.getProxyParameters(
-                hostnameProxy("", 1234), emptyList()));
-        assertThrows(IllegalArgumentException.class, () -> dpm.getProxyParameters(
-                hostnameProxy("", 0), emptyList()));
-        assertThrows(IllegalArgumentException.class, () -> dpm.getProxyParameters(
-                hostnameProxy("invalid! hostname", 1234), emptyList()));
-        assertThrows(IllegalArgumentException.class, () -> dpm.getProxyParameters(
-                hostnameProxy("proxy.example.com", 1234), listOf("invalid exclusion")));
-        assertThrows(IllegalArgumentException.class, () -> dpm.getProxyParameters(
-                hostnameProxy("proxy.example.com", -1), emptyList()));
-        assertThrows(IllegalArgumentException.class, () -> dpm.getProxyParameters(
-                hostnameProxy("proxy.example.com", 0xFFFF + 1), emptyList()));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> dpm.getProxyParameters(inetAddrProxy("192.0.2.1", 0), emptyList()));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> dpm.getProxyParameters(hostnameProxy("", 1234), emptyList()));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> dpm.getProxyParameters(hostnameProxy("", 0), emptyList()));
+        assertThrows(
+                IllegalArgumentException.class,
+                () ->
+                        dpm.getProxyParameters(
+                                hostnameProxy("invalid! hostname", 1234), emptyList()));
+        assertThrows(
+                IllegalArgumentException.class,
+                () ->
+                        dpm.getProxyParameters(
+                                hostnameProxy("proxy.example.com", 1234),
+                                listOf("invalid exclusion")));
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> dpm.getProxyParameters(hostnameProxy("proxy.example.com", -1), emptyList()));
+        assertThrows(
+                IllegalArgumentException.class,
+                () ->
+                        dpm.getProxyParameters(
+                                hostnameProxy("proxy.example.com", 0xFFFF + 1), emptyList()));
     }
 
     private static Proxy inetAddrProxy(String inetAddr, int port) {
@@ -2710,8 +3470,7 @@ public class DevicePolicyManagerTest extends DpmTestBase {
     }
 
     private static Proxy hostnameProxy(String hostname, int port) {
-        return new Proxy(
-                Proxy.Type.HTTP, InetSocketAddress.createUnresolved(hostname, port));
+        return new Proxy(Proxy.Type.HTTP, InetSocketAddress.createUnresolved(hostname, port));
     }
 
     private static List<String> listOf(String... args) {
@@ -2725,8 +3484,8 @@ public class DevicePolicyManagerTest extends DpmTestBase {
 
         dpm.setKeyguardDisabledFeatures(admin1, DevicePolicyManager.KEYGUARD_DISABLE_SECURE_CAMERA);
 
-        assertThat(dpm.getKeyguardDisabledFeatures(admin1)).isEqualTo(
-                DevicePolicyManager.KEYGUARD_DISABLE_SECURE_CAMERA);
+        assertThat(dpm.getKeyguardDisabledFeatures(admin1))
+                .isEqualTo(DevicePolicyManager.KEYGUARD_DISABLE_SECURE_CAMERA);
     }
 
     @Test
@@ -2735,13 +3494,12 @@ public class DevicePolicyManagerTest extends DpmTestBase {
 
         dpm.setKeyguardDisabledFeatures(admin1, DevicePolicyManager.KEYGUARD_DISABLE_FINGERPRINT);
 
-        assertThat(dpm.getKeyguardDisabledFeatures(admin1)).isEqualTo(
-                DevicePolicyManager.KEYGUARD_DISABLE_FINGERPRINT);
+        assertThat(dpm.getKeyguardDisabledFeatures(admin1))
+                .isEqualTo(DevicePolicyManager.KEYGUARD_DISABLE_FINGERPRINT);
     }
 
     @Test
-    public void testSetKeyguardDisabledFeaturesWithPOOfOrganizationOwnedDevice()
-            throws Exception {
+    public void testSetKeyguardDisabledFeaturesWithPOOfOrganizationOwnedDevice() throws Exception {
         final int MANAGED_PROFILE_USER_ID = CALLER_USER_HANDLE;
         final int MANAGED_PROFILE_ADMIN_UID =
                 UserHandle.getUid(MANAGED_PROFILE_USER_ID, DpmMockContext.SYSTEM_UID);
@@ -2750,15 +3508,29 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         addManagedProfile(admin1, MANAGED_PROFILE_ADMIN_UID, admin1);
         configureProfileOwnerOfOrgOwnedDevice(admin1, CALLER_USER_HANDLE);
 
-        parentDpm.setKeyguardDisabledFeatures(admin1,
-                DevicePolicyManager.KEYGUARD_DISABLE_SECURE_CAMERA);
+        parentDpm.setKeyguardDisabledFeatures(
+                admin1, DevicePolicyManager.KEYGUARD_DISABLE_SECURE_CAMERA);
 
-        assertThat(parentDpm.getKeyguardDisabledFeatures(admin1)).isEqualTo(
-                DevicePolicyManager.KEYGUARD_DISABLE_SECURE_CAMERA);
+        assertThat(parentDpm.getKeyguardDisabledFeatures(admin1))
+                .isEqualTo(DevicePolicyManager.KEYGUARD_DISABLE_SECURE_CAMERA);
     }
 
     @Test
-    @Ignore("b/277916462")
+    @RequiresFlagsEnabled(Flags.FLAG_SKIP_ADMIN_FEATURE_CHECK_FOR_KEYGUARD_RESTRICTIONS)
+    public void testSetKeyguardDisabledFeatures_noDeviceAdminFeature() throws Exception {
+        setup_DeviceAdminFeatureOff();
+
+        mContext.binder.callingUid = DpmMockContext.CALLER_UID;
+        mContext.packageName = admin1.getPackageName();
+        mContext.callerPermissions.add(permission.MANAGE_DEVICE_POLICY_KEYGUARD);
+
+        dpm.setKeyguardDisabledFeatures(null, DevicePolicyManager.KEYGUARD_DISABLE_FINGERPRINT);
+
+        assertThat(dpm.getKeyguardDisabledFeatures(null))
+                .isEqualTo(DevicePolicyManager.KEYGUARD_DISABLE_FINGERPRINT);
+    }
+
+    @Test
     public void testSetApplicationHiddenWithDO() throws Exception {
         mContext.binder.callingUid = DpmMockContext.CALLER_SYSTEM_USER_UID;
         setupDeviceOwner();
@@ -2767,24 +3539,28 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         mockEmptyPolicyExemptApps();
 
         String packageName = "com.google.android.test";
+        mockSetApplicationHiddenSettingAsUser(packageName);
 
         dpm.setApplicationHidden(admin1, packageName, true);
-        verify(getServices().ipackageManager).setApplicationHiddenSettingAsUser(packageName,
-                true, UserHandle.USER_SYSTEM);
+        verify(getServices().packageManager)
+                .setApplicationHiddenSettingAsUser(packageName, true, UserHandle.SYSTEM);
 
         dpm.setApplicationHidden(admin1, packageName, false);
-        verify(getServices().ipackageManager).setApplicationHiddenSettingAsUser(packageName,
-                false, UserHandle.USER_SYSTEM);
+        verify(getServices().packageManager)
+                .setApplicationHiddenSettingAsUser(packageName, false, UserHandle.SYSTEM);
 
-        verify(getServices().ipackageManager, never()).getPackageInfo(packageName,
-                PackageManager.MATCH_SYSTEM_ONLY, UserHandle.USER_SYSTEM);
-        verify(getServices().ipackageManager, never()).getPackageInfo(packageName,
-                PackageManager.MATCH_UNINSTALLED_PACKAGES | PackageManager.MATCH_SYSTEM_ONLY,
-                UserHandle.USER_SYSTEM);
+        verify(getServices().ipackageManager, never())
+                .getPackageInfo(
+                        packageName, PackageManager.MATCH_SYSTEM_ONLY, UserHandle.USER_SYSTEM);
+        verify(getServices().ipackageManager, never())
+                .getPackageInfo(
+                        packageName,
+                        PackageManager.MATCH_UNINSTALLED_PACKAGES
+                                | PackageManager.MATCH_SYSTEM_ONLY,
+                        UserHandle.USER_SYSTEM);
     }
 
     @Test
-    @Ignore("b/277916462")
     public void testSetApplicationHiddenWithPOOfOrganizationOwnedDevice() throws Exception {
         final int MANAGED_PROFILE_USER_ID = CALLER_USER_HANDLE;
         final int MANAGED_PROFILE_ADMIN_UID =
@@ -2798,22 +3574,111 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         mockEmptyPolicyExemptApps();
 
         String packageName = "com.google.android.test";
+        mockSetApplicationHiddenSettingAsUser(packageName);
 
         ApplicationInfo applicationInfo = new ApplicationInfo();
         applicationInfo.flags = ApplicationInfo.FLAG_SYSTEM;
         when(getServices().userManager.getProfileParent(MANAGED_PROFILE_USER_ID))
                 .thenReturn(new UserInfo(UserHandle.USER_SYSTEM, "user system", 0));
-        when(getServices().ipackageManager.getApplicationInfo(packageName,
-                PackageManager.MATCH_UNINSTALLED_PACKAGES, UserHandle.USER_SYSTEM)).thenReturn(
-                applicationInfo);
+        when(getServices()
+                        .ipackageManager
+                        .getApplicationInfo(
+                                packageName,
+                                PackageManager.MATCH_UNINSTALLED_PACKAGES,
+                                UserHandle.USER_SYSTEM))
+                .thenReturn(applicationInfo);
 
         parentDpm.setApplicationHidden(admin1, packageName, true);
-        verify(getServices().ipackageManager).setApplicationHiddenSettingAsUser(packageName,
-                true, UserHandle.USER_SYSTEM);
+        verify(getServices().packageManager)
+                .setApplicationHiddenSettingAsUser(packageName, true, UserHandle.SYSTEM);
 
         parentDpm.setApplicationHidden(admin1, packageName, false);
-        verify(getServices().ipackageManager).setApplicationHiddenSettingAsUser(packageName,
-                false, UserHandle.USER_SYSTEM);
+        verify(getServices().packageManager)
+                .setApplicationHiddenSettingAsUser(packageName, false, UserHandle.SYSTEM);
+    }
+
+    @Test
+    public void testSetApplicationHiddenBySystem_setsPolicy() throws Exception {
+        String packageName = "com.google.android.test";
+        mockEmptyPolicyExemptApps();
+        mockSetApplicationHiddenSettingAsUser(packageName);
+
+        dpms.mLocalService.setApplicationHiddenBySystem(
+                "system", packageName, UserHandle.USER_SYSTEM, true);
+
+        assertThat(
+                        getDevicePolicyEngine()
+                                .getResolvedPolicy(
+                                        PolicyDefinition.APPLICATION_HIDDEN(packageName),
+                                        UserHandle.USER_SYSTEM))
+                .isTrue();
+        verify(getServices().packageManager)
+                .setApplicationHiddenSettingAsUser(packageName, true, UserHandle.SYSTEM);
+    }
+
+    @Test
+    public void testSetApplicationHiddenBySystem_policyExemptApp_doesNotSetPolicy()
+            throws Exception {
+        String packageName = "com.google.android.test";
+        mockPolicyExemptApps(packageName);
+        mockVendorPolicyExemptApps();
+        mockApplicationHiddenPolicyExemptApps();
+
+        dpms.mLocalService.setApplicationHiddenBySystem(
+                "system", packageName, UserHandle.USER_SYSTEM, true);
+
+        assertThat(
+                        getDevicePolicyEngine()
+                                .getResolvedPolicy(
+                                        PolicyDefinition.APPLICATION_HIDDEN(packageName),
+                                        UserHandle.USER_SYSTEM))
+                .isNull();
+        verify(getServices().packageManager, never())
+                .setApplicationHiddenSettingAsUser(
+                        anyString(), anyBoolean(), any(UserHandle.class));
+    }
+
+    @Test
+    public void testSetApplicationHiddenBySystem_vendorPolicyExemptApp_doesNotSetPolicy()
+            throws Exception {
+        String packageName = "com.google.android.test";
+        mockPolicyExemptApps();
+        mockVendorPolicyExemptApps(packageName);
+        mockApplicationHiddenPolicyExemptApps();
+
+        dpms.mLocalService.setApplicationHiddenBySystem(
+                "system", packageName, UserHandle.USER_SYSTEM, true);
+
+        assertThat(
+                        getDevicePolicyEngine()
+                                .getResolvedPolicy(
+                                        PolicyDefinition.APPLICATION_HIDDEN(packageName),
+                                        UserHandle.USER_SYSTEM))
+                .isNull();
+        verify(getServices().packageManager, never())
+                .setApplicationHiddenSettingAsUser(
+                        anyString(), anyBoolean(), any(UserHandle.class));
+    }
+
+    @Test
+    public void testSetApplicationHiddenBySystem_applicationHiddenExemptApp_doesNotSetPolicy()
+            throws Exception {
+        String packageName = "com.google.android.test";
+        mockEmptyPolicyExemptApps();
+        mockApplicationHiddenPolicyExemptApps(packageName);
+
+        dpms.mLocalService.setApplicationHiddenBySystem(
+                "system", packageName, UserHandle.USER_SYSTEM, true);
+
+        assertThat(
+                        getDevicePolicyEngine()
+                                .getResolvedPolicy(
+                                        PolicyDefinition.APPLICATION_HIDDEN(packageName),
+                                        UserHandle.USER_SYSTEM))
+                .isNull();
+        verify(getServices().packageManager, never())
+                .setApplicationHiddenSettingAsUser(
+                        anyString(), anyBoolean(), any(UserHandle.class));
     }
 
     @Test
@@ -2829,21 +3694,25 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         setUpPackageManagerForAdmin(admin1, DpmMockContext.CALLER_SYSTEM_USER_UID);
 
         // Test 1. Caller doesn't have DO or DA.
-        assertExpectException(SecurityException.class, /* messageRegex= */
-                "does not exist or is not owned by uid", () -> dpm.getWifiMacAddress(admin1));
+        assertExpectException(
+                SecurityException.class,
+                /* messageRegex= */ "does not exist or is not owned by uid",
+                () -> dpm.getWifiMacAddress(admin1));
 
         // DO needs to be an DA.
-        dpm.setActiveAdmin(admin1, /* replace =*/ false);
+        dpm.setActiveAdmin(admin1, /* replace= */ false);
         assertThat(dpm.isAdminActive(admin1)).isTrue();
 
         // Test 2. Caller has DA, but not DO.
-        assertExpectException(SecurityException.class,
+        assertExpectException(
+                SecurityException.class,
                 /* messageRegex= */ INVALID_CALLING_IDENTITY_MSG,
                 () -> dpm.getWifiMacAddress(admin1));
 
         // Test 3. Caller has PO, but not DO.
         assertThat(dpm.setProfileOwner(admin1, UserHandle.USER_SYSTEM)).isTrue();
-        assertExpectException(SecurityException.class,
+        assertExpectException(
+                SecurityException.class,
                 /* messageRegex= */ INVALID_CALLING_IDENTITY_MSG,
                 () -> dpm.getWifiMacAddress(admin1));
 
@@ -2861,7 +3730,7 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         assertThat(dpm.getWifiMacAddress(admin1)).isNull();
 
         // 4-3. With a real MAC address.
-        final String[] macAddresses = new String[]{"11:22:33:44:55:66"};
+        final String[] macAddresses = new String[] {"11:22:33:44:55:66"};
         when(getServices().wifiManager.getFactoryMacAddresses()).thenReturn(macAddresses);
         assertThat(dpm.getWifiMacAddress(admin1)).isEqualTo("11:22:33:44:55:66");
     }
@@ -2871,12 +3740,23 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         setupProfileOwner();
         configureProfileOwnerOfOrgOwnedDevice(admin1, CALLER_USER_HANDLE);
 
-        final String[] macAddresses = new String[]{"11:22:33:44:55:66"};
+        final String[] macAddresses = new String[] {"11:22:33:44:55:66"};
         when(getServices().wifiManager.getFactoryMacAddresses()).thenReturn(macAddresses);
         assertThat(dpm.getWifiMacAddress(admin1)).isEqualTo("11:22:33:44:55:66");
     }
 
     @Test
+    @RequiresFlagsEnabled(Flags.FLAG_MULTI_USER_MANAGEMENT_REPORTING)
+    public void testGetMacAddressWithPermission() throws Exception {
+        mContext.callerPermissions.add(permission.MANAGE_DEVICE_POLICY_DEVICE_IDENTIFIERS);
+
+        final String[] macAddresses = new String[] {"11:22:33:44:55:66"};
+        when(getServices().wifiManager.getFactoryMacAddresses()).thenReturn(macAddresses);
+        assertThat(dpm.getWifiMacAddress(null)).isEqualTo("11:22:33:44:55:66");
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ALLOW_DEVICE_CONTROLLER_REBOOT)
     public void testReboot() throws Exception {
         mContext.callerPermissions.add(permission.MANAGE_DEVICE_ADMINS);
         mContext.callerPermissions.add(permission.MANAGE_PROFILE_AND_DEVICE_OWNERS);
@@ -2890,13 +3770,17 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         // Set admin1 as DA.
         dpm.setActiveAdmin(admin1, false);
         assertThat(dpm.isAdminActive(admin1)).isTrue();
-        assertExpectException(SecurityException.class, /* messageRegex= */
-                INVALID_CALLING_IDENTITY_MSG, () -> dpm.reboot(admin1));
+        assertExpectException(
+                SecurityException.class,
+                /* messageRegex= */ INVALID_CALLING_IDENTITY_MSG,
+                () -> dpm.reboot(admin1));
 
         // Set admin1 as PO.
         assertThat(dpm.setProfileOwner(admin1, UserHandle.USER_SYSTEM)).isTrue();
-        assertExpectException(SecurityException.class, /* messageRegex= */
-                INVALID_CALLING_IDENTITY_MSG, () -> dpm.reboot(admin1));
+        assertExpectException(
+                SecurityException.class,
+                /* messageRegex= */ INVALID_CALLING_IDENTITY_MSG,
+                () -> dpm.reboot(admin1));
 
         // Remove PO and add DO.
         dpm.clearProfileOwner(admin1);
@@ -2907,16 +3791,78 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         // Set current call state of device to ringing.
         when(getServices().telephonyManager.getCallState())
                 .thenReturn(TelephonyManager.CALL_STATE_RINGING);
-        assertExpectException(IllegalStateException.class, /* messageRegex= */ ONGOING_CALL_MSG,
+        assertExpectException(
+                IllegalStateException.class,
+                /* messageRegex= */ ONGOING_CALL_MSG,
                 () -> dpm.reboot(admin1));
 
         // Set current call state of device to dialing/active.
         when(getServices().telephonyManager.getCallState())
                 .thenReturn(TelephonyManager.CALL_STATE_OFFHOOK);
-        assertExpectException(IllegalStateException.class, /* messageRegex= */ ONGOING_CALL_MSG,
+        assertExpectException(
+                IllegalStateException.class,
+                /* messageRegex= */ ONGOING_CALL_MSG,
                 () -> dpm.reboot(admin1));
 
         // Set current call state of device to idle.
+        when(getServices().telephonyManager.getCallState())
+                .thenReturn(TelephonyManager.CALL_STATE_IDLE);
+        dpm.reboot(admin1);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ALLOW_DEVICE_CONTROLLER_REBOOT)
+    public void testReboot_deviceController() throws Exception {
+        mContext.callerPermissions.add(permission.MANAGE_DEVICE_POLICY_REBOOT);
+
+        // In this test, change the caller user to "system".
+        mContext.binder.callingUid = DpmMockContext.CALLER_SYSTEM_USER_UID;
+
+        // Set current call state of device to ringing.
+        when(getServices().telephonyManager.getCallState())
+                .thenReturn(TelephonyManager.CALL_STATE_RINGING);
+        assertExpectException(
+                IllegalStateException.class,
+                /* messageRegex= */ ONGOING_CALL_MSG,
+                () -> dpm.reboot(null));
+
+        // Set current call state of device to dialing/active.
+        when(getServices().telephonyManager.getCallState())
+                .thenReturn(TelephonyManager.CALL_STATE_OFFHOOK);
+        assertExpectException(
+                IllegalStateException.class,
+                /* messageRegex= */ ONGOING_CALL_MSG,
+                () -> dpm.reboot(null));
+
+        // Set current call state of device to idle.
+        when(getServices().telephonyManager.getCallState())
+                .thenReturn(TelephonyManager.CALL_STATE_IDLE);
+
+        // Caller has MANAGE_DEVICE_POLICY_REBOOT, which is held by Device Controller.
+        dpm.reboot(null);
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_ALLOW_DEVICE_CONTROLLER_REBOOT)
+    public void testReboot_flagDisabled() throws Exception {
+        mContext.callerPermissions.add(permission.MANAGE_DEVICE_ADMINS);
+        mContext.callerPermissions.add(permission.MANAGE_PROFILE_AND_DEVICE_OWNERS);
+
+        // In this test, change the caller user to "system".
+        mContext.binder.callingUid = DpmMockContext.CALLER_SYSTEM_USER_UID;
+
+        // Make sure admin1 is installed on system user.
+        setUpPackageManagerForAdmin(admin1, DpmMockContext.CALLER_SYSTEM_USER_UID);
+
+        // Set admin1 as DO.
+        dpm.setActiveAdmin(admin1, false);
+        assertThat(dpm.setDeviceOwner(admin1, UserHandle.USER_SYSTEM)).isTrue();
+
+        assertExpectException(
+                NullPointerException.class,
+                /* messageRegex= */ "ComponentName is null",
+                () -> dpm.reboot(null));
+
         when(getServices().telephonyManager.getCallState())
                 .thenReturn(TelephonyManager.CALL_STATE_IDLE);
         dpm.reboot(admin1);
@@ -2941,17 +3887,21 @@ public class DevicePolicyManagerTest extends DpmTestBase {
 
         // Only system can call the per user versions.
         {
-            assertExpectException(SecurityException.class, /* messageRegex= */ "message for user",
+            assertExpectException(
+                    SecurityException.class,
+                    /* messageRegex= */ "message for user",
                     () -> dpm.getShortSupportMessageForUser(admin1, CALLER_USER_HANDLE));
-            assertExpectException(SecurityException.class, /* messageRegex= */ "message for user",
+            assertExpectException(
+                    SecurityException.class,
+                    /* messageRegex= */ "message for user",
                     () -> dpm.getLongSupportMessageForUser(admin1, CALLER_USER_HANDLE));
         }
 
         // Can't set message for admin in another uid.
         {
             mContext.binder.callingUid = DpmMockContext.CALLER_UID + 1;
-            assertThrows(SecurityException.class,
-                    () -> dpm.setShortSupportMessage(admin1, "Some text"));
+            assertThrows(
+                    SecurityException.class, () -> dpm.setShortSupportMessage(admin1, "Some text"));
             mContext.binder.callingUid = DpmMockContext.CALLER_UID;
         }
 
@@ -2964,8 +3914,8 @@ public class DevicePolicyManagerTest extends DpmTestBase {
             assertThat(dpm.getShortSupportMessage(admin2)).isNull();
 
             mContext.binder.callingUid = DpmMockContext.SYSTEM_UID;
-            assertThat(dpm.getShortSupportMessageForUser(admin1,
-            CALLER_USER_HANDLE)).isEqualTo(supportText);
+            assertThat(dpm.getShortSupportMessageForUser(admin1, CALLER_USER_HANDLE))
+                    .isEqualTo(supportText);
             assertThat(dpm.getShortSupportMessageForUser(admin2, CALLER_USER_HANDLE)).isNull();
             assertThat(dpm.getLongSupportMessageForUser(admin1, CALLER_USER_HANDLE)).isNull();
             mMockContext.binder.callingUid = DpmMockContext.CALLER_UID;
@@ -2983,8 +3933,8 @@ public class DevicePolicyManagerTest extends DpmTestBase {
             assertThat(dpm.getLongSupportMessage(admin2)).isNull();
 
             mContext.binder.callingUid = DpmMockContext.SYSTEM_UID;
-            assertThat(dpm.getLongSupportMessageForUser(admin1,
-            CALLER_USER_HANDLE)).isEqualTo(supportText);
+            assertThat(dpm.getLongSupportMessageForUser(admin1, CALLER_USER_HANDLE))
+                    .isEqualTo(supportText);
             assertThat(dpm.getLongSupportMessageForUser(admin2, CALLER_USER_HANDLE)).isNull();
             assertThat(dpm.getShortSupportMessageForUser(admin1, CALLER_USER_HANDLE)).isNull();
             mMockContext.binder.callingUid = DpmMockContext.CALLER_UID;
@@ -3013,9 +3963,10 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         // Verify
         assertThat(excludedPkgs).isEmpty();
         assertThat(dpm.getMeteredDataDisabledPackages(admin1)).isEqualTo(pkgsToRestrict);
-        verify(getServices().networkPolicyManagerInternal).setMeteredRestrictedPackages(
-                MockUtils.checkApps(pkgsToRestrict.toArray(new String[0])),
-                eq(CALLER_USER_HANDLE));
+        verify(getServices().networkPolicyManagerInternal)
+                .setMeteredRestrictedPackages(
+                        MockUtils.checkApps(pkgsToRestrict.toArray(new String[0])),
+                        eq(CALLER_USER_HANDLE));
 
         // Setup
         pkgsToRestrict.remove(package1);
@@ -3024,9 +3975,10 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         // Verify
         assertThat(excludedPkgs).isEmpty();
         assertThat(dpm.getMeteredDataDisabledPackages(admin1)).isEqualTo(pkgsToRestrict);
-        verify(getServices().networkPolicyManagerInternal).setMeteredRestrictedPackages(
-                MockUtils.checkApps(pkgsToRestrict.toArray(new String[0])),
-                eq(CALLER_USER_HANDLE));
+        verify(getServices().networkPolicyManagerInternal)
+                .setMeteredRestrictedPackages(
+                        MockUtils.checkApps(pkgsToRestrict.toArray(new String[0])),
+                        eq(CALLER_USER_HANDLE));
     }
 
     @Test
@@ -3056,12 +4008,15 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         setupPackageInPackageManager(packageWithKioskRole, CALLER_USER_HANDLE, 456, 0);
         setupPackageInPackageManager(packageWithNotExemptRole, CALLER_USER_HANDLE, 789, 0);
 
-        when(getServices().roleManagerForMock.getRoleHoldersAsUser(controllerRole,
-                UserHandle.of(CALLER_USER_HANDLE)))
+        when(getServices()
+                        .roleManagerForMock
+                        .getRoleHoldersAsUser(controllerRole, UserHandle.of(CALLER_USER_HANDLE)))
                 .thenReturn(new ArrayList<>(Arrays.asList(packageWithControllerRole)));
-        when(getServices().roleManagerForMock.getRoleHoldersAsUser(
-                RoleManager.ROLE_FINANCED_DEVICE_KIOSK,
-                UserHandle.of(CALLER_USER_HANDLE)))
+        when(getServices()
+                        .roleManagerForMock
+                        .getRoleHoldersAsUser(
+                                RoleManager.ROLE_FINANCED_DEVICE_KIOSK,
+                                UserHandle.of(CALLER_USER_HANDLE)))
                 .thenReturn(new ArrayList<>(Arrays.asList(packageWithKioskRole)));
 
         List<String> excludedPkgs = dpm.setMeteredDataDisabledPackages(admin1, pkgsToRestrict);
@@ -3070,9 +4025,9 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         assertThat(excludedPkgs).containsExactlyElementsIn(pkgsExpectedAsNotRestricted);
         assertThat(dpm.getMeteredDataDisabledPackages(admin1))
                 .isEqualTo(Arrays.asList(packageWithNotExemptRole));
-        verify(getServices().networkPolicyManagerInternal).setMeteredRestrictedPackages(
-                MockUtils.checkApps(packageWithNotExemptRole),
-                eq(CALLER_USER_HANDLE));
+        verify(getServices().networkPolicyManagerInternal)
+                .setMeteredRestrictedPackages(
+                        MockUtils.checkApps(packageWithNotExemptRole), eq(CALLER_USER_HANDLE));
     }
 
     @Test
@@ -3082,9 +4037,13 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         assertThat(dpm.isAdminActive(admin1)).isTrue();
         mContext.callerPermissions.remove(permission.MANAGE_DEVICE_ADMINS);
 
-        assertExpectException(SecurityException.class,  /* messageRegex= */ NOT_PROFILE_OWNER_MSG,
+        assertExpectException(
+                SecurityException.class,
+                /* messageRegex= */ NOT_PROFILE_OWNER_MSG,
                 () -> dpm.setMeteredDataDisabledPackages(admin1, new ArrayList<>()));
-        assertExpectException(SecurityException.class,  /* messageRegex= */ NOT_PROFILE_OWNER_MSG,
+        assertExpectException(
+                SecurityException.class,
+                /* messageRegex= */ NOT_PROFILE_OWNER_MSG,
                 () -> dpm.getMeteredDataDisabledPackages(admin1));
     }
 
@@ -3120,17 +4079,21 @@ public class DevicePolicyManagerTest extends DpmTestBase {
     @Test
     public void testIsMeteredDataDisabledForUserPackage_nonSystemUidCaller() throws Exception {
         setAsProfileOwner(admin1);
-        assertExpectException(SecurityException.class,
+        assertExpectException(
+                SecurityException.class,
                 /* messageRegex= */ "Only the system can query restricted pkgs",
-                () -> dpm.isMeteredDataDisabledPackageForUser(
-                        admin1, "com.example.one", CALLER_USER_HANDLE));
+                () ->
+                        dpm.isMeteredDataDisabledPackageForUser(
+                                admin1, "com.example.one", CALLER_USER_HANDLE));
         dpm.clearProfileOwner(admin1);
 
         setDeviceOwner();
-        assertExpectException(SecurityException.class,
+        assertExpectException(
+                SecurityException.class,
                 /* messageRegex= */ "Only the system can query restricted pkgs",
-                () -> dpm.isMeteredDataDisabledPackageForUser(
-                        admin1, "com.example.one", CALLER_USER_HANDLE));
+                () ->
+                        dpm.isMeteredDataDisabledPackageForUser(
+                                admin1, "com.example.one", CALLER_USER_HANDLE));
         clearDeviceOwner();
     }
 
@@ -3150,21 +4113,28 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         assertThat(intent).isNull();
 
         // Existing permission that is not set by device/profile owner returns null
-        when(getServices().userManager.hasUserRestriction(
-                eq(UserManager.DISALLOW_ADJUST_VOLUME),
-                eq(UserHandle.getUserHandleForUid(mContext.binder.callingUid))))
+        when(getServices()
+                        .userManager
+                        .hasUserRestriction(
+                                eq(UserManager.DISALLOW_ADJUST_VOLUME),
+                                eq(UserHandle.getUserHandleForUid(mContext.binder.callingUid))))
                 .thenReturn(true);
         intent = dpm.createAdminSupportIntent(UserManager.DISALLOW_ADJUST_VOLUME);
         assertThat(intent).isNull();
 
         // UM.getUserRestrictionSources() will return a list of size 1 with the caller resource.
-        doAnswer((Answer<List<UserManager.EnforcingUser>>) invocation -> Collections.singletonList(
-                new UserManager.EnforcingUser(
-                        UserHandle.USER_SYSTEM,
-                        UserManager.RESTRICTION_SOURCE_DEVICE_OWNER))
-        ).when(getServices().userManager).getUserRestrictionSources(
-                eq(UserManager.DISALLOW_ADJUST_VOLUME),
-                eq(UserHandle.of(UserHandle.USER_SYSTEM)));
+        doAnswer(
+                        (Answer<List<UserManager.EnforcingUser>>)
+                                invocation ->
+                                        Collections.singletonList(
+                                                new UserManager.EnforcingUser(
+                                                        UserHandle.USER_SYSTEM,
+                                                        UserManager
+                                                                .RESTRICTION_SOURCE_DEVICE_OWNER)))
+                .when(getServices().userManager)
+                .getUserRestrictionSources(
+                        eq(UserManager.DISALLOW_ADJUST_VOLUME),
+                        eq(UserHandle.of(UserHandle.USER_SYSTEM)));
         intent = dpm.createAdminSupportIntent(UserManager.DISALLOW_ADJUST_VOLUME);
         assertThat(intent).isNotNull();
         assertThat(intent.getAction()).isEqualTo(Settings.ACTION_SHOW_ADMIN_SUPPORT_DETAILS);
@@ -3213,10 +4183,8 @@ public class DevicePolicyManagerTest extends DpmTestBase {
     }
 
     /**
-     * Test for:
-     * {@link DevicePolicyManager#setAffiliationIds}
-     * {@link DevicePolicyManager#getAffiliationIds}
-     * {@link DevicePolicyManager#isAffiliatedUser}
+     * Test for: {@link DevicePolicyManager#setAffiliationIds} {@link
+     * DevicePolicyManager#getAffiliationIds} {@link DevicePolicyManager#isAffiliatedUser}
      */
     @Test
     public void testUserAffiliation() throws Exception {
@@ -3231,7 +4199,7 @@ public class DevicePolicyManagerTest extends DpmTestBase {
 
         // Set a device owner on the system user. Check that the system user becomes affiliated.
         setUpPackageManagerForAdmin(admin1, DpmMockContext.CALLER_SYSTEM_USER_UID);
-        dpm.setActiveAdmin(admin1, /* replace =*/ false);
+        dpm.setActiveAdmin(admin1, /* replace= */ false);
         assertThat(dpm.setDeviceOwner(admin1, UserHandle.USER_SYSTEM)).isTrue();
         assertThat(dpm.isAffiliatedUser()).isTrue();
         assertThat(dpm.getAffiliationIds(admin1).isEmpty()).isTrue();
@@ -3261,7 +4229,7 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         mContext.binder.callingUid = DpmMockContext.CALLER_SYSTEM_USER_UID;
         dpm.setAffiliationIds(admin1, deviceAffiliationIds);
         MoreAsserts.assertContentsInAnyOrder(
-            dpm.getAffiliationIds(admin1), "cyan", "yellow", "magenta");
+                dpm.getAffiliationIds(admin1), "cyan", "yellow", "magenta");
         mContext.binder.callingUid = DpmMockContext.CALLER_UID;
         assertThat(dpm.isAffiliatedUser()).isFalse();
 
@@ -3270,7 +4238,7 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         userAffiliationIds.add("yellow");
         dpm.setAffiliationIds(admin2, userAffiliationIds);
         MoreAsserts.assertContentsInAnyOrder(
-            dpm.getAffiliationIds(admin2), "red", "green", "blue", "yellow");
+                dpm.getAffiliationIds(admin2), "red", "green", "blue", "yellow");
         assertThat(dpm.isAffiliatedUser()).isTrue();
 
         // Clear affiliation ids for the profile owner. The user becomes unaffiliated.
@@ -3304,26 +4272,33 @@ public class DevicePolicyManagerTest extends DpmTestBase {
     public void testSetUserProvisioningState_permission() throws Exception {
         setupProfileOwner();
 
-        exerciseUserProvisioningTransitions(CALLER_USER_HANDLE,
-                DevicePolicyManager.STATE_USER_SETUP_FINALIZED);
+        exerciseUserProvisioningTransitions(
+                CALLER_USER_HANDLE, DevicePolicyManager.STATE_USER_SETUP_FINALIZED);
     }
 
     @Test
     public void testSetUserProvisioningState_unprivileged() throws Exception {
         setupProfileOwner();
-        assertExpectException(SecurityException.class, /* messageRegex =*/ null,
-                () -> dpm.setUserProvisioningState(DevicePolicyManager.STATE_USER_SETUP_FINALIZED,
-                        CALLER_USER_HANDLE));
+        assertExpectException(
+                SecurityException.class,
+                /* messageRegex= */ null,
+                () ->
+                        dpm.setUserProvisioningState(
+                                DevicePolicyManager.STATE_USER_SETUP_FINALIZED,
+                                CALLER_USER_HANDLE));
     }
 
     @Test
     public void testSetUserProvisioningState_noManagement() {
         mContext.callerPermissions.add(permission.MANAGE_PROFILE_AND_DEVICE_OWNERS);
         mContext.callerPermissions.add(permission.MANAGE_USERS);
-        assertExpectException(IllegalStateException.class,
+        assertExpectException(
+                IllegalStateException.class,
                 /* messageRegex= */ "change provisioning state unless a .* is managed",
-                () -> dpm.setUserProvisioningState(DevicePolicyManager.STATE_USER_SETUP_FINALIZED,
-                        CALLER_USER_HANDLE));
+                () ->
+                        dpm.setUserProvisioningState(
+                                DevicePolicyManager.STATE_USER_SETUP_FINALIZED,
+                                CALLER_USER_HANDLE));
         assertThat(dpm.getUserProvisioningState())
                 .isEqualTo(DevicePolicyManager.STATE_USER_UNMANAGED);
     }
@@ -3333,7 +4308,8 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         mContext.binder.callingUid = DpmMockContext.CALLER_SYSTEM_USER_UID;
         setupDeviceOwner();
 
-        exerciseUserProvisioningTransitions(UserHandle.USER_SYSTEM,
+        exerciseUserProvisioningTransitions(
+                UserHandle.USER_SYSTEM,
                 DevicePolicyManager.STATE_USER_SETUP_COMPLETE,
                 DevicePolicyManager.STATE_USER_SETUP_FINALIZED);
     }
@@ -3344,7 +4320,8 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         mContext.binder.callingUid = DpmMockContext.CALLER_SYSTEM_USER_UID;
         setupDeviceOwner();
 
-        exerciseUserProvisioningTransitions(UserHandle.USER_SYSTEM,
+        exerciseUserProvisioningTransitions(
+                UserHandle.USER_SYSTEM,
                 DevicePolicyManager.STATE_USER_SETUP_INCOMPLETE,
                 DevicePolicyManager.STATE_USER_SETUP_FINALIZED);
     }
@@ -3354,8 +4331,8 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         mContext.binder.callingUid = DpmMockContext.CALLER_SYSTEM_USER_UID;
         setupDeviceOwner();
 
-        exerciseUserProvisioningTransitions(UserHandle.USER_SYSTEM,
-                DevicePolicyManager.STATE_USER_SETUP_FINALIZED);
+        exerciseUserProvisioningTransitions(
+                UserHandle.USER_SYSTEM, DevicePolicyManager.STATE_USER_SETUP_FINALIZED);
     }
 
     @Test
@@ -3363,7 +4340,8 @@ public class DevicePolicyManagerTest extends DpmTestBase {
             throws Exception {
         setupProfileOwner();
 
-        exerciseUserProvisioningTransitions(CALLER_USER_HANDLE,
+        exerciseUserProvisioningTransitions(
+                CALLER_USER_HANDLE,
                 DevicePolicyManager.STATE_USER_PROFILE_COMPLETE,
                 DevicePolicyManager.STATE_USER_PROFILE_FINALIZED);
     }
@@ -3373,7 +4351,8 @@ public class DevicePolicyManagerTest extends DpmTestBase {
             throws Exception {
         setupProfileOwner();
 
-        exerciseUserProvisioningTransitions(CALLER_USER_HANDLE,
+        exerciseUserProvisioningTransitions(
+                CALLER_USER_HANDLE,
                 DevicePolicyManager.STATE_USER_SETUP_COMPLETE,
                 DevicePolicyManager.STATE_USER_SETUP_FINALIZED);
     }
@@ -3382,19 +4361,22 @@ public class DevicePolicyManagerTest extends DpmTestBase {
     public void testSetUserProvisioningState_managedProfileWithoutSetupWizard() throws Exception {
         setupProfileOwner();
 
-        exerciseUserProvisioningTransitions(CALLER_USER_HANDLE,
-                DevicePolicyManager.STATE_USER_SETUP_FINALIZED);
+        exerciseUserProvisioningTransitions(
+                CALLER_USER_HANDLE, DevicePolicyManager.STATE_USER_SETUP_FINALIZED);
     }
 
     @Test
     public void testSetUserProvisioningState_illegalTransitionOutOfFinalized1() throws Exception {
         setupProfileOwner();
 
-        assertExpectException(IllegalStateException.class,
+        assertExpectException(
+                IllegalStateException.class,
                 /* messageRegex= */ "Cannot move to user provisioning state",
-                () -> exerciseUserProvisioningTransitions(CALLER_USER_HANDLE,
-                        DevicePolicyManager.STATE_USER_SETUP_FINALIZED,
-                        DevicePolicyManager.STATE_USER_UNMANAGED));
+                () ->
+                        exerciseUserProvisioningTransitions(
+                                CALLER_USER_HANDLE,
+                                DevicePolicyManager.STATE_USER_SETUP_FINALIZED,
+                                DevicePolicyManager.STATE_USER_UNMANAGED));
     }
 
     @Test
@@ -3402,7 +4384,8 @@ public class DevicePolicyManagerTest extends DpmTestBase {
             throws Exception {
         setupProfileOwner();
 
-        exerciseUserProvisioningTransitions(CALLER_USER_HANDLE,
+        exerciseUserProvisioningTransitions(
+                CALLER_USER_HANDLE,
                 DevicePolicyManager.STATE_USER_PROFILE_FINALIZED,
                 DevicePolicyManager.STATE_USER_UNMANAGED);
     }
@@ -3412,11 +4395,14 @@ public class DevicePolicyManagerTest extends DpmTestBase {
             throws Exception {
         setupProfileOwner();
 
-        assertExpectException(IllegalStateException.class,
+        assertExpectException(
+                IllegalStateException.class,
                 /* messageRegex= */ "Cannot move to user provisioning state",
-                () -> exerciseUserProvisioningTransitions(CALLER_USER_HANDLE,
-                        DevicePolicyManager.STATE_USER_SETUP_INCOMPLETE,
-                        DevicePolicyManager.STATE_USER_SETUP_COMPLETE));
+                () ->
+                        exerciseUserProvisioningTransitions(
+                                CALLER_USER_HANDLE,
+                                DevicePolicyManager.STATE_USER_SETUP_INCOMPLETE,
+                                DevicePolicyManager.STATE_USER_SETUP_COMPLETE));
     }
 
     private void exerciseUserProvisioningTransitions(int userId, int... states) {
@@ -3432,13 +4418,7 @@ public class DevicePolicyManagerTest extends DpmTestBase {
     }
 
     private void setupProfileOwner() throws Exception {
-        mContext.callerPermissions.addAll(OWNER_SETUP_PERMISSIONS);
-
-        setUpPackageManagerForAdmin(admin1, DpmMockContext.CALLER_UID);
-        dpm.setActiveAdmin(admin1, false);
-        assertThat(dpm.setProfileOwner(admin1, CALLER_USER_HANDLE)).isTrue();
-
-        mContext.callerPermissions.removeAll(OWNER_SETUP_PERMISSIONS);
+        setupProfileOwner(dpm);
     }
 
     private void setupProfileOwnerOnUser0() throws Exception {
@@ -3451,22 +4431,12 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         mContext.callerPermissions.removeAll(OWNER_SETUP_PERMISSIONS);
     }
 
-    private void setupDeviceOwner() throws Exception {
-        mContext.callerPermissions.addAll(OWNER_SETUP_PERMISSIONS);
-
-        setUpPackageManagerForAdmin(admin1, DpmMockContext.CALLER_SYSTEM_USER_UID);
-        dpm.setActiveAdmin(admin1, false);
-        assertThat(dpm.setDeviceOwner(admin1, UserHandle.USER_SYSTEM)).isTrue();
-
-        mContext.callerPermissions.removeAll(OWNER_SETUP_PERMISSIONS);
-    }
-
     @Test
     public void testSetMaximumTimeToLock() {
         mContext.callerPermissions.add(android.Manifest.permission.MANAGE_DEVICE_ADMINS);
 
-        dpm.setActiveAdmin(admin1, /* replace =*/ false);
-        dpm.setActiveAdmin(admin2, /* replace =*/ false);
+        dpm.setActiveAdmin(admin1, /* replace= */ false);
+        dpm.setActiveAdmin(admin2, /* replace= */ false);
 
         reset(getServices().powerManagerInternal);
         reset(getServices().settings);
@@ -3542,22 +4512,22 @@ public class DevicePolicyManagerTest extends DpmTestBase {
     }
 
     private void verifySupervisionConfig(
-            int uid , String configComponentName, String configPackageName) {
-        final boolean isAdmin = admin1.flattenToString().equals(configComponentName)
-                || admin1.getPackageName().equals(configPackageName);
+            int uid, String configComponentName, String configPackageName) {
+        final boolean isAdmin =
+                admin1.flattenToString().equals(configComponentName)
+                        || admin1.getPackageName().equals(configPackageName);
         final UserHandle user = UserHandle.getUserHandleForUid(uid);
 
-        when(mServiceContext.resources
-                .getString(R.string.config_defaultSupervisionProfileOwnerComponent))
+        when(mServiceContext.resources.getString(
+                        R.string.config_defaultSupervisionProfileOwnerComponent))
                 .thenReturn(configComponentName);
 
-        when(mServiceContext.resources
-                .getString(R.string.config_systemSupervision))
+        when(mServiceContext.resources.getString(R.string.config_systemSupervision))
                 .thenReturn(configPackageName);
 
         if (isAdmin) {
             assertThat(dpm.getProfileOwnerOrDeviceOwnerSupervisionComponent(user))
-                        .isEqualTo(admin1);
+                    .isEqualTo(admin1);
             assertThat(dpm.isSupervisionComponent(admin1)).isTrue();
         } else {
             assertThat(dpm.getProfileOwnerOrDeviceOwnerSupervisionComponent(user)).isNull();
@@ -3589,8 +4559,8 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         reset(getServices().settings);
 
         // Add separate challenge
-        when(getServices().lockPatternUtils
-                .isSeparateProfileChallengeEnabled(eq(PROFILE_USER))).thenReturn(true);
+        when(getServices().lockPatternUtils.isSeparateProfileChallengeEnabled(eq(PROFILE_USER)))
+                .thenReturn(true);
         dpmi.reportSeparateProfileChallengeChanged(PROFILE_USER);
 
         verifyScreenTimeoutCall(10L, PROFILE_USER);
@@ -3602,7 +4572,7 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         // Remove the timeout.
         dpm.setMaximumTimeToLock(admin1, 0);
         verifyScreenTimeoutCall(Long.MAX_VALUE, PROFILE_USER);
-        verifyScreenTimeoutCall(null , UserHandle.USER_SYSTEM);
+        verifyScreenTimeoutCall(null, UserHandle.USER_SYSTEM);
 
         reset(getServices().powerManagerInternal);
         reset(getServices().settings);
@@ -3617,13 +4587,13 @@ public class DevicePolicyManagerTest extends DpmTestBase {
 
         // Remove separate challenge.
         reset(getServices().lockPatternUtils);
-        when(getServices().lockPatternUtils
-                .isSeparateProfileChallengeEnabled(eq(PROFILE_USER))).thenReturn(false);
+        when(getServices().lockPatternUtils.isSeparateProfileChallengeEnabled(eq(PROFILE_USER)))
+                .thenReturn(false);
         dpmi.reportSeparateProfileChallengeChanged(PROFILE_USER);
         when(getServices().lockPatternUtils.hasSecureLockScreen()).thenReturn(true);
 
         verifyScreenTimeoutCall(Long.MAX_VALUE, PROFILE_USER);
-        verifyScreenTimeoutCall(10L , UserHandle.USER_SYSTEM);
+        verifyScreenTimeoutCall(10L, UserHandle.USER_SYSTEM);
 
         reset(getServices().powerManagerInternal);
         reset(getServices().settings);
@@ -3641,7 +4611,7 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         when(getServices().packageManager.hasSystemFeature(PackageManager.FEATURE_WATCH))
                 .thenReturn(true);
         testSetRequiredStrongAuthTimeout_DeviceOwner(
-            DevicePolicyManager.DEFAULT_STRONG_AUTH_TIMEOUT_MS);
+                DevicePolicyManager.DEFAULT_STRONG_AUTH_TIMEOUT_MS);
     }
 
     // TODO(b/37059253): Remove EnableFlags annotation as soon as the flag is promoted to Prod.
@@ -3651,7 +4621,7 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         when(getServices().packageManager.hasSystemFeature(PackageManager.FEATURE_WATCH))
                 .thenReturn(true);
         testSetRequiredStrongAuthTimeout_DeviceOwner(
-            DevicePolicyManager.DEFAULT_STRONG_AUTH_WATCH_TIMEOUT_MS);
+                DevicePolicyManager.DEFAULT_STRONG_AUTH_WATCH_TIMEOUT_MS);
     }
 
     @Test
@@ -3659,11 +4629,11 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         when(getServices().packageManager.hasSystemFeature(PackageManager.FEATURE_WATCH))
                 .thenReturn(false);
         testSetRequiredStrongAuthTimeout_DeviceOwner(
-            DevicePolicyManager.DEFAULT_STRONG_AUTH_TIMEOUT_MS);
+                DevicePolicyManager.DEFAULT_STRONG_AUTH_TIMEOUT_MS);
     }
 
-    public void testSetRequiredStrongAuthTimeout_DeviceOwner(
-        long expectedTimeout) throws Exception {
+    public void testSetRequiredStrongAuthTimeout_DeviceOwner(long expectedTimeout)
+            throws Exception {
         mContext.binder.callingUid = DpmMockContext.CALLER_SYSTEM_USER_UID;
         setupDeviceOwner();
         mContext.callerPermissions.add(permission.MANAGE_PROFILE_AND_DEVICE_OWNERS);
@@ -3671,8 +4641,8 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         final long MINIMUM_STRONG_AUTH_TIMEOUT_MS = TimeUnit.HOURS.toMillis(1);
         final long ONE_MINUTE = TimeUnit.MINUTES.toMillis(1);
         final long MIN_PLUS_ONE_MINUTE = MINIMUM_STRONG_AUTH_TIMEOUT_MS + ONE_MINUTE;
-        final long MAX_MINUS_ONE_MINUTE = DevicePolicyManager.DEFAULT_STRONG_AUTH_TIMEOUT_MS
-                - ONE_MINUTE;
+        final long MAX_MINUS_ONE_MINUTE =
+                DevicePolicyManager.DEFAULT_STRONG_AUTH_TIMEOUT_MS - ONE_MINUTE;
 
         // verify that the minimum timeout cannot be modified on user builds (system property is
         // not being read)
@@ -3697,9 +4667,9 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         // admin not participating by default
         assertThat(dpm.getRequiredStrongAuthTimeout(admin1)).isEqualTo(0);
 
-        //clamping from the top
-        dpm.setRequiredStrongAuthTimeout(admin1,
-                DevicePolicyManager.DEFAULT_STRONG_AUTH_TIMEOUT_MS + ONE_MINUTE);
+        // clamping from the top
+        dpm.setRequiredStrongAuthTimeout(
+                admin1, DevicePolicyManager.DEFAULT_STRONG_AUTH_TIMEOUT_MS + ONE_MINUTE);
         assertThat(DevicePolicyManager.DEFAULT_STRONG_AUTH_TIMEOUT_MS)
                 .isEqualTo(dpm.getRequiredStrongAuthTimeout(admin1));
         assertThat(DevicePolicyManager.DEFAULT_STRONG_AUTH_TIMEOUT_MS)
@@ -3734,7 +4704,9 @@ public class DevicePolicyManagerTest extends DpmTestBase {
                 .isEqualTo(dpm.getRequiredStrongAuthTimeout(null));
 
         // negative value
-        assertExpectException(IllegalArgumentException.class, /* messageRegex= */ null,
+        assertExpectException(
+                IllegalArgumentException.class,
+                /* messageRegex= */ null,
                 () -> dpm.setRequiredStrongAuthTimeout(admin1, -ONE_MINUTE));
     }
 
@@ -3757,8 +4729,10 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         doReturn(false)
                 .when(getServices().packageManager)
                 .hasSystemFeature(eq(PackageManager.FEATURE_DEVICE_ADMIN));
-        when(getServices().ipackageManager
-                .hasSystemFeature(PackageManager.FEATURE_MANAGED_USERS, 0)).thenReturn(false);
+        when(getServices()
+                        .ipackageManager
+                        .hasSystemFeature(PackageManager.FEATURE_MANAGED_USERS, 0))
+                .thenReturn(false);
         initializeDpms();
         when(getServices().userManagerForMock.isHeadlessSystemUserMode()).thenReturn(true);
         when(getServices().userManager.canAddMoreManagedProfiles(UserHandle.USER_SYSTEM, true))
@@ -3785,11 +4759,29 @@ public class DevicePolicyManagerTest extends DpmTestBase {
     public void testCheckProvisioningPreCondition_DeviceAdminFeatureOff() throws Exception {
         setup_DeviceAdminFeatureOff();
         mContext.callerPermissions.add(permission.MANAGE_PROFILE_AND_DEVICE_OWNERS);
-        assertCheckProvisioningPreCondition(DevicePolicyManager.ACTION_PROVISION_MANAGED_DEVICE,
+        assertCheckProvisioningPreCondition(
+                DevicePolicyManager.ACTION_PROVISION_MANAGED_DEVICE,
                 DevicePolicyManager.STATUS_DEVICE_ADMIN_NOT_SUPPORTED);
-        assertCheckProvisioningPreCondition(DevicePolicyManager.ACTION_PROVISION_FINANCED_DEVICE,
+        assertCheckProvisioningPreCondition(
+                DevicePolicyManager.ACTION_PROVISION_FINANCED_DEVICE,
                 DevicePolicyManager.STATUS_DEVICE_ADMIN_NOT_SUPPORTED);
-        assertCheckProvisioningPreCondition(DevicePolicyManager.ACTION_PROVISION_MANAGED_PROFILE,
+        assertCheckProvisioningPreCondition(
+                DevicePolicyManager.ACTION_PROVISION_MANAGED_PROFILE,
+                DevicePolicyManager.STATUS_DEVICE_ADMIN_NOT_SUPPORTED);
+    }
+
+    @Test
+    @DisableFlags({
+        Flags.FLAG_MULTI_USER_MANAGEMENT_DEVICE_PROVISIONING,
+        Flags.FLAG_MULTI_USER_MANAGEMENT_USER_PROVISIONING
+    })
+    public void testCheckProvisioningPreCondition_multiUserFlagsOff() {
+        mContext.callerPermissions.add(permission.MANAGE_PROFILE_AND_DEVICE_OWNERS);
+        assertCheckProvisioningPreCondition(
+                DevicePolicyManager.ACTION_PROVISION_MULTIUSER_MANAGED_DEVICE,
+                DevicePolicyManager.STATUS_DEVICE_ADMIN_NOT_SUPPORTED);
+        assertCheckProvisioningPreCondition(
+                DevicePolicyManager.ACTION_PROVISION_MULTIUSER_MANAGED_USER,
                 DevicePolicyManager.STATUS_DEVICE_ADMIN_NOT_SUPPORTED);
     }
 
@@ -3797,21 +4789,43 @@ public class DevicePolicyManagerTest extends DpmTestBase {
     public void testCheckProvisioningPreCondition_DeviceAdminFeatureOff_RetailDemo()
             throws Exception {
         setup_DeviceAdminFeatureOff();
-        when(mServiceContext.resources
-                .getString(R.string.config_retailDemoPackage)).thenReturn(admin1.getPackageName());
+        when(mServiceContext.resources.getString(R.string.config_retailDemoPackage))
+                .thenReturn(admin1.getPackageName());
         mContext.callerPermissions.add(permission.MANAGE_PROFILE_AND_DEVICE_OWNERS);
-        assertCheckProvisioningPreCondition(DevicePolicyManager.ACTION_PROVISION_MANAGED_DEVICE,
-                DevicePolicyManager.STATUS_OK);
-        assertCheckProvisioningPreCondition(DevicePolicyManager.ACTION_PROVISION_FINANCED_DEVICE,
+        assertCheckProvisioningPreCondition(
+                DevicePolicyManager.ACTION_PROVISION_MANAGED_DEVICE, DevicePolicyManager.STATUS_OK);
+        assertCheckProvisioningPreCondition(
+                DevicePolicyManager.ACTION_PROVISION_FINANCED_DEVICE,
                 DevicePolicyManager.STATUS_OK);
         // `managed_user` feature is not enabled.
-        assertCheckProvisioningPreCondition(DevicePolicyManager.ACTION_PROVISION_MANAGED_PROFILE,
+        assertCheckProvisioningPreCondition(
+                DevicePolicyManager.ACTION_PROVISION_MANAGED_PROFILE,
                 DevicePolicyManager.STATUS_MANAGED_USERS_NOT_SUPPORTED);
     }
 
+    @Test
+    @RequiresFlagsEnabled(Flags.FLAG_SINGLE_USER_DEVICE_MANAGEMENT_MODES_CONFIG_ENABLED)
+    public void testCheckProvisioningPreCondition_singleUserDeviceManagementOff() throws Exception {
+        setup_systemUserSetupComplete_systemUser();
+        mServiceContext.permissions.add(permission.MANAGE_PROFILE_AND_DEVICE_OWNERS);
+        when(mServiceContext.resources.getBoolean(
+                        R.bool.config_disableSingleUserDeviceManagementModes))
+                .thenReturn(true);
+        assertCheckProvisioningPreCondition(
+                DevicePolicyManager.ACTION_PROVISION_MANAGED_DEVICE,
+                DevicePolicyManager.STATUS_SINGLE_USER_DEVICE_MANAGEMENT_NOT_SUPPORTED);
+        // Managed profiles are untouched by the config, it only impacts organization owned
+        // managed profiles.
+        assertCheckProvisioningPreCondition(
+                DevicePolicyManager.ACTION_PROVISION_MANAGED_PROFILE,
+                DevicePolicyManager.STATUS_OK);
+    }
+
     private void setup_ManagedProfileFeatureOff() throws Exception {
-        when(getServices().ipackageManager
-                .hasSystemFeature(PackageManager.FEATURE_MANAGED_USERS, 0)).thenReturn(false);
+        when(getServices()
+                        .ipackageManager
+                        .hasSystemFeature(PackageManager.FEATURE_MANAGED_USERS, 0))
+                .thenReturn(false);
         initializeDpms();
         when(getServices().userManager.canAddMoreManagedProfiles(UserHandle.USER_SYSTEM, true))
                 .thenReturn(true);
@@ -3837,17 +4851,21 @@ public class DevicePolicyManagerTest extends DpmTestBase {
     public void testCheckProvisioningPreCondition_ManagedProfileFeatureOff() throws Exception {
         setup_ManagedProfileFeatureOff();
         mContext.callerPermissions.add(permission.MANAGE_PROFILE_AND_DEVICE_OWNERS);
-        assertCheckProvisioningPreCondition(DevicePolicyManager.ACTION_PROVISION_MANAGED_DEVICE,
+        assertCheckProvisioningPreCondition(
+                DevicePolicyManager.ACTION_PROVISION_MANAGED_DEVICE, DevicePolicyManager.STATUS_OK);
+        assertCheckProvisioningPreCondition(
+                DevicePolicyManager.ACTION_PROVISION_FINANCED_DEVICE,
                 DevicePolicyManager.STATUS_OK);
-        assertCheckProvisioningPreCondition(DevicePolicyManager.ACTION_PROVISION_FINANCED_DEVICE,
-                DevicePolicyManager.STATUS_OK);
-        assertCheckProvisioningPreCondition(DevicePolicyManager.ACTION_PROVISION_MANAGED_PROFILE,
+        assertCheckProvisioningPreCondition(
+                DevicePolicyManager.ACTION_PROVISION_MANAGED_PROFILE,
                 DevicePolicyManager.STATUS_MANAGED_USERS_NOT_SUPPORTED);
     }
 
     private void setup_firstBoot_systemUser() throws Exception {
-        when(getServices().ipackageManager
-                .hasSystemFeature(PackageManager.FEATURE_MANAGED_USERS, 0)).thenReturn(true);
+        when(getServices()
+                        .ipackageManager
+                        .hasSystemFeature(PackageManager.FEATURE_MANAGED_USERS, 0))
+                .thenReturn(true);
         when(getServices().userManager.canAddMoreManagedProfiles(UserHandle.USER_SYSTEM, false))
                 .thenReturn(true);
         setUserSetupCompleteForUser(false, UserHandle.USER_SYSTEM);
@@ -3873,27 +4891,107 @@ public class DevicePolicyManagerTest extends DpmTestBase {
     }
 
     @Test
-    public void testCheckProvisioningPreCondition_firstBoot_systemUser()
-            throws Exception {
+    public void testCheckProvisioningPreCondition_firstBoot_systemUser() throws Exception {
         setup_firstBoot_systemUser();
         mContext.callerPermissions.add(permission.MANAGE_PROFILE_AND_DEVICE_OWNERS);
 
         when(getServices().userManagerForMock.isHeadlessSystemUserMode()).thenReturn(false);
-        assertCheckProvisioningPreCondition(DevicePolicyManager.ACTION_PROVISION_MANAGED_DEVICE,
+        assertCheckProvisioningPreCondition(
+                DevicePolicyManager.ACTION_PROVISION_MANAGED_DEVICE, DevicePolicyManager.STATUS_OK);
+        assertCheckProvisioningPreCondition(
+                DevicePolicyManager.ACTION_PROVISION_FINANCED_DEVICE,
                 DevicePolicyManager.STATUS_OK);
-        assertCheckProvisioningPreCondition(DevicePolicyManager.ACTION_PROVISION_FINANCED_DEVICE,
-                DevicePolicyManager.STATUS_OK);
-        assertCheckProvisioningPreCondition(DevicePolicyManager.ACTION_PROVISION_MANAGED_PROFILE,
+        assertCheckProvisioningPreCondition(
+                DevicePolicyManager.ACTION_PROVISION_MANAGED_PROFILE,
                 DevicePolicyManager.STATUS_OK);
 
         when(getServices().userManagerForMock.isHeadlessSystemUserMode()).thenReturn(true);
-        assertCheckProvisioningPreCondition(DevicePolicyManager.ACTION_PROVISION_MANAGED_DEVICE,
+        assertCheckProvisioningPreCondition(
+                DevicePolicyManager.ACTION_PROVISION_MANAGED_DEVICE, DevicePolicyManager.STATUS_OK);
+    }
+
+    @Test
+    @RequiresFlagsEnabled({
+        Flags.FLAG_MULTI_USER_MANAGEMENT_DEVICE_PROVISIONING,
+        Flags.FLAG_MULTI_USER_MANAGEMENT_USER_PROVISIONING
+    })
+    public void testCheckMultiuserManagedProvisioningPreCondition_success() throws Exception {
+        mContext.callerPermissions.add(permission.MANAGE_PROFILE_AND_DEVICE_OWNERS);
+        mockFullUser(CALLER_USER_HANDLE);
+        when(getServices().userManagerForMock.isHeadlessSystemUserMode()).thenReturn(true);
+        when(mServiceContext.resources.getBoolean(
+                        com.android.internal.R.bool.config_enableMultiuserManagement))
+                .thenReturn(true);
+        when(getServices().userManagerInternal.isMainUserPermanentAdmin()).thenReturn(false);
+        UserInfo su = mock(UserInfo.class);
+        when(su.supportsSwitchTo()).thenReturn(true);
+        when(getServices().userManagerInternal.getUserInfo(UserHandle.USER_SYSTEM)).thenReturn(su);
+
+        assertCheckProvisioningPreCondition(
+                DevicePolicyManager.ACTION_PROVISION_MULTIUSER_MANAGED_DEVICE,
+                DevicePolicyManager.STATUS_OK);
+        assertCheckProvisioningPreCondition(
+                DevicePolicyManager.ACTION_PROVISION_MULTIUSER_MANAGED_USER,
                 DevicePolicyManager.STATUS_OK);
     }
 
+    @Test
+    @RequiresFlagsEnabled({
+        Flags.FLAG_MULTI_USER_MANAGEMENT_DEVICE_PROVISIONING,
+        Flags.FLAG_MULTI_USER_MANAGEMENT_USER_PROVISIONING
+    })
+    public void testCheckMultiuserManagedProvisioningPreCondition_withMainUser_failure()
+            throws Exception {
+        mContext.callerPermissions.add(permission.MANAGE_PROFILE_AND_DEVICE_OWNERS);
+        mockFullUser(CALLER_USER_HANDLE);
+        when(getServices().userManagerForMock.isHeadlessSystemUserMode()).thenReturn(true);
+        when(mServiceContext.resources.getBoolean(
+                        com.android.internal.R.bool.config_enableMultiuserManagement))
+                .thenReturn(true);
+        when(getServices().userManagerInternal.isMainUserPermanentAdmin()).thenReturn(true);
+        UserInfo su = mock(UserInfo.class);
+        when(su.supportsSwitchTo()).thenReturn(true);
+        when(getServices().userManagerInternal.getUserInfo(UserHandle.USER_SYSTEM)).thenReturn(su);
+
+        assertCheckProvisioningPreCondition(
+                DevicePolicyManager.ACTION_PROVISION_MULTIUSER_MANAGED_DEVICE,
+                DevicePolicyManager.STATUS_INCOMPATIBLE_OS_BUILD);
+        assertCheckProvisioningPreCondition(
+                DevicePolicyManager.ACTION_PROVISION_MULTIUSER_MANAGED_USER,
+                DevicePolicyManager.STATUS_INCOMPATIBLE_OS_BUILD);
+    }
+
+    @Test
+    @RequiresFlagsEnabled({
+        Flags.FLAG_MULTI_USER_MANAGEMENT_DEVICE_PROVISIONING,
+        Flags.FLAG_MULTI_USER_MANAGEMENT_USER_PROVISIONING
+    })
+    public void testCheckMultiuserManagedProvisioningPreCondition_nonInteractiveHsum_failure()
+            throws Exception {
+        mContext.callerPermissions.add(permission.MANAGE_PROFILE_AND_DEVICE_OWNERS);
+        mockFullUser(CALLER_USER_HANDLE);
+        when(getServices().userManagerForMock.isHeadlessSystemUserMode()).thenReturn(true);
+        when(mServiceContext.resources.getBoolean(
+                        com.android.internal.R.bool.config_enableMultiuserManagement))
+                .thenReturn(true);
+        when(getServices().userManagerInternal.isMainUserPermanentAdmin()).thenReturn(false);
+        UserInfo su = mock(UserInfo.class);
+        when(su.supportsSwitchTo()).thenReturn(false);
+        when(getServices().userManagerInternal.getUserInfo(UserHandle.USER_SYSTEM)).thenReturn(su);
+
+        assertCheckProvisioningPreCondition(
+                DevicePolicyManager.ACTION_PROVISION_MULTIUSER_MANAGED_DEVICE,
+                DevicePolicyManager.STATUS_INCOMPATIBLE_OS_BUILD);
+        assertCheckProvisioningPreCondition(
+                DevicePolicyManager.ACTION_PROVISION_MULTIUSER_MANAGED_USER,
+                DevicePolicyManager.STATUS_INCOMPATIBLE_OS_BUILD);
+    }
+
     private void setup_systemUserSetupComplete_systemUser() throws Exception {
-        when(getServices().ipackageManager
-                .hasSystemFeature(PackageManager.FEATURE_MANAGED_USERS, 0)).thenReturn(true);
+        when(getServices()
+                        .ipackageManager
+                        .hasSystemFeature(PackageManager.FEATURE_MANAGED_USERS, 0))
+                .thenReturn(true);
         when(getServices().userManager.canAddMoreManagedProfiles(UserHandle.USER_SYSTEM, false))
                 .thenReturn(true);
         setUserSetupCompleteForUser(true, UserHandle.USER_SYSTEM);
@@ -3912,20 +5010,25 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         setup_withDo_systemUser();
         final int MANAGED_PROFILE_USER_ID = 18;
         final int MANAGED_PROFILE_ADMIN_UID = UserHandle.getUid(MANAGED_PROFILE_USER_ID, 1308);
-        when(getServices().userManager.canAddMoreManagedProfiles(UserHandle.USER_SYSTEM,
-                false /* we can't remove a managed profile */)).thenReturn(false);
+        when(getServices()
+                        .userManager
+                        .canAddMoreManagedProfiles(
+                                UserHandle.USER_SYSTEM,
+                                false /* we can't remove a managed profile */))
+                .thenReturn(false);
     }
 
     @Test
-    public void testIsProvisioningAllowed_systemUserSetupComplete_systemUser()
-            throws Exception {
+    public void testIsProvisioningAllowed_systemUserSetupComplete_systemUser() throws Exception {
         setup_systemUserSetupComplete_systemUser();
         mContext.packageName = admin1.getPackageName();
         setUpPackageManagerForAdmin(admin1, mContext.binder.callingUid);
-        assertProvisioningAllowed(DevicePolicyManager.ACTION_PROVISION_MANAGED_DEVICE,
-                false/* because of completed device setup */);
-        assertProvisioningAllowed(DevicePolicyManager.ACTION_PROVISION_FINANCED_DEVICE,
-                false/* because of completed device setup */);
+        assertProvisioningAllowed(
+                DevicePolicyManager.ACTION_PROVISION_MANAGED_DEVICE,
+                false /* because of completed device setup */);
+        assertProvisioningAllowed(
+                DevicePolicyManager.ACTION_PROVISION_FINANCED_DEVICE,
+                false /* because of completed device setup */);
         assertProvisioningAllowed(DevicePolicyManager.ACTION_PROVISION_MANAGED_PROFILE, true);
     }
 
@@ -3934,11 +5037,14 @@ public class DevicePolicyManagerTest extends DpmTestBase {
             throws Exception {
         setup_systemUserSetupComplete_systemUser();
         mContext.callerPermissions.add(permission.MANAGE_PROFILE_AND_DEVICE_OWNERS);
-        assertCheckProvisioningPreCondition(DevicePolicyManager.ACTION_PROVISION_MANAGED_DEVICE,
+        assertCheckProvisioningPreCondition(
+                DevicePolicyManager.ACTION_PROVISION_MANAGED_DEVICE,
                 DevicePolicyManager.STATUS_USER_SETUP_COMPLETED);
-        assertCheckProvisioningPreCondition(DevicePolicyManager.ACTION_PROVISION_FINANCED_DEVICE,
+        assertCheckProvisioningPreCondition(
+                DevicePolicyManager.ACTION_PROVISION_FINANCED_DEVICE,
                 DevicePolicyManager.STATUS_USER_SETUP_COMPLETED);
-        assertCheckProvisioningPreCondition(DevicePolicyManager.ACTION_PROVISION_MANAGED_PROFILE,
+        assertCheckProvisioningPreCondition(
+                DevicePolicyManager.ACTION_PROVISION_MANAGED_PROFILE,
                 DevicePolicyManager.STATUS_OK);
     }
 
@@ -3948,15 +5054,18 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         mContext.packageName = admin1.getPackageName();
         mContext.callerPermissions.add(permission.MANAGE_PROFILE_AND_DEVICE_OWNERS);
 
-        assertCheckProvisioningPreCondition(DevicePolicyManager.ACTION_PROVISION_MANAGED_DEVICE,
+        assertCheckProvisioningPreCondition(
+                DevicePolicyManager.ACTION_PROVISION_MANAGED_DEVICE,
                 DevicePolicyManager.STATUS_HAS_DEVICE_OWNER);
-        assertCheckProvisioningPreCondition(DevicePolicyManager.ACTION_PROVISION_FINANCED_DEVICE,
+        assertCheckProvisioningPreCondition(
+                DevicePolicyManager.ACTION_PROVISION_FINANCED_DEVICE,
                 DevicePolicyManager.STATUS_HAS_DEVICE_OWNER);
         assertProvisioningAllowed(DevicePolicyManager.ACTION_PROVISION_MANAGED_DEVICE, false);
         assertProvisioningAllowed(DevicePolicyManager.ACTION_PROVISION_FINANCED_DEVICE, false);
 
         // COMP mode NOT is allowed.
-        assertCheckProvisioningPreCondition(DevicePolicyManager.ACTION_PROVISION_MANAGED_PROFILE,
+        assertCheckProvisioningPreCondition(
+                DevicePolicyManager.ACTION_PROVISION_MANAGED_PROFILE,
                 DevicePolicyManager.STATUS_CANNOT_ADD_MANAGED_PROFILE);
         assertProvisioningAllowed(DevicePolicyManager.ACTION_PROVISION_MANAGED_PROFILE, false);
 
@@ -3965,27 +5074,34 @@ public class DevicePolicyManagerTest extends DpmTestBase {
                 DevicePolicyManager.ACTION_PROVISION_MANAGED_PROFILE,
                 DpmMockContext.ANOTHER_PACKAGE_NAME,
                 DevicePolicyManager.STATUS_CANNOT_ADD_MANAGED_PROFILE);
-        assertProvisioningAllowed(DevicePolicyManager.ACTION_PROVISION_MANAGED_PROFILE, false,
-                DpmMockContext.ANOTHER_PACKAGE_NAME, DpmMockContext.ANOTHER_UID);
+        assertProvisioningAllowed(
+                DevicePolicyManager.ACTION_PROVISION_MANAGED_PROFILE,
+                false,
+                DpmMockContext.ANOTHER_PACKAGE_NAME,
+                DpmMockContext.ANOTHER_UID);
     }
 
     @Test
-    public void testProvisioning_withDo_systemUser_restrictedBySystem()
-            throws Exception {
+    public void testProvisioning_withDo_systemUser_restrictedBySystem() throws Exception {
         setup_withDo_systemUser();
         mContext.packageName = admin1.getPackageName();
         mContext.callerPermissions.add(permission.MANAGE_PROFILE_AND_DEVICE_OWNERS);
         // The DO should not be allowed to initiate provisioning if the restriction is set by
         // another entity.
-        when(getServices().userManager.hasUserRestriction(
-                eq(UserManager.DISALLOW_ADD_MANAGED_PROFILE),
-                eq(UserHandle.getUserHandleForUid(mContext.binder.callingUid))))
+        when(getServices()
+                        .userManager
+                        .hasUserRestriction(
+                                eq(UserManager.DISALLOW_ADD_MANAGED_PROFILE),
+                                eq(UserHandle.getUserHandleForUid(mContext.binder.callingUid))))
                 .thenReturn(true);
-        when(getServices().userManager.getUserRestrictionSource(
-                eq(UserManager.DISALLOW_ADD_MANAGED_PROFILE),
-                eq(UserHandle.getUserHandleForUid(mContext.binder.callingUid))))
+        when(getServices()
+                        .userManager
+                        .getUserRestrictionSource(
+                                eq(UserManager.DISALLOW_ADD_MANAGED_PROFILE),
+                                eq(UserHandle.getUserHandleForUid(mContext.binder.callingUid))))
                 .thenReturn(UserManager.RESTRICTION_SOURCE_SYSTEM);
-        assertCheckProvisioningPreCondition(DevicePolicyManager.ACTION_PROVISION_MANAGED_PROFILE,
+        assertCheckProvisioningPreCondition(
+                DevicePolicyManager.ACTION_PROVISION_MANAGED_PROFILE,
                 DevicePolicyManager.STATUS_CANNOT_ADD_MANAGED_PROFILE);
         assertProvisioningAllowed(DevicePolicyManager.ACTION_PROVISION_MANAGED_PROFILE, false);
 
@@ -3993,8 +5109,11 @@ public class DevicePolicyManagerTest extends DpmTestBase {
                 DevicePolicyManager.ACTION_PROVISION_MANAGED_PROFILE,
                 DpmMockContext.ANOTHER_PACKAGE_NAME,
                 DevicePolicyManager.STATUS_CANNOT_ADD_MANAGED_PROFILE);
-        assertProvisioningAllowed(DevicePolicyManager.ACTION_PROVISION_MANAGED_PROFILE, false,
-                DpmMockContext.ANOTHER_PACKAGE_NAME, DpmMockContext.ANOTHER_UID);
+        assertProvisioningAllowed(
+                DevicePolicyManager.ACTION_PROVISION_MANAGED_PROFILE,
+                false,
+                DpmMockContext.ANOTHER_PACKAGE_NAME,
+                DpmMockContext.ANOTHER_UID);
     }
 
     @Test
@@ -4004,8 +5123,8 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         final int managedProfileAdminUid = UserHandle.getUid(managedProfileUserId, 1308);
 
         final int userId = UserHandle.getUserId(managedProfileAdminUid);
-        getServices().addUser(userId, 0, UserManager.USER_TYPE_PROFILE_MANAGED,
-                UserHandle.USER_SYSTEM);
+        getServices()
+                .addUser(userId, 0, UserManager.USER_TYPE_PROFILE_MANAGED, UserHandle.USER_SYSTEM);
         mContext.callerPermissions.addAll(OWNER_SETUP_PERMISSIONS);
         setUpPackageManagerForFakeAdmin(admin1, managedProfileAdminUid, admin1);
         dpm.setActiveAdmin(admin1, false, userId);
@@ -4020,30 +5139,37 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         mContext.callerPermissions.add(permission.MANAGE_PROFILE_AND_DEVICE_OWNERS);
 
         // We can delete the managed profile to create a new one, so provisioning is allowed.
-        assertCheckProvisioningPreCondition(DevicePolicyManager.ACTION_PROVISION_MANAGED_PROFILE,
+        assertCheckProvisioningPreCondition(
+                DevicePolicyManager.ACTION_PROVISION_MANAGED_PROFILE,
                 DevicePolicyManager.STATUS_CANNOT_ADD_MANAGED_PROFILE);
         assertProvisioningAllowed(DevicePolicyManager.ACTION_PROVISION_MANAGED_PROFILE, false);
         assertCheckProvisioningPreCondition(
                 DevicePolicyManager.ACTION_PROVISION_MANAGED_PROFILE,
                 DpmMockContext.ANOTHER_PACKAGE_NAME,
                 DevicePolicyManager.STATUS_CANNOT_ADD_MANAGED_PROFILE);
-        assertProvisioningAllowed(DevicePolicyManager.ACTION_PROVISION_MANAGED_PROFILE, false,
-                DpmMockContext.ANOTHER_PACKAGE_NAME, DpmMockContext.ANOTHER_UID);
+        assertProvisioningAllowed(
+                DevicePolicyManager.ACTION_PROVISION_MANAGED_PROFILE,
+                false,
+                DpmMockContext.ANOTHER_PACKAGE_NAME,
+                DpmMockContext.ANOTHER_UID);
     }
 
     @Test
-    public void testCheckProvisioningPreCondition_comp_cannot_remove_profile()
-            throws Exception {
+    public void testCheckProvisioningPreCondition_comp_cannot_remove_profile() throws Exception {
         setup_withDo_systemUser_ManagedProfile();
         mContext.packageName = admin1.getPackageName();
         mContext.callerPermissions.add(permission.MANAGE_PROFILE_AND_DEVICE_OWNERS);
-        when(getServices().userManager.hasUserRestriction(
-                eq(UserManager.DISALLOW_REMOVE_MANAGED_PROFILE),
-                eq(UserHandle.SYSTEM)))
+        when(getServices()
+                        .userManager
+                        .hasUserRestriction(
+                                eq(UserManager.DISALLOW_REMOVE_MANAGED_PROFILE),
+                                eq(UserHandle.SYSTEM)))
                 .thenReturn(true);
-        when(getServices().userManager.getUserRestrictionSource(
-                eq(UserManager.DISALLOW_REMOVE_MANAGED_PROFILE),
-                eq(UserHandle.SYSTEM)))
+        when(getServices()
+                        .userManager
+                        .getUserRestrictionSource(
+                                eq(UserManager.DISALLOW_REMOVE_MANAGED_PROFILE),
+                                eq(UserHandle.SYSTEM)))
                 .thenReturn(UserManager.RESTRICTION_SOURCE_DEVICE_OWNER);
 
         // We can't remove the profile to create a new one.
@@ -4051,11 +5177,15 @@ public class DevicePolicyManagerTest extends DpmTestBase {
                 DevicePolicyManager.ACTION_PROVISION_MANAGED_PROFILE,
                 DpmMockContext.ANOTHER_PACKAGE_NAME,
                 DevicePolicyManager.STATUS_CANNOT_ADD_MANAGED_PROFILE);
-        assertProvisioningAllowed(DevicePolicyManager.ACTION_PROVISION_MANAGED_PROFILE, false,
-                DpmMockContext.ANOTHER_PACKAGE_NAME, DpmMockContext.ANOTHER_UID);
+        assertProvisioningAllowed(
+                DevicePolicyManager.ACTION_PROVISION_MANAGED_PROFILE,
+                false,
+                DpmMockContext.ANOTHER_PACKAGE_NAME,
+                DpmMockContext.ANOTHER_UID);
 
         // But the device owner can still do it because it has set the restriction itself.
-        assertCheckProvisioningPreCondition(DevicePolicyManager.ACTION_PROVISION_MANAGED_PROFILE,
+        assertCheckProvisioningPreCondition(
+                DevicePolicyManager.ACTION_PROVISION_MANAGED_PROFILE,
                 DevicePolicyManager.STATUS_CANNOT_ADD_MANAGED_PROFILE);
         assertProvisioningAllowed(DevicePolicyManager.ACTION_PROVISION_MANAGED_PROFILE, false);
     }
@@ -4068,9 +5198,7 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         when(getServices().userManager.getProfileParent(UserHandle.USER_SYSTEM)).thenReturn(null);
     }
 
-    /**
-     * Tests provision from secondary user during first boot.
-    **/
+    /** Tests provision from secondary user during first boot. */
     @Test
     public void testIsProvisioningAllowed_firstBoot_secondaryUser() throws Exception {
         setup_firstBoot_headlessSystemUserMode();
@@ -4086,8 +5214,10 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         // secondary user
         when(getServices().userManager.canAddMoreManagedProfiles(CALLER_USER_HANDLE, false))
                 .thenReturn(true);
-        when(getServices().ipackageManager
-                .hasSystemFeature(PackageManager.FEATURE_MANAGED_USERS, 0)).thenReturn(true);
+        when(getServices()
+                        .ipackageManager
+                        .hasSystemFeature(PackageManager.FEATURE_MANAGED_USERS, 0))
+                .thenReturn(true);
         assertProvisioningAllowed(DevicePolicyManager.ACTION_PROVISION_MANAGED_PROFILE, true);
 
         // Provisioning device from secondary user should be allowed in headless system user mode.
@@ -4098,12 +5228,14 @@ public class DevicePolicyManagerTest extends DpmTestBase {
     private void setup_provisionManagedProfileWithDeviceOwner_primaryUser() throws Exception {
         setDeviceOwner();
 
-        when(getServices().ipackageManager
-                .hasSystemFeature(PackageManager.FEATURE_MANAGED_USERS, 0)).thenReturn(true);
+        when(getServices()
+                        .ipackageManager
+                        .hasSystemFeature(PackageManager.FEATURE_MANAGED_USERS, 0))
+                .thenReturn(true);
         when(getServices().userManager.getProfileParent(CALLER_USER_HANDLE))
-            .thenReturn(new UserInfo(UserHandle.USER_SYSTEM, "user system", 0));
-        when(getServices().userManager.canAddMoreManagedProfiles(CALLER_USER_HANDLE,
-                false)).thenReturn(true);
+                .thenReturn(new UserInfo(UserHandle.USER_SYSTEM, "user system", 0));
+        when(getServices().userManager.canAddMoreManagedProfiles(CALLER_USER_HANDLE, false))
+                .thenReturn(true);
         setUserSetupCompleteForUser(false, CALLER_USER_HANDLE);
 
         mContext.binder.callingUid = DpmMockContext.ANOTHER_UID;
@@ -4119,27 +5251,36 @@ public class DevicePolicyManagerTest extends DpmTestBase {
     }
 
     @Test
-    public void testCheckProvisioningPreCondition_provisionManagedProfileWithDeviceOwner_primaryUser()
-            throws Exception {
+    public void
+            testCheckProvisioningPreCondition_provisionManagedProfileWithDeviceOwner_primaryUser()
+                    throws Exception {
         setup_provisionManagedProfileWithDeviceOwner_primaryUser();
         mContext.callerPermissions.add(permission.MANAGE_PROFILE_AND_DEVICE_OWNERS);
 
         // COMP mode is NOT allowed.
-        assertCheckProvisioningPreCondition(DevicePolicyManager.ACTION_PROVISION_MANAGED_PROFILE,
+        assertCheckProvisioningPreCondition(
+                DevicePolicyManager.ACTION_PROVISION_MANAGED_PROFILE,
                 DevicePolicyManager.STATUS_CANNOT_ADD_MANAGED_PROFILE);
     }
 
     private void setup_provisionManagedProfileOneAlreadyExist_primaryUser() throws Exception {
         setDeviceOwner();
 
-        when(getServices().ipackageManager
-                .hasSystemFeature(PackageManager.FEATURE_MANAGED_USERS, 0)).thenReturn(true);
-        when(getServices().userManager.hasUserRestriction(
-                eq(UserManager.DISALLOW_REMOVE_MANAGED_PROFILE),
-                eq(UserHandle.of(CALLER_USER_HANDLE))))
+        when(getServices()
+                        .ipackageManager
+                        .hasSystemFeature(PackageManager.FEATURE_MANAGED_USERS, 0))
                 .thenReturn(true);
-        when(getServices().userManager.canAddMoreManagedProfiles(CALLER_USER_HANDLE,
-                false /* we can't remove a managed profile */)).thenReturn(false);
+        when(getServices()
+                        .userManager
+                        .hasUserRestriction(
+                                eq(UserManager.DISALLOW_REMOVE_MANAGED_PROFILE),
+                                eq(UserHandle.of(CALLER_USER_HANDLE))))
+                .thenReturn(true);
+        when(getServices()
+                        .userManager
+                        .canAddMoreManagedProfiles(
+                                CALLER_USER_HANDLE, false /* we can't remove a managed profile */))
+                .thenReturn(false);
         setUserSetupCompleteForUser(false, CALLER_USER_HANDLE);
 
         mContext.binder.callingUid = DpmMockContext.CALLER_UID;
@@ -4155,26 +5296,34 @@ public class DevicePolicyManagerTest extends DpmTestBase {
     }
 
     @Test
-    public void testCheckProvisioningPreCondition_provisionManagedProfile_oneAlreadyExists_primaryUser()
-            throws Exception {
+    public void
+            testCheckProvisioningPreCondition_provisionManagedProfile_oneAlreadyExists_primaryUser()
+                    throws Exception {
         setup_provisionManagedProfileOneAlreadyExist_primaryUser();
         mContext.callerPermissions.add(permission.MANAGE_PROFILE_AND_DEVICE_OWNERS);
-        assertCheckProvisioningPreCondition(DevicePolicyManager.ACTION_PROVISION_MANAGED_PROFILE,
+        assertCheckProvisioningPreCondition(
+                DevicePolicyManager.ACTION_PROVISION_MANAGED_PROFILE,
                 DevicePolicyManager.STATUS_CANNOT_ADD_MANAGED_PROFILE);
     }
 
     @Test
     public void testCheckProvisioningPreCondition_permission() {
         // GIVEN the permission MANAGE_PROFILE_AND_DEVICE_OWNERS is not granted
-        assertExpectException(SecurityException.class, /* messageRegex =*/ null,
-                () -> dpm.checkProvisioningPrecondition(
-                        DevicePolicyManager.ACTION_PROVISION_MANAGED_PROFILE, "some.package"));
+        assertExpectException(
+                SecurityException.class,
+                /* messageRegex= */ null,
+                () ->
+                        dpm.checkProvisioningPrecondition(
+                                DevicePolicyManager.ACTION_PROVISION_MANAGED_PROFILE,
+                                "some.package"));
     }
 
     @Test
     public void testForceUpdateUserSetupComplete_permission() {
         // GIVEN the permission MANAGE_PROFILE_AND_DEVICE_OWNERS is not granted
-        assertExpectException(SecurityException.class, /* messageRegex =*/ null,
+        assertExpectException(
+                SecurityException.class,
+                /* messageRegex= */ null,
                 () -> dpm.forceUpdateUserSetupComplete(UserHandle.USER_SYSTEM));
     }
 
@@ -4201,16 +5350,20 @@ public class DevicePolicyManagerTest extends DpmTestBase {
     }
 
     private void clearDeviceOwner() {
-        getServices().addTestPackageUid(admin1.getPackageName(),
-                DpmMockContext.CALLER_SYSTEM_USER_UID);
+        getServices()
+                .addTestPackageUid(admin1.getPackageName(), DpmMockContext.CALLER_SYSTEM_USER_UID);
 
         mAdmin1Context.binder.callingUid = DpmMockContext.CALLER_SYSTEM_USER_UID;
-        runAsCaller(mAdmin1Context, dpms, dpm -> {
-            dpm.clearDeviceOwnerApp(admin1.getPackageName());
-        });
+        runAsCaller(
+                mAdmin1Context,
+                dpms,
+                dpm -> {
+                    dpm.clearDeviceOwnerApp(admin1.getPackageName());
+                });
     }
 
     @Test
+    @DisableFlags(Flags.FLAG_MULTI_USER_MANAGEMENT_REPORTING)
     public void testGetLastSecurityLogRetrievalTime() throws Exception {
         mContext.binder.callingUid = DpmMockContext.CALLER_SYSTEM_USER_UID;
         setupDeviceOwner();
@@ -4226,7 +5379,13 @@ public class DevicePolicyManagerTest extends DpmTestBase {
 
         // Enabling logging should not change the timestamp.
         dpm.setSecurityLoggingEnabled(admin1, true);
-        verify(getServices().settings).securityLogSetLoggingEnabledProperty(true);
+        // When policy streamlining is enabled, setting security logging sets both the local
+        // user policy and the global device policy, resulting in 2 calls to the property setter.
+        // In legacy mode, it is only set once globally.
+        verify(
+                        getServices().settings,
+                        times(Flags.policyStreamliningSecurityLoggingEnabled() ? 2 : 1))
+                .securityLogSetLoggingEnabledProperty(true);
 
         when(getServices().settings.securityLogGetLoggingEnabledProperty()).thenReturn(true);
         assertThat(dpm.getLastSecurityLogRetrievalTime()).isEqualTo(-1);
@@ -4278,26 +5437,701 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         assertThat(dpm.getLastSecurityLogRetrievalTime()).isEqualTo(-1);
     }
 
+    private DevicePolicyEngine getDevicePolicyEngine() throws Exception {
+        java.lang.reflect.Field field =
+                DevicePolicyManagerService.class.getDeclaredField("mDevicePolicyEngine");
+        field.setAccessible(true);
+        return (DevicePolicyEngine) field.get(dpms);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_POLICY_STREAMLINING_SECURITY_LOGGING_ENABLED)
+    @DisableFlags(Flags.FLAG_MULTI_USER_MANAGEMENT_REPORTING)
+    public void testSetSecurityLoggingEnabled_streamliningEnabled() throws Exception {
+        mContext.binder.callingUid = DpmMockContext.CALLER_SYSTEM_USER_UID;
+        setupDeviceOwner();
+        getServices().removeUser(CALLER_USER_HANDLE);
+        when(getServices()
+                        .roleManagerForMock
+                        .getRoleHoldersAsUser(
+                                RoleManager.ROLE_DEVICE_POLICY_MANAGEMENT, UserHandle.SYSTEM))
+                .thenReturn(List.of(admin1.getPackageName()));
+        doReturn(DpmMockContext.CALLER_SYSTEM_USER_UID)
+                .when(getServices().packageManagerInternal)
+                .getPackageUid(eq(admin1.getPackageName()), anyLong(), eq(UserHandle.USER_SYSTEM));
+
+        dpm.setSecurityLoggingEnabled(admin1, true);
+        verify(getServices().settings, times(2)).securityLogSetLoggingEnabledProperty(true);
+
+        when(getServices().settings.securityLogGetLoggingEnabledProperty()).thenReturn(true);
+        assertTrue(dpm.isSecurityLoggingEnabled(admin1));
+
+        // Verify DPE policies are set
+        mContext.callerPermissions.add(permission.QUERY_ADMIN_POLICY);
+        List<EnforcingAdmin> userEnforcingAdmins =
+                dpm.getEnforcingAdminsForPolicy(
+                                Reporting.USER_SECURITY_LOGGING.getId(), UserHandle.USER_SYSTEM)
+                        .getAllAdmins();
+        assertThat(userEnforcingAdmins.size()).isEqualTo(1);
+        assertThat(userEnforcingAdmins.getFirst().getComponentName()).isEqualTo(admin1);
+
+        List<EnforcingAdmin> deviceEnforcingAdmins =
+                dpm.getEnforcingAdminsForPolicy(
+                                Reporting.DEVICE_SECURITY_LOGGING.getId(), UserHandle.USER_SYSTEM)
+                        .getAllAdmins();
+        assertThat(deviceEnforcingAdmins.size()).isEqualTo(1);
+        assertThat(deviceEnforcingAdmins.getFirst().getComponentName()).isEqualTo(admin1);
+        mContext.callerPermissions.remove(permission.QUERY_ADMIN_POLICY);
+
+        // TODO(b/491048428): Enable when the logging property disabling logic is moved
+        // to SecurityLogMonitor
+        // dpm.setSecurityLoggingEnabled(admin1, false);
+        // verify(getServices().settings).securityLogSetLoggingEnabledProperty(false);
+    }
+
+    @Test
+    @EnableFlags({
+        Flags.FLAG_POLICY_STREAMLINING_SECURITY_LOGGING_ENABLED,
+        Flags.FLAG_MULTI_USER_MANAGEMENT_REPORTING
+    })
+    public void testSetPolicy_securityLogging_deviceController_streamliningEnabled_mumEnabled()
+            throws Exception {
+        mContext.binder.callingUid = DpmMockContext.CALLER_SYSTEM_USER_UID;
+        setupDeviceController();
+        getServices().removeUser(CALLER_USER_HANDLE);
+        getServices()
+                .addTestPackageUid(deviceControllerPackage, DpmMockContext.CALLER_SYSTEM_USER_UID);
+        doReturn(DpmMockContext.CALLER_SYSTEM_USER_UID)
+                .when(getServices().packageManagerInternal)
+                .getPackageUid(eq(deviceControllerPackage), anyLong(), eq(UserHandle.USER_SYSTEM));
+
+        mContext.callerPermissions.add(permission.MANAGE_DEVICE_POLICY_SECURITY_LOGGING);
+        mContext.callerPermissions.add(permission.MANAGE_DEVICE_POLICY_DEVICE_SECURITY_LOGGING);
+        mContext.callerPermissions.add(permission.QUERY_ADMIN_POLICY);
+
+        dpm.setSecurityLoggingEnabled(null, true);
+
+        assertTrue(dpm.isSecurityLoggingEnabled(null));
+
+        // Verify DPE policies are set
+        List<EnforcingAdmin> userEnforcingAdmins =
+                dpm.getEnforcingAdminsForPolicy(
+                                Reporting.USER_SECURITY_LOGGING.getId(), UserHandle.USER_SYSTEM)
+                        .getAllAdmins();
+        assertThat(userEnforcingAdmins.size()).isEqualTo(1);
+        assertThat(userEnforcingAdmins.getFirst().getPackageName())
+                .isEqualTo(deviceControllerPackage);
+
+        List<EnforcingAdmin> deviceEnforcingAdmins =
+                dpm.getEnforcingAdminsForPolicy(
+                                Reporting.DEVICE_SECURITY_LOGGING.getId(), UserHandle.USER_SYSTEM)
+                        .getAllAdmins();
+        assertThat(deviceEnforcingAdmins.size()).isEqualTo(1);
+        assertThat(deviceEnforcingAdmins.getFirst().getPackageName())
+                .isEqualTo(deviceControllerPackage);
+
+        mContext.callerPermissions.remove(permission.MANAGE_DEVICE_POLICY_SECURITY_LOGGING);
+        mContext.callerPermissions.remove(permission.QUERY_ADMIN_POLICY);
+    }
+
+    @Test
+    @EnableFlags({
+        Flags.FLAG_POLICY_STREAMLINING_SECURITY_LOGGING_ENABLED,
+        Flags.FLAG_MULTI_USER_MANAGEMENT_REPORTING
+    })
+    public void testSetPolicy_securityLogging_userController_streamliningEnabled_mumEnabled()
+            throws Exception {
+        mContext.binder.callingUid = DpmMockContext.CALLER_SYSTEM_USER_UID;
+        setupDeviceController();
+        mContext.binder.callingUid = DpmMockContext.CALLER_UID;
+        setupProfileOwner();
+        getServices().addTestPackageUid(admin1.getPackageName(), DpmMockContext.CALLER_UID);
+        doReturn(DpmMockContext.CALLER_UID)
+                .when(getServices().packageManagerInternal)
+                .getPackageUid(
+                        eq(admin1.getPackageName()),
+                        anyLong(),
+                        eq(DpmMockContext.CALLER_USER_HANDLE));
+
+        mContext.callerPermissions.add(permission.MANAGE_DEVICE_POLICY_SECURITY_LOGGING);
+        mContext.callerPermissions.add(permission.MANAGE_DEVICE_POLICY_USER_SECURITY_LOGGING);
+        mContext.callerPermissions.add(permission.MANAGE_DEVICE_POLICY_ACROSS_USERS);
+        mContext.callerPermissions.add(permission.QUERY_ADMIN_POLICY);
+
+        dpm.setSecurityLoggingEnabled(admin1, true);
+        assertTrue(dpm.isSecurityLoggingEnabled(admin1));
+        // Verify DPE user policy is set for CALLER_USER_HANDLE
+        List<EnforcingAdmin> userEnforcingAdmins =
+                dpm.getEnforcingAdminsForPolicy(
+                                Reporting.USER_SECURITY_LOGGING.getId(),
+                                DpmMockContext.CALLER_USER_HANDLE)
+                        .getAllAdmins();
+        assertThat(userEnforcingAdmins.size()).isEqualTo(1);
+        assertThat(userEnforcingAdmins.getFirst().getPackageName())
+                .isEqualTo(admin1.getPackageName());
+
+        // Verify that User Controller is not allowed to set DEVICE_SECURITY_LOGGING
+        assertThrows(
+                SecurityException.class,
+                () ->
+                        dpm.setPolicy(
+                                Reporting.DEVICE_SECURITY_LOGGING,
+                                DevicePolicyManager.POLICY_SCOPE_DEVICE,
+                                Reporting.SECURITY_LOGGING_ENABLED));
+        // Verify global DEVICE_SECURITY_LOGGING policy is NOT set by User Controller
+        List<EnforcingAdmin> deviceEnforcingAdmins =
+                dpm.getEnforcingAdminsForPolicy(
+                                Reporting.DEVICE_SECURITY_LOGGING.getId(), UserHandle.USER_SYSTEM)
+                        .getAllAdmins();
+        assertThat(deviceEnforcingAdmins.isEmpty()).isTrue();
+
+        mContext.callerPermissions.remove(permission.MANAGE_DEVICE_POLICY_SECURITY_LOGGING);
+        mContext.callerPermissions.remove(permission.MANAGE_DEVICE_POLICY_USER_SECURITY_LOGGING);
+        mContext.callerPermissions.remove(permission.MANAGE_DEVICE_POLICY_ACROSS_USERS);
+        mContext.callerPermissions.remove(permission.QUERY_ADMIN_POLICY);
+    }
+
+    @Test
+    @EnableFlags({
+        Flags.FLAG_POLICY_STREAMLINING_SECURITY_LOGGING_ENABLED,
+        Flags.FLAG_MULTI_USER_MANAGEMENT_REPORTING
+    })
+    public void testSetPolicy_securityLogging_copeProfileOwner_streamliningEnabled_mumEnabled()
+            throws Exception {
+        mContext.binder.callingUid = DpmMockContext.CALLER_UID;
+        setupProfileOwner();
+        configureProfileOwnerOfOrgOwnedDevice(admin1, CALLER_USER_HANDLE);
+        getServices().addTestPackageUid(admin1.getPackageName(), DpmMockContext.CALLER_UID);
+        doReturn(DpmMockContext.CALLER_UID)
+                .when(getServices().packageManagerInternal)
+                .getPackageUid(
+                        eq(admin1.getPackageName()),
+                        anyLong(),
+                        eq(DpmMockContext.CALLER_USER_HANDLE));
+
+        mContext.callerPermissions.add(permission.MANAGE_DEVICE_POLICY_SECURITY_LOGGING);
+        mContext.callerPermissions.add(permission.MANAGE_DEVICE_POLICY_ACROSS_USERS);
+        mContext.callerPermissions.add(permission.QUERY_ADMIN_POLICY);
+
+        dpm.setSecurityLoggingEnabled(admin1, true);
+
+        assertTrue(dpm.isSecurityLoggingEnabled(admin1));
+
+        // Verify DPE policies are set
+        List<EnforcingAdmin> userEnforcingAdmins =
+                dpm.getEnforcingAdminsForPolicy(
+                                Reporting.USER_SECURITY_LOGGING.getId(),
+                                DpmMockContext.CALLER_USER_HANDLE)
+                        .getAllAdmins();
+        assertThat(userEnforcingAdmins.size()).isEqualTo(1);
+        assertThat(userEnforcingAdmins.getFirst().getPackageName())
+                .isEqualTo(admin1.getPackageName());
+
+        List<EnforcingAdmin> deviceEnforcingAdmins =
+                dpm.getEnforcingAdminsForPolicy(
+                                Reporting.DEVICE_SECURITY_LOGGING.getId(), UserHandle.USER_SYSTEM)
+                        .getAllAdmins();
+        assertThat(deviceEnforcingAdmins.size()).isEqualTo(1);
+        assertThat(deviceEnforcingAdmins.getFirst().getPackageName())
+                .isEqualTo(admin1.getPackageName());
+
+        mContext.callerPermissions.remove(permission.MANAGE_DEVICE_POLICY_SECURITY_LOGGING);
+        mContext.callerPermissions.remove(permission.MANAGE_DEVICE_POLICY_ACROSS_USERS);
+        mContext.callerPermissions.remove(permission.QUERY_ADMIN_POLICY);
+    }
+
+    @Test
+    @EnableFlags({
+        Flags.FLAG_POLICY_STREAMLINING_SECURITY_LOGGING_ENABLED,
+        Flags.FLAG_MULTI_USER_MANAGEMENT_REPORTING,
+        Flags.FLAG_MULTI_USER_MANAGEMENT_DEVICE_PROVISIONING
+    })
+    public void testRetrieveSecurityLogs_perUser_mumEnabled() throws Exception {
+        // 1. Setup Device Controller (DC) on User 0 (USER_SYSTEM)
+        mContext.binder.callingUid = DpmMockContext.CALLER_SYSTEM_USER_UID;
+        setupDeviceController();
+        getServices()
+                .addTestPackageUid(deviceControllerPackage, DpmMockContext.CALLER_SYSTEM_USER_UID);
+        doReturn(DpmMockContext.CALLER_SYSTEM_USER_UID)
+                .when(getServices().packageManagerInternal)
+                .getPackageUid(eq(deviceControllerPackage), anyLong(), eq(UserHandle.USER_SYSTEM));
+
+        // 2. Setup User Controller (UC) on User 10 (CALLER_USER_HANDLE)
+        mContext.binder.callingUid = DpmMockContext.CALLER_UID;
+        setupProfileOwner();
+        getServices().addTestPackageUid(admin1.getPackageName(), DpmMockContext.CALLER_UID);
+        doReturn(DpmMockContext.CALLER_UID)
+                .when(getServices().packageManagerInternal)
+                .getPackageUid(
+                        eq(admin1.getPackageName()),
+                        anyLong(),
+                        eq(DpmMockContext.CALLER_USER_HANDLE));
+
+        // 3. Affiliate both users so log retrieval is authorized under MUM
+        dpms.mDeviceAdmins.getUserData(UserHandle.USER_SYSTEM).mAffiliationIds.add("some-id");
+        dpms.mDeviceAdmins
+                .getUserData(DpmMockContext.CALLER_USER_HANDLE)
+                .mAffiliationIds
+                .add("some-id");
+
+        mContext.callerPermissions.add(permission.MANAGE_DEVICE_POLICY_SECURITY_LOGGING);
+        mContext.callerPermissions.add(permission.MANAGE_DEVICE_POLICY_USER_SECURITY_LOGGING);
+        mContext.callerPermissions.add(permission.MANAGE_DEVICE_POLICY_DEVICE_SECURITY_LOGGING);
+        mContext.callerPermissions.add(permission.MANAGE_DEVICE_POLICY_ACROSS_USERS);
+
+        // 4. Enable USER_SECURITY_LOGGING & DEVICE_SECURITY_LOGGING as DC on User 0
+        mContext.binder.callingUid = DpmMockContext.CALLER_SYSTEM_USER_UID;
+        getServices()
+                .addTestPackageUid(deviceControllerPackage, DpmMockContext.CALLER_SYSTEM_USER_UID);
+        dpm.setSecurityLoggingEnabled(null, true);
+
+        // 5. Enable USER_SECURITY_LOGGING as UC on User 10 (CALLER_USER_HANDLE)
+        mContext.binder.callingUid = DpmMockContext.CALLER_UID;
+        getServices().addTestPackageUid(admin1.getPackageName(), DpmMockContext.CALLER_UID);
+        dpm.setSecurityLoggingEnabled(admin1, true);
+
+        mContext.binder.callingUid = DpmMockContext.CALLER_SYSTEM_USER_UID;
+        getServices()
+                .addTestPackageUid(deviceControllerPackage, DpmMockContext.CALLER_SYSTEM_USER_UID);
+        assertTrue(dpm.isSecurityLoggingEnabled(null));
+
+        mContext.binder.callingUid = DpmMockContext.CALLER_UID;
+        getServices().addTestPackageUid(admin1.getPackageName(), DpmMockContext.CALLER_UID);
+        assertTrue(dpm.isSecurityLoggingEnabled(admin1));
+
+        // 6. Verify per-user log retrieval for Device Controller (User 0)
+        mContext.binder.callingUid = DpmMockContext.CALLER_SYSTEM_USER_UID;
+        getServices()
+                .addTestPackageUid(deviceControllerPackage, DpmMockContext.CALLER_SYSTEM_USER_UID);
+        forceSecurityLogsReadyForUser(UserHandle.USER_SYSTEM);
+        assertThat(dpm.retrieveSecurityLogs(null)).isNotNull();
+
+        // 7. Verify per-user log retrieval for User Controller (User 10)
+        mContext.binder.callingUid = DpmMockContext.CALLER_UID;
+        getServices().addTestPackageUid(admin1.getPackageName(), DpmMockContext.CALLER_UID);
+        forceSecurityLogsReadyForUser(DpmMockContext.CALLER_USER_HANDLE);
+        assertThat(dpm.retrieveSecurityLogs(admin1)).isNotNull();
+
+        mContext.callerPermissions.remove(permission.MANAGE_DEVICE_POLICY_SECURITY_LOGGING);
+        mContext.callerPermissions.remove(permission.MANAGE_DEVICE_POLICY_USER_SECURITY_LOGGING);
+        mContext.callerPermissions.remove(permission.MANAGE_DEVICE_POLICY_DEVICE_SECURITY_LOGGING);
+        mContext.callerPermissions.remove(permission.MANAGE_DEVICE_POLICY_ACROSS_USERS);
+    }
+
+    private void forceSecurityLogsReadyForUser(int userId) throws Exception {
+        java.lang.reflect.Field monitorField =
+                DevicePolicyManagerService.class.getDeclaredField("mSecurityLogMonitor");
+        monitorField.setAccessible(true);
+        Object monitor = monitorField.get(dpms);
+
+        java.lang.reflect.Field userLogStatesField =
+                monitor.getClass().getDeclaredField("mUserLogStates");
+        userLogStatesField.setAccessible(true);
+        android.util.SparseArray<?> userLogStates =
+                (android.util.SparseArray<?>) userLogStatesField.get(monitor);
+        Object state = userLogStates.get(userId);
+        if (state != null) {
+            java.lang.reflect.Field allowedField =
+                    state.getClass().getDeclaredField("mAllowedToRetrieve");
+            allowedField.setAccessible(true);
+            allowedField.setBoolean(state, true);
+
+            java.lang.reflect.Field pendingLogsField =
+                    state.getClass().getDeclaredField("mPendingLogs");
+            pendingLogsField.setAccessible(true);
+            @SuppressWarnings("unchecked")
+            ArrayList<android.app.admin.SecurityLog.SecurityEvent> pending =
+                    (ArrayList<android.app.admin.SecurityLog.SecurityEvent>)
+                            pendingLogsField.get(state);
+            pending.add(new android.app.admin.SecurityLog.SecurityEvent(0, new byte[0]));
+        }
+    }
+
+    @Test
+    @EnableFlags({
+        Flags.FLAG_POLICY_STREAMLINING_SECURITY_LOGGING_ENABLED,
+        Flags.FLAG_MULTI_USER_MANAGEMENT_REPORTING,
+        Flags.FLAG_MULTI_USER_MANAGEMENT_DEVICE_PROVISIONING
+    })
+    public void testRetrieveSecurityLogs_unaffiliatedUsers_mumEnabled() throws Exception {
+        mContext.binder.callingUid = DpmMockContext.CALLER_SYSTEM_USER_UID;
+        setupDeviceController();
+        getServices()
+                .addTestPackageUid(deviceControllerPackage, DpmMockContext.CALLER_SYSTEM_USER_UID);
+        doReturn(DpmMockContext.CALLER_SYSTEM_USER_UID)
+                .when(getServices().packageManagerInternal)
+                .getPackageUid(eq(deviceControllerPackage), anyLong(), eq(UserHandle.USER_SYSTEM));
+
+        // Setup unaffiliated User Controller on CALLER_USER_HANDLE
+        mContext.binder.callingUid = DpmMockContext.CALLER_UID;
+        setupProfileOwner();
+        getServices().addTestPackageUid(admin1.getPackageName(), DpmMockContext.CALLER_UID);
+        doReturn(DpmMockContext.CALLER_UID)
+                .when(getServices().packageManagerInternal)
+                .getPackageUid(
+                        eq(admin1.getPackageName()),
+                        anyLong(),
+                        eq(DpmMockContext.CALLER_USER_HANDLE));
+
+        // Restore caller to Device Controller
+        mContext.binder.callingUid = DpmMockContext.CALLER_SYSTEM_USER_UID;
+        getServices()
+                .addTestPackageUid(deviceControllerPackage, DpmMockContext.CALLER_SYSTEM_USER_UID);
+        mContext.callerPermissions.add(permission.MANAGE_DEVICE_POLICY_SECURITY_LOGGING);
+        mContext.callerPermissions.add(permission.MANAGE_DEVICE_POLICY_USER_SECURITY_LOGGING);
+        mContext.callerPermissions.add(permission.MANAGE_DEVICE_POLICY_DEVICE_SECURITY_LOGGING);
+        mContext.callerPermissions.add(permission.MANAGE_DEVICE_POLICY_ACROSS_USERS);
+        dpm.setSecurityLoggingEnabled(null, true);
+
+        assertTrue(dpm.isSecurityLoggingEnabled(null));
+
+        forceSecurityLogsReadyForUser(UserHandle.USER_SYSTEM);
+
+        // In MUM, even with an unaffiliated user (CALLER_USER_HANDLE),
+        // security logging is not paused and retrieveSecurityLogs does not throw.
+        assertThat(dpm.retrieveSecurityLogs(null)).isNotNull();
+        assertThat(isSecurityLoggingPaused()).isFalse();
+
+        // Remove the unaffiliated user, it should still not be paused.
+        getServices().removeUser(CALLER_USER_HANDLE);
+        sendBroadcastWithUser(dpms, Intent.ACTION_USER_REMOVED, CALLER_USER_HANDLE);
+
+        assertThat(isSecurityLoggingPaused()).isFalse();
+
+        mContext.callerPermissions.remove(permission.MANAGE_DEVICE_POLICY_SECURITY_LOGGING);
+        mContext.callerPermissions.remove(permission.MANAGE_DEVICE_POLICY_USER_SECURITY_LOGGING);
+        mContext.callerPermissions.remove(permission.MANAGE_DEVICE_POLICY_DEVICE_SECURITY_LOGGING);
+        mContext.callerPermissions.remove(permission.MANAGE_DEVICE_POLICY_ACROSS_USERS);
+    }
+
+    private boolean isSecurityLoggingPaused() throws Exception {
+        java.lang.reflect.Field monitorField =
+                DevicePolicyManagerService.class.getDeclaredField("mSecurityLogMonitor");
+        monitorField.setAccessible(true);
+        Object monitor = monitorField.get(dpms);
+
+        java.lang.reflect.Field pausedField = monitor.getClass().getDeclaredField("mPaused");
+        pausedField.setAccessible(true);
+        return (boolean) pausedField.get(monitor);
+    }
+
+    @Test
+    @DisableFlags({
+        Flags.FLAG_POLICY_STREAMLINING_SECURITY_LOGGING_ENABLED,
+        Flags.FLAG_MULTI_USER_MANAGEMENT_REPORTING
+    })
+    public void testSetSecurityLoggingEnabled_streamliningDisabled() throws Exception {
+        mContext.binder.callingUid = DpmMockContext.CALLER_SYSTEM_USER_UID;
+        setupDeviceOwner();
+        getServices().removeUser(CALLER_USER_HANDLE);
+
+        dpm.setSecurityLoggingEnabled(admin1, true);
+        verify(getServices().settings).securityLogSetLoggingEnabledProperty(true);
+
+        when(getServices().settings.securityLogGetLoggingEnabledProperty()).thenReturn(true);
+        assertTrue(dpm.isSecurityLoggingEnabled(admin1));
+
+        // Verify legacy DPE policy is set
+        mContext.callerPermissions.add(permission.QUERY_ADMIN_POLICY);
+        List<EnforcingAdmin> legacyEnforcingAdmins =
+                dpm.getEnforcingAdminsForPolicy(
+                                DevicePolicyIdentifiers.SECURITY_LOGGING_POLICY,
+                                UserHandle.USER_SYSTEM)
+                        .getAllAdmins();
+        assertThat(legacyEnforcingAdmins.size()).isEqualTo(1);
+        assertThat(legacyEnforcingAdmins.getFirst().getComponentName()).isEqualTo(admin1);
+        mContext.callerPermissions.remove(permission.QUERY_ADMIN_POLICY);
+
+        dpm.setSecurityLoggingEnabled(admin1, false);
+        verify(getServices().settings).securityLogSetLoggingEnabledProperty(false);
+    }
+
+    @Test
+    @RequiresFlagsEnabled({
+        Flags.FLAG_POLICY_STREAMLINING,
+        Flags.FLAG_POLICY_STREAMLINING_SECURITY_LOGGING_ENABLED
+    })
+    @SuppressWarnings("GuardedBy")
+    public void testBoot_streamliningEnabled_loggingEnabled_startedByDpe() throws Exception {
+        // GIVEN policy streamlining is enabled, and USER_SECURITY_LOGGING is set by DO.
+        mContext.binder.callingUid = DpmMockContext.CALLER_SYSTEM_USER_UID;
+        setupDeviceOwner();
+        getServices().removeUser(CALLER_USER_HANDLE);
+        when(getServices()
+                        .roleManagerForMock
+                        .getRoleHoldersAsUser(
+                                RoleManager.ROLE_DEVICE_POLICY_MANAGEMENT, UserHandle.SYSTEM))
+                .thenReturn(List.of(admin1.getPackageName()));
+        doReturn(DpmMockContext.CALLER_SYSTEM_USER_UID)
+                .when(getServices().packageManagerInternal)
+                .getPackageUid(eq(admin1.getPackageName()), anyLong(), eq(UserHandle.USER_SYSTEM));
+        when(getServices().settings.securityLogIsLoggingEnabled()).thenReturn(true);
+
+        mContext.callerPermissions.add(permission.MANAGE_DEVICE_POLICY_USER_SECURITY_LOGGING);
+        dpm.setPolicy(
+                Reporting.USER_SECURITY_LOGGING,
+                DevicePolicyManager.POLICY_SCOPE_USER,
+                Reporting.SECURITY_LOGGING_ENABLED);
+        assertTrue(isSecurityLogMonitorRunning());
+
+        // Simulate reboot: monitor starts in a stopped state on boot.
+        getSecurityLogMonitor().stop();
+        assertFalse(isSecurityLogMonitorRunning());
+
+        // WHEN we reapply policies on boot (DPE part of boot sequence).
+        getDevicePolicyEngine().reapplyAllPoliciesOnBootLocked();
+
+        // THEN the monitor should be started by DPE callbacks.
+        assertTrue(isSecurityLogMonitorRunning());
+
+        // WHEN we invoke maybeStartSecurityLogMonitorOnActivityManagerReady.
+        invokeMaybeStartSecurityLogMonitorOnActivityManagerReady();
+
+        // THEN the monitor should still be running.
+        assertTrue(isSecurityLogMonitorRunning());
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_POLICY_STREAMLINING_SECURITY_LOGGING_ENABLED)
+    public void testBoot_streamliningDisabled_loggingEnabled_startedByLegacyBoot()
+            throws Exception {
+        // GIVEN policy streamlining is disabled, and SECURITY_LOGGING is set by DO.
+        mContext.binder.callingUid = DpmMockContext.CALLER_SYSTEM_USER_UID;
+        setupDeviceOwner();
+        getServices().removeUser(CALLER_USER_HANDLE);
+        when(getServices().settings.securityLogIsLoggingEnabled()).thenReturn(true);
+
+        dpm.setSecurityLoggingEnabled(admin1, true);
+        assertTrue(isSecurityLogMonitorRunning());
+
+        // Simulate reboot: monitor starts in a stopped state on boot.
+        getSecurityLogMonitor().stop();
+        assertFalse(isSecurityLogMonitorRunning());
+
+        // WHEN we invoke maybeStartSecurityLogMonitorOnActivityManagerReady (legacy boot path).
+        invokeMaybeStartSecurityLogMonitorOnActivityManagerReady();
+
+        // THEN the monitor should be started by the legacy boot path.
+        assertTrue(isSecurityLogMonitorRunning());
+    }
+
+    private SecurityLogMonitor getSecurityLogMonitor() throws Exception {
+        java.lang.reflect.Field field =
+                DevicePolicyManagerService.class.getDeclaredField("mSecurityLogMonitor");
+        field.setAccessible(true);
+        return (SecurityLogMonitor) field.get(dpms);
+    }
+
+    private boolean isSecurityLogMonitorRunning() throws Exception {
+        SecurityLogMonitor monitor = getSecurityLogMonitor();
+        java.lang.reflect.Field field = SecurityLogMonitor.class.getDeclaredField("mMonitorThread");
+        field.setAccessible(true);
+        return field.get(monitor) != null;
+    }
+
+    private void invokeMaybeStartSecurityLogMonitorOnActivityManagerReady() throws Exception {
+        java.lang.reflect.Method method =
+                DevicePolicyManagerService.class.getDeclaredMethod(
+                        "maybeStartSecurityLogMonitorOnActivityManagerReady");
+        method.setAccessible(true);
+        method.invoke(dpms);
+    }
+
+    private boolean isAuditLoggingEnabledInMonitor() throws Exception {
+        SecurityLogMonitor monitor = getSecurityLogMonitor();
+        java.lang.reflect.Field field =
+                SecurityLogMonitor.class.getDeclaredField("mAuditLogEnabled");
+        field.setAccessible(true);
+        return (boolean) field.get(monitor);
+    }
+
+    @Test
+    @EnableFlags({
+        Flags.FLAG_POLICY_STREAMLINING_SECURITY_LOGGING_ENABLED,
+        Flags.FLAG_MULTI_USER_MANAGEMENT_REPORTING
+    })
+    public void testRemoveUser_auditLoggingEnabled_remainsEnabled_mumEnabled() throws Exception {
+        mContext.binder.callingUid = DpmMockContext.CALLER_SYSTEM_USER_UID;
+        setupDeviceOwner();
+        mContext.callerPermissions.add(permission.MANAGE_DEVICE_POLICY_AUDIT_LOGGING);
+        when(getServices().settings.securityLogIsLoggingEnabled()).thenReturn(true);
+
+        dpms.setAuditLogEnabled(admin1.getPackageName(), true);
+        assertTrue(dpms.isAuditLogEnabled(admin1.getPackageName()));
+        assertTrue(isSecurityLogMonitorRunning());
+        assertTrue(isAuditLoggingEnabledInMonitor());
+
+        // Remove a secondary user
+        getServices().removeUser(CALLER_USER_HANDLE);
+        sendBroadcastWithUser(dpms, Intent.ACTION_USER_REMOVED, CALLER_USER_HANDLE);
+
+        // SecurityLogMonitor and audit logging should still be enabled
+        assertTrue(isSecurityLogMonitorRunning());
+        assertTrue(isAuditLoggingEnabledInMonitor());
+        assertTrue(dpms.isAuditLogEnabled(admin1.getPackageName()));
+
+        mContext.callerPermissions.remove(permission.MANAGE_DEVICE_POLICY_AUDIT_LOGGING);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_POLICY_STREAMLINING_SECURITY_LOGGING_ENABLED)
+    @DisableFlags(Flags.FLAG_MULTI_USER_MANAGEMENT_REPORTING)
+    public void testRemoveUser_auditLoggingEnabled_remainsEnabled_mumDisabled() throws Exception {
+        mContext.binder.callingUid = DpmMockContext.CALLER_SYSTEM_USER_UID;
+        setupDeviceOwner();
+        mContext.callerPermissions.add(permission.MANAGE_DEVICE_POLICY_AUDIT_LOGGING);
+        when(getServices().settings.securityLogIsLoggingEnabled()).thenReturn(true);
+
+        dpms.setAuditLogEnabled(admin1.getPackageName(), true);
+        assertTrue(dpms.isAuditLogEnabled(admin1.getPackageName()));
+        assertTrue(isSecurityLogMonitorRunning());
+        assertTrue(isAuditLoggingEnabledInMonitor());
+
+        // Remove a secondary user
+        getServices().removeUser(CALLER_USER_HANDLE);
+        sendBroadcastWithUser(dpms, Intent.ACTION_USER_REMOVED, CALLER_USER_HANDLE);
+
+        // SecurityLogMonitor and audit logging should still be enabled
+        assertTrue(isSecurityLogMonitorRunning());
+        assertTrue(isAuditLoggingEnabledInMonitor());
+        assertTrue(dpms.isAuditLogEnabled(admin1.getPackageName()));
+
+        mContext.callerPermissions.remove(permission.MANAGE_DEVICE_POLICY_AUDIT_LOGGING);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_POLICY_STREAMLINING_SECURITY_LOGGING_ENABLED)
+    public void testSecurityLoggingMigration_legacyToStreamlined() throws Exception {
+        mContext.binder.callingUid = DpmMockContext.CALLER_SYSTEM_USER_UID;
+        setupDeviceOwner();
+        getServices().removeUser(CALLER_USER_HANDLE);
+        when(getServices()
+                        .roleManagerForMock
+                        .getRoleHoldersAsUser(
+                                RoleManager.ROLE_DEVICE_POLICY_MANAGEMENT, UserHandle.SYSTEM))
+                .thenReturn(List.of(admin1.getPackageName()));
+        doReturn(DpmMockContext.CALLER_SYSTEM_USER_UID)
+                .when(getServices().packageManagerInternal)
+                .getPackageUid(eq(admin1.getPackageName()), anyLong(), eq(UserHandle.USER_SYSTEM));
+
+        // 1. Setup legacy non-DPE state: DO has security logging enabled in system property
+        // but not migrated yet in Owners
+        when(getServices().settings.securityLogGetLoggingEnabledProperty()).thenReturn(true);
+        dpms.mDeviceAdmins.getOwners().setSecurityLoggingMigratedForTesting(false);
+        dpms.mDeviceAdmins.getOwners().setSecurityLoggingPerUserMigratedForTesting(false);
+
+        // 2. Execute migration
+        PolicyMigrator migrator =
+                new PolicyMigrator(
+                        dpms.mMockInjector, getDevicePolicyEngine(), dpms.mDeviceAdmins, dpms);
+
+        migrator.migratePoliciesToPolicyEngineLocked();
+
+        // 3. Assert DPE now has the policies and Owners marked as migrated
+        when(getServices().settings.securityLogGetLoggingEnabledProperty()).thenReturn(true);
+        assertTrue(dpm.isSecurityLoggingEnabled(admin1));
+        assertTrue(dpms.mDeviceAdmins.getOwners().isSecurityLoggingMigrated());
+        assertTrue(dpms.mDeviceAdmins.getOwners().isSecurityLoggingPerUserMigrated());
+
+        // Verify DPE policies are set after migration
+        mContext.callerPermissions.add(permission.QUERY_ADMIN_POLICY);
+        List<EnforcingAdmin> userEnforcingAdmins =
+                dpm.getEnforcingAdminsForPolicy(
+                                Reporting.USER_SECURITY_LOGGING.getId(), UserHandle.USER_SYSTEM)
+                        .getAllAdmins();
+        assertThat(userEnforcingAdmins.size()).isEqualTo(1);
+        assertThat(userEnforcingAdmins.getFirst().getComponentName()).isEqualTo(admin1);
+
+        List<EnforcingAdmin> deviceEnforcingAdmins =
+                dpm.getEnforcingAdminsForPolicy(
+                                Reporting.DEVICE_SECURITY_LOGGING.getId(), UserHandle.USER_SYSTEM)
+                        .getAllAdmins();
+        assertThat(deviceEnforcingAdmins.size()).isEqualTo(1);
+        assertThat(deviceEnforcingAdmins.getFirst().getComponentName()).isEqualTo(admin1);
+        mContext.callerPermissions.remove(permission.QUERY_ADMIN_POLICY);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_POLICY_STREAMLINING_SECURITY_LOGGING_ENABLED)
+    public void testSecurityLoggingMigration_globalDpeToStreamlined() throws Exception {
+        mContext.binder.callingUid = DpmMockContext.CALLER_SYSTEM_USER_UID;
+        setupDeviceOwner();
+        getServices().removeUser(CALLER_USER_HANDLE);
+
+        // 1. Setup legacy global DPE state:
+        // - Mark non-DPE migration as complete, but per-user migration as incomplete
+        dpms.mDeviceAdmins.getOwners().setSecurityLoggingMigratedForTesting(true);
+        dpms.mDeviceAdmins.getOwners().setSecurityLoggingPerUserMigratedForTesting(false);
+
+        // - Set legacy global DPE policy
+        com.android.server.devicepolicy.EnforcingAdmin enforcingAdmin =
+                com.android.server.devicepolicy.EnforcingAdmin.createEnterpriseEnforcingAdmin(
+                        admin1, UserHandle.USER_SYSTEM);
+        getDevicePolicyEngine()
+                .setGlobalPolicy(
+                        PolicyDefinition.SECURITY_LOGGING,
+                        enforcingAdmin,
+                        new BooleanPolicyValue(true));
+
+        // 2. Execute migration
+        PolicyMigrator migrator =
+                new PolicyMigrator(
+                        dpms.mMockInjector, getDevicePolicyEngine(), dpms.mDeviceAdmins, dpms);
+
+        migrator.migratePoliciesToPolicyEngineLocked();
+
+        // 3. Assert Owners marked as per-user migrated
+        assertTrue(dpms.mDeviceAdmins.getOwners().isSecurityLoggingPerUserMigrated());
+
+        // Verify DPE policies are migrated to streamlined policies
+        mContext.callerPermissions.add(permission.QUERY_ADMIN_POLICY);
+        List<EnforcingAdmin> userEnforcingAdmins =
+                dpm.getEnforcingAdminsForPolicy(
+                                Reporting.USER_SECURITY_LOGGING.getId(), UserHandle.USER_SYSTEM)
+                        .getAllAdmins();
+        assertThat(userEnforcingAdmins.size()).isEqualTo(1);
+        assertThat(userEnforcingAdmins.getFirst().getComponentName()).isEqualTo(admin1);
+
+        List<EnforcingAdmin> deviceEnforcingAdmins =
+                dpm.getEnforcingAdminsForPolicy(
+                                Reporting.DEVICE_SECURITY_LOGGING.getId(), UserHandle.USER_SYSTEM)
+                        .getAllAdmins();
+        assertThat(deviceEnforcingAdmins.size()).isEqualTo(1);
+        assertThat(deviceEnforcingAdmins.getFirst().getComponentName()).isEqualTo(admin1);
+
+        // Verify legacy global policy coexists for rollback safety
+        List<EnforcingAdmin> legacyEnforcingAdmins =
+                dpm.getEnforcingAdminsForPolicy(
+                                DevicePolicyIdentifiers.SECURITY_LOGGING_POLICY,
+                                UserHandle.USER_SYSTEM)
+                        .getAllAdmins();
+        assertThat(legacyEnforcingAdmins.size()).isEqualTo(1);
+        assertThat(legacyEnforcingAdmins.getFirst().getComponentName()).isEqualTo(admin1);
+        mContext.callerPermissions.remove(permission.QUERY_ADMIN_POLICY);
+    }
+
     @Test
     public void testSetConfiguredNetworksLockdownStateWithDO() throws Exception {
         mContext.binder.callingUid = DpmMockContext.CALLER_SYSTEM_USER_UID;
         setupDeviceOwner();
         dpm.setConfiguredNetworksLockdownState(admin1, true);
-        verify(getServices().settings).settingsGlobalPutInt(
-                Settings.Global.WIFI_DEVICE_OWNER_CONFIGS_LOCKDOWN, 1);
+        verify(getServices().settings)
+                .settingsGlobalPutInt(Settings.Global.WIFI_DEVICE_OWNER_CONFIGS_LOCKDOWN, 1);
 
         dpm.setConfiguredNetworksLockdownState(admin1, false);
-        verify(getServices().settings).settingsGlobalPutInt(
-                Settings.Global.WIFI_DEVICE_OWNER_CONFIGS_LOCKDOWN, 0);
+        verify(getServices().settings)
+                .settingsGlobalPutInt(Settings.Global.WIFI_DEVICE_OWNER_CONFIGS_LOCKDOWN, 0);
     }
 
     @Test
     public void testSetConfiguredNetworksLockdownStateWithPO() throws Exception {
         setupProfileOwner();
-        assertExpectException(SecurityException.class, null,
+        assertExpectException(
+                SecurityException.class,
+                null,
                 () -> dpm.setConfiguredNetworksLockdownState(admin1, false));
-        verify(getServices().settings, never()).settingsGlobalPutInt(
-                Settings.Global.WIFI_DEVICE_OWNER_CONFIGS_LOCKDOWN, 0);
+        verify(getServices().settings, never())
+                .settingsGlobalPutInt(Settings.Global.WIFI_DEVICE_OWNER_CONFIGS_LOCKDOWN, 0);
     }
 
     @Test
@@ -4306,12 +6140,12 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         setupProfileOwner();
         configureProfileOwnerOfOrgOwnedDevice(admin1, CALLER_USER_HANDLE);
         dpm.setConfiguredNetworksLockdownState(admin1, true);
-        verify(getServices().settings).settingsGlobalPutInt(
-                Settings.Global.WIFI_DEVICE_OWNER_CONFIGS_LOCKDOWN, 1);
+        verify(getServices().settings)
+                .settingsGlobalPutInt(Settings.Global.WIFI_DEVICE_OWNER_CONFIGS_LOCKDOWN, 1);
 
         dpm.setConfiguredNetworksLockdownState(admin1, false);
-        verify(getServices().settings).settingsGlobalPutInt(
-                Settings.Global.WIFI_DEVICE_OWNER_CONFIGS_LOCKDOWN, 0);
+        verify(getServices().settings)
+                .settingsGlobalPutInt(Settings.Global.WIFI_DEVICE_OWNER_CONFIGS_LOCKDOWN, 0);
     }
 
     @Test
@@ -4325,13 +6159,13 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         dpms.handleStartUser(managedProfileUserId);
         ProfileNetworkPreference preferenceDetails =
                 new ProfileNetworkPreference.Builder()
-                .setPreference(PROFILE_NETWORK_PREFERENCE_DEFAULT)
-                .build();
+                        .setPreference(PROFILE_NETWORK_PREFERENCE_DEFAULT)
+                        .build();
         List<ProfileNetworkPreference> preferences = new ArrayList<>();
         preferences.add(preferenceDetails);
         verify(getServices().connectivityManager, times(1))
-                .setProfileNetworkPreferences(UserHandle.of(managedProfileUserId), preferences,
-                null, null);
+                .setProfileNetworkPreferences(
+                        UserHandle.of(managedProfileUserId), preferences, null, null);
     }
 
     @Test
@@ -4350,17 +6184,19 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         List<ProfileNetworkPreference> preferences = new ArrayList<>();
         preferences.add(preferenceDetails);
         verify(getServices().connectivityManager, times(1))
-                .setProfileNetworkPreferences(UserHandle.of(managedProfileUserId), preferences,
-                        null, null);
+                .setProfileNetworkPreferences(
+                        UserHandle.of(managedProfileUserId), preferences, null, null);
     }
 
     @Test
     public void testGetSetPreferentialNetworkService() throws Exception {
-        assertExpectException(SecurityException.class, null,
+        assertExpectException(
+                SecurityException.class,
+                null,
                 () -> dpm.setPreferentialNetworkServiceEnabled(false));
 
-        assertExpectException(SecurityException.class, null,
-                () -> dpm.isPreferentialNetworkServiceEnabled());
+        assertExpectException(
+                SecurityException.class, null, () -> dpm.isPreferentialNetworkServiceEnabled());
 
         final int managedProfileUserId = 15;
         final int managedProfileAdminUid = UserHandle.getUid(managedProfileUserId, 19436);
@@ -4377,8 +6213,8 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         List<ProfileNetworkPreference> preferences = new ArrayList<>();
         preferences.add(preferenceDetails);
         verify(getServices().connectivityManager, times(1))
-                .setProfileNetworkPreferences(UserHandle.of(managedProfileUserId), preferences,
-                        null, null);
+                .setProfileNetworkPreferences(
+                        UserHandle.of(managedProfileUserId), preferences, null, null);
 
         dpm.setPreferentialNetworkServiceEnabled(true);
         assertThat(dpm.isPreferentialNetworkServiceEnabled()).isTrue();
@@ -4391,21 +6227,24 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         List<ProfileNetworkPreference> preferences2 = new ArrayList<>();
         preferences2.add(preferenceDetails);
         verify(getServices().connectivityManager, times(1))
-                .setProfileNetworkPreferences(UserHandle.of(managedProfileUserId), preferences2,
-                        null, null);
+                .setProfileNetworkPreferences(
+                        UserHandle.of(managedProfileUserId), preferences2, null, null);
     }
 
     @Test
     public void testSetPreferentialNetworkServiceConfig_noProfileOwner() throws Exception {
-        assertExpectException(SecurityException.class, null,
-                () -> dpm.setPreferentialNetworkServiceConfigs(
-                        List.of(PreferentialNetworkServiceConfig.DEFAULT)));
+        assertExpectException(
+                SecurityException.class,
+                null,
+                () ->
+                        dpm.setPreferentialNetworkServiceConfigs(
+                                List.of(PreferentialNetworkServiceConfig.DEFAULT)));
     }
 
     @Test
     public void testIsPreferentialNetworkServiceEnabled_noProfileOwner() throws Exception {
-        assertExpectException(SecurityException.class, null,
-                () -> dpm.isPreferentialNetworkServiceEnabled());
+        assertExpectException(
+                SecurityException.class, null, () -> dpm.isPreferentialNetworkServiceEnabled());
     }
 
     @Test
@@ -4417,18 +6256,26 @@ public class DevicePolicyManagerTest extends DpmTestBase {
 
         PreferentialNetworkServiceConfig.Builder preferentialNetworkServiceConfigBuilder =
                 new PreferentialNetworkServiceConfig.Builder();
-        assertExpectException(NullPointerException.class, null,
+        assertExpectException(
+                NullPointerException.class,
+                null,
                 () -> preferentialNetworkServiceConfigBuilder.setIncludedUids(null));
-        assertExpectException(NullPointerException.class, null,
+        assertExpectException(
+                NullPointerException.class,
+                null,
                 () -> preferentialNetworkServiceConfigBuilder.setExcludedUids(null));
-        assertExpectException(IllegalArgumentException.class, null,
+        assertExpectException(
+                IllegalArgumentException.class,
+                null,
                 () -> preferentialNetworkServiceConfigBuilder.setNetworkId(6));
-        int[] includedUids = new int[]{1, 2};
-        int[] excludedUids = new int[]{3, 4};
+        int[] includedUids = new int[] {1, 2};
+        int[] excludedUids = new int[] {3, 4};
         preferentialNetworkServiceConfigBuilder.setIncludedUids(includedUids);
         preferentialNetworkServiceConfigBuilder.setExcludedUids(excludedUids);
 
-        assertExpectException(IllegalStateException.class, null,
+        assertExpectException(
+                IllegalStateException.class,
+                null,
                 () -> preferentialNetworkServiceConfigBuilder.build());
     }
 
@@ -4439,8 +6286,7 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         addManagedProfile(admin1, managedProfileAdminUid, admin1);
         mContext.binder.callingUid = managedProfileAdminUid;
 
-        dpm.setPreferentialNetworkServiceConfigs(
-                List.of(PreferentialNetworkServiceConfig.DEFAULT));
+        dpm.setPreferentialNetworkServiceConfigs(List.of(PreferentialNetworkServiceConfig.DEFAULT));
         assertThat(dpm.isPreferentialNetworkServiceEnabled()).isFalse();
         assertThat(dpm.getPreferentialNetworkServiceConfigs().get(0).isEnabled()).isFalse();
 
@@ -4451,8 +6297,8 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         List<ProfileNetworkPreference> preferences = new ArrayList<>();
         preferences.add(preferenceDetails);
         verify(getServices().connectivityManager, times(1))
-                .setProfileNetworkPreferences(UserHandle.of(managedProfileUserId), preferences,
-                        null, null);
+                .setProfileNetworkPreferences(
+                        UserHandle.of(managedProfileUserId), preferences, null, null);
     }
 
     @Test
@@ -4469,8 +6315,7 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         mContext.binder.callingUid = managedProfileAdminUid;
 
         dpm.setPreferentialNetworkServiceConfigs(List.of(preferentialNetworkServiceConfigEnabled));
-        assertThat(dpm.getPreferentialNetworkServiceConfigs().get(0)
-                .isEnabled()).isTrue();
+        assertThat(dpm.getPreferentialNetworkServiceConfigs().get(0).isEnabled()).isTrue();
         ProfileNetworkPreference preferenceDetails =
                 new ProfileNetworkPreference.Builder()
                         .setPreference(PROFILE_NETWORK_PREFERENCE_ENTERPRISE)
@@ -4479,8 +6324,8 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         List<ProfileNetworkPreference> preferences = new ArrayList<>();
         preferences.add(preferenceDetails);
         verify(getServices().connectivityManager, times(1))
-                .setProfileNetworkPreferences(UserHandle.of(managedProfileUserId), preferences,
-                        null, null);
+                .setProfileNetworkPreferences(
+                        UserHandle.of(managedProfileUserId), preferences, null, null);
     }
 
     @Test
@@ -4496,22 +6341,21 @@ public class DevicePolicyManagerTest extends DpmTestBase {
                         .setEnabled(true)
                         .setNetworkId(NET_ENTERPRISE_ID_1)
                         .setFallbackToDefaultConnectionAllowed(false)
-                        .setIncludedUids(new int[]{1, 2})
+                        .setIncludedUids(new int[] {1, 2})
                         .build();
         dpm.setPreferentialNetworkServiceConfigs(List.of(preferentialNetworkServiceConfigEnabled));
-        assertThat(dpm.getPreferentialNetworkServiceConfigs().get(0)
-                .isEnabled()).isTrue();
+        assertThat(dpm.getPreferentialNetworkServiceConfigs().get(0).isEnabled()).isTrue();
         ProfileNetworkPreference preferenceDetails =
                 new ProfileNetworkPreference.Builder()
                         .setPreference(PROFILE_NETWORK_PREFERENCE_ENTERPRISE_NO_FALLBACK)
                         .setPreferenceEnterpriseId(NET_ENTERPRISE_ID_1)
-                        .setIncludedUids(new int[]{1, 2})
+                        .setIncludedUids(new int[] {1, 2})
                         .build();
         List<ProfileNetworkPreference> preferences = new ArrayList<>();
         preferences.add(preferenceDetails);
         verify(getServices().connectivityManager, times(1))
-                .setProfileNetworkPreferences(UserHandle.of(managedProfileUserId), preferences,
-                        null, null);
+                .setProfileNetworkPreferences(
+                        UserHandle.of(managedProfileUserId), preferences, null, null);
     }
 
     @Test
@@ -4527,32 +6371,35 @@ public class DevicePolicyManagerTest extends DpmTestBase {
                         .setEnabled(true)
                         .setNetworkId(NET_ENTERPRISE_ID_1)
                         .setFallbackToDefaultConnectionAllowed(false)
-                        .setExcludedUids(new int[]{1, 2})
+                        .setExcludedUids(new int[] {1, 2})
                         .build();
 
         dpm.setPreferentialNetworkServiceConfigs(List.of(preferentialNetworkServiceConfigEnabled));
-        assertThat(dpm.getPreferentialNetworkServiceConfigs().get(0)
-                .isEnabled()).isTrue();
+        assertThat(dpm.getPreferentialNetworkServiceConfigs().get(0).isEnabled()).isTrue();
         ProfileNetworkPreference preferenceDetails =
                 new ProfileNetworkPreference.Builder()
                         .setPreference(PROFILE_NETWORK_PREFERENCE_ENTERPRISE_NO_FALLBACK)
                         .setPreferenceEnterpriseId(NET_ENTERPRISE_ID_1)
-                        .setExcludedUids(new int[]{1, 2})
+                        .setExcludedUids(new int[] {1, 2})
                         .build();
         List<ProfileNetworkPreference> preferences = new ArrayList<>();
         preferences.clear();
         preferences.add(preferenceDetails);
         verify(getServices().connectivityManager, times(1))
-                .setProfileNetworkPreferences(UserHandle.of(managedProfileUserId), preferences,
-                        null, null);
+                .setProfileNetworkPreferences(
+                        UserHandle.of(managedProfileUserId), preferences, null, null);
     }
 
     @Test
     public void testSetSystemSettingFailWithNonWhitelistedSettings() throws Exception {
         mContext.binder.callingUid = DpmMockContext.CALLER_SYSTEM_USER_UID;
         setupDeviceOwner();
-        assertExpectException(SecurityException.class, null, () ->
-                dpm.setSystemSetting(admin1, Settings.System.SCREEN_AUTO_BRIGHTNESS_ADJ, "0"));
+        assertExpectException(
+                SecurityException.class,
+                null,
+                () ->
+                        dpm.setSystemSetting(
+                                admin1, Settings.System.SCREEN_AUTO_BRIGHTNESS_ADJ, "0"));
     }
 
     @Test
@@ -4560,16 +6407,18 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         mContext.binder.callingUid = DpmMockContext.CALLER_SYSTEM_USER_UID;
         setupDeviceOwner();
         dpm.setSystemSetting(admin1, Settings.System.SCREEN_BRIGHTNESS, "0");
-        verify(getServices().settings).settingsSystemPutStringForUser(
-                Settings.System.SCREEN_BRIGHTNESS, "0", UserHandle.USER_SYSTEM);
+        verify(getServices().settings)
+                .settingsSystemPutStringForUser(
+                        Settings.System.SCREEN_BRIGHTNESS, "0", UserHandle.USER_SYSTEM);
     }
 
     @Test
     public void testSetSystemSettingWithPO() throws Exception {
         setupProfileOwner();
         dpm.setSystemSetting(admin1, Settings.System.SCREEN_BRIGHTNESS, "0");
-        verify(getServices().settings).settingsSystemPutStringForUser(
-            Settings.System.SCREEN_BRIGHTNESS, "0", CALLER_USER_HANDLE);
+        verify(getServices().settings)
+                .settingsSystemPutStringForUser(
+                        Settings.System.SCREEN_BRIGHTNESS, "0", CALLER_USER_HANDLE);
     }
 
     @Test
@@ -4599,8 +6448,8 @@ public class DevicePolicyManagerTest extends DpmTestBase {
     @Test
     public void testSetAutoTimeEnabledFailWithPONotOnUser0() throws Exception {
         setupProfileOwner();
-        assertExpectException(SecurityException.class, null,
-                () -> dpm.setAutoTimeEnabled(admin1, false));
+        assertExpectException(
+                SecurityException.class, null, () -> dpm.setAutoTimeEnabled(admin1, false));
         verify(getServices().settings, never()).settingsGlobalPutInt(Settings.Global.AUTO_TIME, 0);
     }
 
@@ -4645,10 +6494,10 @@ public class DevicePolicyManagerTest extends DpmTestBase {
     @Ignore("b/277916462")
     public void testSetAutoTimeZoneEnabledFailWithPONotOnUser0() throws Exception {
         setupProfileOwner();
-        assertExpectException(SecurityException.class, null,
-                () -> dpm.setAutoTimeZoneEnabled(admin1, false));
-        verify(getServices().settings, never()).settingsGlobalPutInt(Settings.Global.AUTO_TIME_ZONE,
-                0);
+        assertExpectException(
+                SecurityException.class, null, () -> dpm.setAutoTimeZoneEnabled(admin1, false));
+        verify(getServices().settings, never())
+                .settingsGlobalPutInt(Settings.Global.AUTO_TIME_ZONE, 0);
     }
 
     @Test
@@ -4673,10 +6522,11 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         assertThat(dpm.isOrganizationOwnedDeviceWithManagedProfile()).isFalse();
         configureProfileOwnerOfOrgOwnedDevice(admin1, CALLER_USER_HANDLE);
 
-        verify(getServices().userManager).setUserRestriction(
-                eq(UserManager.DISALLOW_ADD_USER),
-                eq(true),
-                eq(UserHandle.of(UserHandle.USER_SYSTEM)));
+        verify(getServices().userManager)
+                .setUserRestriction(
+                        eq(UserManager.DISALLOW_ADD_USER),
+                        eq(true),
+                        eq(UserHandle.of(UserHandle.USER_SYSTEM)));
 
         assertThat(dpm.isOrganizationOwnedDeviceWithManagedProfile()).isTrue();
 
@@ -4692,27 +6542,40 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         configureProfileOwnerOfOrgOwnedDevice(admin1, CALLER_USER_HANDLE);
 
         // Base restriction DISALLOW_REMOVE_MANAGED_PROFILE added
-        verify(getServices().userManager).setUserRestriction(
-                eq(UserManager.DISALLOW_REMOVE_MANAGED_PROFILE),
-                eq(true),
-                eq(UserHandle.of(UserHandle.USER_SYSTEM)));
+        verify(getServices().userManager)
+                .setUserRestriction(
+                        eq(UserManager.DISALLOW_REMOVE_MANAGED_PROFILE),
+                        eq(true),
+                        eq(UserHandle.of(UserHandle.USER_SYSTEM)));
 
         // Base restriction DISALLOW_ADD_USER added
-        verify(getServices().userManager).setUserRestriction(
-                eq(UserManager.DISALLOW_ADD_USER),
-                eq(true),
-                eq(UserHandle.of(UserHandle.USER_SYSTEM)));
+        verify(getServices().userManager)
+                .setUserRestriction(
+                        eq(UserManager.DISALLOW_ADD_USER),
+                        eq(true),
+                        eq(UserHandle.of(UserHandle.USER_SYSTEM)));
 
         // Assert base restrictions cannot be added or removed by admin
-        assertExpectException(SecurityException.class, null, () ->
-                parentDpm.addUserRestriction(admin1, UserManager.DISALLOW_REMOVE_MANAGED_PROFILE));
-        assertExpectException(SecurityException.class, null, () ->
-                parentDpm.clearUserRestriction(admin1,
-                        UserManager.DISALLOW_REMOVE_MANAGED_PROFILE));
-        assertExpectException(SecurityException.class, null, () ->
-                parentDpm.addUserRestriction(admin1, UserManager.DISALLOW_ADD_USER));
-        assertExpectException(SecurityException.class, null, () ->
-                parentDpm.clearUserRestriction(admin1, UserManager.DISALLOW_ADD_USER));
+        assertExpectException(
+                SecurityException.class,
+                null,
+                () ->
+                        parentDpm.addUserRestriction(
+                                admin1, UserManager.DISALLOW_REMOVE_MANAGED_PROFILE));
+        assertExpectException(
+                SecurityException.class,
+                null,
+                () ->
+                        parentDpm.clearUserRestriction(
+                                admin1, UserManager.DISALLOW_REMOVE_MANAGED_PROFILE));
+        assertExpectException(
+                SecurityException.class,
+                null,
+                () -> parentDpm.addUserRestriction(admin1, UserManager.DISALLOW_ADD_USER));
+        assertExpectException(
+                SecurityException.class,
+                null,
+                () -> parentDpm.clearUserRestriction(admin1, UserManager.DISALLOW_ADD_USER));
     }
 
     @Test
@@ -4758,8 +6621,8 @@ public class DevicePolicyManagerTest extends DpmTestBase {
     @Test
     public void testSetTimeZoneFailWithPO() throws Exception {
         setupProfileOwner();
-        assertExpectException(SecurityException.class, null,
-                () -> dpm.setTimeZone(admin1, "Asia/Shanghai"));
+        assertExpectException(
+                SecurityException.class, null, () -> dpm.setTimeZone(admin1, "Asia/Shanghai"));
     }
 
     @Test
@@ -4828,6 +6691,7 @@ public class DevicePolicyManagerTest extends DpmTestBase {
     }
 
     @Test
+    @DisableFlags(Flags.FLAG_POLICY_STREAMLINING_NETWORK_LOGGING_ENABLED)
     public void testGetLastNetworkLogRetrievalTime() throws Exception {
         mContext.binder.callingUid = DpmMockContext.CALLER_SYSTEM_USER_UID;
         setupDeviceOwner();
@@ -4894,6 +6758,75 @@ public class DevicePolicyManagerTest extends DpmTestBase {
     }
 
     @Test
+    @EnableFlags(Flags.FLAG_POLICY_STREAMLINING_NETWORK_LOGGING_ENABLED)
+    public void testGetLastNetworkLogRetrievalTime_dpeEnabled() throws Exception {
+        mContext.binder.callingUid = DpmMockContext.CALLER_SYSTEM_USER_UID;
+        setupDeviceOwner();
+        mContext.packageName = admin1.getPackageName();
+        mContext.applicationInfo = new ApplicationInfo();
+        mContext.callerPermissions.add(permission.MANAGE_DEVICE_POLICY_NETWORK_LOGGING);
+
+        // setUp() adds a secondary user for CALLER_USER_HANDLE. Remove it as otherwise the
+        // feature is disabled because there are non-affiliated secondary users.
+        getServices().removeUser(CALLER_USER_HANDLE);
+        when(getServices().iipConnectivityMetrics.addNetdEventCallback(anyInt(), any()))
+                .thenReturn(true);
+
+        // No logs were retrieved so far.
+        assertThat(dpm.getLastNetworkLogRetrievalTime()).isEqualTo(-1);
+
+        // Attempting to retrieve logs without enabling logging should not change the timestamp.
+        dpm.retrieveNetworkLogs(admin1, 0 /* batchToken */);
+        assertThat(dpm.getLastNetworkLogRetrievalTime()).isEqualTo(-1);
+
+        // Enabling logging should not change the timestamp.
+        dpm.setNetworkLoggingEnabled(admin1, true);
+        assertThat(dpm.getLastNetworkLogRetrievalTime()).isEqualTo(-1);
+
+        final long time = 1234567890L;
+        dpms.mMockInjector.setSystemCurrentTimeMillis(time);
+
+        // Retrieving the logs should update the timestamp.
+        dpm.retrieveNetworkLogs(admin1, 0 /* batchToken */);
+        final long firstNetworkLogRetrievalTime = dpm.getLastNetworkLogRetrievalTime();
+        assertThat(firstNetworkLogRetrievalTime).isEqualTo(time);
+
+        // Checking the timestamp again should not change it.
+        dpms.mMockInjector.setSystemCurrentTimeMillis(time + 1000);
+        assertThat(dpm.getLastNetworkLogRetrievalTime()).isEqualTo(firstNetworkLogRetrievalTime);
+
+        // Retrieving the logs again should update the timestamp.
+        dpm.retrieveNetworkLogs(admin1, 0 /* batchToken */);
+        final long secondNetworkLogRetrievalTime = dpm.getLastNetworkLogRetrievalTime();
+        assertThat(secondNetworkLogRetrievalTime).isEqualTo(time + 1000);
+
+        // Disabling logging should not change the timestamp.
+        dpms.mMockInjector.setSystemCurrentTimeMillis(time + 2000);
+        dpm.setNetworkLoggingEnabled(admin1, false);
+        assertThat(dpm.getLastNetworkLogRetrievalTime()).isEqualTo(secondNetworkLogRetrievalTime);
+
+        // Restarting the DPMS should not lose the timestamp.
+        initializeDpms();
+        assertThat(dpm.getLastNetworkLogRetrievalTime()).isEqualTo(secondNetworkLogRetrievalTime);
+
+        // Any uid holding MANAGE_USERS permission on the system user (User 0)
+        // can retrieve the timestamp.
+        mContext.binder.callingUid = UserHandle.getUid(UserHandle.USER_SYSTEM, 12345);
+        mContext.callerPermissions.add(permission.MANAGE_USERS);
+        assertThat(dpm.getLastNetworkLogRetrievalTime()).isEqualTo(secondNetworkLogRetrievalTime);
+        mContext.callerPermissions.remove(permission.MANAGE_USERS);
+
+        // System can retrieve the timestamp.
+        mContext.binder.clearCallingIdentity();
+        assertThat(dpm.getLastNetworkLogRetrievalTime()).isEqualTo(secondNetworkLogRetrievalTime);
+
+        // Removing the device owner should clear the timestamp.
+        clearDeviceOwner();
+        mContext.callerPermissions.remove(permission.MANAGE_DEVICE_POLICY_NETWORK_LOGGING);
+        assertThat(dpm.getLastNetworkLogRetrievalTime()).isEqualTo(-1);
+    }
+
+    @Test
     public void testSetNetworkLoggingEnabled_asPo() throws Exception {
         final int managedProfileUserId = CALLER_USER_HANDLE;
         final int managedProfileAdminUid =
@@ -4902,8 +6835,11 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         mContext.applicationInfo = new ApplicationInfo();
         mContext.packageName = admin1.getPackageName();
         addManagedProfile(admin1, managedProfileAdminUid, admin1, VERSION_CODES.S);
-        when(getServices().iipConnectivityMetrics
-                .addNetdEventCallback(anyInt(), any())).thenReturn(true);
+        when(getServices().userManager.isManagedProfile(managedProfileUserId)).thenReturn(true);
+        when(getServices().userManagerInternal.getUserIds())
+                .thenReturn(new int[] {UserHandle.USER_SYSTEM, managedProfileUserId});
+        when(getServices().iipConnectivityMetrics.addNetdEventCallback(anyInt(), any()))
+                .thenReturn(true);
 
         // Check no logs have been retrieved so far.
         assertThat(dpm.getLastNetworkLogRetrievalTime()).isEqualTo(-1);
@@ -4929,13 +6865,16 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         final int MANAGED_PROFILE_ADMIN_UID =
                 UserHandle.getUid(CALLER_USER_HANDLE, DpmMockContext.SYSTEM_UID);
         addManagedProfile(admin1, MANAGED_PROFILE_ADMIN_UID, admin1);
+        when(getServices().userManager.isManagedProfile(CALLER_USER_HANDLE)).thenReturn(true);
         configureProfileOwnerOfOrgOwnedDevice(admin1, CALLER_USER_HANDLE);
+        when(getServices().userManagerInternal.getUserIds())
+                .thenReturn(new int[] {UserHandle.USER_SYSTEM, CALLER_USER_HANDLE});
 
         mContext.binder.callingUid = MANAGED_PROFILE_ADMIN_UID;
         mContext.packageName = admin1.getPackageName();
         mContext.applicationInfo = new ApplicationInfo();
-        when(getServices().iipConnectivityMetrics
-                .addNetdEventCallback(anyInt(), any())).thenReturn(true);
+        when(getServices().iipConnectivityMetrics.addNetdEventCallback(anyInt(), any()))
+                .thenReturn(true);
 
         // Check no logs have been retrieved so far.
         assertThat(dpm.getLastNetworkLogRetrievalTime()).isEqualTo(-1);
@@ -4953,6 +6892,32 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         final long afterRetrieval = System.currentTimeMillis();
         assertThat(networkLogRetrievalTime >= beforeRetrieval).isTrue();
         assertThat(networkLogRetrievalTime <= afterRetrieval).isTrue();
+    }
+
+    @Test
+    @EnableFlags(android.app.admin.flags.Flags.FLAG_NETWORK_LOG_STREAMING_ENABLED)
+    public void testSetNetworkLogEventCallback_requiresPermission() {
+        mContext.callerPermissions.clear();
+        assertThrows(
+                SecurityException.class,
+                () -> dpm.setNetworkLogEventCallback(Runnable::run, events -> {}));
+    }
+
+    @Test
+    @EnableFlags(android.app.admin.flags.Flags.FLAG_NETWORK_LOG_STREAMING_ENABLED)
+    public void testClearNetworkLogEventCallback_requiresPermission() {
+        mContext.callerPermissions.clear();
+        assertThrows(SecurityException.class, () -> dpm.clearNetworkLogEventCallback());
+    }
+
+    @Test
+    @EnableFlags(android.app.admin.flags.Flags.FLAG_NETWORK_LOG_STREAMING_ENABLED)
+    public void testSetNetworkLogEventCallback_withPermission() throws Exception {
+        mContext.callerPermissions.add(permission.MANAGE_DEVICE_POLICY_NETWORK_LOGGING);
+        mContext.packageName = admin1.getPackageName();
+        Consumer<List<NetworkEvent>> callback = mock(Consumer.class);
+        dpm.setNetworkLogEventCallback(Runnable::run, callback);
+        dpm.clearNetworkLogEventCallback();
     }
 
     @Test
@@ -4995,8 +6960,8 @@ public class DevicePolicyManagerTest extends DpmTestBase {
     }
 
     private void verifyLockTaskState(int userId) throws Exception {
-        verifyLockTaskState(userId, new String[0],
-                DevicePolicyManager.LOCK_TASK_FEATURE_GLOBAL_ACTIONS);
+        verifyLockTaskState(
+                userId, new String[0], DevicePolicyManager.LOCK_TASK_FEATURE_GLOBAL_ACTIONS);
     }
 
     private void verifyLockTaskState(int userId, String[] packages, int flags) throws Exception {
@@ -5004,8 +6969,8 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         verify(getServices().iactivityTaskManager).updateLockTaskFeatures(userId, flags);
     }
 
-    private void verifyCanSetLockTask(int uid, int userId, ComponentName who, String[] packages,
-            int flags) throws Exception {
+    private void verifyCanSetLockTask(
+            int uid, int userId, ComponentName who, String[] packages, int flags) throws Exception {
         mContext.binder.callingUid = uid;
         dpm.setLockTaskPackages(who, packages);
         assertEquals(packages, dpm.getLockTaskPackages(who));
@@ -5018,15 +6983,21 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         verifyLockTaskState(userId, packages, flags);
     }
 
-    private void verifyCanNotSetLockTask(int uid, ComponentName who, String[] packages,
-            int flags) throws Exception {
+    private void verifyCanNotSetLockTask(int uid, ComponentName who, String[] packages, int flags)
+            throws Exception {
         mContext.binder.callingUid = uid;
-        assertExpectException(SecurityException.class, /* messageRegex =*/ null,
+        assertExpectException(
+                SecurityException.class,
+                /* messageRegex= */ null,
                 () -> dpm.setLockTaskPackages(who, packages));
-        assertExpectException(SecurityException.class, /* messageRegex =*/ null,
+        assertExpectException(
+                SecurityException.class,
+                /* messageRegex= */ null,
                 () -> dpm.getLockTaskPackages(who));
         assertThat(dpm.isLockTaskPermitted("doPackage1")).isFalse();
-        assertExpectException(SecurityException.class, /* messageRegex =*/ null,
+        assertExpectException(
+                SecurityException.class,
+                /* messageRegex= */ null,
                 () -> dpm.setLockTaskFeatures(who, flags));
     }
 
@@ -5042,11 +7013,12 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         verifyLockTaskState(CALLER_USER_HANDLE);
 
         final String[] poPackages = {"poPackage1", "poPackage2"};
-        final int poFlags = DevicePolicyManager.LOCK_TASK_FEATURE_NOTIFICATIONS
-                | DevicePolicyManager.LOCK_TASK_FEATURE_HOME
-                | DevicePolicyManager.LOCK_TASK_FEATURE_OVERVIEW;
-        verifyCanSetLockTask(DpmMockContext.CALLER_UID, CALLER_USER_HANDLE, admin1,
-                poPackages, poFlags);
+        final int poFlags =
+                DevicePolicyManager.LOCK_TASK_FEATURE_NOTIFICATIONS
+                        | DevicePolicyManager.LOCK_TASK_FEATURE_HOME
+                        | DevicePolicyManager.LOCK_TASK_FEATURE_OVERVIEW;
+        verifyCanSetLockTask(
+                DpmMockContext.CALLER_UID, CALLER_USER_HANDLE, admin1, poPackages, poFlags);
 
         // Set up a managed profile managed by different package (package name shouldn't matter)
         final int MANAGED_PROFILE_USER_ID = 15;
@@ -5059,11 +7031,12 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         // Managed profile is unaffiliated - shouldn't be able to setLockTaskPackages.
         mContext.binder.callingUid = MANAGED_PROFILE_ADMIN_UID;
         final String[] mpoPackages = {"poPackage1", "poPackage2"};
-        final int mpoFlags = DevicePolicyManager.LOCK_TASK_FEATURE_NOTIFICATIONS
-                | DevicePolicyManager.LOCK_TASK_FEATURE_HOME
-                | DevicePolicyManager.LOCK_TASK_FEATURE_OVERVIEW;
-        verifyCanNotSetLockTask(MANAGED_PROFILE_ADMIN_UID, adminDifferentPackage, mpoPackages,
-                mpoFlags);
+        final int mpoFlags =
+                DevicePolicyManager.LOCK_TASK_FEATURE_NOTIFICATIONS
+                        | DevicePolicyManager.LOCK_TASK_FEATURE_HOME
+                        | DevicePolicyManager.LOCK_TASK_FEATURE_OVERVIEW;
+        verifyCanNotSetLockTask(
+                MANAGED_PROFILE_ADMIN_UID, adminDifferentPackage, mpoPackages, mpoFlags);
     }
 
     @Test
@@ -5075,9 +7048,11 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         // Lock task policy is updated when loading user data.
         verifyLockTaskState(UserHandle.USER_SYSTEM);
 
-        final int flags = DevicePolicyManager.LOCK_TASK_FEATURE_NOTIFICATIONS
-                | DevicePolicyManager.LOCK_TASK_FEATURE_OVERVIEW;
-        assertExpectException(IllegalArgumentException.class,
+        final int flags =
+                DevicePolicyManager.LOCK_TASK_FEATURE_NOTIFICATIONS
+                        | DevicePolicyManager.LOCK_TASK_FEATURE_OVERVIEW;
+        assertExpectException(
+                IllegalArgumentException.class,
                 "Cannot use LOCK_TASK_FEATURE_OVERVIEW without LOCK_TASK_FEATURE_HOME",
                 () -> dpm.setLockTaskFeatures(admin1, flags));
     }
@@ -5088,17 +7063,15 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         mContext.binder.callingUid = DpmMockContext.CALLER_UID;
 
         // Initial state is disabled.
-        assertThat(dpm.isSecondaryLockscreenEnabled(UserHandle.of(
-        CALLER_USER_HANDLE))).isFalse();
+        assertThat(dpm.isSecondaryLockscreenEnabled(UserHandle.of(CALLER_USER_HANDLE))).isFalse();
 
         // Profile owner can set enabled state.
         setAsProfileOwner(admin1);
-        when(mServiceContext.resources
-                .getString(R.string.config_defaultSupervisionProfileOwnerComponent))
+        when(mServiceContext.resources.getString(
+                        R.string.config_defaultSupervisionProfileOwnerComponent))
                 .thenReturn(admin1.flattenToString());
         dpm.setSecondaryLockscreenEnabled(admin1, true);
-        assertThat(dpm.isSecondaryLockscreenEnabled(UserHandle.of(
-        CALLER_USER_HANDLE))).isTrue();
+        assertThat(dpm.isSecondaryLockscreenEnabled(UserHandle.of(CALLER_USER_HANDLE))).isTrue();
 
         // Managed profile managed by different package is unaffiliated - cannot set enabled.
         final int managedProfileUserId = 15;
@@ -5107,7 +7080,9 @@ public class DevicePolicyManagerTest extends DpmTestBase {
                 new ComponentName("another.package", "whatever.class");
         addManagedProfile(adminDifferentPackage, managedProfileAdminUid, admin2);
         mContext.binder.callingUid = managedProfileAdminUid;
-        assertExpectException(SecurityException.class, /* messageRegex= */ null,
+        assertExpectException(
+                SecurityException.class,
+                /* messageRegex= */ null,
                 () -> dpm.setSecondaryLockscreenEnabled(adminDifferentPackage, false));
     }
 
@@ -5122,8 +7097,8 @@ public class DevicePolicyManagerTest extends DpmTestBase {
 
         // Device owners can set enabled state.
         setupDeviceOwner();
-        when(mServiceContext.resources
-                .getString(R.string.config_defaultSupervisionProfileOwnerComponent))
+        when(mServiceContext.resources.getString(
+                        R.string.config_defaultSupervisionProfileOwnerComponent))
                 .thenReturn(admin1.flattenToString());
         dpm.setSecondaryLockscreenEnabled(admin1, true);
         assertThat(dpm.isSecondaryLockscreenEnabled(UserHandle.of(UserHandle.USER_SYSTEM)))
@@ -5139,10 +7114,12 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         assertThat(dpm.isSecondaryLockscreenEnabled(UserHandle.of(CALLER_USER_HANDLE))).isFalse();
 
         // Non-DO/PO cannot set enabled state.
-        when(mServiceContext.resources
-                .getString(R.string.config_defaultSupervisionProfileOwnerComponent))
+        when(mServiceContext.resources.getString(
+                        R.string.config_defaultSupervisionProfileOwnerComponent))
                 .thenReturn(admin1.flattenToString());
-        assertExpectException(SecurityException.class, /* messageRegex= */ null,
+        assertExpectException(
+                SecurityException.class,
+                /* messageRegex= */ null,
                 () -> dpm.setSecondaryLockscreenEnabled(admin1, true));
         assertThat(dpm.isSecondaryLockscreenEnabled(UserHandle.of(CALLER_USER_HANDLE))).isFalse();
     }
@@ -5153,29 +7130,31 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         mContext.binder.callingUid = DpmMockContext.CALLER_UID;
 
         // Ensure packages are *not* flagged as test_only.
-        doReturn(new ApplicationInfo()).when(getServices().ipackageManager).getApplicationInfo(
-                eq(admin1.getPackageName()),
-                anyLong(),
-                eq(CALLER_USER_HANDLE));
-        doReturn(new ApplicationInfo()).when(getServices().ipackageManager).getApplicationInfo(
-                eq(admin2.getPackageName()),
-                anyLong(),
-                eq(CALLER_USER_HANDLE));
+        doReturn(new ApplicationInfo())
+                .when(getServices().ipackageManager)
+                .getApplicationInfo(eq(admin1.getPackageName()), anyLong(), eq(CALLER_USER_HANDLE));
+        doReturn(new ApplicationInfo())
+                .when(getServices().ipackageManager)
+                .getApplicationInfo(eq(admin2.getPackageName()), anyLong(), eq(CALLER_USER_HANDLE));
 
         // Initial state is disabled.
         assertThat(dpm.isSecondaryLockscreenEnabled(UserHandle.of(CALLER_USER_HANDLE))).isFalse();
 
         // Caller is Profile Owner, but no supervision app is configured.
         setAsProfileOwner(admin1);
-        assertExpectException(SecurityException.class, "is not the default supervision component",
+        assertExpectException(
+                SecurityException.class,
+                "is not the default supervision component",
                 () -> dpm.setSecondaryLockscreenEnabled(admin1, true));
         assertThat(dpm.isSecondaryLockscreenEnabled(UserHandle.of(CALLER_USER_HANDLE))).isFalse();
 
         // Caller is Profile Owner, but is not the default configured supervision app.
-        when(mServiceContext.resources
-                .getString(R.string.config_defaultSupervisionProfileOwnerComponent))
+        when(mServiceContext.resources.getString(
+                        R.string.config_defaultSupervisionProfileOwnerComponent))
                 .thenReturn(admin2.flattenToString());
-        assertExpectException(SecurityException.class, "is not the default supervision component",
+        assertExpectException(
+                SecurityException.class,
+                "is not the default supervision component",
                 () -> dpm.setSecondaryLockscreenEnabled(admin1, true));
         assertThat(dpm.isSecondaryLockscreenEnabled(UserHandle.of(CALLER_USER_HANDLE))).isFalse();
     }
@@ -5192,7 +7171,8 @@ public class DevicePolicyManagerTest extends DpmTestBase {
     private void verifyIsSecondaryLockscreenEnabled(boolean expected) throws Exception {
         reset(getServices().supervisionManagerInternal);
 
-        doReturn(expected).when(getServices().supervisionManagerInternal)
+        doReturn(expected)
+                .when(getServices().supervisionManagerInternal)
                 .isSupervisionLockscreenEnabledForUser(anyInt());
 
         final boolean enabled = dpm.isSecondaryLockscreenEnabled(UserHandle.of(CALLER_USER_HANDLE));
@@ -5213,65 +7193,72 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         reset(getServices().supervisionManagerInternal);
 
         mContext.binder.callingUid = DpmMockContext.CALLER_UID;
-        doReturn(DpmMockContext.CALLER_UID).when(getServices().packageManagerInternal)
+        doReturn(DpmMockContext.CALLER_UID)
+                .when(getServices().packageManagerInternal)
                 .getPackageUid(any(), anyLong(), anyInt());
 
         dpm.setSecondaryLockscreenEnabled(admin1, enabled);
-        verify(getServices().supervisionManagerInternal).setSupervisionLockscreenEnabledForUser(
-                CALLER_USER_HANDLE, enabled, null);
+        verify(getServices().supervisionManagerInternal)
+                .setSupervisionLockscreenEnabledForUser(CALLER_USER_HANDLE, enabled, null);
 
         reset(getServices().supervisionManagerInternal);
 
         dpm.setSecondaryLockscreenEnabled(enabled, new PersistableBundle());
-        verify(getServices().supervisionManagerInternal).setSupervisionLockscreenEnabledForUser(
-                eq(CALLER_USER_HANDLE), eq(enabled), any(PersistableBundle.class));
+        verify(getServices().supervisionManagerInternal)
+                .setSupervisionLockscreenEnabledForUser(
+                        eq(CALLER_USER_HANDLE), eq(enabled), any(PersistableBundle.class));
     }
 
     @Test
-    @RequiresFlagsEnabled(
-            android.app.supervision.flags.Flags.FLAG_ENABLE_LOCK_TASK_FEATURE_QUICK_SETTINGS)
     public void testSetLockTaskFeatures_invalidFeatureSetForQuickSettings_throwsException()
             throws Exception {
         int flags = LOCK_TASK_FEATURE_HOME | LOCK_TASK_FEATURE_QUICK_SETTINGS;
         setDeviceOwner();
         setAsProfileOwner(admin1);
 
-        assertExpectException(IllegalArgumentException.class,
+        assertExpectException(
+                IllegalArgumentException.class,
                 "Cannot use LOCK_TASK_FEATURE_QUICK_SETTINGS without "
-                        + "LOCK_TASK_FEATURE_NOTIFICATIONS", () ->
-                        dpm.setLockTaskFeatures(admin1, flags));
+                        + "LOCK_TASK_FEATURE_NOTIFICATIONS",
+                () -> dpm.setLockTaskFeatures(admin1, flags));
     }
 
     @Test
-    @RequiresFlagsEnabled(
-            android.app.supervision.flags.Flags.FLAG_ENABLE_LOCK_TASK_FEATURE_QUICK_SETTINGS)
     public void testSetLockTaskFeatures_enableQuickSettingsFeatureAsNonSupervisionApp_fails()
             throws Exception {
-        int flags = LOCK_TASK_FEATURE_OVERVIEW | LOCK_TASK_FEATURE_HOME
-                | LOCK_TASK_FEATURE_NOTIFICATIONS | LOCK_TASK_FEATURE_QUICK_SETTINGS;
+        int flags =
+                LOCK_TASK_FEATURE_OVERVIEW
+                        | LOCK_TASK_FEATURE_HOME
+                        | LOCK_TASK_FEATURE_NOTIFICATIONS
+                        | LOCK_TASK_FEATURE_QUICK_SETTINGS;
         setDeviceOwner();
         setAsProfileOwner(admin1);
 
-        assertExpectException(SecurityException.class, "Caller \\(CallerIdentity[^\\)]+\\) needs to"
-                + " hold SYSTEM_SUPERVISION role to enable Quick Settings on LockTask mode", () ->
-                        dpm.setLockTaskFeatures(admin1, flags));
+        assertExpectException(
+                SecurityException.class,
+                "Caller \\(CallerIdentity[^\\)]+\\) needs to"
+                        + " hold SYSTEM_SUPERVISION role to enable Quick Settings on LockTask mode",
+                () -> dpm.setLockTaskFeatures(admin1, flags));
     }
 
     @Test
-    @RequiresFlagsEnabled(
-            android.app.supervision.flags.Flags.FLAG_ENABLE_LOCK_TASK_FEATURE_QUICK_SETTINGS)
     public void testSetLockTaskFeatures_enableQuickSettingsFeatureAsSupervisionApp_success()
             throws Exception {
         setDeviceOwner();
         setAsProfileOwner(admin1);
-        doReturn(DpmMockContext.CALLER_SYSTEM_USER_UID).when(getServices().packageManagerInternal)
+        doReturn(DpmMockContext.CALLER_SYSTEM_USER_UID)
+                .when(getServices().packageManagerInternal)
                 .getPackageUid(any(), anyLong(), anyInt());
-        when(getServices().roleManagerForMock.getRoleHoldersAsUser(
-                RoleManager.ROLE_SYSTEM_SUPERVISION,
-                UserHandle.of(DpmMockContext.CALLER_SYSTEM_USER_UID)))
+        when(getServices()
+                        .roleManagerForMock
+                        .getRoleHoldersAsUser(
+                                RoleManager.ROLE_SYSTEM_SUPERVISION,
+                                UserHandle.of(DpmMockContext.CALLER_SYSTEM_USER_UID)))
                 .thenReturn(new ArrayList<>(List.of(admin1.getPackageName())));
-        final int flags = DevicePolicyManager.LOCK_TASK_FEATURE_NOTIFICATIONS
-                | DevicePolicyManager.LOCK_TASK_FEATURE_HOME | LOCK_TASK_FEATURE_QUICK_SETTINGS;
+        final int flags =
+                DevicePolicyManager.LOCK_TASK_FEATURE_NOTIFICATIONS
+                        | DevicePolicyManager.LOCK_TASK_FEATURE_HOME
+                        | LOCK_TASK_FEATURE_QUICK_SETTINGS;
 
         dpm.setLockTaskFeatures(admin1, flags);
 
@@ -5284,9 +7271,7 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         int appIdFromMockState;
 
         try (var snapshot = dpms.mMockInjector.getPackageManagerLocal().withUnfilteredSnapshot()) {
-            appIdFromMockState = snapshot.getPackageStates()
-                    .get(testPackageName)
-                    .getAppId();
+            appIdFromMockState = snapshot.getPackageStates().get(testPackageName).getAppId();
         }
         int uidExpectedByMock = UserHandle.getUid(currentProcessUserId, appIdFromMockState);
         return uidExpectedByMock;
@@ -5299,38 +7284,43 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         assertThat(dpm.isDeviceManaged()).isTrue();
     }
 
+    private void callWithPermission(int callingUid, String permission, Runnable action) {
+        int previousUid = mContext.binder.callingUid;
+        mContext.binder.callingUid = callingUid;
+        mContext.binder
+                .callingPermissions
+                .computeIfAbsent(callingUid, k -> new ArrayList<>())
+                .add(permission);
+        try {
+            action.run();
+        } finally {
+            mContext.binder.callingPermissions.remove(callingUid);
+            mContext.binder.callingUid = previousUid;
+        }
+    }
+
     @Test
     public void isDeviceManaged_withDeviceOwner_withPermission_returnsTrue() throws Exception {
         mContext.binder.callingUid = DpmMockContext.CALLER_SYSTEM_USER_UID;
         setupDeviceOwner();
         int mockedUid = getMockedUidFromLocalPackageManager();
-        mContext.binder.callingUid = mockedUid;
-        mContext.binder.callingPermissions
-                .computeIfAbsent(mockedUid, k -> new ArrayList<>())
-                .add(permission.MANAGE_USERS);
-
-        assertThat(dpm.isDeviceManaged()).isTrue();
-        mContext.binder.callingPermissions.remove(mockedUid);
-    }
-
-    @Test
-    public void isDeviceManaged_withDeviceOwner_withoutPermission_returnsTrue() throws Exception {
-        mContext.binder.callingUid = DpmMockContext.CALLER_SYSTEM_USER_UID;
-        setupDeviceOwner();
-        mContext.binder.callingUid = getMockedUidFromLocalPackageManager();
-        assertThat(dpm.isDeviceManaged()).isTrue();
+        callWithPermission(
+                mockedUid,
+                permission.MANAGE_USERS,
+                () -> {
+                    assertThat(dpm.isDeviceManaged()).isTrue();
+                });
     }
 
     @Test
     public void isDeviceManaged_withoutDeviceOwner_withPermission_returnsFalse() {
         int mockedUid = getMockedUidFromLocalPackageManager();
-        mContext.binder.callingUid = mockedUid;
-        mContext.binder.callingPermissions
-                .computeIfAbsent(mockedUid, k -> new ArrayList<>())
-                .add(permission.MANAGE_USERS);
-
-        assertThat(dpm.isDeviceManaged()).isFalse();
-        mContext.binder.callingPermissions.remove(mockedUid);
+        callWithPermission(
+                mockedUid,
+                permission.MANAGE_USERS,
+                () -> {
+                    assertThat(dpm.isDeviceManaged()).isFalse();
+                });
     }
 
     @Test
@@ -5339,6 +7329,42 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         assertThrows(SecurityException.class, () -> dpm.isDeviceManaged());
     }
 
+    @Test
+    @EnableFlags(Flags.FLAG_MULTI_USER_MANAGEMENT_DEVICE_PROVISIONING)
+    public void isDeviceManaged_multiUserManagementProvisioning_recentSDK_returnsTrue() {
+        int mockedUid = getMockedUidFromLocalPackageManager();
+        callWithPermission(
+                mockedUid,
+                permission.MANAGE_USERS,
+                () -> {
+                    dpms.mStateCache.setDeviceManaged(true);
+                    dpms.mMockInjector.setChangeEnabledForPackage(
+                            DevicePolicyManagerService.EXPAND_DEVICE_MANAGED_SCOPE,
+                            /* enabled= */ true,
+                            mContext.getPackageName(),
+                            UserHandle.getUserId(mockedUid));
+
+                    assertThat(dpm.isDeviceManaged()).isTrue();
+                });
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_MULTI_USER_MANAGEMENT_DEVICE_PROVISIONING)
+    public void isDeviceManaged_multiUserManagementProvisioning_olderSDK_returnsFalse() {
+        int mockedUid = getMockedUidFromLocalPackageManager();
+        callWithPermission(
+                mockedUid,
+                permission.MANAGE_USERS,
+                () -> {
+                    dpms.mStateCache.setDeviceManaged(true);
+                    dpms.mMockInjector.setChangeEnabledForPackage(
+                            DevicePolicyManagerService.EXPAND_DEVICE_MANAGED_SCOPE,
+                            /* enabled= */ false,
+                            mContext.getPackageName(),
+                            UserHandle.getUserId(mockedUid));
+                    assertThat(dpm.isDeviceManaged()).isFalse();
+                });
+    }
 
     @Test
     public void testDeviceOwnerOrganizationName() throws Exception {
@@ -5366,6 +7392,65 @@ public class DevicePolicyManagerTest extends DpmTestBase {
     }
 
     @Test
+    @RequiresFlagsEnabled(Flags.FLAG_USE_REMOVE_USER_WHEN_POSSIBLE_FOR_WIPE_FOREGROUND_USER)
+    public void testWipeForegroundUser_noSwitchableSystemUser_switchesToSwitchableUser()
+            throws Exception {
+        final int USER_TO_WIPE = 15;
+        final int FULL_USER = 10;
+        mContext.binder.callingUid =
+                setupPackageInPackageManager(mContext.getPackageName(), USER_TO_WIPE, 19436, 0);
+        when(getServices().packageManager.getPackagesForUid(anyInt()))
+                .thenReturn(new String[] {mContext.getPackageName()});
+        mServiceContext.permissions.add(permission.INTERACT_ACROSS_USERS_FULL);
+        mServiceContext.permissions.add(permission.MANAGE_DEVICE_POLICY_WIPE_DATA);
+        when(getServices().iactivityManager.getCurrentUser())
+                .thenReturn(new UserInfo(USER_TO_WIPE, "user to wipe", 0));
+        when(getServices().userManager.removeUserWhenPossible(UserHandle.of(USER_TO_WIPE), true))
+                .thenReturn(android.os.UserManager.REMOVE_RESULT_DEFERRED);
+
+        when(getServices().userManager.getAliveUsers())
+                .thenReturn(
+                        Arrays.asList(
+                                new UserInfo(FULL_USER, "main user", UserInfo.FLAG_FULL),
+                                new UserInfo(USER_TO_WIPE, "user to wipe", 0)));
+
+        dpm.wipeData(0);
+
+        verify(getServices().iactivityManager).switchUser(FULL_USER);
+        verify(getServices().userManager).removeUserWhenPossible(UserHandle.of(USER_TO_WIPE), true);
+    }
+
+    @Test
+    @RequiresFlagsEnabled(Flags.FLAG_USE_REMOVE_USER_WHEN_POSSIBLE_FOR_WIPE_FOREGROUND_USER)
+    public void testWipeForegroundUser_switchableSystemUser_switchesToSystemUser()
+            throws Exception {
+        final int USER_TO_WIPE = 15;
+        final int FULL_USER = 10;
+        mContext.binder.callingUid =
+                setupPackageInPackageManager(mContext.getPackageName(), USER_TO_WIPE, 19436, 0);
+        when(getServices().packageManager.getPackagesForUid(anyInt()))
+                .thenReturn(new String[] {mContext.getPackageName()});
+        mServiceContext.permissions.add(permission.INTERACT_ACROSS_USERS_FULL);
+        mServiceContext.permissions.add(permission.MANAGE_DEVICE_POLICY_WIPE_DATA);
+        when(getServices().iactivityManager.getCurrentUser())
+                .thenReturn(new UserInfo(USER_TO_WIPE, "user to wipe", 0));
+        when(getServices().userManager.removeUserWhenPossible(UserHandle.of(USER_TO_WIPE), true))
+                .thenReturn(android.os.UserManager.REMOVE_RESULT_DEFERRED);
+        when(getServices().userManager.getAliveUsers())
+                .thenReturn(
+                        java.util.Arrays.asList(
+                                new UserInfo(FULL_USER, "main user", UserInfo.FLAG_FULL),
+                                new UserInfo(
+                                        UserHandle.USER_SYSTEM, "system user", UserInfo.FLAG_FULL),
+                                new UserInfo(USER_TO_WIPE, "user to wipe", 0)));
+
+        dpm.wipeData(0);
+
+        verify(getServices().iactivityManager).switchUser(UserHandle.USER_SYSTEM);
+        verify(getServices().userManager).removeUserWhenPossible(UserHandle.of(USER_TO_WIPE), true);
+    }
+
+    @Test
     public void testWipeDataManagedProfile() throws Exception {
         final int MANAGED_PROFILE_USER_ID = 15;
         final int MANAGED_PROFILE_ADMIN_UID = UserHandle.getUid(MANAGED_PROFILE_USER_ID, 19436);
@@ -5381,8 +7466,8 @@ public class DevicePolicyManagerTest extends DpmTestBase {
                 .thenReturn("Just a test string.");
 
         dpm.wipeData(0);
-        verify(getServices().userManagerInternal).removeUserEvenWhenDisallowed(
-                MANAGED_PROFILE_USER_ID);
+        verify(getServices().userManagerInternal)
+                .removeUserEvenWhenDisallowed(MANAGED_PROFILE_USER_ID);
     }
 
     @Test
@@ -5390,10 +7475,16 @@ public class DevicePolicyManagerTest extends DpmTestBase {
     public void testWipeDataManagedProfileOnOrganizationOwnedDevice() throws Exception {
         setupProfileOwner();
         configureProfileOwnerOfOrgOwnedDevice(admin1, CALLER_USER_HANDLE);
-        DeviceConfig.setProperty(DeviceConfig.NAMESPACE_DEVICE_POLICY_MANAGER,
-                FLAG_ENABLE_WORK_PROFILE_TELEPHONY, "true", false);
-        DeviceConfig.setProperty(DeviceConfig.NAMESPACE_TELEPHONY,
-                FLAG_ENABLE_WORK_PROFILE_TELEPHONY, "true", false);
+        DeviceConfig.setProperty(
+                DeviceConfig.NAMESPACE_DEVICE_POLICY_MANAGER,
+                FLAG_ENABLE_WORK_PROFILE_TELEPHONY,
+                "true",
+                false);
+        DeviceConfig.setProperty(
+                DeviceConfig.NAMESPACE_TELEPHONY,
+                FLAG_ENABLE_WORK_PROFILE_TELEPHONY,
+                "true",
+                false);
         // Even if the caller is the managed profile, the current user is the user 0
         when(getServices().iactivityManager.getCurrentUser())
                 .thenReturn(new UserInfo(UserHandle.USER_SYSTEM, "user system", 0));
@@ -5404,8 +7495,8 @@ public class DevicePolicyManagerTest extends DpmTestBase {
                 .thenReturn(new UserInfo(UserHandle.USER_SYSTEM, "user system", 0));
         when(getServices().userManager.getPrimaryUser())
                 .thenReturn(new UserInfo(UserHandle.USER_SYSTEM, "user system", 0));
-        when(getServices().subscriptionManager.getActiveSubscriptionIdList(false)).thenReturn(
-                new int[1]);
+        when(getServices().subscriptionManager.getActiveSubscriptionIdList(false))
+                .thenReturn(new int[1]);
         // Set some device-wide policies:
         // Security logging
         when(getServices().settings.securityLogGetLoggingEnabledProperty()).thenReturn(true);
@@ -5425,10 +7516,11 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         verify(getServices().userManagerInternal).removeUserEvenWhenDisallowed(CALLER_USER_HANDLE);
 
         // Make sure COPE restrictions are lifted:
-        verify(getServices().userManager).setUserRestriction(
-                UserManager.DISALLOW_REMOVE_MANAGED_PROFILE, false, UserHandle.SYSTEM);
-        verify(getServices().userManager).setUserRestriction(
-                UserManager.DISALLOW_ADD_USER, false, UserHandle.SYSTEM);
+        verify(getServices().userManager)
+                .setUserRestriction(
+                        UserManager.DISALLOW_REMOVE_MANAGED_PROFILE, false, UserHandle.SYSTEM);
+        verify(getServices().userManager)
+                .setUserRestriction(UserManager.DISALLOW_ADD_USER, false, UserHandle.SYSTEM);
 
         clearInvocations(getServices().iwindowManager);
 
@@ -5439,15 +7531,16 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         // Screenlock info should be removed
         verify(getServices().lockPatternUtils).setDeviceOwnerInfo(null);
         // Wifi config lockdown should be lifted
-        verify(getServices().settings).settingsGlobalPutInt(
-                Settings.Global.WIFI_DEVICE_OWNER_CONFIGS_LOCKDOWN, 0);
+        verify(getServices().settings)
+                .settingsGlobalPutInt(Settings.Global.WIFI_DEVICE_OWNER_CONFIGS_LOCKDOWN, 0);
         // System update policy should be removed
         assertThat(dpms.mDeviceAdmins.getOwners().getSystemUpdatePolicy()).isNull();
         // FRP agent should be notified
-        verify(mContext.spiedContext, times(0)).sendBroadcastAsUser(
-                MockUtils.checkIntentAction(
-                        DevicePolicyManager.ACTION_RESET_PROTECTION_POLICY_CHANGED),
-                MockUtils.checkUserHandle(UserHandle.USER_SYSTEM));
+        verify(mContext.spiedContext, times(0))
+                .sendBroadcastAsUser(
+                        MockUtils.checkIntentAction(
+                                DevicePolicyManager.ACTION_RESET_PROTECTION_POLICY_CHANGED),
+                        MockUtils.checkUserHandle(UserHandle.USER_SYSTEM));
         // Refresh strong auth timeout
         verify(getServices().lockSettingsInternal).refreshStrongAuthTimeout(UserHandle.USER_SYSTEM);
         // Refresh screen capture
@@ -5456,10 +7549,16 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         verify(getServices().packageManagerInternal)
                 .unsuspendAdminSuspendedPackages(UserHandle.USER_SYSTEM);
         verify(getServices().subscriptionManager).setSubscriptionUserHandle(0, null);
-        DeviceConfig.setProperty(DeviceConfig.NAMESPACE_DEVICE_POLICY_MANAGER,
-                FLAG_ENABLE_WORK_PROFILE_TELEPHONY, "false", false);
-        DeviceConfig.setProperty(DeviceConfig.NAMESPACE_TELEPHONY,
-                FLAG_ENABLE_WORK_PROFILE_TELEPHONY, "false", false);
+        DeviceConfig.setProperty(
+                DeviceConfig.NAMESPACE_DEVICE_POLICY_MANAGER,
+                FLAG_ENABLE_WORK_PROFILE_TELEPHONY,
+                "false",
+                false);
+        DeviceConfig.setProperty(
+                DeviceConfig.NAMESPACE_TELEPHONY,
+                FLAG_ENABLE_WORK_PROFILE_TELEPHONY,
+                "false",
+                false);
     }
 
     @Test
@@ -5472,29 +7571,32 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         when(getServices().iactivityManager.getCurrentUser())
                 .thenReturn(new UserInfo(UserHandle.USER_SYSTEM, "user system", 0));
 
-        when(getServices().userManager.getUserRestrictionSource(
-                UserManager.DISALLOW_REMOVE_MANAGED_PROFILE,
-                UserHandle.of(MANAGED_PROFILE_USER_ID)))
+        when(getServices()
+                        .userManager
+                        .getUserRestrictionSource(
+                                UserManager.DISALLOW_REMOVE_MANAGED_PROFILE,
+                                UserHandle.of(MANAGED_PROFILE_USER_ID)))
                 .thenReturn(UserManager.RESTRICTION_SOURCE_SYSTEM);
-        when(mContext.getResources().getString(R.string.work_profile_deleted_description_dpm_wipe)).
-                thenReturn("Just a test string.");
+        when(mContext.getResources().getString(R.string.work_profile_deleted_description_dpm_wipe))
+                .thenReturn("Just a test string.");
 
         mContext.binder.callingUid = MANAGED_PROFILE_ADMIN_UID;
         // The PO is not allowed to remove the profile if the user restriction was set on the
         // profile by the system
-        assertExpectException(SecurityException.class, /* messageRegex= */ null,
-                () -> dpm.wipeData(0));
+        assertExpectException(
+                SecurityException.class, /* messageRegex= */ null, () -> dpm.wipeData(0));
     }
 
     @Test
     public void testWipeDevice_DeviceOwner() throws Exception {
         setDeviceOwner();
-        when(getServices().userManager.getUserRestrictionSource(
-                UserManager.DISALLOW_FACTORY_RESET,
-                UserHandle.SYSTEM))
+        when(getServices()
+                        .userManager
+                        .getUserRestrictionSource(
+                                UserManager.DISALLOW_FACTORY_RESET, UserHandle.SYSTEM))
                 .thenReturn(UserManager.RESTRICTION_SOURCE_DEVICE_OWNER);
-        when(mContext.getResources().getString(R.string.work_profile_deleted_description_dpm_wipe)).
-                thenReturn("Just a test string.");
+        when(mContext.getResources().getString(R.string.work_profile_deleted_description_dpm_wipe))
+                .thenReturn("Just a test string.");
 
         dpm.wipeDevice(0);
 
@@ -5504,12 +7606,13 @@ public class DevicePolicyManagerTest extends DpmTestBase {
     @Test
     public void testWipeEuiccDataEnabled() throws Exception {
         setDeviceOwner();
-        when(getServices().userManager.getUserRestrictionSource(
-            UserManager.DISALLOW_FACTORY_RESET,
-            UserHandle.SYSTEM))
-            .thenReturn(UserManager.RESTRICTION_SOURCE_DEVICE_OWNER);
-        when(mContext.getResources().getString(R.string.work_profile_deleted_description_dpm_wipe)).
-                thenReturn("Just a test string.");
+        when(getServices()
+                        .userManager
+                        .getUserRestrictionSource(
+                                UserManager.DISALLOW_FACTORY_RESET, UserHandle.SYSTEM))
+                .thenReturn(UserManager.RESTRICTION_SOURCE_DEVICE_OWNER);
+        when(mContext.getResources().getString(R.string.work_profile_deleted_description_dpm_wipe))
+                .thenReturn("Just a test string.");
 
         dpm.wipeDevice(WIPE_EUICC);
 
@@ -5519,16 +7622,17 @@ public class DevicePolicyManagerTest extends DpmTestBase {
     @Test
     public void testWipeDevice_DeviceOwnerDisallowed() throws Exception {
         setDeviceOwner();
-        when(getServices().userManager.getUserRestrictionSource(
-                UserManager.DISALLOW_FACTORY_RESET,
-                UserHandle.SYSTEM))
+        when(getServices()
+                        .userManager
+                        .getUserRestrictionSource(
+                                UserManager.DISALLOW_FACTORY_RESET, UserHandle.SYSTEM))
                 .thenReturn(UserManager.RESTRICTION_SOURCE_SYSTEM);
-        when(mContext.getResources().getString(R.string.work_profile_deleted_description_dpm_wipe)).
-                thenReturn("Just a test string.");
+        when(mContext.getResources().getString(R.string.work_profile_deleted_description_dpm_wipe))
+                .thenReturn("Just a test string.");
         // The DO is not allowed to wipe the device if the user restriction was set
         // by the system
-        assertExpectException(SecurityException.class, /* messageRegex= */ null,
-                () -> dpm.wipeDevice(0));
+        assertExpectException(
+                SecurityException.class, /* messageRegex= */ null, () -> dpm.wipeDevice(0));
     }
 
     @Test
@@ -5541,9 +7645,11 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         when(getServices().iactivityManager.getCurrentUser())
                 .thenReturn(new UserInfo(UserHandle.USER_SYSTEM, "user system", 0));
 
-        when(getServices().userManager.getUserRestrictionSource(
-                UserManager.DISALLOW_REMOVE_MANAGED_PROFILE,
-                UserHandle.of(MANAGED_PROFILE_USER_ID)))
+        when(getServices()
+                        .userManager
+                        .getUserRestrictionSource(
+                                UserManager.DISALLOW_REMOVE_MANAGED_PROFILE,
+                                UserHandle.of(MANAGED_PROFILE_USER_ID)))
                 .thenReturn(UserManager.RESTRICTION_SOURCE_PROFILE_OWNER);
 
         mContext.binder.callingUid = MANAGED_PROFILE_ADMIN_UID;
@@ -5559,8 +7665,8 @@ public class DevicePolicyManagerTest extends DpmTestBase {
 
         // The profile should be wiped even if DISALLOW_REMOVE_MANAGED_PROFILE is enabled, because
         // both the user restriction and the policy were set by the PO.
-        verify(getServices().userManagerInternal).removeUserEvenWhenDisallowed(
-                MANAGED_PROFILE_USER_ID);
+        verify(getServices().userManagerInternal)
+                .removeUserEvenWhenDisallowed(MANAGED_PROFILE_USER_ID);
         verifyNoMoreInteractions(getServices().recoverySystem);
     }
 
@@ -5575,9 +7681,11 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         when(getServices().iactivityManager.getCurrentUser())
                 .thenReturn(new UserInfo(UserHandle.USER_SYSTEM, "user system", 0));
 
-        when(getServices().userManager.getUserRestrictionSource(
-                UserManager.DISALLOW_REMOVE_MANAGED_PROFILE,
-                UserHandle.of(MANAGED_PROFILE_USER_ID)))
+        when(getServices()
+                        .userManager
+                        .getUserRestrictionSource(
+                                UserManager.DISALLOW_REMOVE_MANAGED_PROFILE,
+                                UserHandle.of(MANAGED_PROFILE_USER_ID)))
                 .thenReturn(UserManager.RESTRICTION_SOURCE_SYSTEM);
 
         mContext.binder.callingUid = MANAGED_PROFILE_ADMIN_UID;
@@ -5593,17 +7701,17 @@ public class DevicePolicyManagerTest extends DpmTestBase {
 
         // DISALLOW_REMOVE_MANAGED_PROFILE was set by the system, not the PO, so the profile is
         // not wiped.
-        verify(getServices().userManagerInternal, never())
-                .removeUserEvenWhenDisallowed(anyInt());
+        verify(getServices().userManagerInternal, never()).removeUserEvenWhenDisallowed(anyInt());
         verifyNoMoreInteractions(getServices().recoverySystem);
     }
 
     @Test
     public void testMaximumFailedPasswordAttemptsReachedDeviceOwner() throws Exception {
         setDeviceOwner();
-        when(getServices().userManager.getUserRestrictionSource(
-                UserManager.DISALLOW_FACTORY_RESET,
-                UserHandle.SYSTEM))
+        when(getServices()
+                        .userManager
+                        .getUserRestrictionSource(
+                                UserManager.DISALLOW_FACTORY_RESET, UserHandle.SYSTEM))
                 .thenReturn(UserManager.RESTRICTION_SOURCE_DEVICE_OWNER);
 
         dpm.setMaximumFailedPasswordsForWipe(admin1, 3);
@@ -5622,9 +7730,10 @@ public class DevicePolicyManagerTest extends DpmTestBase {
     @Test
     public void testMaximumFailedPasswordAttemptsReachedDeviceOwnerDisallowed() throws Exception {
         setDeviceOwner();
-        when(getServices().userManager.getUserRestrictionSource(
-                UserManager.DISALLOW_FACTORY_RESET,
-                UserHandle.SYSTEM))
+        when(getServices()
+                        .userManager
+                        .getUserRestrictionSource(
+                                UserManager.DISALLOW_FACTORY_RESET, UserHandle.SYSTEM))
                 .thenReturn(UserManager.RESTRICTION_SOURCE_SYSTEM);
 
         dpm.setMaximumFailedPasswordsForWipe(admin1, 3);
@@ -5637,8 +7746,7 @@ public class DevicePolicyManagerTest extends DpmTestBase {
 
         // DISALLOW_FACTORY_RESET was set by the system, not the DO, so the device is not wiped.
         verifyNoMoreInteractions(getServices().recoverySystem);
-        verify(getServices().userManagerInternal, never())
-                .removeUserEvenWhenDisallowed(anyInt());
+        verify(getServices().userManagerInternal, never()).removeUserEvenWhenDisallowed(anyInt());
     }
 
     @Test
@@ -5689,7 +7797,8 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         when(getServices().iactivityManager.getCurrentUser())
                 .thenReturn(new UserInfo(UserHandle.USER_SYSTEM, "user system", 0));
 
-        doReturn(true).when(getServices().lockPatternUtils)
+        doReturn(true)
+                .when(getServices().lockPatternUtils)
                 .isSeparateProfileChallengeEnabled(MANAGED_PROFILE_USER_ID);
 
         // Configure separate challenge.
@@ -5728,15 +7837,19 @@ public class DevicePolicyManagerTest extends DpmTestBase {
 
         when(getServices().ipackageManager.checkPermission(eq(permission), eq(app1), anyInt()))
                 .thenReturn(PackageManager.PERMISSION_GRANTED);
-        doReturn(PackageManager.FLAG_PERMISSION_POLICY_FIXED).when(getServices().packageManager)
+        doReturn(PackageManager.FLAG_PERMISSION_POLICY_FIXED)
+                .when(getServices().packageManager)
                 .getPermissionFlags(permission, app1, UserHandle.SYSTEM);
-        doReturn(PackageManager.FLAG_PERMISSION_POLICY_FIXED).when(getServices().packageManager)
+        doReturn(PackageManager.FLAG_PERMISSION_POLICY_FIXED)
+                .when(getServices().packageManager)
                 .getPermissionFlags(permission, app1, UserHandle.of(CALLER_USER_HANDLE));
         when(getServices().ipackageManager.checkPermission(eq(permission), eq(app2), anyInt()))
                 .thenReturn(PackageManager.PERMISSION_DENIED);
-        doReturn(0).when(getServices().packageManager).getPermissionFlags(permission, app2,
-                UserHandle.SYSTEM);
-        doReturn(0).when(getServices().packageManager)
+        doReturn(0)
+                .when(getServices().packageManager)
+                .getPermissionFlags(permission, app2, UserHandle.SYSTEM);
+        doReturn(0)
+                .when(getServices().packageManager)
                 .getPermissionFlags(permission, app2, UserHandle.of(CALLER_USER_HANDLE));
 
         // System can retrieve permission grant state.
@@ -5750,7 +7863,9 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         // A regular app cannot retrieve permission grant state.
         mContext.binder.callingUid = setupPackageInPackageManager(app1, 1);
         mContext.packageName = app1;
-        assertExpectException(SecurityException.class, /* messageRegex= */ null,
+        assertExpectException(
+                SecurityException.class,
+                /* messageRegex= */ null,
                 () -> dpm.getPermissionGrantState(null, app1, permission));
 
         // Profile owner can retrieve permission grant state.
@@ -5769,15 +7884,21 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         mContext.binder.callingUid = DpmMockContext.CALLER_SYSTEM_USER_UID;
         setupDeviceOwner();
         // test token validation
-        assertExpectException(IllegalArgumentException.class, /* messageRegex= */ null,
+        assertExpectException(
+                IllegalArgumentException.class,
+                /* messageRegex= */ null,
                 () -> dpm.setResetPasswordToken(admin1, new byte[31]));
 
         // test adding a token
         final byte[] token = new byte[32];
         final long handle = 123456;
         final String password = "password";
-        when(getServices().lockSettingsInternal.addEscrowToken(eq(token),
-                eq(UserHandle.USER_SYSTEM), nullable(EscrowTokenStateChangeCallback.class)))
+        when(getServices()
+                        .lockSettingsInternal
+                        .addEscrowToken(
+                                eq(token),
+                                eq(UserHandle.USER_SYSTEM),
+                                nullable(EscrowTokenStateChangeCallback.class)))
                 .thenReturn(handle);
         assertThat(dpm.setResetPasswordToken(admin1, token)).isTrue();
 
@@ -5787,9 +7908,14 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         assertThat(dpm.isResetPasswordTokenActive(admin1)).isTrue();
 
         // test reset password with token
-        when(getServices().lockSettingsInternal.setLockCredentialWithToken(
-                LockscreenCredential.createPassword(password), handle, token,
-                UserHandle.USER_SYSTEM)).thenReturn(true);
+        when(getServices()
+                        .lockSettingsInternal
+                        .setLockCredentialWithToken(
+                                LockscreenCredential.createPassword(password),
+                                handle,
+                                token,
+                                UserHandle.USER_SYSTEM))
+                .thenReturn(true);
         assertThat(dpm.resetPasswordWithToken(admin1, password, token, 0)).isTrue();
 
         // test removing a token
@@ -5806,16 +7932,25 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         // adding a token
         final byte[] token = new byte[32];
         final long handle = 123456;
-        when(getServices().lockSettingsInternal.addEscrowToken(eq(token),
-                eq(UserHandle.USER_SYSTEM), nullable(EscrowTokenStateChangeCallback.class)))
+        when(getServices()
+                        .lockSettingsInternal
+                        .addEscrowToken(
+                                eq(token),
+                                eq(UserHandle.USER_SYSTEM),
+                                nullable(EscrowTokenStateChangeCallback.class)))
                 .thenReturn(handle);
         assertThat(dpm.setResetPasswordToken(admin1, token)).isTrue();
 
         // Test resetting with a numeric pin
         final String pin = "123456";
-        when(getServices().lockSettingsInternal.setLockCredentialWithToken(
-                LockscreenCredential.createPin(pin), handle, token,
-                UserHandle.USER_SYSTEM)).thenReturn(true);
+        when(getServices()
+                        .lockSettingsInternal
+                        .setLockCredentialWithToken(
+                                LockscreenCredential.createPin(pin),
+                                handle,
+                                token,
+                                UserHandle.USER_SYSTEM))
+                .thenReturn(true);
         assertThat(dpm.resetPasswordWithToken(admin1, pin, token, 0)).isTrue();
     }
 
@@ -5827,16 +7962,25 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         // adding a token
         final byte[] token = new byte[32];
         final long handle = 123456;
-        when(getServices().lockSettingsInternal.addEscrowToken(eq(token),
-                eq(UserHandle.USER_SYSTEM), nullable(EscrowTokenStateChangeCallback.class)))
+        when(getServices()
+                        .lockSettingsInternal
+                        .addEscrowToken(
+                                eq(token),
+                                eq(UserHandle.USER_SYSTEM),
+                                nullable(EscrowTokenStateChangeCallback.class)))
                 .thenReturn(handle);
         assertThat(dpm.setResetPasswordToken(admin1, token)).isTrue();
 
         // Test resetting with an empty password
         final String password = "";
-        when(getServices().lockSettingsInternal.setLockCredentialWithToken(
-                LockscreenCredential.createNone(), handle, token,
-                UserHandle.USER_SYSTEM)).thenReturn(true);
+        when(getServices()
+                        .lockSettingsInternal
+                        .setLockCredentialWithToken(
+                                LockscreenCredential.createNone(),
+                                handle,
+                                token,
+                                UserHandle.USER_SYSTEM))
+                .thenReturn(true);
         assertThat(dpm.resetPasswordWithToken(admin1, password, token, 0)).isTrue();
     }
 
@@ -5919,9 +8063,10 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         dpm.reportPasswordChanged(new PasswordMetrics(CREDENTIAL_TYPE_NONE), userHandle);
 
         // No broadcast should be sent.
-        verify(mContext.spiedContext, times(0)).sendBroadcastAsUser(
-                MockUtils.checkIntentAction(DeviceAdminReceiver.ACTION_PASSWORD_CHANGED),
-                MockUtils.checkUserHandle(userHandle));
+        verify(mContext.spiedContext, times(0))
+                .sendBroadcastAsUser(
+                        MockUtils.checkIntentAction(DeviceAdminReceiver.ACTION_PASSWORD_CHANGED),
+                        MockUtils.checkUserHandle(userHandle));
 
         // The active (nonexistent) password doesn't comply with the requirements.
         assertThat(dpm.isActivePasswordSufficient()).isFalse();
@@ -5935,7 +8080,8 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         mContext.binder.callingUid = managedProfileAdminUid;
 
         addManagedProfile(admin1, managedProfileAdminUid, admin1);
-        doReturn(true).when(getServices().lockPatternUtils)
+        doReturn(true)
+                .when(getServices().lockPatternUtils)
                 .isSeparateProfileChallengeEnabled(managedProfileUserId);
 
         dpm.setRequiredPasswordComplexity(PASSWORD_COMPLEXITY_HIGH);
@@ -5946,18 +8092,21 @@ public class DevicePolicyManagerTest extends DpmTestBase {
 
         // Numeric password is compliant with current requirement (QUALITY_NUMERIC set explicitly
         // on the parent admin)
-        assertThat(dpm.isPasswordSufficientAfterProfileUnification(UserHandle.USER_SYSTEM,
-        UserHandle.USER_NULL)).isTrue();
+        assertThat(
+                        dpm.isPasswordSufficientAfterProfileUnification(
+                                UserHandle.USER_SYSTEM, UserHandle.USER_NULL))
+                .isTrue();
         // Numeric password is not compliant if profile is to be unified: the profile has a
         // QUALITY_ALPHABETIC policy on itself which will be enforced on the password after
         // unification.
-        assertThat(dpm.isPasswordSufficientAfterProfileUnification(UserHandle.USER_SYSTEM,
-        managedProfileUserId)).isFalse();
+        assertThat(
+                        dpm.isPasswordSufficientAfterProfileUnification(
+                                UserHandle.USER_SYSTEM, managedProfileUserId))
+                .isFalse();
     }
 
     @Test
-    public void testGetAggregatedPasswordComplexity_IgnoreProfileRequirement()
-            throws Exception {
+    public void testGetAggregatedPasswordComplexity_IgnoreProfileRequirement() throws Exception {
         final int managedProfileUserId = CALLER_USER_HANDLE;
         final int managedProfileAdminUid =
                 UserHandle.getUid(managedProfileUserId, DpmMockContext.SYSTEM_UID);
@@ -5965,9 +8114,11 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         addManagedProfile(admin1, managedProfileAdminUid, admin1, VERSION_CODES.R);
 
         // Profile has a unified challenge
-        doReturn(false).when(getServices().lockPatternUtils)
+        doReturn(false)
+                .when(getServices().lockPatternUtils)
                 .isSeparateProfileChallengeEnabled(managedProfileUserId);
-        doReturn(true).when(getServices().lockPatternUtils)
+        doReturn(true)
+                .when(getServices().lockPatternUtils)
                 .isProfileWithUnifiedChallenge(managedProfileUserId);
 
         dpm.setRequiredPasswordComplexity(PASSWORD_COMPLEXITY_HIGH);
@@ -5980,8 +8131,7 @@ public class DevicePolicyManagerTest extends DpmTestBase {
     }
 
     @Test
-    public void testGetAggregatedPasswordMetrics_IgnoreProfileRequirement()
-            throws Exception {
+    public void testGetAggregatedPasswordMetrics_IgnoreProfileRequirement() throws Exception {
         assumeDeprecatedPasswordApisSupported();
 
         final int managedProfileUserId = CALLER_USER_HANDLE;
@@ -5991,9 +8141,11 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         addManagedProfile(admin1, managedProfileAdminUid, admin1, VERSION_CODES.R);
 
         // Profile has a unified challenge
-        doReturn(false).when(getServices().lockPatternUtils)
+        doReturn(false)
+                .when(getServices().lockPatternUtils)
                 .isSeparateProfileChallengeEnabled(managedProfileUserId);
-        doReturn(true).when(getServices().lockPatternUtils)
+        doReturn(true)
+                .when(getServices().lockPatternUtils)
                 .isProfileWithUnifiedChallenge(managedProfileUserId);
 
         dpm.setPasswordQuality(admin1, DevicePolicyManager.PASSWORD_QUALITY_COMPLEX);
@@ -6008,8 +8160,7 @@ public class DevicePolicyManagerTest extends DpmTestBase {
                 dpms.getPasswordMinimumMetrics(UserHandle.USER_SYSTEM, true);
         assertThat(deviceMetrics.credType).isEqualTo(LockPatternUtils.CREDENTIAL_TYPE_PATTERN);
 
-        PasswordMetrics allMetrics =
-                dpms.getPasswordMinimumMetrics(UserHandle.USER_SYSTEM, false);
+        PasswordMetrics allMetrics = dpms.getPasswordMinimumMetrics(UserHandle.USER_SYSTEM, false);
         assertThat(allMetrics.credType).isEqualTo(LockPatternUtils.CREDENTIAL_TYPE_PASSWORD);
         assertThat(allMetrics.length).isEqualTo(8);
         assertThat(allMetrics.letters).isEqualTo(1);
@@ -6026,8 +8177,8 @@ public class DevicePolicyManagerTest extends DpmTestBase {
                 UserHandle.getUid(managedProfileUserId, DpmMockContext.SYSTEM_UID);
         mContext.binder.callingUid = managedProfileAdminUid;
         addManagedProfile(admin1, managedProfileAdminUid, admin1, VERSION_CODES.R);
-        dpms.mMockInjector.setChangeEnabledForPackage(165573442L, false,
-                admin1.getPackageName(), managedProfileUserId);
+        dpms.mMockInjector.setChangeEnabledForPackage(
+                165573442L, false, admin1.getPackageName(), managedProfileUserId);
 
         parentDpm.setPasswordQuality(admin1, DevicePolicyManager.PASSWORD_QUALITY_COMPLEX);
         assertThat(parentDpm.getPasswordQuality(admin1))
@@ -6043,13 +8194,16 @@ public class DevicePolicyManagerTest extends DpmTestBase {
                 UserHandle.getUid(managedProfileUserId, DpmMockContext.SYSTEM_UID);
         mContext.binder.callingUid = managedProfileAdminUid;
         addManagedProfile(admin1, managedProfileAdminUid, admin1);
-        dpms.mMockInjector.setChangeEnabledForPackage(165573442L, true,
-                admin1.getPackageName(), managedProfileUserId);
+        dpms.mMockInjector.setChangeEnabledForPackage(
+                165573442L, true, admin1.getPackageName(), managedProfileUserId);
 
         try {
-            assertExpectException(SecurityException.class, null, () ->
-                    parentDpm.setPasswordQuality(
-                            admin1, DevicePolicyManager.PASSWORD_QUALITY_COMPLEX));
+            assertExpectException(
+                    SecurityException.class,
+                    null,
+                    () ->
+                            parentDpm.setPasswordQuality(
+                                    admin1, DevicePolicyManager.PASSWORD_QUALITY_COMPLEX));
         } finally {
             dpms.mMockInjector.clearEnabledChanges();
         }
@@ -6063,8 +8217,8 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         // Create work profile with empty separate challenge
         final int managedProfileUserId = 15;
         final int managedProfileAdminUid = UserHandle.getUid(managedProfileUserId, 19436);
-        addManagedProfileForPasswordTests(managedProfileUserId, managedProfileAdminUid,
-                /* separateChallenge */ true);
+        addManagedProfileForPasswordTests(
+                managedProfileUserId, managedProfileAdminUid, /* separateChallenge */ true);
 
         // Set profile password quality requirement. No password added yet so
         // profile.isActivePasswordSufficient should return false
@@ -6088,8 +8242,8 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         // Create work profile with empty separate challenge
         final int managedProfileUserId = 15;
         final int managedProfileAdminUid = UserHandle.getUid(managedProfileUserId, 19436);
-        addManagedProfileForPasswordTests(managedProfileUserId, managedProfileAdminUid,
-                /* separateChallenge */ true);
+        addManagedProfileForPasswordTests(
+                managedProfileUserId, managedProfileAdminUid, /* separateChallenge */ true);
 
         // Set profile password complexity requirement. No password added yet so
         // profile.isActivePasswordSufficient should return false
@@ -6113,8 +8267,8 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         // Create work profile with empty separate challenge
         final int managedProfileUserId = 15;
         final int managedProfileAdminUid = UserHandle.getUid(managedProfileUserId, 19436);
-        addManagedProfileForPasswordTests(managedProfileUserId, managedProfileAdminUid,
-                /* separateChallenge */ true);
+        addManagedProfileForPasswordTests(
+                managedProfileUserId, managedProfileAdminUid, /* separateChallenge */ true);
 
         // Set parent password quality requirement. No password added yet so
         // parent.isActivePasswordSufficient should return false
@@ -6136,8 +8290,8 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         // Create work profile with empty separate challenge
         final int managedProfileUserId = 15;
         final int managedProfileAdminUid = UserHandle.getUid(managedProfileUserId, 19436);
-        addManagedProfileForPasswordTests(managedProfileUserId, managedProfileAdminUid,
-                /* separateChallenge */ true);
+        addManagedProfileForPasswordTests(
+                managedProfileUserId, managedProfileAdminUid, /* separateChallenge */ true);
 
         // Set parent password complexity requirement. No password added yet so
         // parent.isActivePasswordSufficient should return false
@@ -6161,8 +8315,8 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         // Create work profile with unified challenge
         final int managedProfileUserId = 15;
         final int managedProfileAdminUid = UserHandle.getUid(managedProfileUserId, 19436);
-        addManagedProfileForPasswordTests(managedProfileUserId, managedProfileAdminUid,
-                /* separateChallenge */ false);
+        addManagedProfileForPasswordTests(
+                managedProfileUserId, managedProfileAdminUid, /* separateChallenge */ false);
 
         // Set profile password quality requirement. No password added yet so
         // {profile, parent}.isActivePasswordSufficient should return false
@@ -6184,8 +8338,8 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         // Create work profile with unified challenge
         final int managedProfileUserId = 15;
         final int managedProfileAdminUid = UserHandle.getUid(managedProfileUserId, 19436);
-        addManagedProfileForPasswordTests(managedProfileUserId, managedProfileAdminUid,
-                /* separateChallenge */ false);
+        addManagedProfileForPasswordTests(
+                managedProfileUserId, managedProfileAdminUid, /* separateChallenge */ false);
 
         // Set profile password complexity requirement. No password added yet so
         // {profile, parent}.isActivePasswordSufficient should return false
@@ -6209,8 +8363,8 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         // Create work profile with unified challenge
         final int managedProfileUserId = 15;
         final int managedProfileAdminUid = UserHandle.getUid(managedProfileUserId, 19436);
-        addManagedProfileForPasswordTests(managedProfileUserId, managedProfileAdminUid,
-                /* separateChallenge */ false);
+        addManagedProfileForPasswordTests(
+                managedProfileUserId, managedProfileAdminUid, /* separateChallenge */ false);
 
         // Set parent password quality requirement. No password added yet so
         // {profile, parent}.isActivePasswordSufficient should return false
@@ -6232,8 +8386,8 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         // Create work profile with unified challenge
         final int managedProfileUserId = 15;
         final int managedProfileAdminUid = UserHandle.getUid(managedProfileUserId, 19436);
-        addManagedProfileForPasswordTests(managedProfileUserId, managedProfileAdminUid,
-                /* separateChallenge */ false);
+        addManagedProfileForPasswordTests(
+                managedProfileUserId, managedProfileAdminUid, /* separateChallenge */ false);
 
         // Set parent password complexity requirement. No password added yet so
         // {profile, parent}.isActivePasswordSufficient should return false
@@ -6249,14 +8403,16 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         assertThat(parentDpm.isActivePasswordSufficient()).isTrue();
     }
 
-    private void addManagedProfileForPasswordTests(int userId, int adminUid,
-            boolean separateChallenge) throws Exception {
+    private void addManagedProfileForPasswordTests(
+            int userId, int adminUid, boolean separateChallenge) throws Exception {
         addManagedProfile(admin1, adminUid, admin1);
         when(getServices().userManager.getProfileParent(userId))
                 .thenReturn(new UserInfo(UserHandle.USER_SYSTEM, "user system", 0));
-        doReturn(separateChallenge).when(getServices().lockPatternUtils)
+        doReturn(separateChallenge)
+                .when(getServices().lockPatternUtils)
                 .isSeparateProfileChallengeEnabled(userId);
-        doReturn(!separateChallenge).when(getServices().lockPatternUtils)
+        doReturn(!separateChallenge)
+                .when(getServices().lockPatternUtils)
                 .isProfileWithUnifiedChallenge(userId);
         when(getServices().userManager.getCredentialOwnerProfile(userId))
                 .thenReturn(separateChallenge ? userId : UserHandle.USER_SYSTEM);
@@ -6298,8 +8454,7 @@ public class DevicePolicyManagerTest extends DpmTestBase {
                 .isEqualTo(DevicePolicyManager.PASSWORD_QUALITY_UNSPECIFIED);
     }
 
-    private void setActivePasswordState(PasswordMetrics passwordMetrics)
-            throws Exception {
+    private void setActivePasswordState(PasswordMetrics passwordMetrics) throws Exception {
         final int userHandle = UserHandle.getUserId(mContext.binder.callingUid);
         final long ident = mContext.binder.clearCallingIdentity();
 
@@ -6307,22 +8462,24 @@ public class DevicePolicyManagerTest extends DpmTestBase {
                 .thenReturn(passwordMetrics);
         dpm.reportPasswordChanged(passwordMetrics, userHandle);
 
-        verify(mContext.spiedContext, times(1)).sendBroadcastAsUser(
-                MockUtils.checkIntentAction(
-                        DevicePolicyManager.ACTION_DEVICE_POLICY_MANAGER_STATE_CHANGED),
-                MockUtils.checkUserHandle(userHandle),
-                eq(null),
-                any(Bundle.class));
+        verify(mContext.spiedContext, times(1))
+                .sendBroadcastAsUser(
+                        MockUtils.checkIntentAction(
+                                DevicePolicyManager.ACTION_DEVICE_POLICY_MANAGER_STATE_CHANGED),
+                        MockUtils.checkUserHandle(userHandle),
+                        eq(null),
+                        any(Bundle.class));
 
         final Intent intent = new Intent(DeviceAdminReceiver.ACTION_PASSWORD_CHANGED);
         intent.setComponent(admin1);
         intent.putExtra(Intent.EXTRA_USER, UserHandle.of(userHandle));
 
-        verify(mContext.spiedContext, times(1)).sendBroadcastAsUser(
-                MockUtils.checkIntent(intent),
-                MockUtils.checkUserHandle(userHandle),
-                eq(null),
-                any());
+        verify(mContext.spiedContext, times(1))
+                .sendBroadcastAsUser(
+                        MockUtils.checkIntent(intent),
+                        MockUtils.checkUserHandle(userHandle),
+                        eq(null),
+                        any());
 
         // CertificateMonitor.updateInstalledCertificates is called on the background thread,
         // let it finish with system uid, otherwise it will throw and crash.
@@ -6336,10 +8493,10 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         final String currentIme = Settings.Secure.DEFAULT_INPUT_METHOD;
         final Uri currentImeUri = Settings.Secure.getUriFor(currentIme);
         final int deviceOwnerUid = DpmMockContext.CALLER_SYSTEM_USER_UID;
-        final int firstUserSystemUid = UserHandle.getUid(UserHandle.USER_SYSTEM,
-                DpmMockContext.SYSTEM_UID);
-        final int secondUserSystemUid = UserHandle.getUid(CALLER_USER_HANDLE,
-                DpmMockContext.SYSTEM_UID);
+        final int firstUserSystemUid =
+                UserHandle.getUid(UserHandle.USER_SYSTEM, DpmMockContext.SYSTEM_UID);
+        final int secondUserSystemUid =
+                UserHandle.getUid(CALLER_USER_HANDLE, DpmMockContext.SYSTEM_UID);
 
         // Set up a device owner.
         mContext.binder.callingUid = deviceOwnerUid;
@@ -6353,11 +8510,13 @@ public class DevicePolicyManagerTest extends DpmTestBase {
 
         // Device owner changes IME for first user.
         mContext.binder.callingUid = deviceOwnerUid;
-        when(getServices().settings.settingsSecureGetStringForUser(currentIme,
-                UserHandle.USER_SYSTEM)).thenReturn("ime1");
+        when(getServices()
+                        .settings
+                        .settingsSecureGetStringForUser(currentIme, UserHandle.USER_SYSTEM))
+                .thenReturn("ime1");
         dpm.setSecureSetting(admin1, currentIme, "ime2");
-        verify(getServices().settings).settingsSecurePutStringForUser(currentIme, "ime2",
-                UserHandle.USER_SYSTEM);
+        verify(getServices().settings)
+                .settingsSecurePutStringForUser(currentIme, "ime2", UserHandle.USER_SYSTEM);
         reset(getServices().settings);
         dpms.notifyChangeToContentObserver(currentImeUri, UserHandle.USER_SYSTEM);
         mContext.binder.callingUid = firstUserSystemUid;
@@ -6381,11 +8540,13 @@ public class DevicePolicyManagerTest extends DpmTestBase {
 
         // Device owner changes IME for first user again.
         mContext.binder.callingUid = deviceOwnerUid;
-        when(getServices().settings.settingsSecureGetStringForUser(currentIme,
-                UserHandle.USER_SYSTEM)).thenReturn("ime2");
+        when(getServices()
+                        .settings
+                        .settingsSecureGetStringForUser(currentIme, UserHandle.USER_SYSTEM))
+                .thenReturn("ime2");
         dpm.setSecureSetting(admin1, currentIme, "ime3");
-        verify(getServices().settings).settingsSecurePutStringForUser(currentIme, "ime3",
-                UserHandle.USER_SYSTEM);
+        verify(getServices().settings)
+                .settingsSecurePutStringForUser(currentIme, "ime3", UserHandle.USER_SYSTEM);
         dpms.notifyChangeToContentObserver(currentImeUri, UserHandle.USER_SYSTEM);
         mContext.binder.callingUid = firstUserSystemUid;
         assertThat(dpm.isCurrentInputMethodSetByOwner()).isTrue();
@@ -6416,10 +8577,10 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         final String currentIme = Settings.Secure.DEFAULT_INPUT_METHOD;
         final Uri currentImeUri = Settings.Secure.getUriFor(currentIme);
         final int profileOwnerUid = DpmMockContext.CALLER_UID;
-        final int firstUserSystemUid = UserHandle.getUid(UserHandle.USER_SYSTEM,
-                DpmMockContext.SYSTEM_UID);
-        final int secondUserSystemUid = UserHandle.getUid(CALLER_USER_HANDLE,
-                DpmMockContext.SYSTEM_UID);
+        final int firstUserSystemUid =
+                UserHandle.getUid(UserHandle.USER_SYSTEM, DpmMockContext.SYSTEM_UID);
+        final int secondUserSystemUid =
+                UserHandle.getUid(CALLER_USER_HANDLE, DpmMockContext.SYSTEM_UID);
 
         // Set up a profile owner.
         mContext.binder.callingUid = profileOwnerUid;
@@ -6433,11 +8594,11 @@ public class DevicePolicyManagerTest extends DpmTestBase {
 
         // Profile owner changes IME for second user.
         mContext.binder.callingUid = profileOwnerUid;
-        when(getServices().settings.settingsSecureGetStringForUser(currentIme,
-                CALLER_USER_HANDLE)).thenReturn("ime1");
+        when(getServices().settings.settingsSecureGetStringForUser(currentIme, CALLER_USER_HANDLE))
+                .thenReturn("ime1");
         dpm.setSecureSetting(admin1, currentIme, "ime2");
-        verify(getServices().settings).settingsSecurePutStringForUser(currentIme, "ime2",
-                CALLER_USER_HANDLE);
+        verify(getServices().settings)
+                .settingsSecurePutStringForUser(currentIme, "ime2", CALLER_USER_HANDLE);
         reset(getServices().settings);
         dpms.notifyChangeToContentObserver(currentImeUri, CALLER_USER_HANDLE);
         mContext.binder.callingUid = firstUserSystemUid;
@@ -6461,11 +8622,11 @@ public class DevicePolicyManagerTest extends DpmTestBase {
 
         // Profile owner changes IME for second user again.
         mContext.binder.callingUid = profileOwnerUid;
-        when(getServices().settings.settingsSecureGetStringForUser(currentIme,
-                CALLER_USER_HANDLE)).thenReturn("ime2");
+        when(getServices().settings.settingsSecureGetStringForUser(currentIme, CALLER_USER_HANDLE))
+                .thenReturn("ime2");
         dpm.setSecureSetting(admin1, currentIme, "ime3");
-        verify(getServices().settings).settingsSecurePutStringForUser(currentIme, "ime3",
-                CALLER_USER_HANDLE);
+        verify(getServices().settings)
+                .settingsSecurePutStringForUser(currentIme, "ime3", CALLER_USER_HANDLE);
         dpms.notifyChangeToContentObserver(currentImeUri, CALLER_USER_HANDLE);
         mContext.binder.callingUid = firstUserSystemUid;
         assertThat(dpm.isCurrentInputMethodSetByOwner()).isFalse();
@@ -6509,14 +8670,16 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         assertSetPermittedCrossProfileNotificationListenersUnavailable(mContext.binder.callingUid);
     }
 
-    private void assertSetPermittedCrossProfileNotificationListenersUnavailable(
-            int adminUid) throws Exception {
+    private void assertSetPermittedCrossProfileNotificationListenersUnavailable(int adminUid)
+            throws Exception {
         mContext.binder.callingUid = adminUid;
         final int userId = UserHandle.getUserId(adminUid);
 
         final String packageName = "some.package";
-        assertThat(dpms.setPermittedCrossProfileNotificationListeners(
-        admin1, Collections.singletonList(packageName))).isFalse();
+        assertThat(
+                        dpms.setPermittedCrossProfileNotificationListeners(
+                                admin1, Collections.singletonList(packageName)))
+                .isFalse();
         assertThat(dpms.getPermittedCrossProfileNotificationListeners(admin1)).isNull();
 
         mContext.binder.callingUid = DpmMockContext.SYSTEM_UID;
@@ -6524,8 +8687,8 @@ public class DevicePolicyManagerTest extends DpmTestBase {
 
         // Attempt to set to empty list (which means no listener is allowlisted)
         mContext.binder.callingUid = adminUid;
-        assertThat(dpms.setPermittedCrossProfileNotificationListeners(
-                admin1, emptyList())).isFalse();
+        assertThat(dpms.setPermittedCrossProfileNotificationListeners(admin1, emptyList()))
+                .isFalse();
         assertThat(dpms.getPermittedCrossProfileNotificationListeners(admin1)).isNull();
 
         mContext.binder.callingUid = DpmMockContext.SYSTEM_UID;
@@ -6544,19 +8707,27 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         setupPackageInPackageManager(
                 permittedListener,
                 UserHandle.USER_SYSTEM, // We check the packageInfo from the primary user.
-                /*appId=*/ 12345, /*flags=*/ 0);
+                /* appId= */ 12345,
+                /* flags= */ 0);
 
-        assertThat(dpms.setPermittedCrossProfileNotificationListeners(
-        admin1, Collections.singletonList(permittedListener))).isTrue();
+        assertThat(
+                        dpms.setPermittedCrossProfileNotificationListeners(
+                                admin1, Collections.singletonList(permittedListener)))
+                .isTrue();
 
         // isNotificationListenerServicePermitted should throw if not called from System.
-        assertExpectException(SecurityException.class, /* messageRegex= */ null,
-                () -> dpms.isNotificationListenerServicePermitted(
-                        permittedListener, MANAGED_PROFILE_USER_ID));
+        assertExpectException(
+                SecurityException.class,
+                /* messageRegex= */ null,
+                () ->
+                        dpms.isNotificationListenerServicePermitted(
+                                permittedListener, MANAGED_PROFILE_USER_ID));
 
         mContext.binder.callingUid = DpmMockContext.SYSTEM_UID;
-        assertThat(dpms.isNotificationListenerServicePermitted(
-        permittedListener, MANAGED_PROFILE_USER_ID)).isTrue();
+        assertThat(
+                        dpms.isNotificationListenerServicePermitted(
+                                permittedListener, MANAGED_PROFILE_USER_ID))
+                .isTrue();
     }
 
     @Test
@@ -6572,64 +8743,87 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         int appId = 12345;
         setupPackageInPackageManager(
                 permittedListener,
-                UserHandle.USER_SYSTEM,  // We check the packageInfo from the primary user.
-                appId, /*flags=*/ 0);
+                UserHandle.USER_SYSTEM, // We check the packageInfo from the primary user.
+                appId,
+                /* flags= */ 0);
 
         final String notPermittedListener = "not.permitted.package";
         setupPackageInPackageManager(
                 notPermittedListener,
-                UserHandle.USER_SYSTEM,  // We check the packageInfo from the primary user.
-                ++appId, /*flags=*/ 0);
+                UserHandle.USER_SYSTEM, // We check the packageInfo from the primary user.
+                ++appId,
+                /* flags= */ 0);
 
         final String systemListener = "system.package";
         setupPackageInPackageManager(
                 systemListener,
-                UserHandle.USER_SYSTEM,  // We check the packageInfo from the primary user.
-                ++appId, ApplicationInfo.FLAG_SYSTEM);
+                UserHandle.USER_SYSTEM, // We check the packageInfo from the primary user.
+                ++appId,
+                ApplicationInfo.FLAG_SYSTEM);
 
         // By default all packages are allowed
         assertThat(dpms.getPermittedCrossProfileNotificationListeners(admin1)).isNull();
 
         mContext.binder.callingUid = DpmMockContext.SYSTEM_UID;
-        assertThat(dpms.isNotificationListenerServicePermitted(
-        permittedListener, MANAGED_PROFILE_USER_ID)).isTrue();
-        assertThat(dpms.isNotificationListenerServicePermitted(
-        notPermittedListener, MANAGED_PROFILE_USER_ID)).isTrue();
-        assertThat(dpms.isNotificationListenerServicePermitted(
-        systemListener, MANAGED_PROFILE_USER_ID)).isTrue();
+        assertThat(
+                        dpms.isNotificationListenerServicePermitted(
+                                permittedListener, MANAGED_PROFILE_USER_ID))
+                .isTrue();
+        assertThat(
+                        dpms.isNotificationListenerServicePermitted(
+                                notPermittedListener, MANAGED_PROFILE_USER_ID))
+                .isTrue();
+        assertThat(
+                        dpms.isNotificationListenerServicePermitted(
+                                systemListener, MANAGED_PROFILE_USER_ID))
+                .isTrue();
 
         // Setting only one package in the allowlist
         mContext.binder.callingUid = MANAGED_PROFILE_ADMIN_UID;
-        assertThat(dpms.setPermittedCrossProfileNotificationListeners(
-        admin1, Collections.singletonList(permittedListener))).isTrue();
+        assertThat(
+                        dpms.setPermittedCrossProfileNotificationListeners(
+                                admin1, Collections.singletonList(permittedListener)))
+                .isTrue();
         final List<String> permittedListeners =
                 dpms.getPermittedCrossProfileNotificationListeners(admin1);
         assertThat(permittedListeners.size()).isEqualTo(1);
         assertThat(permittedListeners.get(0)).isEqualTo(permittedListener);
 
         mContext.binder.callingUid = DpmMockContext.SYSTEM_UID;
-        assertThat(dpms.isNotificationListenerServicePermitted(
-        permittedListener, MANAGED_PROFILE_USER_ID)).isTrue();
-        assertThat(dpms.isNotificationListenerServicePermitted(
-        notPermittedListener, MANAGED_PROFILE_USER_ID)).isFalse();
+        assertThat(
+                        dpms.isNotificationListenerServicePermitted(
+                                permittedListener, MANAGED_PROFILE_USER_ID))
+                .isTrue();
+        assertThat(
+                        dpms.isNotificationListenerServicePermitted(
+                                notPermittedListener, MANAGED_PROFILE_USER_ID))
+                .isFalse();
         // System packages are always allowed (even if not in the allowlist)
-        assertThat(dpms.isNotificationListenerServicePermitted(
-        systemListener, MANAGED_PROFILE_USER_ID)).isTrue();
+        assertThat(
+                        dpms.isNotificationListenerServicePermitted(
+                                systemListener, MANAGED_PROFILE_USER_ID))
+                .isTrue();
 
         // Setting an empty allowlist - only system listeners allowed
         mContext.binder.callingUid = MANAGED_PROFILE_ADMIN_UID;
-        assertThat(dpms.setPermittedCrossProfileNotificationListeners(
-                admin1, emptyList())).isTrue();
+        assertThat(dpms.setPermittedCrossProfileNotificationListeners(admin1, emptyList()))
+                .isTrue();
         assertThat(dpms.getPermittedCrossProfileNotificationListeners(admin1).size()).isEqualTo(0);
 
         mContext.binder.callingUid = DpmMockContext.SYSTEM_UID;
-        assertThat(dpms.isNotificationListenerServicePermitted(
-        permittedListener, MANAGED_PROFILE_USER_ID)).isFalse();
-        assertThat(dpms.isNotificationListenerServicePermitted(
-        notPermittedListener, MANAGED_PROFILE_USER_ID)).isFalse();
+        assertThat(
+                        dpms.isNotificationListenerServicePermitted(
+                                permittedListener, MANAGED_PROFILE_USER_ID))
+                .isFalse();
+        assertThat(
+                        dpms.isNotificationListenerServicePermitted(
+                                notPermittedListener, MANAGED_PROFILE_USER_ID))
+                .isFalse();
         // System packages are always allowed (even if not in the allowlist)
-        assertThat(dpms.isNotificationListenerServicePermitted(
-        systemListener, MANAGED_PROFILE_USER_ID)).isTrue();
+        assertThat(
+                        dpms.isNotificationListenerServicePermitted(
+                                systemListener, MANAGED_PROFILE_USER_ID))
+                .isTrue();
 
         // Setting a null allowlist - all listeners allowed
         mContext.binder.callingUid = MANAGED_PROFILE_ADMIN_UID;
@@ -6637,12 +8831,18 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         assertThat(dpms.getPermittedCrossProfileNotificationListeners(admin1)).isNull();
 
         mContext.binder.callingUid = DpmMockContext.SYSTEM_UID;
-        assertThat(dpms.isNotificationListenerServicePermitted(
-        permittedListener, MANAGED_PROFILE_USER_ID)).isTrue();
-        assertThat(dpms.isNotificationListenerServicePermitted(
-        notPermittedListener, MANAGED_PROFILE_USER_ID)).isTrue();
-        assertThat(dpms.isNotificationListenerServicePermitted(
-        systemListener, MANAGED_PROFILE_USER_ID)).isTrue();
+        assertThat(
+                        dpms.isNotificationListenerServicePermitted(
+                                permittedListener, MANAGED_PROFILE_USER_ID))
+                .isTrue();
+        assertThat(
+                        dpms.isNotificationListenerServicePermitted(
+                                notPermittedListener, MANAGED_PROFILE_USER_ID))
+                .isTrue();
+        assertThat(
+                        dpms.isNotificationListenerServicePermitted(
+                                systemListener, MANAGED_PROFILE_USER_ID))
+                .isTrue();
     }
 
     @Test
@@ -6658,44 +8858,62 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         int appId = 12345;
         setupPackageInPackageManager(
                 nonSystemPackage,
-                UserHandle.USER_SYSTEM,  // We check the packageInfo from the primary user.
-                appId, /*flags=*/ 0);
+                UserHandle.USER_SYSTEM, // We check the packageInfo from the primary user.
+                appId,
+                /* flags= */ 0);
 
         final String systemListener = "system.package";
         setupPackageInPackageManager(
                 systemListener,
-                UserHandle.USER_SYSTEM,  // We check the packageInfo from the primary user.
-                ++appId, ApplicationInfo.FLAG_SYSTEM);
+                UserHandle.USER_SYSTEM, // We check the packageInfo from the primary user.
+                ++appId,
+                ApplicationInfo.FLAG_SYSTEM);
 
         // By default all packages are allowed (for all profiles)
         assertThat(dpms.getPermittedCrossProfileNotificationListeners(admin1)).isNull();
 
         mContext.binder.callingUid = DpmMockContext.SYSTEM_UID;
-        assertThat(dpms.isNotificationListenerServicePermitted(
-                nonSystemPackage, MANAGED_PROFILE_USER_ID)).isTrue();
-        assertThat(dpms.isNotificationListenerServicePermitted(
-                systemListener, MANAGED_PROFILE_USER_ID)).isTrue();
-        assertThat(dpms.isNotificationListenerServicePermitted(
-                nonSystemPackage, UserHandle.USER_SYSTEM)).isTrue();
-        assertThat(dpms.isNotificationListenerServicePermitted(
-                systemListener, UserHandle.USER_SYSTEM)).isTrue();
+        assertThat(
+                        dpms.isNotificationListenerServicePermitted(
+                                nonSystemPackage, MANAGED_PROFILE_USER_ID))
+                .isTrue();
+        assertThat(
+                        dpms.isNotificationListenerServicePermitted(
+                                systemListener, MANAGED_PROFILE_USER_ID))
+                .isTrue();
+        assertThat(
+                        dpms.isNotificationListenerServicePermitted(
+                                nonSystemPackage, UserHandle.USER_SYSTEM))
+                .isTrue();
+        assertThat(
+                        dpms.isNotificationListenerServicePermitted(
+                                systemListener, UserHandle.USER_SYSTEM))
+                .isTrue();
 
         // Setting an empty allowlist - only system listeners allowed in managed profile, but
         // all allowed in primary profile
         mContext.binder.callingUid = MANAGED_PROFILE_ADMIN_UID;
-        assertThat(dpms.setPermittedCrossProfileNotificationListeners(
-                admin1, emptyList())).isTrue();
+        assertThat(dpms.setPermittedCrossProfileNotificationListeners(admin1, emptyList()))
+                .isTrue();
         assertThat(dpms.getPermittedCrossProfileNotificationListeners(admin1).size()).isEqualTo(0);
 
         mContext.binder.callingUid = DpmMockContext.SYSTEM_UID;
-        assertThat(dpms.isNotificationListenerServicePermitted(
-                nonSystemPackage, MANAGED_PROFILE_USER_ID)).isFalse();
-        assertThat(dpms.isNotificationListenerServicePermitted(
-                systemListener, MANAGED_PROFILE_USER_ID)).isTrue();
-        assertThat(dpms.isNotificationListenerServicePermitted(
-                nonSystemPackage, UserHandle.USER_SYSTEM)).isTrue();
-        assertThat(dpms.isNotificationListenerServicePermitted(
-                systemListener, UserHandle.USER_SYSTEM)).isTrue();
+        assertThat(
+                        dpms.isNotificationListenerServicePermitted(
+                                nonSystemPackage, MANAGED_PROFILE_USER_ID))
+                .isFalse();
+        assertThat(
+                        dpms.isNotificationListenerServicePermitted(
+                                systemListener, MANAGED_PROFILE_USER_ID))
+                .isTrue();
+        assertThat(
+                        dpms.isNotificationListenerServicePermitted(
+                                nonSystemPackage, UserHandle.USER_SYSTEM))
+                .isTrue();
+        assertThat(
+                        dpms.isNotificationListenerServicePermitted(
+                                systemListener, UserHandle.USER_SYSTEM))
+                .isTrue();
     }
 
     @Test
@@ -6731,11 +8949,17 @@ public class DevicePolicyManagerTest extends DpmTestBase {
 
         var caller = new DpmMockContext(getServices(), mRealTestContext);
         caller.packageName = "com.example.delegate";
-        caller.binder.callingUid = setupPackageInPackageManager(caller.packageName,
-                CALLER_USER_HANDLE, 20988, ApplicationInfo.FLAG_HAS_CODE);
+        caller.binder.callingUid =
+                setupPackageInPackageManager(
+                        caller.packageName,
+                        CALLER_USER_HANDLE,
+                        20988,
+                        ApplicationInfo.FLAG_HAS_CODE);
 
         // Make caller a delegated cert installer.
-        runAsCaller(mAdmin1Context, dpms,
+        runAsCaller(
+                mAdmin1Context,
+                dpms,
                 dpm -> dpm.setCertInstallerPackage(admin1, caller.packageName));
 
         verifyCanGetOwnerInstalledCaCerts(null, caller);
@@ -6753,8 +8977,8 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         Bundle restriction = new Bundle();
         restriction.putBoolean(UserManager.DISALLOW_SHARE_INTO_MANAGED_PROFILE, true);
 
-        RestrictionsListener listener = new RestrictionsListener(
-                mServiceContext, getServices().userManagerInternal, dpms);
+        RestrictionsListener listener =
+                new RestrictionsListener(mServiceContext, getServices().userManagerInternal, dpms);
         listener.onUserRestrictionsChanged(CALLER_USER_HANDLE, restriction, new Bundle());
 
         verifyDataSharingAppliedBroadcast();
@@ -6771,8 +8995,8 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         Bundle restriction = new Bundle();
         restriction.putBoolean(UserManager.DISALLOW_SHARE_INTO_MANAGED_PROFILE, true);
 
-        RestrictionsListener listener = new RestrictionsListener(
-                mServiceContext, getServices().userManagerInternal, dpms);
+        RestrictionsListener listener =
+                new RestrictionsListener(mServiceContext, getServices().userManagerInternal, dpms);
         listener.onUserRestrictionsChanged(CALLER_USER_HANDLE, new Bundle(), restriction);
 
         verifyDataSharingAppliedBroadcast();
@@ -6780,18 +9004,19 @@ public class DevicePolicyManagerTest extends DpmTestBase {
 
     @Test
     public void testDisallowSharingIntoProfileUnchanged() {
-        RestrictionsListener listener = new RestrictionsListener(
-                mContext, getServices().userManagerInternal, dpms);
+        RestrictionsListener listener =
+                new RestrictionsListener(mContext, getServices().userManagerInternal, dpms);
         listener.onUserRestrictionsChanged(CALLER_USER_HANDLE, new Bundle(), new Bundle());
         verify(mContext.spiedContext, never()).sendBroadcastAsUser(any(), any());
     }
 
     private void verifyDataSharingAppliedBroadcast() {
-        Intent expectedIntent = new Intent(
-                DevicePolicyManager.ACTION_DATA_SHARING_RESTRICTION_APPLIED);
-        verify(mContext.spiedContext, times(1)).sendBroadcastAsUser(
-                MockUtils.checkIntent(expectedIntent),
-                MockUtils.checkUserHandle(CALLER_USER_HANDLE));
+        Intent expectedIntent =
+                new Intent(DevicePolicyManager.ACTION_DATA_SHARING_RESTRICTION_APPLIED);
+        verify(mContext.spiedContext, times(1))
+                .sendBroadcastAsUser(
+                        MockUtils.checkIntent(expectedIntent),
+                        MockUtils.checkUserHandle(CALLER_USER_HANDLE));
     }
 
     @Test
@@ -6803,23 +9028,22 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         // is created after turning on the feature.
         initializeDpms();
         setupProfileOwner();
-        ApnSetting apn = (new ApnSetting.Builder())
-            .setApnName("test")
-            .setEntryName("test")
-            .setApnTypeBitmask(ApnSetting.TYPE_DEFAULT)
-            .build();
-        assertExpectException(SecurityException.class, null, () ->
-                dpm.addOverrideApn(admin1, apn));
-        assertExpectException(SecurityException.class, null, () ->
-                dpm.updateOverrideApn(admin1, 0, apn));
-        assertExpectException(SecurityException.class, null, () ->
-                dpm.removeOverrideApn(admin1, 0));
-        assertExpectException(SecurityException.class, null, () ->
-                dpm.getOverrideApns(admin1));
-        assertExpectException(SecurityException.class, null, () ->
-                dpm.setOverrideApnsEnabled(admin1, false));
-        assertExpectException(SecurityException.class, null, () ->
-                dpm.isOverrideApnEnabled(admin1));
+        ApnSetting apn =
+                (new ApnSetting.Builder())
+                        .setApnName("test")
+                        .setEntryName("test")
+                        .setApnTypeBitmask(ApnSetting.TYPE_DEFAULT)
+                        .build();
+        assertExpectException(SecurityException.class, null, () -> dpm.addOverrideApn(admin1, apn));
+        assertExpectException(
+                SecurityException.class, null, () -> dpm.updateOverrideApn(admin1, 0, apn));
+        assertExpectException(
+                SecurityException.class, null, () -> dpm.removeOverrideApn(admin1, 0));
+        assertExpectException(SecurityException.class, null, () -> dpm.getOverrideApns(admin1));
+        assertExpectException(
+                SecurityException.class, null, () -> dpm.setOverrideApnsEnabled(admin1, false));
+        assertExpectException(
+                SecurityException.class, null, () -> dpm.isOverrideApnEnabled(admin1));
     }
 
     private void verifyCanGetOwnerInstalledCaCerts(
@@ -6845,54 +9069,74 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         getServices().addPackageContext(callerUser, callerContext);
 
         // Install a CA cert.
-        runAsCaller(callerContext, dpms, (dpm) -> {
-            when(getServices().keyChainConnection.getService().installCaCertificate(caCert))
-                        .thenReturn(alias);
-            assertThat(dpm.installCaCert(caller, caCert)).isTrue();
-            when(getServices().keyChainConnection.getService().getUserCaAliases())
-                    .thenReturn(asSlice(new String[] {alias}));
-        });
+        runAsCaller(
+                callerContext,
+                dpms,
+                (dpm) -> {
+                    when(getServices().keyChainConnection.getService().installCaCertificate(caCert))
+                            .thenReturn(alias);
+                    assertThat(dpm.installCaCert(caller, caCert)).isTrue();
+                    when(getServices().keyChainConnection.getService().getUserCaAliases())
+                            .thenReturn(asSlice(new String[] {alias}));
+                });
 
-        getServices().injectBroadcast(mServiceContext,
-                new Intent(KeyChain.ACTION_TRUST_STORE_CHANGED)
-                        .putExtra(Intent.EXTRA_USER_HANDLE, callerUser.getIdentifier()),
-                callerUser.getIdentifier());
+        getServices()
+                .injectBroadcast(
+                        mServiceContext,
+                        new Intent(KeyChain.ACTION_TRUST_STORE_CHANGED)
+                                .putExtra(Intent.EXTRA_USER_HANDLE, callerUser.getIdentifier()),
+                        callerUser.getIdentifier());
         flushTasks(dpms);
 
         final List<String> ownerInstalledCaCerts = new ArrayList<>();
 
         // Device Owner / Profile Owner can find out which CA certs were installed by itself.
-        runAsCaller(admin1Context, dpms, (dpm) -> {
-            final List<String> installedCaCerts = dpm.getOwnerInstalledCaCerts(callerUser);
-            assertThat(installedCaCerts).isEqualTo(Collections.singletonList(alias));
-            ownerInstalledCaCerts.addAll(installedCaCerts);
-        });
+        runAsCaller(
+                admin1Context,
+                dpms,
+                (dpm) -> {
+                    final List<String> installedCaCerts = dpm.getOwnerInstalledCaCerts(callerUser);
+                    assertThat(installedCaCerts).isEqualTo(Collections.singletonList(alias));
+                    ownerInstalledCaCerts.addAll(installedCaCerts);
+                });
 
         // Restarting the DPMS should not lose information.
         initializeDpms();
-        runAsCaller(admin1Context, dpms,
-                (dpm) -> assertThat(dpm.getOwnerInstalledCaCerts(callerUser))
-                        .isEqualTo(ownerInstalledCaCerts));
+        runAsCaller(
+                admin1Context,
+                dpms,
+                (dpm) ->
+                        assertThat(dpm.getOwnerInstalledCaCerts(callerUser))
+                                .isEqualTo(ownerInstalledCaCerts));
 
         // System can find out which CA certs were installed by the Device Owner / Profile Owner.
-        runAsCaller(serviceContext, dpms, (dpm) -> {
-            assertThat(dpm.getOwnerInstalledCaCerts(callerUser)).isEqualTo(ownerInstalledCaCerts);
+        runAsCaller(
+                serviceContext,
+                dpms,
+                (dpm) -> {
+                    assertThat(dpm.getOwnerInstalledCaCerts(callerUser))
+                            .isEqualTo(ownerInstalledCaCerts);
 
-            // Remove the CA cert.
-            reset(getServices().keyChainConnection.getService());
-        });
+                    // Remove the CA cert.
+                    reset(getServices().keyChainConnection.getService());
+                });
 
-        getServices().injectBroadcast(mServiceContext,
-                new Intent(KeyChain.ACTION_TRUST_STORE_CHANGED)
-                        .putExtra(Intent.EXTRA_USER_HANDLE, callerUser.getIdentifier()),
-                callerUser.getIdentifier());
+        getServices()
+                .injectBroadcast(
+                        mServiceContext,
+                        new Intent(KeyChain.ACTION_TRUST_STORE_CHANGED)
+                                .putExtra(Intent.EXTRA_USER_HANDLE, callerUser.getIdentifier()),
+                        callerUser.getIdentifier());
         flushTasks(dpms);
 
         // Verify that the CA cert is no longer reported as installed by the Device Owner / Profile
         // Owner.
-        runAsCaller(admin1Context, dpms, (dpm) -> {
-            MoreAsserts.assertEmpty(dpm.getOwnerInstalledCaCerts(callerUser));
-        });
+        runAsCaller(
+                admin1Context,
+                dpms,
+                (dpm) -> {
+                    MoreAsserts.assertEmpty(dpm.getOwnerInstalledCaCerts(callerUser));
+                });
     }
 
     private void verifyCantGetOwnerInstalledCaCertsProfileOwnerRemoval(
@@ -6918,35 +9162,49 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         getServices().addPackageContext(callerUser, callerContext);
 
         // Install a CA cert as caller
-        runAsCaller(callerContext, dpms, (dpm) -> {
-            when(getServices().keyChainConnection.getService().installCaCertificate(caCert))
-                    .thenReturn(alias);
-            assertThat(dpm.installCaCert(callerName, caCert)).isTrue();
-        });
+        runAsCaller(
+                callerContext,
+                dpms,
+                (dpm) -> {
+                    when(getServices().keyChainConnection.getService().installCaCertificate(caCert))
+                            .thenReturn(alias);
+                    assertThat(dpm.installCaCert(callerName, caCert)).isTrue();
+                });
 
         // Fake the CA cert as having been installed
         when(getServices().keyChainConnection.getService().getUserCaAliases())
                 .thenReturn(asSlice(new String[] {alias}));
-        getServices().injectBroadcast(mServiceContext,
-                new Intent(KeyChain.ACTION_TRUST_STORE_CHANGED)
-                        .putExtra(Intent.EXTRA_USER_HANDLE, callerUser.getIdentifier()),
-                callerUser.getIdentifier());
+        getServices()
+                .injectBroadcast(
+                        mServiceContext,
+                        new Intent(KeyChain.ACTION_TRUST_STORE_CHANGED)
+                                .putExtra(Intent.EXTRA_USER_HANDLE, callerUser.getIdentifier()),
+                        callerUser.getIdentifier());
         flushTasks(dpms);
 
         // Removing the Profile Owner should clear the information on which CA certs were installed
         runAsCaller(admin1Context, dpms, dpm -> dpm.clearProfileOwner(admin1));
 
-        runAsCaller(serviceContext, dpms, (dpm) -> {
-            final List<String> ownerInstalledCaCerts = dpm.getOwnerInstalledCaCerts(callerUser);
-            assertThat(ownerInstalledCaCerts).isNotNull();
-            assertThat(ownerInstalledCaCerts.isEmpty()).isTrue();
-        });
+        runAsCaller(
+                serviceContext,
+                dpms,
+                (dpm) -> {
+                    final List<String> ownerInstalledCaCerts =
+                            dpm.getOwnerInstalledCaCerts(callerUser);
+                    assertThat(ownerInstalledCaCerts).isNotNull();
+                    assertThat(ownerInstalledCaCerts.isEmpty()).isTrue();
+                });
     }
 
     private void verifyRebootWipeUserData(boolean wipeEuicc) throws Exception {
-        verify(getServices().recoverySystem).rebootWipeUserData(/*shutdown=*/ eq(false),
-                /* reason= */ anyString(), /*force=*/ eq(true), eq(wipeEuicc),
-                /* wipeAdoptableStorage= */ eq(false), /* wipeFactoryResetProtection= */ eq(false));
+        verify(getServices().recoverySystem)
+                .rebootWipeUserData(
+                        /* shutdown= */ eq(false),
+                        /* reason= */ anyString(),
+                        /* force= */ eq(true),
+                        eq(wipeEuicc),
+                        /* wipeAdoptableStorage= */ eq(false),
+                        /* wipeFactoryResetProtection= */ eq(false));
     }
 
     private void assertAttestationFlags(int attestationFlags, int[] expectedFlags) {
@@ -6958,10 +9216,13 @@ public class DevicePolicyManagerTest extends DpmTestBase {
 
     @Test
     public void testTranslationOfIdAttestationFlag() {
-        int[] allIdTypes = new int[]{ID_TYPE_SERIAL, ID_TYPE_IMEI, ID_TYPE_MEID};
-        int[] correspondingAttUtilsTypes = new int[]{
-            AttestationUtils.ID_TYPE_SERIAL, AttestationUtils.ID_TYPE_IMEI,
-            AttestationUtils.ID_TYPE_MEID};
+        int[] allIdTypes = new int[] {ID_TYPE_SERIAL, ID_TYPE_IMEI, ID_TYPE_MEID};
+        int[] correspondingAttUtilsTypes =
+                new int[] {
+                    AttestationUtils.ID_TYPE_SERIAL,
+                    AttestationUtils.ID_TYPE_IMEI,
+                    AttestationUtils.ID_TYPE_MEID
+                };
 
         // Test translation of zero flags
         assertThat(DevicePolicyManagerService.translateIdAttestationFlags(0)).isNull();
@@ -6971,24 +9232,34 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         assertAttestationFlags(ID_TYPE_BASE_INFO, new int[] {});
 
         // Test translation of a single flag
-        assertAttestationFlags(ID_TYPE_BASE_INFO | ID_TYPE_SERIAL,
-                new int[] {AttestationUtils.ID_TYPE_SERIAL});
+        assertAttestationFlags(
+                ID_TYPE_BASE_INFO | ID_TYPE_SERIAL, new int[] {AttestationUtils.ID_TYPE_SERIAL});
         assertAttestationFlags(ID_TYPE_SERIAL, new int[] {AttestationUtils.ID_TYPE_SERIAL});
 
         // Test translation of two flags
-        assertAttestationFlags(ID_TYPE_SERIAL | ID_TYPE_IMEI,
+        assertAttestationFlags(
+                ID_TYPE_SERIAL | ID_TYPE_IMEI,
                 new int[] {AttestationUtils.ID_TYPE_IMEI, AttestationUtils.ID_TYPE_SERIAL});
-        assertAttestationFlags(ID_TYPE_BASE_INFO | ID_TYPE_MEID | ID_TYPE_SERIAL,
+        assertAttestationFlags(
+                ID_TYPE_BASE_INFO | ID_TYPE_MEID | ID_TYPE_SERIAL,
                 new int[] {AttestationUtils.ID_TYPE_MEID, AttestationUtils.ID_TYPE_SERIAL});
 
         // Test translation of all three flags
-        assertAttestationFlags(ID_TYPE_SERIAL | ID_TYPE_IMEI | ID_TYPE_MEID,
-                new int[] {AttestationUtils.ID_TYPE_IMEI, AttestationUtils.ID_TYPE_SERIAL,
-                    AttestationUtils.ID_TYPE_MEID});
+        assertAttestationFlags(
+                ID_TYPE_SERIAL | ID_TYPE_IMEI | ID_TYPE_MEID,
+                new int[] {
+                    AttestationUtils.ID_TYPE_IMEI,
+                    AttestationUtils.ID_TYPE_SERIAL,
+                    AttestationUtils.ID_TYPE_MEID
+                });
         // Test translation of all three flags
-        assertAttestationFlags(ID_TYPE_SERIAL | ID_TYPE_IMEI | ID_TYPE_MEID | ID_TYPE_BASE_INFO,
-                new int[] {AttestationUtils.ID_TYPE_IMEI, AttestationUtils.ID_TYPE_SERIAL,
-                    AttestationUtils.ID_TYPE_MEID});
+        assertAttestationFlags(
+                ID_TYPE_SERIAL | ID_TYPE_IMEI | ID_TYPE_MEID | ID_TYPE_BASE_INFO,
+                new int[] {
+                    AttestationUtils.ID_TYPE_IMEI,
+                    AttestationUtils.ID_TYPE_SERIAL,
+                    AttestationUtils.ID_TYPE_MEID
+                });
     }
 
     @Test
@@ -7047,8 +9318,12 @@ public class DevicePolicyManagerTest extends DpmTestBase {
     @FlakyTest(bugId = 148934649)
     @Test
     public void testRevertProfileOwnership_adminAndProfileMigrated() throws Exception {
-        getServices().addUser(DpmMockContext.CALLER_USER_HANDLE, 0,
-                UserManager.USER_TYPE_PROFILE_MANAGED, UserHandle.USER_SYSTEM);
+        getServices()
+                .addUser(
+                        DpmMockContext.CALLER_USER_HANDLE,
+                        0,
+                        UserManager.USER_TYPE_PROFILE_MANAGED,
+                        UserHandle.USER_SYSTEM);
         DpmTestUtils.writeInputStreamToFile(
                 getRawStream(com.android.frameworks.servicestests.R.raw.active_admin_migrated),
                 getProfileOwnerPoliciesFile());
@@ -7061,8 +9336,12 @@ public class DevicePolicyManagerTest extends DpmTestBase {
     @FlakyTest(bugId = 148934649)
     @Test
     public void testRevertProfileOwnership_profileNotMigrated() throws Exception {
-        getServices().addUser(DpmMockContext.CALLER_USER_HANDLE, 0,
-                UserManager.USER_TYPE_PROFILE_MANAGED, UserHandle.USER_SYSTEM);
+        getServices()
+                .addUser(
+                        DpmMockContext.CALLER_USER_HANDLE,
+                        0,
+                        UserManager.USER_TYPE_PROFILE_MANAGED,
+                        UserHandle.USER_SYSTEM);
         DpmTestUtils.writeInputStreamToFile(
                 getRawStream(com.android.frameworks.servicestests.R.raw.active_admin_migrated),
                 getProfileOwnerPoliciesFile());
@@ -7074,8 +9353,12 @@ public class DevicePolicyManagerTest extends DpmTestBase {
 
     @Test
     public void testRevertProfileOwnership_adminAndProfileNotMigrated() throws Exception {
-        getServices().addUser(CALLER_USER_HANDLE, 0,
-                UserManager.USER_TYPE_PROFILE_MANAGED, UserHandle.USER_SYSTEM);
+        getServices()
+                .addUser(
+                        CALLER_USER_HANDLE,
+                        0,
+                        UserManager.USER_TYPE_PROFILE_MANAGED,
+                        UserHandle.USER_SYSTEM);
         DpmTestUtils.writeInputStreamToFile(
                 getRawStream(com.android.frameworks.servicestests.R.raw.active_admin_not_migrated),
                 getProfileOwnerPoliciesFile());
@@ -7090,7 +9373,9 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         setupProfileOwner();
         configureContextForAccess(mContext, false);
 
-        assertExpectException(SecurityException.class, /* messageRegex= */ null,
+        assertExpectException(
+                SecurityException.class,
+                /* messageRegex= */ null,
                 () -> dpm.setProfileOwnerOnOrganizationOwnedDevice(admin2, true));
     }
 
@@ -7099,7 +9384,9 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         setupProfileOwner();
         configureContextForAccess(mContext, false);
 
-        assertExpectException(SecurityException.class, /* messageRegex= */ null,
+        assertExpectException(
+                SecurityException.class,
+                /* messageRegex= */ null,
                 () -> dpm.setProfileOwnerOnOrganizationOwnedDevice(admin1, true));
     }
 
@@ -7113,13 +9400,13 @@ public class DevicePolicyManagerTest extends DpmTestBase {
     }
 
     private void configureContextForAccess(DpmMockContext context, boolean granted) {
-        when(context.spiedContext.checkCallingPermission(
-                permission.MARK_DEVICE_ORGANIZATION_OWNED))
-                .thenReturn(granted ? PackageManager.PERMISSION_GRANTED
-                        : PackageManager.PERMISSION_DENIED);
+        when(context.spiedContext.checkCallingPermission(permission.MARK_DEVICE_ORGANIZATION_OWNED))
+                .thenReturn(
+                        granted
+                                ? PackageManager.PERMISSION_GRANTED
+                                : PackageManager.PERMISSION_DENIED);
 
-        when(getServices().userManager.getProfileParent(any()))
-                .thenReturn(UserHandle.SYSTEM);
+        when(getServices().userManager.getProfileParent(any())).thenReturn(UserHandle.SYSTEM);
     }
 
     @Test
@@ -7131,70 +9418,78 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         mServiceContext.permissions.add(permission.MARK_DEVICE_ORGANIZATION_OWNED);
 
         mServiceContext.binder.callingUid =
-                UserHandle.getUid(CALLER_USER_HANDLE,
-                        DpmMockContext.CALLER_MANAGED_PROVISIONING_UID);
+                UserHandle.getUid(
+                        CALLER_USER_HANDLE, DpmMockContext.CALLER_MANAGED_PROVISIONING_UID);
         try {
-            runAsCaller(mServiceContext, dpms, dpm -> {
-                dpm.setProfileOwnerOnOrganizationOwnedDevice(admin1, true);
-            });
+            runAsCaller(
+                    mServiceContext,
+                    dpms,
+                    dpm -> {
+                        dpm.setProfileOwnerOnOrganizationOwnedDevice(admin1, true);
+                    });
         } finally {
             mServiceContext.binder.restoreCallingIdentity(ident);
         }
     }
 
     @Test
-    public void testHasDeviceIdAccessUnchecked_deviceOwnerCaller()
-            throws Exception {
+    public void testHasDeviceIdAccessUnchecked_deviceOwnerCaller() throws Exception {
         mContext.binder.callingUid = DpmMockContext.CALLER_SYSTEM_USER_UID;
         setupDeviceOwner();
         configureContextForAccess(mContext, false);
 
         // Device owner should be allowed to request Device ID attestation.
-        assertThat(dpms.hasDeviceIdAccessUnchecked(
-                admin1.getPackageName(),
-                DpmMockContext.CALLER_SYSTEM_USER_UID)).isTrue();
+        assertThat(
+                        dpms.hasDeviceIdAccessUnchecked(
+                                admin1.getPackageName(), DpmMockContext.CALLER_SYSTEM_USER_UID))
+                .isTrue();
 
         // Another package must not be allowed to request Device ID attestation.
-        assertThat(dpms.hasDeviceIdAccessUnchecked(
-                DpmMockContext.ANOTHER_PACKAGE_NAME,
-                DpmMockContext.CALLER_SYSTEM_USER_UID)).isFalse();
+        assertThat(
+                        dpms.hasDeviceIdAccessUnchecked(
+                                DpmMockContext.ANOTHER_PACKAGE_NAME,
+                                DpmMockContext.CALLER_SYSTEM_USER_UID))
+                .isFalse();
     }
 
     @Test
-    public void testHasDeviceIdAccessUnchecked_profileOwnerCaller()
-            throws Exception {
+    public void testHasDeviceIdAccessUnchecked_profileOwnerCaller() throws Exception {
         configureContextForAccess(mContext, false);
 
         // Make sure a security exception is thrown if the device has no profile owner.
-        assertThat(dpms.hasDeviceIdAccessUnchecked(
-                admin1.getPackageName(),
-                DpmMockContext.CALLER_UID)).isFalse();
+        assertThat(
+                        dpms.hasDeviceIdAccessUnchecked(
+                                admin1.getPackageName(), DpmMockContext.CALLER_UID))
+                .isFalse();
 
         setupProfileOwner();
         configureProfileOwnerOfOrgOwnedDevice(admin1, CALLER_USER_HANDLE);
 
         // The profile owner is allowed to request Device ID attestation.
-        assertThat(dpms.hasDeviceIdAccessUnchecked(
-                admin1.getPackageName(),
-                DpmMockContext.CALLER_UID)).isTrue();
+        assertThat(
+                        dpms.hasDeviceIdAccessUnchecked(
+                                admin1.getPackageName(), DpmMockContext.CALLER_UID))
+                .isTrue();
 
         // But not another package.
-        assertThat(dpms.hasDeviceIdAccessUnchecked(
-                DpmMockContext.ANOTHER_PACKAGE_NAME,
-                DpmMockContext.CALLER_UID)).isFalse();
+        assertThat(
+                        dpms.hasDeviceIdAccessUnchecked(
+                                DpmMockContext.ANOTHER_PACKAGE_NAME, DpmMockContext.CALLER_UID))
+                .isFalse();
 
         // Or another component which is not the admin.
         mContext.binder.callingUid = DpmMockContext.ANOTHER_UID;
-        assertThat(dpms.hasDeviceIdAccessUnchecked(
-                admin1.getPackageName(),
-                DpmMockContext.ANOTHER_UID)).isFalse();
+        assertThat(
+                        dpms.hasDeviceIdAccessUnchecked(
+                                admin1.getPackageName(), DpmMockContext.ANOTHER_UID))
+                .isFalse();
     }
 
     public void runAsDelegatedCertInstaller(DpmRunnable action) throws Exception {
         final long ident = mServiceContext.binder.clearCallingIdentity();
 
-        mServiceContext.binder.callingUid = UserHandle.getUid(CALLER_USER_HANDLE,
-                DpmMockContext.DELEGATE_CERT_INSTALLER_UID);
+        mServiceContext.binder.callingUid =
+                UserHandle.getUid(CALLER_USER_HANDLE, DpmMockContext.DELEGATE_CERT_INSTALLER_UID);
         try {
             runAsCaller(mServiceContext, dpms, action);
         } finally {
@@ -7208,51 +9503,151 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         markDelegatedCertInstallerAsInstalled();
 
         // Configure a delegated cert installer.
-        runAsCaller(mServiceContext, dpms,
-                dpm -> dpm.setDelegatedScopes(admin1, DpmMockContext.DELEGATE_PACKAGE_NAME,
-                        Arrays.asList(DELEGATION_CERT_INSTALL)));
+        runAsCaller(
+                mServiceContext,
+                dpms,
+                dpm ->
+                        dpm.setDelegatedScopes(
+                                admin1,
+                                DpmMockContext.DELEGATE_PACKAGE_NAME,
+                                Arrays.asList(DELEGATION_CERT_INSTALL)));
 
         configureProfileOwnerOfOrgOwnedDevice(admin1, CALLER_USER_HANDLE);
 
         // Make sure that the profile owner can still request Device ID attestation.
-        assertThat(dpms.hasDeviceIdAccessUnchecked(
-                admin1.getPackageName(),
-                DpmMockContext.CALLER_UID)).isTrue();
+        assertThat(
+                        dpms.hasDeviceIdAccessUnchecked(
+                                admin1.getPackageName(), DpmMockContext.CALLER_UID))
+                .isTrue();
 
-        runAsDelegatedCertInstaller(dpm -> assertThat(
-                dpms.hasDeviceIdAccessUnchecked(
-                        DpmMockContext.DELEGATE_PACKAGE_NAME,
-                        UserHandle.getUid(CALLER_USER_HANDLE,
-                                DpmMockContext.DELEGATE_CERT_INSTALLER_UID))).isTrue());
+        runAsDelegatedCertInstaller(
+                dpm ->
+                        assertThat(
+                                        dpms.hasDeviceIdAccessUnchecked(
+                                                DpmMockContext.DELEGATE_PACKAGE_NAME,
+                                                UserHandle.getUid(
+                                                        CALLER_USER_HANDLE,
+                                                        DpmMockContext
+                                                                .DELEGATE_CERT_INSTALLER_UID)))
+                                .isTrue());
     }
 
     @Test
-    public void testHasDeviceIdAccessUnchecked_delegateCallerWithoutPermissions()
+    public void testSetDelegatedScopes_byodProfileOwnerCannotGrantSecurityLogging()
             throws Exception {
+        addManagedProfile(admin1, DpmMockContext.CALLER_UID, admin1);
+        markDelegatedCertInstallerAsInstalled();
+
+        runAsCaller(
+                mServiceContext,
+                dpms,
+                dpm ->
+                        assertExpectException(
+                                SecurityException.class,
+                                null,
+                                () ->
+                                        dpm.setDelegatedScopes(
+                                                admin1,
+                                                DpmMockContext.DELEGATE_PACKAGE_NAME,
+                                                Arrays.asList(
+                                                        DELEGATION_NETWORK_LOGGING,
+                                                        DELEGATION_SECURITY_LOGGING))));
+    }
+
+    @Test
+    public void testSetDelegatedScopes_byodProfileOwnerCannotGrantSecurityLoggingAlone()
+            throws Exception {
+        addManagedProfile(admin1, DpmMockContext.CALLER_UID, admin1);
+        markDelegatedCertInstallerAsInstalled();
+
+        runAsCaller(
+                mServiceContext,
+                dpms,
+                dpm ->
+                        assertExpectException(
+                                SecurityException.class,
+                                null,
+                                () ->
+                                        dpm.setDelegatedScopes(
+                                                admin1,
+                                                DpmMockContext.DELEGATE_PACKAGE_NAME,
+                                                Arrays.asList(DELEGATION_SECURITY_LOGGING))));
+    }
+
+    @Test
+    public void testSetDelegatedScopes_byodProfileOwnerCanGrantNetworkLogging() throws Exception {
+        addManagedProfile(admin1, DpmMockContext.CALLER_UID, admin1);
+        markDelegatedCertInstallerAsInstalled();
+
+        runAsCaller(
+                mServiceContext,
+                dpms,
+                dpm ->
+                        dpm.setDelegatedScopes(
+                                admin1,
+                                DpmMockContext.DELEGATE_PACKAGE_NAME,
+                                Arrays.asList(DELEGATION_NETWORK_LOGGING)));
+
+        assertThat(dpms.getDelegatedScopes(admin1, DpmMockContext.DELEGATE_PACKAGE_NAME))
+                .containsExactly(DELEGATION_NETWORK_LOGGING);
+    }
+
+    @Test
+    public void testSetDelegatedScopes_orgOwnedDeviceProfileOwnerCanGrantSecurityLogging()
+            throws Exception {
+        addManagedProfile(admin1, DpmMockContext.CALLER_UID, admin1);
+        configureProfileOwnerOfOrgOwnedDevice(admin1, CALLER_USER_HANDLE);
+        markDelegatedCertInstallerAsInstalled();
+
+        runAsCaller(
+                mServiceContext,
+                dpms,
+                dpm ->
+                        dpm.setDelegatedScopes(
+                                admin1,
+                                DpmMockContext.DELEGATE_PACKAGE_NAME,
+                                Arrays.asList(
+                                        DELEGATION_NETWORK_LOGGING, DELEGATION_SECURITY_LOGGING)));
+
+        assertThat(dpms.getDelegatedScopes(admin1, DpmMockContext.DELEGATE_PACKAGE_NAME))
+                .containsExactly(DELEGATION_NETWORK_LOGGING, DELEGATION_SECURITY_LOGGING);
+    }
+
+    @Test
+    public void testHasDeviceIdAccessUnchecked_delegateCallerWithoutPermissions() throws Exception {
         setupProfileOwner();
         markDelegatedCertInstallerAsInstalled();
 
         // Configure a delegated cert installer.
-        runAsCaller(mServiceContext, dpms,
-                dpm -> dpm.setDelegatedScopes(admin1, DpmMockContext.DELEGATE_PACKAGE_NAME,
-                        Arrays.asList(DELEGATION_CERT_INSTALL)));
+        runAsCaller(
+                mServiceContext,
+                dpms,
+                dpm ->
+                        dpm.setDelegatedScopes(
+                                admin1,
+                                DpmMockContext.DELEGATE_PACKAGE_NAME,
+                                Arrays.asList(DELEGATION_CERT_INSTALL)));
 
-        assertThat(dpms.hasDeviceIdAccessUnchecked(
-                admin1.getPackageName(),
-                DpmMockContext.CALLER_UID)).isFalse();
+        assertThat(
+                        dpms.hasDeviceIdAccessUnchecked(
+                                admin1.getPackageName(), DpmMockContext.CALLER_UID))
+                .isFalse();
 
-        runAsDelegatedCertInstaller(dpm -> {
-            assertThat(dpms.hasDeviceIdAccessUnchecked(
-                    DpmMockContext.DELEGATE_PACKAGE_NAME,
-                    DpmMockContext.CALLER_UID)).isFalse();
-        });
+        runAsDelegatedCertInstaller(
+                dpm -> {
+                    assertThat(
+                                    dpms.hasDeviceIdAccessUnchecked(
+                                            DpmMockContext.DELEGATE_PACKAGE_NAME,
+                                            DpmMockContext.CALLER_UID))
+                            .isFalse();
+                });
     }
 
     @Test
     public void testGetPasswordComplexity_securityExceptionNotThrownForParentInstance() {
         mContext.binder.callingUid = DpmMockContext.CALLER_UID;
-        when(getServices().packageManager.getPackagesForUid(DpmMockContext.CALLER_UID)).thenReturn(
-                new String[0]);
+        when(getServices().packageManager.getPackagesForUid(DpmMockContext.CALLER_UID))
+                .thenReturn(new String[0]);
         mServiceContext.permissions.add(permission.REQUEST_PASSWORD_COMPLEXITY);
         setAsProfileOwner(admin1);
 
@@ -7264,8 +9659,8 @@ public class DevicePolicyManagerTest extends DpmTestBase {
     @Test
     public void testGetPasswordComplexity_illegalStateExceptionIfLocked() {
         mContext.binder.callingUid = DpmMockContext.CALLER_UID;
-        when(getServices().packageManager.getPackagesForUid(DpmMockContext.CALLER_UID)).thenReturn(
-                new String[0]);
+        when(getServices().packageManager.getPackagesForUid(DpmMockContext.CALLER_UID))
+                .thenReturn(new String[0]);
         when(getServices().userManager.isUserUnlocked(CALLER_USER_HANDLE)).thenReturn(false);
         assertThrows(IllegalStateException.class, () -> dpm.getPasswordComplexity());
     }
@@ -7273,18 +9668,17 @@ public class DevicePolicyManagerTest extends DpmTestBase {
     @Test
     public void testGetPasswordComplexity_securityExceptionWithoutPermissions() {
         mContext.binder.callingUid = DpmMockContext.CALLER_UID;
-        when(getServices().packageManager.getPackagesForUid(DpmMockContext.CALLER_UID)).thenReturn(
-                new String[0]);
+        when(getServices().packageManager.getPackagesForUid(DpmMockContext.CALLER_UID))
+                .thenReturn(new String[0]);
         when(getServices().userManager.isUserUnlocked(CALLER_USER_HANDLE)).thenReturn(true);
         assertThrows(SecurityException.class, () -> dpm.getPasswordComplexity());
     }
 
-
     @Test
     public void testGetPasswordComplexity_currentUserNoPassword() {
         mContext.binder.callingUid = DpmMockContext.CALLER_UID;
-        when(getServices().packageManager.getPackagesForUid(DpmMockContext.CALLER_UID)).thenReturn(
-                new String[0]);
+        when(getServices().packageManager.getPackagesForUid(DpmMockContext.CALLER_UID))
+                .thenReturn(new String[0]);
         when(getServices().userManager.isUserUnlocked(CALLER_USER_HANDLE)).thenReturn(true);
         mServiceContext.permissions.add(permission.REQUEST_PASSWORD_COMPLEXITY);
         when(getServices().userManager.getCredentialOwnerProfile(CALLER_USER_HANDLE))
@@ -7296,14 +9690,13 @@ public class DevicePolicyManagerTest extends DpmTestBase {
     @Test
     public void testGetPasswordComplexity_currentUserHasPassword() {
         mContext.binder.callingUid = DpmMockContext.CALLER_UID;
-        when(getServices().packageManager.getPackagesForUid(DpmMockContext.CALLER_UID)).thenReturn(
-                new String[0]);
+        when(getServices().packageManager.getPackagesForUid(DpmMockContext.CALLER_UID))
+                .thenReturn(new String[0]);
         when(getServices().userManager.isUserUnlocked(CALLER_USER_HANDLE)).thenReturn(true);
         mServiceContext.permissions.add(permission.REQUEST_PASSWORD_COMPLEXITY);
         when(getServices().userManager.getCredentialOwnerProfile(CALLER_USER_HANDLE))
                 .thenReturn(CALLER_USER_HANDLE);
-        when(getServices().lockSettingsInternal
-                .getUserPasswordMetrics(CALLER_USER_HANDLE))
+        when(getServices().lockSettingsInternal.getUserPasswordMetrics(CALLER_USER_HANDLE))
                 .thenReturn(metricsForPassword("asdf"));
 
         assertThat(dpm.getPasswordComplexity()).isEqualTo(PASSWORD_COMPLEXITY_MEDIUM);
@@ -7312,8 +9705,8 @@ public class DevicePolicyManagerTest extends DpmTestBase {
     @Test
     public void testGetPasswordComplexity_unifiedChallengeReturnsParentUserPassword() {
         mContext.binder.callingUid = DpmMockContext.CALLER_UID;
-        when(getServices().packageManager.getPackagesForUid(DpmMockContext.CALLER_UID)).thenReturn(
-                new String[0]);
+        when(getServices().packageManager.getPackagesForUid(DpmMockContext.CALLER_UID))
+                .thenReturn(new String[0]);
         when(getServices().userManager.isUserUnlocked(CALLER_USER_HANDLE)).thenReturn(true);
         mServiceContext.permissions.add(permission.REQUEST_PASSWORD_COMPLEXITY);
 
@@ -7322,11 +9715,9 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         when(getServices().userManager.getCredentialOwnerProfile(CALLER_USER_HANDLE))
                 .thenReturn(parentUser.id);
 
-        when(getServices().lockSettingsInternal
-                .getUserPasswordMetrics(CALLER_USER_HANDLE))
+        when(getServices().lockSettingsInternal.getUserPasswordMetrics(CALLER_USER_HANDLE))
                 .thenReturn(metricsForPassword("asdf"));
-        when(getServices().lockSettingsInternal
-                .getUserPasswordMetrics(parentUser.id))
+        when(getServices().lockSettingsInternal.getUserPasswordMetrics(parentUser.id))
                 .thenReturn(metricsForPassword("parentUser"));
 
         assertThat(dpm.getPasswordComplexity()).isEqualTo(PASSWORD_COMPLEXITY_HIGH);
@@ -7377,9 +9768,13 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         final String testPackage = "TEST_PACKAGE";
         setAsProfileOwner(admin1);
         dpm.setCrossProfileCalendarPackages(admin1, Collections.emptySet());
-        when(getServices().settings.settingsSecureGetIntForUser(
-                Settings.Secure.CROSS_PROFILE_CALENDAR_ENABLED,
-                0, CALLER_USER_HANDLE)).thenReturn(1);
+        when(getServices()
+                        .settings
+                        .settingsSecureGetIntForUser(
+                                Settings.Secure.CROSS_PROFILE_CALENDAR_ENABLED,
+                                0,
+                                CALLER_USER_HANDLE))
+                .thenReturn(1);
         mContext.permissions.add(permission.INTERACT_ACROSS_USERS);
 
         assertThat(dpm.isPackageAllowedToAccessCalendar(testPackage)).isFalse();
@@ -7390,9 +9785,13 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         final String testPackage = "TEST_PACKAGE";
         setAsProfileOwner(admin1);
         dpm.setCrossProfileCalendarPackages(admin1, Collections.singleton(testPackage));
-        when(getServices().settings.settingsSecureGetIntForUser(
-                Settings.Secure.CROSS_PROFILE_CALENDAR_ENABLED,
-                0, CALLER_USER_HANDLE)).thenReturn(0);
+        when(getServices()
+                        .settings
+                        .settingsSecureGetIntForUser(
+                                Settings.Secure.CROSS_PROFILE_CALENDAR_ENABLED,
+                                0,
+                                CALLER_USER_HANDLE))
+                .thenReturn(0);
         mContext.permissions.add(permission.INTERACT_ACROSS_USERS);
 
         assertThat(dpm.isPackageAllowedToAccessCalendar(testPackage)).isFalse();
@@ -7404,9 +9803,13 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         getServices().addTestPackageUid(testPackage, DpmMockContext.ANOTHER_UID);
         setAsProfileOwner(admin1);
         dpm.setCrossProfileCalendarPackages(admin1, null);
-        when(getServices().settings.settingsSecureGetIntForUser(
-                Settings.Secure.CROSS_PROFILE_CALENDAR_ENABLED,
-                0, CALLER_USER_HANDLE)).thenReturn(1);
+        when(getServices()
+                        .settings
+                        .settingsSecureGetIntForUser(
+                                Settings.Secure.CROSS_PROFILE_CALENDAR_ENABLED,
+                                0,
+                                CALLER_USER_HANDLE))
+                .thenReturn(1);
         mContext.permissions.add(permission.INTERACT_ACROSS_USERS);
 
         assertThat(dpm.isPackageAllowedToAccessCalendar(testPackage)).isTrue();
@@ -7417,7 +9820,9 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         final String testPackage = "TEST_PACKAGE";
         getServices().addTestPackageUid(testPackage, DpmMockContext.ANOTHER_UID);
 
-        assertExpectException(SecurityException.class, /* messageRegex= */ null,
+        assertExpectException(
+                SecurityException.class,
+                /* messageRegex= */ null,
                 () -> dpm.isPackageAllowedToAccessCalendar(testPackage));
     }
 
@@ -7426,9 +9831,13 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         final String testPackage = "TEST_PACKAGE";
         setAsProfileOwner(admin1);
         dpm.setCrossProfileCalendarPackages(admin1, null);
-        when(getServices().settings.settingsSecureGetIntForUser(
-                Settings.Secure.CROSS_PROFILE_CALENDAR_ENABLED,
-                0, CALLER_USER_HANDLE)).thenReturn(1);
+        when(getServices()
+                        .settings
+                        .settingsSecureGetIntForUser(
+                                Settings.Secure.CROSS_PROFILE_CALENDAR_ENABLED,
+                                0,
+                                CALLER_USER_HANDLE))
+                .thenReturn(1);
 
         getServices().addTestPackageUid(testPackage, mContext.binder.callingUid);
 
@@ -7472,9 +9881,12 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         mServiceContext.binder.callingUid = UserHandle.getUid(userId, DpmMockContext.SYSTEM_UID);
 
         configureContextForAccess(mServiceContext, true);
-        runAsCaller(mServiceContext, dpms, dpm -> {
-            dpm.setProfileOwnerOnOrganizationOwnedDevice(who, true);
-        });
+        runAsCaller(
+                mServiceContext,
+                dpms,
+                dpm -> {
+                    dpm.setProfileOwnerOnOrganizationOwnedDevice(who, true);
+                });
         mServiceContext.binder.restoreCallingIdentity(ident);
     }
 
@@ -7551,9 +9963,12 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         setCrossProfileAppsList("TEST_DEFAULT_PACKAGE", "TEST_COMMON_PACKAGE");
         setVendorCrossProfileAppsList("TEST_VENDOR_DEFAULT_PACKAGE");
 
-        assertThat(dpm.getAllCrossProfilePackages()).containsExactly(
-                "TEST_PACKAGE", "TEST_DEFAULT_PACKAGE", "TEST_COMMON_PACKAGE",
-                "TEST_VENDOR_DEFAULT_PACKAGE");
+        assertThat(dpm.getAllCrossProfilePackages())
+                .containsExactly(
+                        "TEST_PACKAGE",
+                        "TEST_DEFAULT_PACKAGE",
+                        "TEST_COMMON_PACKAGE",
+                        "TEST_VENDOR_DEFAULT_PACKAGE");
     }
 
     @Test
@@ -7569,9 +9984,12 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         setVendorCrossProfileAppsList("TEST_VENDOR_DEFAULT_PACKAGE");
         initializeDpms();
 
-        assertThat(dpm.getAllCrossProfilePackages()).containsExactly(
-                "TEST_PACKAGE", "TEST_DEFAULT_PACKAGE", "TEST_COMMON_PACKAGE",
-                "TEST_VENDOR_DEFAULT_PACKAGE");
+        assertThat(dpm.getAllCrossProfilePackages())
+                .containsExactly(
+                        "TEST_PACKAGE",
+                        "TEST_DEFAULT_PACKAGE",
+                        "TEST_COMMON_PACKAGE",
+                        "TEST_VENDOR_DEFAULT_PACKAGE");
     }
 
     @Test
@@ -7587,8 +10005,11 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         setCrossProfileAppsList("TEST_DEFAULT_PACKAGE", "TEST_COMMON_PACKAGE");
         setVendorCrossProfileAppsList("TEST_VENDOR_DEFAULT_PACKAGE");
 
-        assertThat(dpm.getDefaultCrossProfilePackages()).containsExactly(
-                "TEST_DEFAULT_PACKAGE", "TEST_COMMON_PACKAGE", "TEST_VENDOR_DEFAULT_PACKAGE");
+        assertThat(dpm.getDefaultCrossProfilePackages())
+                .containsExactly(
+                        "TEST_DEFAULT_PACKAGE",
+                        "TEST_COMMON_PACKAGE",
+                        "TEST_VENDOR_DEFAULT_PACKAGE");
     }
 
     @Test
@@ -7622,14 +10043,14 @@ public class DevicePolicyManagerTest extends DpmTestBase {
     }
 
     @Test
-    public void testCanProfileOwnerResetPasswordWhenLocked_nonDirectBootAwarePo()
-            throws Exception {
+    public void testCanProfileOwnerResetPasswordWhenLocked_nonDirectBootAwarePo() throws Exception {
         setupProfileOwner();
         setupPasswordResetToken();
 
         mContext.binder.callingUid = DpmMockContext.SYSTEM_UID;
         assertWithMessage("po is not direct boot aware")
-                .that(dpm.canProfileOwnerResetPasswordWhenLocked(CALLER_USER_HANDLE)).isFalse();
+                .that(dpm.canProfileOwnerResetPasswordWhenLocked(CALLER_USER_HANDLE))
+                .isFalse();
     }
 
     @Test
@@ -7639,7 +10060,8 @@ public class DevicePolicyManagerTest extends DpmTestBase {
 
         mContext.binder.callingUid = DpmMockContext.SYSTEM_UID;
         assertWithMessage("po doesn't have an active password reset token")
-                .that(dpm.canProfileOwnerResetPasswordWhenLocked(CALLER_USER_HANDLE)).isFalse();
+                .that(dpm.canProfileOwnerResetPasswordWhenLocked(CALLER_USER_HANDLE))
+                .isFalse();
     }
 
     @Test
@@ -7651,25 +10073,31 @@ public class DevicePolicyManagerTest extends DpmTestBase {
 
         mContext.binder.callingUid = DpmMockContext.SYSTEM_UID;
         assertWithMessage("direct boot aware po with active password reset token")
-                .that(dpm.canProfileOwnerResetPasswordWhenLocked(CALLER_USER_HANDLE)).isTrue();
+                .that(dpm.canProfileOwnerResetPasswordWhenLocked(CALLER_USER_HANDLE))
+                .isTrue();
     }
 
     private void setupPasswordResetToken() {
         final byte[] token = new byte[32];
         final long handle = 123456;
 
-        when(getServices().lockSettingsInternal
-                .addEscrowToken(eq(token), eq(CALLER_USER_HANDLE),
-                        nullable(EscrowTokenStateChangeCallback.class)))
+        when(getServices()
+                        .lockSettingsInternal
+                        .addEscrowToken(
+                                eq(token),
+                                eq(CALLER_USER_HANDLE),
+                                nullable(EscrowTokenStateChangeCallback.class)))
                 .thenReturn(handle);
 
         dpm.setResetPasswordToken(admin1, token);
 
-        when(getServices().lockSettingsInternal
-                .isEscrowTokenActive(eq(handle), eq(CALLER_USER_HANDLE)))
+        when(getServices()
+                        .lockSettingsInternal
+                        .isEscrowTokenActive(eq(handle), eq(CALLER_USER_HANDLE)))
                 .thenReturn(true);
 
-        assertWithMessage("failed to activate token").that(dpm.isResetPasswordTokenActive(admin1))
+        assertWithMessage("failed to activate token")
+                .that(dpm.isResetPasswordTokenActive(admin1))
                 .isTrue();
     }
 
@@ -7677,27 +10105,27 @@ public class DevicePolicyManagerTest extends DpmTestBase {
             throws PackageManager.NameNotFoundException, android.os.RemoteException {
         Mockito.reset(getServices().ipackageManager);
 
-        final ApplicationInfo ai = DpmTestUtils.cloneParcelable(
-                mRealTestContext.getPackageManager().getApplicationInfo(
-                        admin1.getPackageName(),
-                        PackageManager.GET_DISABLED_UNTIL_USED_COMPONENTS));
+        final ApplicationInfo ai =
+                DpmTestUtils.cloneParcelable(
+                        mRealTestContext
+                                .getPackageManager()
+                                .getApplicationInfo(
+                                        admin1.getPackageName(),
+                                        PackageManager.GET_DISABLED_UNTIL_USED_COMPONENTS));
         ai.privateFlags = PRIVATE_FLAG_DIRECT_BOOT_AWARE;
 
-        doReturn(ai).when(getServices().ipackageManager).getApplicationInfo(
-                eq(admin1.getPackageName()),
-                anyLong(),
-                eq(CALLER_USER_HANDLE));
+        doReturn(ai)
+                .when(getServices().ipackageManager)
+                .getApplicationInfo(eq(admin1.getPackageName()), anyLong(), eq(CALLER_USER_HANDLE));
     }
 
     private void setCrossProfileAppsList(String... packages) {
-        when(mContext.getResources()
-                .getStringArray(eq(R.array.cross_profile_apps)))
+        when(mContext.getResources().getStringArray(eq(R.array.cross_profile_apps)))
                 .thenReturn(packages);
     }
 
     private void setVendorCrossProfileAppsList(String... packages) {
-        when(mContext.getResources()
-                .getStringArray(eq(R.array.vendor_cross_profile_apps)))
+        when(mContext.getResources().getStringArray(eq(R.array.vendor_cross_profile_apps)))
                 .thenReturn(packages);
     }
 
@@ -7709,8 +10137,9 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         final String accountType = "com.example.account.type";
         int originalUid = mContext.binder.callingUid;
         dpm.setAccountManagementDisabled(admin1, accountType, true);
-        assertThat(dpm.getAccountTypesWithManagementDisabled()).asList().containsExactly(
-                accountType);
+        assertThat(dpm.getAccountTypesWithManagementDisabled())
+                .asList()
+                .containsExactly(accountType);
         mContext.binder.callingUid = DpmMockContext.ANOTHER_UID;
         assertThat(dpm.getAccountTypesWithManagementDisabled()).isEmpty();
         mContext.binder.callingUid = DpmMockContext.SYSTEM_UID;
@@ -7737,19 +10166,21 @@ public class DevicePolicyManagerTest extends DpmTestBase {
 
         int originalUid = mContext.binder.callingUid;
         final String accountType = "com.example.account.type";
-        dpm.getParentProfileInstance(admin1).setAccountManagementDisabled(admin1, accountType,
-                true);
+        dpm.getParentProfileInstance(admin1)
+                .setAccountManagementDisabled(admin1, accountType, true);
         assertThat(dpm.getAccountTypesWithManagementDisabled()).isEmpty();
         mContext.binder.callingUid = DpmMockContext.ANOTHER_UID;
-        assertThat(dpm.getAccountTypesWithManagementDisabled()).asList().containsExactly(
-                accountType);
+        assertThat(dpm.getAccountTypesWithManagementDisabled())
+                .asList()
+                .containsExactly(accountType);
         mContext.binder.callingUid = DpmMockContext.SYSTEM_UID;
-        assertThat(dpm.getAccountTypesWithManagementDisabled()).asList().containsExactly(
-                accountType);
+        assertThat(dpm.getAccountTypesWithManagementDisabled())
+                .asList()
+                .containsExactly(accountType);
 
         mContext.binder.callingUid = originalUid;
-        dpm.getParentProfileInstance(admin1).setAccountManagementDisabled(admin1, accountType,
-                false);
+        dpm.getParentProfileInstance(admin1)
+                .setAccountManagementDisabled(admin1, accountType, false);
         mContext.binder.callingUid = DpmMockContext.ANOTHER_UID;
         assertThat(dpm.getAccountTypesWithManagementDisabled()).isEmpty();
         mContext.binder.callingUid = DpmMockContext.SYSTEM_UID;
@@ -7898,9 +10329,7 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         verify(getServices().alarmManager, times(1)).cancel((PendingIntent) null);
     }
 
-    /**
-     * Tests the case when the user turns the profile back on after the warning notification.
-     */
+    /** Tests the case when the user turns the profile back on after the warning notification. */
     @Test
     public void testMaximumProfileTimeOff_turnOnAfterWarning() throws Exception {
         prepareMocksForSetMaximumProfileTimeOff();
@@ -7964,12 +10393,14 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         verify(getServices().notificationManager, times(1))
                 .cancel(eq(SystemMessageProto.SystemMessage.NOTE_PERSONAL_APPS_SUSPENDED));
         // Verify that the apps are NOT unsuspeded.
-        verify(getServices().ipackageManager, never()).setPackagesSuspendedAsUser(
-                any(), eq(false), any(), any(), any(), anyInt(), any(), anyInt(), anyInt());
+        verify(getServices().ipackageManager, never())
+                .setPackagesSuspendedAsUser(
+                        any(), eq(false), any(), any(), any(), anyInt(), any(), anyInt(), anyInt());
         // Verify that DPC is invoked to check policy compliance.
-        verify(mContext.spiedContext).startActivityAsUser(
-                MockUtils.checkIntentAction(ACTION_CHECK_POLICY_COMPLIANCE),
-                MockUtils.checkUserHandle(CALLER_USER_HANDLE));
+        verify(mContext.spiedContext)
+                .startActivityAsUser(
+                        MockUtils.checkIntentAction(ACTION_CHECK_POLICY_COMPLIANCE),
+                        MockUtils.checkUserHandle(CALLER_USER_HANDLE));
 
         // Verify that correct suspension reason is reported to the DPC.
         mContext.binder.callingUid = DpmMockContext.CALLER_UID;
@@ -7991,11 +10422,15 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         // DO must be able to set it.
         dpm.setRequiredPasswordComplexity(PASSWORD_COMPLEXITY_LOW);
         // But not on the parent DPM.
-        assertExpectException(IllegalArgumentException.class, null,
+        assertExpectException(
+                IllegalArgumentException.class,
+                null,
                 () -> parentDpm.setRequiredPasswordComplexity(PASSWORD_COMPLEXITY_LOW));
         // Another package must not be allowed to set password complexity.
         mContext.binder.callingUid = DpmMockContext.ANOTHER_UID;
-        assertExpectException(SecurityException.class, null,
+        assertExpectException(
+                SecurityException.class,
+                null,
                 () -> dpm.setRequiredPasswordComplexity(PASSWORD_COMPLEXITY_LOW));
     }
 
@@ -8011,7 +10446,9 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         parentDpm.setRequiredPasswordComplexity(PASSWORD_COMPLEXITY_LOW);
         // Another package must not be allowed to set password complexity.
         mContext.binder.callingUid = DpmMockContext.ANOTHER_UID;
-        assertExpectException(SecurityException.class, null,
+        assertExpectException(
+                SecurityException.class,
+                null,
                 () -> dpm.setRequiredPasswordComplexity(PASSWORD_COMPLEXITY_LOW));
     }
 
@@ -8023,15 +10460,21 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         setupProfileOwner();
 
         // Cannot set value other than password_complexity none/low/medium/high
-        assertExpectException(IllegalArgumentException.class, null, () ->
-                dpm.setRequiredPasswordComplexity(-1));
-        assertExpectException(IllegalArgumentException.class, null, () ->
-                dpm.setRequiredPasswordComplexity(7));
-        assertExpectException(IllegalArgumentException.class, null, () ->
-                dpm.setRequiredPasswordComplexity(PASSWORD_COMPLEXITY_HIGH + 1));
+        assertExpectException(
+                IllegalArgumentException.class, null, () -> dpm.setRequiredPasswordComplexity(-1));
+        assertExpectException(
+                IllegalArgumentException.class, null, () -> dpm.setRequiredPasswordComplexity(7));
+        assertExpectException(
+                IllegalArgumentException.class,
+                null,
+                () -> dpm.setRequiredPasswordComplexity(PASSWORD_COMPLEXITY_HIGH + 1));
 
-        final Set<Integer> allowedModes = Set.of(PASSWORD_COMPLEXITY_NONE, PASSWORD_COMPLEXITY_LOW,
-                PASSWORD_COMPLEXITY_MEDIUM, PASSWORD_COMPLEXITY_HIGH);
+        final Set<Integer> allowedModes =
+                Set.of(
+                        PASSWORD_COMPLEXITY_NONE,
+                        PASSWORD_COMPLEXITY_LOW,
+                        PASSWORD_COMPLEXITY_MEDIUM,
+                        PASSWORD_COMPLEXITY_HIGH);
         for (int complexity : allowedModes) {
             // Ensure exception is not thrown.
             dpm.setRequiredPasswordComplexity(complexity);
@@ -8045,8 +10488,12 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         mContext.binder.callingUid = DpmMockContext.CALLER_UID;
         setupProfileOwner();
 
-        final Set<Integer> allowedModes = Set.of(PASSWORD_COMPLEXITY_NONE, PASSWORD_COMPLEXITY_LOW,
-                PASSWORD_COMPLEXITY_MEDIUM, PASSWORD_COMPLEXITY_HIGH);
+        final Set<Integer> allowedModes =
+                Set.of(
+                        PASSWORD_COMPLEXITY_NONE,
+                        PASSWORD_COMPLEXITY_LOW,
+                        PASSWORD_COMPLEXITY_MEDIUM,
+                        PASSWORD_COMPLEXITY_HIGH);
         for (int complexity : allowedModes) {
             dpm.setRequiredPasswordComplexity(complexity);
             assertThat(dpm.getRequiredPasswordComplexity()).isEqualTo(complexity);
@@ -8064,8 +10511,12 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         mContext.binder.callingUid = managedProfileAdminUid;
         when(getServices().userManager.isManagedProfile()).thenReturn(true);
 
-        final Set<Integer> allowedModes = Set.of(PASSWORD_COMPLEXITY_NONE, PASSWORD_COMPLEXITY_LOW,
-                PASSWORD_COMPLEXITY_MEDIUM, PASSWORD_COMPLEXITY_HIGH);
+        final Set<Integer> allowedModes =
+                Set.of(
+                        PASSWORD_COMPLEXITY_NONE,
+                        PASSWORD_COMPLEXITY_LOW,
+                        PASSWORD_COMPLEXITY_MEDIUM,
+                        PASSWORD_COMPLEXITY_HIGH);
         for (int complexity : allowedModes) {
             dpm.getParentProfileInstance(admin1).setRequiredPasswordComplexity(complexity);
             assertThat(dpm.getParentProfileInstance(admin1).getRequiredPasswordComplexity())
@@ -8084,8 +10535,8 @@ public class DevicePolicyManagerTest extends DpmTestBase {
 
         dpm.setRequiredPasswordComplexity(PASSWORD_COMPLEXITY_HIGH);
         assertThat(dpm.getRequiredPasswordComplexity()).isEqualTo(PASSWORD_COMPLEXITY_HIGH);
-        when(getServices().packageManager.getPackagesForUid(
-                DpmMockContext.CALLER_SYSTEM_USER_UID)).thenReturn(new String[0]);
+        when(getServices().packageManager.getPackagesForUid(DpmMockContext.CALLER_SYSTEM_USER_UID))
+                .thenReturn(new String[0]);
         mServiceContext.permissions.add(permission.REQUEST_PASSWORD_COMPLEXITY);
         assertThat(dpm.getPasswordComplexity()).isEqualTo(PASSWORD_COMPLEXITY_NONE);
 
@@ -8126,11 +10577,11 @@ public class DevicePolicyManagerTest extends DpmTestBase {
 
         // Test that calling setRequiredPasswordComplexity resets password quality.
         dpm.setPasswordQuality(admin1, DevicePolicyManager.PASSWORD_QUALITY_NUMERIC_COMPLEX);
-        assertThat(dpm.getPasswordQuality(admin1)).isEqualTo(
-                DevicePolicyManager.PASSWORD_QUALITY_NUMERIC_COMPLEX);
+        assertThat(dpm.getPasswordQuality(admin1))
+                .isEqualTo(DevicePolicyManager.PASSWORD_QUALITY_NUMERIC_COMPLEX);
         dpm.setRequiredPasswordComplexity(PASSWORD_COMPLEXITY_HIGH);
-        assertThat(dpm.getPasswordQuality(admin1)).isEqualTo(
-                DevicePolicyManager.PASSWORD_QUALITY_UNSPECIFIED);
+        assertThat(dpm.getPasswordQuality(admin1))
+                .isEqualTo(DevicePolicyManager.PASSWORD_QUALITY_UNSPECIFIED);
     }
 
     @Test
@@ -8145,7 +10596,8 @@ public class DevicePolicyManagerTest extends DpmTestBase {
 
         parentDpm.setPasswordQuality(admin1, DevicePolicyManager.PASSWORD_QUALITY_COMPLEX);
 
-        assertThrows(IllegalStateException.class,
+        assertThrows(
+                IllegalStateException.class,
                 () -> dpm.setRequiredPasswordComplexity(PASSWORD_COMPLEXITY_HIGH));
     }
 
@@ -8161,21 +10613,25 @@ public class DevicePolicyManagerTest extends DpmTestBase {
 
         dpm.setRequiredPasswordComplexity(PASSWORD_COMPLEXITY_HIGH);
 
-        assertThrows(IllegalStateException.class,
-                () -> parentDpm.setPasswordQuality(admin1,
-                        DevicePolicyManager.PASSWORD_QUALITY_COMPLEX));
+        assertThrows(
+                IllegalStateException.class,
+                () ->
+                        parentDpm.setPasswordQuality(
+                                admin1, DevicePolicyManager.PASSWORD_QUALITY_COMPLEX));
     }
 
     @Test
     public void testSetDeviceOwnerType_throwsExceptionWhenCallerNotAuthorized() {
-        assertThrows(SecurityException.class,
+        assertThrows(
+                SecurityException.class,
                 () -> dpm.setDeviceOwnerType(admin1, DEVICE_OWNER_TYPE_DEFAULT));
     }
 
     @Test
     public void testSetDeviceOwnerType_throwsExceptionWhenThereIsNoDeviceOwner() {
         mContext.binder.clearCallingIdentity();
-        assertThrows(IllegalStateException.class,
+        assertThrows(
+                IllegalStateException.class,
                 () -> dpm.setDeviceOwnerType(admin1, DEVICE_OWNER_TYPE_DEFAULT));
     }
 
@@ -8183,7 +10639,8 @@ public class DevicePolicyManagerTest extends DpmTestBase {
     public void testSetDeviceOwnerType_throwsExceptionWhenNotAsDeviceOwnerAdmin() throws Exception {
         setDeviceOwner();
 
-        assertThrows(IllegalStateException.class,
+        assertThrows(
+                IllegalStateException.class,
                 () -> dpm.setDeviceOwnerType(admin2, DEVICE_OWNER_TYPE_FINANCED));
     }
 
@@ -8223,7 +10680,9 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         for (String restriction : UserRestrictionsUtils.USER_RESTRICTIONS) {
             if (!UserRestrictionsUtils.canFinancedDeviceOwnerChange(restriction)) {
                 assertNoDeviceOwnerRestrictions();
-                assertExpectException(SecurityException.class, /* messageRegex= */ null,
+                assertExpectException(
+                        SecurityException.class,
+                        /* messageRegex= */ null,
                         () -> dpm.addUserRestriction(admin1, restriction));
 
                 verify(getServices().userManagerInternal, never())
@@ -8246,23 +10705,26 @@ public class DevicePolicyManagerTest extends DpmTestBase {
                 dpm.addUserRestriction(admin1, restriction);
 
                 Bundle globalRestrictions =
-                        dpms.getDeviceOwnerAdminLocked().getGlobalUserRestrictions(
-                                UserManagerInternal.OWNER_TYPE_DEVICE_OWNER);
+                        dpms.getDeviceOwnerAdminLocked()
+                                .getGlobalUserRestrictions(
+                                        UserManagerInternal.OWNER_TYPE_DEVICE_OWNER);
                 RestrictionsSet localRestrictions = new RestrictionsSet();
                 localRestrictions.updateRestrictions(
                         UserHandle.USER_SYSTEM,
-                        dpms.getDeviceOwnerAdminLocked().getLocalUserRestrictions(
-                                UserManagerInternal.OWNER_TYPE_DEVICE_OWNER));
+                        dpms.getDeviceOwnerAdminLocked()
+                                .getLocalUserRestrictions(
+                                        UserManagerInternal.OWNER_TYPE_DEVICE_OWNER));
                 verify(getServices().userManagerInternal)
-                        .setDevicePolicyUserRestrictions(eq(UserHandle.USER_SYSTEM),
+                        .setDevicePolicyUserRestrictions(
+                                eq(UserHandle.USER_SYSTEM),
                                 MockUtils.checkUserRestrictions(globalRestrictions),
                                 MockUtils.checkUserRestrictions(
                                         UserHandle.USER_SYSTEM, localRestrictions),
                                 eq(true));
                 reset(getServices().userManagerInternal);
 
-                DpmTestUtils.assertRestrictions(DpmTestUtils.newRestrictions(restriction),
-                        dpm.getUserRestrictions(admin1));
+                DpmTestUtils.assertRestrictions(
+                        DpmTestUtils.newRestrictions(restriction), dpm.getUserRestrictions(admin1));
 
                 dpm.clearUserRestriction(admin1, restriction);
                 reset(getServices().userManagerInternal);
@@ -8274,9 +10736,13 @@ public class DevicePolicyManagerTest extends DpmTestBase {
     @FlakyTest(bugId = 260145949)
     public void testSetLockTaskFeatures_financeDo_validLockTaskFeatures_lockTaskFeaturesSet()
             throws Exception {
-        int validLockTaskFeatures = LOCK_TASK_FEATURE_SYSTEM_INFO | LOCK_TASK_FEATURE_KEYGUARD
-                | LOCK_TASK_FEATURE_HOME | LOCK_TASK_FEATURE_GLOBAL_ACTIONS
-                | LOCK_TASK_FEATURE_NOTIFICATIONS | LOCK_TASK_FEATURE_BLOCK_ACTIVITY_START_IN_TASK;
+        int validLockTaskFeatures =
+                LOCK_TASK_FEATURE_SYSTEM_INFO
+                        | LOCK_TASK_FEATURE_KEYGUARD
+                        | LOCK_TASK_FEATURE_HOME
+                        | LOCK_TASK_FEATURE_GLOBAL_ACTIONS
+                        | LOCK_TASK_FEATURE_NOTIFICATIONS
+                        | LOCK_TASK_FEATURE_BLOCK_ACTIVITY_START_IN_TASK;
         setDeviceOwner();
         dpm.setDeviceOwnerType(admin1, DEVICE_OWNER_TYPE_FINANCED);
 
@@ -8290,14 +10756,16 @@ public class DevicePolicyManagerTest extends DpmTestBase {
     @FlakyTest(bugId = 260145949)
     public void testSetLockTaskFeatures_financeDo_invalidLockTaskFeatures_throwsException()
             throws Exception {
-        int invalidLockTaskFeatures = LOCK_TASK_FEATURE_NONE | LOCK_TASK_FEATURE_OVERVIEW
-                | LOCK_TASK_FEATURE_HOME;
+        int invalidLockTaskFeatures =
+                LOCK_TASK_FEATURE_NONE | LOCK_TASK_FEATURE_OVERVIEW | LOCK_TASK_FEATURE_HOME;
         setDeviceOwner();
         dpm.setDeviceOwnerType(admin1, DEVICE_OWNER_TYPE_FINANCED);
         // Called during setup.
         verify(getServices().iactivityTaskManager).updateLockTaskFeatures(anyInt(), anyInt());
 
-        assertExpectException(SecurityException.class, /* messageRegex= */ null,
+        assertExpectException(
+                SecurityException.class,
+                /* messageRegex= */ null,
                 () -> dpm.setLockTaskFeatures(admin1, invalidLockTaskFeatures));
 
         verifyNoMoreInteractions(getServices().iactivityTaskManager);
@@ -8309,8 +10777,10 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         String packageName = "com.android.foo.package";
         setDeviceOwner();
         dpm.setDeviceOwnerType(admin1, DEVICE_OWNER_TYPE_FINANCED);
-        when(getServices().ipackageManager.getBlockUninstallForUser(
-                eq(packageName), eq(UserHandle.getCallingUserId())))
+        when(getServices()
+                        .ipackageManager
+                        .getBlockUninstallForUser(
+                                eq(packageName), eq(UserHandle.getCallingUserId())))
                 .thenReturn(true);
 
         assertThat(dpm.isUninstallBlocked(admin1, packageName)).isTrue();
@@ -8326,8 +10796,7 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         dpm.setUninstallBlocked(admin1, packageName, false);
 
         verify(getServices().ipackageManager)
-                .setBlockUninstallForUser(eq(packageName), eq(false),
-                        eq(UserHandle.USER_SYSTEM));
+                .setBlockUninstallForUser(eq(packageName), eq(false), eq(UserHandle.USER_SYSTEM));
     }
 
     @Test
@@ -8456,12 +10925,14 @@ public class DevicePolicyManagerTest extends DpmTestBase {
     public void testWipeDevice_financeDo_success() throws Exception {
         setDeviceOwner();
         dpm.setDeviceOwnerType(admin1, DEVICE_OWNER_TYPE_FINANCED);
-        when(getServices().userManager.getUserRestrictionSource(
-                UserManager.DISALLOW_FACTORY_RESET,
-                UserHandle.SYSTEM))
+        when(getServices()
+                        .userManager
+                        .getUserRestrictionSource(
+                                UserManager.DISALLOW_FACTORY_RESET, UserHandle.SYSTEM))
                 .thenReturn(UserManager.RESTRICTION_SOURCE_DEVICE_OWNER);
-        when(mMockContext.getResources()
-                .getString(R.string.work_profile_deleted_description_dpm_wipe))
+        when(mMockContext
+                        .getResources()
+                        .getString(R.string.work_profile_deleted_description_dpm_wipe))
                 .thenReturn("Test string");
 
         dpm.wipeDevice(0);
@@ -8499,22 +10970,48 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         setDeviceOwner();
         dpm.setDeviceOwnerType(admin1, DEVICE_OWNER_TYPE_FINANCED);
 
-        assertExpectException(SecurityException.class, /* messageRegex= */ null,
-                () -> dpm.setPermissionGrantState(admin1, admin1.getPackageName(),
-                        permission.READ_CALENDAR,
-                        DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED));
+        assertExpectException(
+                SecurityException.class,
+                /* messageRegex= */ null,
+                () ->
+                        dpm.setPermissionGrantState(
+                                admin1,
+                                admin1.getPackageName(),
+                                permission.READ_CALENDAR,
+                                DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED));
     }
 
     @Test
-    public void testSetPermissionGrantState_financeDo_grantPermissionToNonDeviceOwnerPackage_throwsException()
-            throws Exception {
+    public void
+            testSetPermissionGrantState_financeDo_grantPermissionToNonDeviceOwnerPackage_throwsException()
+                    throws Exception {
         setDeviceOwner();
         dpm.setDeviceOwnerType(admin1, DEVICE_OWNER_TYPE_FINANCED);
 
-        assertExpectException(SecurityException.class, /* messageRegex= */ null,
-                () -> dpm.setPermissionGrantState(admin1, "com.android.foo.package",
-                        permission.READ_PHONE_STATE,
-                        DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED));
+        assertExpectException(
+                SecurityException.class,
+                /* messageRegex= */ null,
+                () ->
+                        dpm.setPermissionGrantState(
+                                admin1,
+                                "com.android.foo.package",
+                                permission.READ_PHONE_STATE,
+                                DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED));
+    }
+
+    @Test
+    public void testSetPermissionGrantState_coexistence_invalidState_throwsException()
+            throws Exception {
+        setDeviceOwner();
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () ->
+                        dpm.setPermissionGrantState(
+                                admin1,
+                                admin1.getPackageName(),
+                                permission.READ_CALENDAR,
+                                /* grantState= */ 999));
     }
 
     @Test
@@ -8523,9 +11020,12 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         setDeviceOwner();
         dpm.setDeviceOwnerType(admin1, DEVICE_OWNER_TYPE_FINANCED);
 
-        assertExpectException(SecurityException.class, /* messageRegex= */ null,
-                () -> dpm.getPermissionGrantState(admin1, admin1.getPackageName(),
-                        permission.READ_CALENDAR));
+        assertExpectException(
+                SecurityException.class,
+                /* messageRegex= */ null,
+                () ->
+                        dpm.getPermissionGrantState(
+                                admin1, admin1.getPackageName(), permission.READ_CALENDAR));
     }
 
     @Test
@@ -8534,15 +11034,17 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         setDeviceOwner();
         dpm.setDeviceOwnerType(admin1, DEVICE_OWNER_TYPE_FINANCED);
 
-        assertExpectException(SecurityException.class, /* messageRegex= */ null,
-                () -> dpm.getPermissionGrantState(admin1, "com.android.foo.package",
-                        permission.READ_PHONE_STATE));
+        assertExpectException(
+                SecurityException.class,
+                /* messageRegex= */ null,
+                () ->
+                        dpm.getPermissionGrantState(
+                                admin1, "com.android.foo.package", permission.READ_PHONE_STATE));
     }
 
     @Test
     public void testSetUsbDataSignalingEnabled_noDeviceOwnerOrPoOfOrgOwnedDevice() {
-        assertThrows(SecurityException.class,
-                () -> dpm.setUsbDataSignalingEnabled(true));
+        assertThrows(SecurityException.class, () -> dpm.setUsbDataSignalingEnabled(true));
     }
 
     @Test
@@ -8598,13 +11100,11 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         when(getServices().usbManager.getUsbHalVersion()).thenReturn(UsbManager.USB_HAL_V1_2);
 
         assertThat(dpm.canUsbDataSignalingBeDisabled()).isFalse();
-        assertThrows(IllegalStateException.class,
-                () -> dpm.setUsbDataSignalingEnabled(true));
+        assertThrows(IllegalStateException.class, () -> dpm.setUsbDataSignalingEnabled(true));
     }
 
     @Test
-    public void testSetUsbDataSignalingEnabled_noChangeToActiveAdmin()
-            throws Exception {
+    public void testSetUsbDataSignalingEnabled_noChangeToActiveAdmin() throws Exception {
         setDeviceOwner();
         when(getServices().usbManager.getUsbHalVersion()).thenReturn(UsbManager.USB_HAL_V1_3);
         boolean enabled = dpm.isUsbDataSignalingEnabled();
@@ -8673,8 +11173,8 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         setDeviceOwner();
         setAsProfileOwner(admin2);
 
-        assertThrows(SecurityException.class,
-                () -> dpm.setGlobalPrivateDnsModeOpportunistic(admin1));
+        assertThrows(
+                SecurityException.class, () -> dpm.setGlobalPrivateDnsModeOpportunistic(admin1));
     }
 
     @Test
@@ -8706,13 +11206,15 @@ public class DevicePolicyManagerTest extends DpmTestBase {
 
         // Test long proxy spec
         Proxy proxy = new Proxy(Proxy.Type.HTTP, InetSocketAddress.createUnresolved(tooLong, 8080));
-        assertThrows(IllegalArgumentException.class,
+        assertThrows(
+                IllegalArgumentException.class,
                 () -> dpm.setGlobalProxy(admin1, proxy, Collections.emptyList()));
 
         // Test long exclusion list
-        Proxy validProxy = new Proxy(Proxy.Type.HTTP,
-                InetSocketAddress.createUnresolved("example.com", 8080));
-        assertThrows(IllegalArgumentException.class,
+        Proxy validProxy =
+                new Proxy(Proxy.Type.HTTP, InetSocketAddress.createUnresolved("example.com", 8080));
+        assertThrows(
+                IllegalArgumentException.class,
                 () -> dpm.setGlobalProxy(admin1, validProxy, Collections.singletonList(tooLong)));
     }
 
@@ -8720,33 +11222,40 @@ public class DevicePolicyManagerTest extends DpmTestBase {
     public void testSetAlwaysOnVpnPackage_clearsAdminVpn() throws Exception {
         setDeviceOwner();
 
-        when(getServices().vpnManager
-                .setAlwaysOnVpnPackageForUser(anyInt(), any(), anyBoolean(), any()))
+        when(getServices()
+                        .vpnManager
+                        .setAlwaysOnVpnPackageForUser(anyInt(), any(), anyBoolean(), any()))
                 .thenReturn(true);
 
         // Set VPN package to admin package.
         dpm.setAlwaysOnVpnPackage(admin1, admin1.getPackageName(), false, null);
 
-        verify(getServices().vpnManager).setAlwaysOnVpnPackageForUser(
-                UserHandle.USER_SYSTEM, admin1.getPackageName(), false, null);
+        verify(getServices().vpnManager)
+                .setAlwaysOnVpnPackageForUser(
+                        UserHandle.USER_SYSTEM, admin1.getPackageName(), false, null);
 
         // Clear VPN package.
         dpm.setAlwaysOnVpnPackage(admin1, null, false, null);
 
         // Change should be propagated to VpnManager
-        verify(getServices().vpnManager).setAlwaysOnVpnPackageForUser(
-                UserHandle.USER_SYSTEM, null, false, null);
+        verify(getServices().vpnManager)
+                .setAlwaysOnVpnPackageForUser(UserHandle.USER_SYSTEM, null, false, null);
         // The package should lose authorization to start VPN.
-        verify(getServices().appOpsManager).setMode(OP_ACTIVATE_VPN,
-                DpmMockContext.CALLER_SYSTEM_USER_UID, admin1.getPackageName(), MODE_DEFAULT);
+        verify(getServices().appOpsManager)
+                .setMode(
+                        OP_ACTIVATE_VPN,
+                        DpmMockContext.CALLER_SYSTEM_USER_UID,
+                        admin1.getPackageName(),
+                        MODE_DEFAULT);
     }
 
     @Test
     public void testSetAlwaysOnVpnPackage_doesntKillUserVpn() throws Exception {
         setDeviceOwner();
 
-        when(getServices().vpnManager
-                .setAlwaysOnVpnPackageForUser(anyInt(), any(), anyBoolean(), any()))
+        when(getServices()
+                        .vpnManager
+                        .setAlwaysOnVpnPackageForUser(anyInt(), any(), anyBoolean(), any()))
                 .thenReturn(true);
 
         // this time it shouldn't go into VpnManager anymore.
@@ -8767,18 +11276,19 @@ public class DevicePolicyManagerTest extends DpmTestBase {
 
         simulateRestrictionAdded(UserManager.DISALLOW_CONFIG_VPN);
 
-        verify(getServices().vpnManager).setAlwaysOnVpnPackageForUser(
-                UserHandle.USER_SYSTEM, null, false, null);
-        verify(getServices().appOpsManager).setMode(OP_ACTIVATE_VPN,
-                userVpnUid, userVpnPackage, MODE_DEFAULT);
+        verify(getServices().vpnManager)
+                .setAlwaysOnVpnPackageForUser(UserHandle.USER_SYSTEM, null, false, null);
+        verify(getServices().appOpsManager)
+                .setMode(OP_ACTIVATE_VPN, userVpnUid, userVpnPackage, MODE_DEFAULT);
     }
 
     @Test
     public void testDisallowConfigVpn_doesntKillAdminVpn() throws Exception {
         setDeviceOwner();
 
-        when(getServices().vpnManager
-                .setAlwaysOnVpnPackageForUser(anyInt(), any(), anyBoolean(), any()))
+        when(getServices()
+                        .vpnManager
+                        .setAlwaysOnVpnPackageForUser(anyInt(), any(), anyBoolean(), any()))
                 .thenReturn(true);
 
         // Set VPN package to admin package.
@@ -8790,28 +11300,41 @@ public class DevicePolicyManagerTest extends DpmTestBase {
 
         // Admin-set package should remain always-on and should retain its authorization.
         verifyNoMoreInteractions(getServices().vpnManager);
-        verify(getServices().appOpsManager, never()).setMode(OP_ACTIVATE_VPN,
-                DpmMockContext.CALLER_SYSTEM_USER_UID, admin1.getPackageName(), MODE_DEFAULT);
+        verify(getServices().appOpsManager, never())
+                .setMode(
+                        OP_ACTIVATE_VPN,
+                        DpmMockContext.CALLER_SYSTEM_USER_UID,
+                        admin1.getPackageName(),
+                        MODE_DEFAULT);
     }
 
     @Test
     public void testGetOrganizationNameForUser_calledByNonPrivilegedApp_throwsException() {
-        assertExpectException(SecurityException.class, "Calling identity is not authorized",
+        assertExpectException(
+                SecurityException.class,
+                "Calling identity is not authorized",
                 () -> dpm.getOrganizationNameForUser(UserHandle.USER_SYSTEM));
     }
 
     @Test
     public void testSetWifiMinimumSecurity_noDeviceOwnerOrPoOfOrgOwnedDevice() {
-        assertThrows(SecurityException.class, () -> dpm.setMinimumRequiredWifiSecurityLevel(
-                DevicePolicyManager.WIFI_SECURITY_PERSONAL));
+        assertThrows(
+                SecurityException.class,
+                () ->
+                        dpm.setMinimumRequiredWifiSecurityLevel(
+                                DevicePolicyManager.WIFI_SECURITY_PERSONAL));
     }
 
     @Test
     public void testSetWifiMinimumSecurity_asDeviceOwner() throws Exception {
         setDeviceOwner();
 
-        final Set<Integer> allowedLevels = Set.of(WIFI_SECURITY_OPEN, WIFI_SECURITY_PERSONAL,
-                WIFI_SECURITY_ENTERPRISE_EAP, WIFI_SECURITY_ENTERPRISE_192);
+        final Set<Integer> allowedLevels =
+                Set.of(
+                        WIFI_SECURITY_OPEN,
+                        WIFI_SECURITY_PERSONAL,
+                        WIFI_SECURITY_ENTERPRISE_EAP,
+                        WIFI_SECURITY_ENTERPRISE_192);
         for (int level : allowedLevels) {
             dpm.setMinimumRequiredWifiSecurityLevel(level);
             assertThat(dpm.getMinimumRequiredWifiSecurityLevel()).isEqualTo(level);
@@ -8826,8 +11349,12 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         configureProfileOwnerOfOrgOwnedDevice(admin1, managedProfileUserId);
         mContext.binder.callingUid = managedProfileAdminUid;
 
-        final Set<Integer> allowedLevels = Set.of(WIFI_SECURITY_OPEN, WIFI_SECURITY_PERSONAL,
-                WIFI_SECURITY_ENTERPRISE_EAP, WIFI_SECURITY_ENTERPRISE_192);
+        final Set<Integer> allowedLevels =
+                Set.of(
+                        WIFI_SECURITY_OPEN,
+                        WIFI_SECURITY_PERSONAL,
+                        WIFI_SECURITY_ENTERPRISE_EAP,
+                        WIFI_SECURITY_ENTERPRISE_192);
         for (int level : allowedLevels) {
             dpm.setMinimumRequiredWifiSecurityLevel(level);
             assertThat(dpm.getMinimumRequiredWifiSecurityLevel()).isEqualTo(level);
@@ -8836,10 +11363,12 @@ public class DevicePolicyManagerTest extends DpmTestBase {
 
     @Test
     public void testSetSsidAllowlist_noDeviceOwnerOrPoOfOrgOwnedDevice() {
-        final Set<WifiSsid> ssids = new ArraySet<>(
-                Arrays.asList(WifiSsid.fromBytes("ssid1".getBytes(StandardCharsets.UTF_8))));
-        WifiSsidPolicy policy = new WifiSsidPolicy(
-                WifiSsidPolicy.WIFI_SSID_POLICY_TYPE_ALLOWLIST, ssids);
+        final Set<WifiSsid> ssids =
+                new ArraySet<>(
+                        Arrays.asList(
+                                WifiSsid.fromBytes("ssid1".getBytes(StandardCharsets.UTF_8))));
+        WifiSsidPolicy policy =
+                new WifiSsidPolicy(WifiSsidPolicy.WIFI_SSID_POLICY_TYPE_ALLOWLIST, ssids);
         assertThrows(SecurityException.class, () -> dpm.setWifiSsidPolicy(policy));
     }
 
@@ -8847,14 +11376,16 @@ public class DevicePolicyManagerTest extends DpmTestBase {
     public void testSetSsidAllowlist_asDeviceOwner() throws Exception {
         setDeviceOwner();
 
-        final Set<WifiSsid> ssids = new ArraySet<>(
-                Arrays.asList(WifiSsid.fromBytes("ssid1".getBytes(StandardCharsets.UTF_8))));
-        WifiSsidPolicy policy = new WifiSsidPolicy(
-                WifiSsidPolicy.WIFI_SSID_POLICY_TYPE_ALLOWLIST, ssids);
+        final Set<WifiSsid> ssids =
+                new ArraySet<>(
+                        Arrays.asList(
+                                WifiSsid.fromBytes("ssid1".getBytes(StandardCharsets.UTF_8))));
+        WifiSsidPolicy policy =
+                new WifiSsidPolicy(WifiSsidPolicy.WIFI_SSID_POLICY_TYPE_ALLOWLIST, ssids);
         dpm.setWifiSsidPolicy(policy);
         assertThat(dpm.getWifiSsidPolicy().getSsids()).isEqualTo(ssids);
-        assertThat(dpm.getWifiSsidPolicy().getPolicyType()).isEqualTo(
-                WifiSsidPolicy.WIFI_SSID_POLICY_TYPE_ALLOWLIST);
+        assertThat(dpm.getWifiSsidPolicy().getPolicyType())
+                .isEqualTo(WifiSsidPolicy.WIFI_SSID_POLICY_TYPE_ALLOWLIST);
     }
 
     @Test
@@ -8865,16 +11396,18 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         configureProfileOwnerOfOrgOwnedDevice(admin1, managedProfileUserId);
         mContext.binder.callingUid = managedProfileAdminUid;
 
-        final Set<WifiSsid> ssids = new ArraySet<>(
-                Arrays.asList(WifiSsid.fromBytes("ssid1".getBytes(StandardCharsets.UTF_8)),
-                        WifiSsid.fromBytes("ssid2".getBytes(StandardCharsets.UTF_8)),
-                        WifiSsid.fromBytes("ssid3".getBytes(StandardCharsets.UTF_8))));
-        WifiSsidPolicy policy = new WifiSsidPolicy(
-                WifiSsidPolicy.WIFI_SSID_POLICY_TYPE_ALLOWLIST, ssids);
+        final Set<WifiSsid> ssids =
+                new ArraySet<>(
+                        Arrays.asList(
+                                WifiSsid.fromBytes("ssid1".getBytes(StandardCharsets.UTF_8)),
+                                WifiSsid.fromBytes("ssid2".getBytes(StandardCharsets.UTF_8)),
+                                WifiSsid.fromBytes("ssid3".getBytes(StandardCharsets.UTF_8))));
+        WifiSsidPolicy policy =
+                new WifiSsidPolicy(WifiSsidPolicy.WIFI_SSID_POLICY_TYPE_ALLOWLIST, ssids);
         dpm.setWifiSsidPolicy(policy);
         assertThat(dpm.getWifiSsidPolicy().getSsids()).isEqualTo(ssids);
-        assertThat(dpm.getWifiSsidPolicy().getPolicyType()).isEqualTo(
-                WifiSsidPolicy.WIFI_SSID_POLICY_TYPE_ALLOWLIST);
+        assertThat(dpm.getWifiSsidPolicy().getPolicyType())
+                .isEqualTo(WifiSsidPolicy.WIFI_SSID_POLICY_TYPE_ALLOWLIST);
     }
 
     @Test
@@ -8882,16 +11415,19 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         setDeviceOwner();
 
         final Set<WifiSsid> ssids = new ArraySet<>();
-        assertThrows(IllegalArgumentException.class,
+        assertThrows(
+                IllegalArgumentException.class,
                 () -> new WifiSsidPolicy(WifiSsidPolicy.WIFI_SSID_POLICY_TYPE_ALLOWLIST, ssids));
     }
 
     @Test
     public void testSetSsidDenylist_noDeviceOwnerOrPoOfOrgOwnedDevice() {
-        final Set<WifiSsid> ssids = new ArraySet<>(
-                Arrays.asList(WifiSsid.fromBytes("ssid1".getBytes(StandardCharsets.UTF_8))));
-        WifiSsidPolicy policy = new WifiSsidPolicy(
-                WifiSsidPolicy.WIFI_SSID_POLICY_TYPE_DENYLIST, ssids);
+        final Set<WifiSsid> ssids =
+                new ArraySet<>(
+                        Arrays.asList(
+                                WifiSsid.fromBytes("ssid1".getBytes(StandardCharsets.UTF_8))));
+        WifiSsidPolicy policy =
+                new WifiSsidPolicy(WifiSsidPolicy.WIFI_SSID_POLICY_TYPE_DENYLIST, ssids);
         assertThrows(SecurityException.class, () -> dpm.setWifiSsidPolicy(policy));
     }
 
@@ -8899,14 +11435,16 @@ public class DevicePolicyManagerTest extends DpmTestBase {
     public void testSetSsidDenylist_asDeviceOwner() throws Exception {
         setDeviceOwner();
 
-        final Set<WifiSsid> ssids = new ArraySet<>(
-                Arrays.asList(WifiSsid.fromBytes("ssid1".getBytes(StandardCharsets.UTF_8))));
-        WifiSsidPolicy policy = new WifiSsidPolicy(
-                WifiSsidPolicy.WIFI_SSID_POLICY_TYPE_DENYLIST, ssids);
+        final Set<WifiSsid> ssids =
+                new ArraySet<>(
+                        Arrays.asList(
+                                WifiSsid.fromBytes("ssid1".getBytes(StandardCharsets.UTF_8))));
+        WifiSsidPolicy policy =
+                new WifiSsidPolicy(WifiSsidPolicy.WIFI_SSID_POLICY_TYPE_DENYLIST, ssids);
         dpm.setWifiSsidPolicy(policy);
         assertThat(dpm.getWifiSsidPolicy().getSsids()).isEqualTo(ssids);
-        assertThat(dpm.getWifiSsidPolicy().getPolicyType()).isEqualTo(
-                WifiSsidPolicy.WIFI_SSID_POLICY_TYPE_DENYLIST);
+        assertThat(dpm.getWifiSsidPolicy().getPolicyType())
+                .isEqualTo(WifiSsidPolicy.WIFI_SSID_POLICY_TYPE_DENYLIST);
     }
 
     @Test
@@ -8917,16 +11455,18 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         configureProfileOwnerOfOrgOwnedDevice(admin1, managedProfileUserId);
         mContext.binder.callingUid = managedProfileAdminUid;
 
-        final Set<WifiSsid> ssids = new ArraySet<>(
-                Arrays.asList(WifiSsid.fromBytes("ssid1".getBytes(StandardCharsets.UTF_8)),
-                        WifiSsid.fromBytes("ssid2".getBytes(StandardCharsets.UTF_8)),
-                        WifiSsid.fromBytes("ssid3".getBytes(StandardCharsets.UTF_8))));
-        WifiSsidPolicy policy = new WifiSsidPolicy(
-                WifiSsidPolicy.WIFI_SSID_POLICY_TYPE_DENYLIST, ssids);
+        final Set<WifiSsid> ssids =
+                new ArraySet<>(
+                        Arrays.asList(
+                                WifiSsid.fromBytes("ssid1".getBytes(StandardCharsets.UTF_8)),
+                                WifiSsid.fromBytes("ssid2".getBytes(StandardCharsets.UTF_8)),
+                                WifiSsid.fromBytes("ssid3".getBytes(StandardCharsets.UTF_8))));
+        WifiSsidPolicy policy =
+                new WifiSsidPolicy(WifiSsidPolicy.WIFI_SSID_POLICY_TYPE_DENYLIST, ssids);
         dpm.setWifiSsidPolicy(policy);
         assertThat(dpm.getWifiSsidPolicy().getSsids()).isEqualTo(ssids);
-        assertThat(dpm.getWifiSsidPolicy().getPolicyType()).isEqualTo(
-                WifiSsidPolicy.WIFI_SSID_POLICY_TYPE_DENYLIST);
+        assertThat(dpm.getWifiSsidPolicy().getPolicyType())
+                .isEqualTo(WifiSsidPolicy.WIFI_SSID_POLICY_TYPE_DENYLIST);
     }
 
     @Test
@@ -8934,21 +11474,28 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         setDeviceOwner();
 
         final Set<WifiSsid> ssids = new ArraySet<>();
-        assertThrows(IllegalArgumentException.class,
+        assertThrows(
+                IllegalArgumentException.class,
                 () -> new WifiSsidPolicy(WifiSsidPolicy.WIFI_SSID_POLICY_TYPE_DENYLIST, ssids));
     }
 
     @Test
     public void testSendLostModeLocationUpdate_noPermission() {
-        assertThrows(SecurityException.class, () -> dpm.sendLostModeLocationUpdate(
-                getServices().executor, /* empty callback */ result -> {}));
+        assertThrows(
+                SecurityException.class,
+                () ->
+                        dpm.sendLostModeLocationUpdate(
+                                getServices().executor, /* empty callback */ result -> {}));
     }
 
     @Test
     public void testSendLostModeLocationUpdate_notOrganizationOwnedDevice() {
         mContext.callerPermissions.add(permission.TRIGGER_LOST_MODE);
-        assertThrows(IllegalStateException.class, () -> dpm.sendLostModeLocationUpdate(
-                getServices().executor, /* empty callback */ result -> {}));
+        assertThrows(
+                IllegalStateException.class,
+                () ->
+                        dpm.sendLostModeLocationUpdate(
+                                getServices().executor, /* empty callback */ result -> {}));
     }
 
     @Test
@@ -8959,8 +11506,8 @@ public class DevicePolicyManagerTest extends DpmTestBase {
 
         dpm.sendLostModeLocationUpdate(getServices().executor, /* empty callback */ result -> {});
 
-        verify(getServices().locationManager, times(1)).getCurrentLocation(
-                eq(FUSED_PROVIDER), any(), eq(getServices().executor), any());
+        verify(getServices().locationManager, times(1))
+                .getCurrentLocation(eq(FUSED_PROVIDER), any(), eq(getServices().executor), any());
     }
 
     @Test
@@ -8975,8 +11522,8 @@ public class DevicePolicyManagerTest extends DpmTestBase {
 
         dpm.sendLostModeLocationUpdate(getServices().executor, /* empty callback */ result -> {});
 
-        verify(getServices().locationManager, times(1)).getCurrentLocation(
-                eq(FUSED_PROVIDER), any(), eq(getServices().executor), any());
+        verify(getServices().locationManager, times(1))
+                .getCurrentLocation(eq(FUSED_PROVIDER), any(), eq(getServices().executor), any());
     }
 
     @Test
@@ -8989,17 +11536,17 @@ public class DevicePolicyManagerTest extends DpmTestBase {
 
         dpm.sendLostModeLocationUpdate(getServices().executor, /* empty callback */ result -> {});
 
-        verify(getServices().locationManager, never()).getCurrentLocation(
-                eq(FUSED_PROVIDER), any(), eq(getServices().executor), any());
+        verify(getServices().locationManager, never())
+                .getCurrentLocation(eq(FUSED_PROVIDER), any(), eq(getServices().executor), any());
     }
 
     /**
      * Verifies that bundles with tons of moderately long strings are persisted correctly.
      *
-     * Policy is serialized into binary XML and there is a limit on the max string length: 65535.
+     * <p>Policy is serialized into binary XML and there is a limit on the max string length: 65535.
      * This test ensures that as long as each string in the trust agent configuration is below this
-     * limit, the policy can be serialized and deserialized correctly, even when the total length
-     * of the configuration is above that limit. This should be the case because PersistableBundle
+     * limit, the policy can be serialized and deserialized correctly, even when the total length of
+     * the configuration is above that limit. This should be the case because PersistableBundle
      * contents are stored as XML subtrees rather than as strings.
      */
     @Test
@@ -9013,17 +11560,23 @@ public class DevicePolicyManagerTest extends DpmTestBase {
             configIn.putString("key-" + i, kilobyteString);
         }
 
-        runAsCaller(mAdmin1Context, dpms, dpm -> {
-            dpm.setTrustAgentConfiguration(admin1, agent, configIn);
-        });
+        runAsCaller(
+                mAdmin1Context,
+                dpms,
+                dpm -> {
+                    dpm.setTrustAgentConfiguration(admin1, agent, configIn);
+                });
 
         // Re-read policies to see if they were serialized/deserialized correctly.
         initializeDpms();
 
         List<PersistableBundle> configsOut = new ArrayList<>();
-        runAsCaller(mAdmin1Context, dpms, dpm -> {
-            configsOut.addAll(dpm.getTrustAgentConfiguration(admin1, agent));
-        });
+        runAsCaller(
+                mAdmin1Context,
+                dpms,
+                dpm -> {
+                    configsOut.addAll(dpm.getTrustAgentConfiguration(admin1, agent));
+                });
 
         assertThat(configsOut.size()).isEqualTo(1);
         PersistableBundle configOut = configsOut.get(0);
@@ -9040,10 +11593,14 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         setupProfileOwner();
         // Mock SubscriptionManager to return a subscription managed by the profile owner package.
         int managedSubscriptionId = 42;
-        SubscriptionInfo managedSubscription = new SubscriptionInfo.Builder().setCardId(1).setId(
-                managedSubscriptionId).setGroupOwner(admin1.getPackageName()).build();
-        when(getServices().subscriptionManager.getAvailableSubscriptionInfoList()).thenReturn(
-                List.of(managedSubscription));
+        SubscriptionInfo managedSubscription =
+                new SubscriptionInfo.Builder()
+                        .setCardId(1)
+                        .setId(managedSubscriptionId)
+                        .setGroupOwner(admin1.getPackageName())
+                        .build();
+        when(getServices().subscriptionManager.getAvailableSubscriptionInfoList())
+                .thenReturn(List.of(managedSubscription));
 
         // Send a ACTION_MANAGED_PROFILE_REMOVED broadcast to emulate a managed profile being
         // removed.
@@ -9061,10 +11618,14 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         setupProfileOwner();
         // Mock SubscriptionManager to return a subscription managed by the profile owner package.
         int managedSubscriptionId = 42;
-        SubscriptionInfo managedSubscription = new SubscriptionInfo.Builder().setCardId(1).setId(
-                managedSubscriptionId).setGroupOwner(admin1.getPackageName()).build();
-        when(getServices().subscriptionManager.getAvailableSubscriptionInfoList()).thenReturn(
-                List.of(managedSubscription));
+        SubscriptionInfo managedSubscription =
+                new SubscriptionInfo.Builder()
+                        .setCardId(1)
+                        .setId(managedSubscriptionId)
+                        .setGroupOwner(admin1.getPackageName())
+                        .build();
+        when(getServices().subscriptionManager.getAvailableSubscriptionInfoList())
+                .thenReturn(List.of(managedSubscription));
 
         // Send a ACTION_MANAGED_PROFILE_REMOVED broadcast to emulate a managed profile being
         // removed.
@@ -9076,50 +11637,44 @@ public class DevicePolicyManagerTest extends DpmTestBase {
 
     @Test
     public void isSubscriptionEnterpriseManaged_packageNameIsGroupOwner_returnsTrue() {
-        SubscriptionInfo subscription = new SubscriptionInfo.Builder().setCardId(1).setId(
-                42).setGroupOwner("package-name").build();
+        SubscriptionInfo subscription =
+                new SubscriptionInfo.Builder()
+                        .setCardId(1)
+                        .setId(42)
+                        .setGroupOwner("package-name")
+                        .build();
 
         assertTrue(dpm.isSubscriptionEnterpriseManaged(subscription, "package-name"));
     }
 
     @Test
     public void isSubscriptionEnterpriseManaged_packageNameIsNotGroupOwner_returnsFalse() {
-        SubscriptionInfo subscription = new SubscriptionInfo.Builder().setCardId(1).setId(
-                42).setGroupOwner("another-package-name").build();
+        SubscriptionInfo subscription =
+                new SubscriptionInfo.Builder()
+                        .setCardId(1)
+                        .setId(42)
+                        .setGroupOwner("another-package-name")
+                        .build();
 
         assertFalse(dpm.isSubscriptionEnterpriseManaged(subscription, "package-name"));
     }
 
-    @RequiresFlagsEnabled(Flags.FLAG_ENTERPRISE_ESIM_USING_CARRIER_PRIVILEGES)
     @Test
     public void isSubscriptionEnterpriseManaged_hasEnterpriseMarkerInAccessRules_returnsTrue() {
         String enterpriseCarrierConfig =
                 "5715E84E9FEFDD8CEB019F3CE2DC5B73A24D155363D3731D40CA1852F41A5059:com.android"
                         + ".notanapp.enterprise_sim";
 
-        SubscriptionInfo subscription = new SubscriptionInfo.Builder().setCardId(
-                1).setCarrierConfigAccessRules(
-                UiccAccessRule.decodeRulesFromCarrierConfig(
-                        new String[]{enterpriseCarrierConfig})).setId(
-                42).build();
+        SubscriptionInfo subscription =
+                new SubscriptionInfo.Builder()
+                        .setCardId(1)
+                        .setCarrierConfigAccessRules(
+                                UiccAccessRule.decodeRulesFromCarrierConfig(
+                                        new String[] {enterpriseCarrierConfig}))
+                        .setId(42)
+                        .build();
 
         assertTrue(dpm.isSubscriptionEnterpriseManaged(subscription, "does-not-matter"));
-    }
-
-    @RequiresFlagsDisabled(Flags.FLAG_ENTERPRISE_ESIM_USING_CARRIER_PRIVILEGES)
-    @Test
-    public void isSubscriptionEnterpriseManaged_hasEnterpriseMarkerInAccessRules_returnsFalse() {
-        String enterpriseCarrierConfig =
-                "5715E84E9FEFDD8CEB019F3CE2DC5B73A24D155363D3731D40CA1852F41A5059:com.android"
-                        + ".notanapp.enterprise_sim";
-
-        SubscriptionInfo subscription = new SubscriptionInfo.Builder().setCardId(
-                1).setCarrierConfigAccessRules(
-                UiccAccessRule.decodeRulesFromCarrierConfig(
-                        new String[]{enterpriseCarrierConfig})).setId(
-                42).build();
-
-        assertFalse(dpm.isSubscriptionEnterpriseManaged(subscription, "does-not-matter"));
     }
 
     @Test
@@ -9133,28 +11688,35 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         // Give necessary permission.
         mContext.callerPermissions.add(permission.QUERY_ADMIN_POLICY);
 
-        List<EnforcingAdmin> enforcingAdmins = dpm.getEnforcingAdminsForPolicy(
-                DevicePolicyIdentifiers.USB_DATA_SIGNALING_POLICY,
-                DpmMockContext.CALLER_SYSTEM_USER_UID).getAllAdmins();
+        List<EnforcingAdmin> enforcingAdmins =
+                dpm.getEnforcingAdminsForPolicy(
+                                DevicePolicyIdentifiers.USB_DATA_SIGNALING_POLICY,
+                                DpmMockContext.CALLER_SYSTEM_USER_UID)
+                        .getAllAdmins();
 
         assertThat(enforcingAdmins.size()).isEqualTo(1);
         assertThat(enforcingAdmins.getFirst().getComponentName()).isEqualTo(admin1);
     }
 
     @Test
-    public void getEnforcingAdminsForPolicy_multipleEnforcingAdmins()
-            throws Exception {
+    public void getEnforcingAdminsForPolicy_multipleEnforcingAdmins() throws Exception {
         // Set-up mock calls for the policy enforcement.
-        doNothing().when(getServices().packageManagerInternal).setOwnerProtectedPackages(anyInt(),
-                any());
-        doNothing().when(getServices().usageStatsManagerInternal).setAdminProtectedPackages(any(),
-                anyInt());
+        doNothing()
+                .when(getServices().packageManagerInternal)
+                .setOwnerProtectedPackages(anyInt(), any());
+        doNothing()
+                .when(getServices().usageStatsManagerInternal)
+                .setAdminProtectedPackages(any(), anyInt());
         final String packageOne = "random.package1";
         final String packageTwo = "random.package2";
-        when(getServices().packageManagerInternal.getApplicationInfo(eq(packageOne), anyLong(),
-                anyInt(), anyInt())).thenReturn(null);
-        when(getServices().packageManagerInternal.getApplicationInfo(eq(packageTwo), anyLong(),
-                anyInt(), anyInt())).thenReturn(null);
+        when(getServices()
+                        .packageManagerInternal
+                        .getApplicationInfo(eq(packageOne), anyLong(), anyInt(), anyInt()))
+                .thenReturn(null);
+        when(getServices()
+                        .packageManagerInternal
+                        .getApplicationInfo(eq(packageTwo), anyLong(), anyInt(), anyInt()))
+                .thenReturn(null);
         // Necessary to set the policy.
         mContext.callerPermissions.add(permission.MANAGE_DEVICE_POLICY_APPS_CONTROL);
         // Set-up two admins for the same user.
@@ -9170,10 +11732,11 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         // The permission is necessary to query admins.
         mContext.callerPermissions.add(permission.QUERY_ADMIN_POLICY);
 
-
-        List<EnforcingAdmin> enforcingAdmins = dpm.getEnforcingAdminsForPolicy(
-                DevicePolicyIdentifiers.USER_CONTROL_DISABLED_PACKAGES_POLICY,
-                userId).getAllAdmins();
+        List<EnforcingAdmin> enforcingAdmins =
+                dpm.getEnforcingAdminsForPolicy(
+                                DevicePolicyIdentifiers.USER_CONTROL_DISABLED_PACKAGES_POLICY,
+                                userId)
+                        .getAllAdmins();
 
         assertThat(enforcingAdmins.size()).isEqualTo(2);
     }
@@ -9196,10 +11759,9 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         // The permission is necessary to query admins.
         mContext.callerPermissions.add(permission.QUERY_ADMIN_POLICY);
 
-
-        List<EnforcingAdmin> enforcingAdmins = dpm.getEnforcingAdminsForPolicy(
-                DevicePolicyIdentifiers.AUTO_TIME_POLICY,
-                userId).getAllAdmins();
+        List<EnforcingAdmin> enforcingAdmins =
+                dpm.getEnforcingAdminsForPolicy(DevicePolicyIdentifiers.AUTO_TIME_POLICY, userId)
+                        .getAllAdmins();
 
         // Only the value set by the supervision admin will be applied due to resolution mechanism.
         assertThat(enforcingAdmins.size()).isEqualTo(1);
@@ -9220,9 +11782,10 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         // Give necessary permission.
         mContext.callerPermissions.add(permission.QUERY_ADMIN_POLICY);
 
-        List<EnforcingAdmin> enforcingAdmins = dpm.getEnforcingAdminsForPolicy(
-                DevicePolicyIdentifiers.MAX_TIME_TO_LOCK_POLICY,
-                userId).getAllAdmins();
+        List<EnforcingAdmin> enforcingAdmins =
+                dpm.getEnforcingAdminsForPolicy(
+                                DevicePolicyIdentifiers.MAX_TIME_TO_LOCK_POLICY, userId)
+                        .getAllAdmins();
 
         assertThat(enforcingAdmins.size()).isEqualTo(1);
         assertThat(enforcingAdmins.getFirst().getPackageName()).isEqualTo(admin1.getPackageName());
@@ -9230,13 +11793,14 @@ public class DevicePolicyManagerTest extends DpmTestBase {
 
     @Test
     @RequiresFlagsEnabled(Flags.FLAG_SET_KEYGUARD_DISABLED_FEATURES_COEXISTENCE)
-    public void getEnforcingAdminsForPolicy_keyguardDisabledFeatures_returnsManagedProfileAdminForParent()
-            throws Exception {
+    public void
+            getEnforcingAdminsForPolicy_keyguardDisabledFeatures_returnsManagedProfileAdminForParent()
+                    throws Exception {
         // Set-up managed profile with parent as system user.
         mContext.callerPermissions.add(permission.BIND_DEVICE_ADMIN);
         final int managedProfileUserId = 78;
-        final int managedProfileAdminUid = UserHandle.getUid(managedProfileUserId,
-                DpmMockContext.SYSTEM_UID);
+        final int managedProfileAdminUid =
+                UserHandle.getUid(managedProfileUserId, DpmMockContext.SYSTEM_UID);
         mContext.binder.callingUid = DpmMockContext.SYSTEM_UID;
         mContext.packageName = admin1.getPackageName();
         // Add a managed profile belonging to the system user.
@@ -9244,14 +11808,16 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         // Set policy on the managed profile.
         mContext.binder.callingUid = managedProfileAdminUid;
         dpm.setKeyguardDisabledFeatures(admin1, DevicePolicyManager.KEYGUARD_DISABLE_FINGERPRINT);
-        when(getServices().lockPatternUtils.isProfileWithUnifiedChallenge(
-                managedProfileUserId)).thenReturn(true);
+        when(getServices().lockPatternUtils.isProfileWithUnifiedChallenge(managedProfileUserId))
+                .thenReturn(true);
         mContext.callerPermissions.add(permission.QUERY_ADMIN_POLICY);
 
         // Get enforcing admins on parent.
-        List<EnforcingAdmin> enforcingAdmins = dpm.getEnforcingAdminsForPolicy(
-                DevicePolicyIdentifiers.KEYGUARD_DISABLED_FEATURES_POLICY,
-                UserHandle.USER_SYSTEM).getAllAdmins();
+        List<EnforcingAdmin> enforcingAdmins =
+                dpm.getEnforcingAdminsForPolicy(
+                                DevicePolicyIdentifiers.KEYGUARD_DISABLED_FEATURES_POLICY,
+                                UserHandle.USER_SYSTEM)
+                        .getAllAdmins();
 
         assertThat(enforcingAdmins.size()).isEqualTo(1);
         assertThat(enforcingAdmins.getFirst().getComponentName()).isEqualTo(admin1);
@@ -9263,22 +11829,24 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         // Set-up managed profile with parent as system user.
         mContext.callerPermissions.add(permission.BIND_DEVICE_ADMIN);
         final int managedProfileUserId = 78;
-        final int managedProfileAdminUid = UserHandle.getUid(managedProfileUserId,
-                DpmMockContext.SYSTEM_UID);
+        final int managedProfileAdminUid =
+                UserHandle.getUid(managedProfileUserId, DpmMockContext.SYSTEM_UID);
         mContext.binder.callingUid = DpmMockContext.SYSTEM_UID;
         mContext.packageName = admin1.getPackageName();
         // Add a managed profile belonging to the system user.
-        addManagedProfileForPasswordTests(managedProfileUserId,
-                managedProfileAdminUid, /* separateChallenge = */ false);
+        addManagedProfileForPasswordTests(
+                managedProfileUserId, managedProfileAdminUid, /* separateChallenge= */ false);
         // Set policy on the managed profile.
         mContext.binder.callingUid = managedProfileAdminUid;
         dpm.setRequiredPasswordComplexity(PASSWORD_COMPLEXITY_HIGH);
         mContext.callerPermissions.add(permission.QUERY_ADMIN_POLICY);
 
         // Get enforcing admins on parent.
-        List<EnforcingAdmin> enforcingAdmins = dpm.getEnforcingAdminsForPolicy(
-                DevicePolicyIdentifiers.PASSWORD_COMPLEXITY_POLICY,
-                UserHandle.USER_SYSTEM).getAllAdmins();
+        List<EnforcingAdmin> enforcingAdmins =
+                dpm.getEnforcingAdminsForPolicy(
+                                DevicePolicyIdentifiers.PASSWORD_COMPLEXITY_POLICY,
+                                UserHandle.USER_SYSTEM)
+                        .getAllAdmins();
 
         assertThat(enforcingAdmins.size()).isEqualTo(1);
         assertThat(enforcingAdmins.getFirst().getComponentName()).isEqualTo(admin1);
@@ -9292,25 +11860,148 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         // Set-up managed profile with parent as system user.
         mContext.callerPermissions.add(permission.BIND_DEVICE_ADMIN);
         final int managedProfileUserId = 78;
-        final int managedProfileAdminUid = UserHandle.getUid(managedProfileUserId,
-                DpmMockContext.SYSTEM_UID);
+        final int managedProfileAdminUid =
+                UserHandle.getUid(managedProfileUserId, DpmMockContext.SYSTEM_UID);
         mContext.binder.callingUid = DpmMockContext.SYSTEM_UID;
         mContext.packageName = admin1.getPackageName();
         // Add a managed profile belonging to the system user.
-        addManagedProfileForPasswordTests(managedProfileUserId,
-                managedProfileAdminUid, /* separateChallenge = */ false);
+        addManagedProfileForPasswordTests(
+                managedProfileUserId, managedProfileAdminUid, /* separateChallenge= */ false);
         // Set policy on the managed profile.
         mContext.binder.callingUid = managedProfileAdminUid;
         dpm.setPasswordQuality(admin1, DevicePolicyManager.PASSWORD_QUALITY_MANAGED);
         mContext.callerPermissions.add(permission.QUERY_ADMIN_POLICY);
 
         // Get enforcing admins on parent.
-        List<EnforcingAdmin> enforcingAdmins = dpm.getEnforcingAdminsForPolicy(
-                DevicePolicyIdentifiers.PASSWORD_QUALITY_POLICY,
-                UserHandle.USER_SYSTEM).getAllAdmins();
+        List<EnforcingAdmin> enforcingAdmins =
+                dpm.getEnforcingAdminsForPolicy(
+                                DevicePolicyIdentifiers.PASSWORD_QUALITY_POLICY,
+                                UserHandle.USER_SYSTEM)
+                        .getAllAdmins();
 
         assertThat(enforcingAdmins.size()).isEqualTo(1);
         assertThat(enforcingAdmins.getFirst().getComponentName()).isEqualTo(admin1);
+    }
+
+    @Test
+    @RequiresFlagsEnabled(Flags.FLAG_POLICY_STREAMLINING)
+    public void getEnforcingAdminsForPolicyIdentifier_singleEnforcingAdmin() throws Exception {
+        // Setup device owner.
+        mContext.binder.callingUid = DpmMockContext.CALLER_SYSTEM_USER_UID;
+        setupDeviceOwner();
+        // Give necessary permissions.
+        mContext.permissions.add(permission.QUERY_ADMIN_POLICY);
+
+        // Set policy
+        dpm.setPolicy(
+                DataLeakPrevention.SCREEN_CAPTURE,
+                POLICY_SCOPE_USER,
+                DataLeakPrevention.SCREEN_CAPTURE_DISALLOWED);
+
+        List<EnforcingAdmin> enforcingAdmins =
+                dpm.getEnforcingAdminsForPolicy(
+                                DataLeakPrevention.SCREEN_CAPTURE, UserHandle.USER_SYSTEM, false)
+                        .getAllAdmins();
+
+        assertThat(enforcingAdmins.size()).isEqualTo(1);
+        assertThat(enforcingAdmins.getFirst().getComponentName()).isEqualTo(admin1);
+    }
+
+    @Test
+    @RequiresFlagsEnabled(Flags.FLAG_POLICY_STREAMLINING)
+    public void getEnforcingAdminsForPolicyIdentifier_multipleEnforcingAdmins() throws Exception {
+        final int userId = CALLER_USER_HANDLE;
+        final int admin1Uid = DpmMockContext.CALLER_UID;
+        // Define a UID for the second admin on the same user.
+        final int admin2Uid = UserHandle.getUid(userId, 18434);
+        final var admin2 = adminAnotherPackage;
+        setUpPackageManagerForFakeAdmin(admin2, admin2Uid, /* copyFromAdmin= */ admin1);
+
+        // Set both admins as Active Admin.
+        setActiveAdmin(admin1Uid, admin1);
+        setActiveAdmin(admin2Uid, admin2);
+
+        // Add permissions to set and query the policy.
+        mContext.permissions.add(permission.MANAGE_DEVICE_POLICY_SCREEN_CAPTURE);
+        mContext.permissions.add(permission.QUERY_ADMIN_POLICY);
+
+        // Set policy as first admin (admin1)
+        mContext.binder.callingUid = admin1Uid;
+        mContext.packageName = admin1.getPackageName();
+        dpm.setPolicy(
+                DataLeakPrevention.SCREEN_CAPTURE,
+                POLICY_SCOPE_USER,
+                DataLeakPrevention.SCREEN_CAPTURE_DISALLOWED);
+
+        // Set policy as second admin (admin2)
+        mContext.binder.callingUid = admin2Uid;
+        mContext.packageName = admin2.getPackageName();
+        dpm.setPolicy(
+                DataLeakPrevention.SCREEN_CAPTURE,
+                POLICY_SCOPE_USER,
+                DataLeakPrevention.SCREEN_CAPTURE_DISALLOWED);
+
+        // Query enforcing admins
+        List<EnforcingAdmin> enforcingAdmins =
+                dpm.getEnforcingAdminsForPolicy(DataLeakPrevention.SCREEN_CAPTURE, userId, false)
+                        .getAllAdmins();
+
+        // Verify both admins are enforcing the policy
+        List<ComponentName> adminComponents =
+                enforcingAdmins.stream().map(it -> it.getComponentName()).toList();
+        assertThat(adminComponents).containsExactly(admin1, admin2);
+    }
+
+    @Test
+    @RequiresFlagsEnabled(Flags.FLAG_POLICY_STREAMLINING)
+    public void getEnforcingAdminsForPolicyIdentifier_ignoresDefaultWhenRequested()
+            throws Exception {
+        boolean ignoreDefault = true;
+        int defaultValue = DataLeakPrevention.SCREEN_CAPTURE_ALLOWED;
+
+        // Setup device owner.
+        mContext.binder.callingUid = DpmMockContext.CALLER_SYSTEM_USER_UID;
+        setupDeviceOwner();
+        // Give necessary permissions.
+        mContext.permissions.add(permission.QUERY_ADMIN_POLICY);
+
+        // Set policy
+        dpm.setPolicy(DataLeakPrevention.SCREEN_CAPTURE, POLICY_SCOPE_USER, defaultValue);
+
+        List<EnforcingAdmin> enforcingAdmins =
+                dpm.getEnforcingAdminsForPolicy(
+                                DataLeakPrevention.SCREEN_CAPTURE,
+                                UserHandle.USER_SYSTEM,
+                                ignoreDefault)
+                        .getAllAdmins();
+
+        assertThat(enforcingAdmins.size()).isEqualTo(0);
+    }
+
+    @Test
+    @RequiresFlagsEnabled(Flags.FLAG_POLICY_STREAMLINING)
+    public void getEnforcingAdminsForPolicyIdentifier_includesDefaultWhenRequested()
+            throws Exception {
+        boolean ignoreDefault = false;
+        int defaultValue = DataLeakPrevention.SCREEN_CAPTURE_ALLOWED;
+
+        // Setup device owner.
+        mContext.binder.callingUid = DpmMockContext.CALLER_SYSTEM_USER_UID;
+        setupDeviceOwner();
+        // Give necessary permissions.
+        mContext.permissions.add(permission.QUERY_ADMIN_POLICY);
+
+        // Set policy
+        dpm.setPolicy(DataLeakPrevention.SCREEN_CAPTURE, POLICY_SCOPE_USER, defaultValue);
+
+        List<EnforcingAdmin> enforcingAdmins =
+                dpm.getEnforcingAdminsForPolicy(
+                                DataLeakPrevention.SCREEN_CAPTURE,
+                                UserHandle.USER_SYSTEM,
+                                ignoreDefault)
+                        .getAllAdmins();
+
+        assertThat(enforcingAdmins.size()).isEqualTo(1);
     }
 
     @Test
@@ -9318,9 +12009,8 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         mServiceContext.permissions.add(permission.MANAGE_USERS);
         mServiceContext.permissions.add(permission.QUERY_ADMIN_POLICY);
         final int userId = CALLER_USER_HANDLE;
-        List<String> adminAllowedList = Arrays.asList(
-                "com.system.tool", "com.user.tool", "com.user.test"
-        );
+        List<String> adminAllowedList =
+                Arrays.asList("com.system.tool", "com.user.tool", "com.user.test");
         setupAdminPermittedA11yServices(userId, admin1, adminAllowedList);
         setupMockAccessibilityManager(new HashSet<>(adminAllowedList));
 
@@ -9334,21 +12024,19 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         mServiceContext.permissions.add(permission.MANAGE_USERS);
         mServiceContext.permissions.add(permission.QUERY_ADMIN_POLICY);
         final int userId = CALLER_USER_HANDLE;
-        List<String> adminAllowedList = Arrays.asList(
-                "com.system.tool", "com.user.tool", "com.user.test"
-        );
+        List<String> adminAllowedList =
+                Arrays.asList("com.system.tool", "com.user.tool", "com.user.test");
         setupAdminPermittedA11yServices(userId, admin1, adminAllowedList);
         setupMockAccessibilityManager(new HashSet<>(adminAllowedList));
 
         dpms.getPermittedAccessibilityServicesForUser(userId);
 
         ArgumentCaptor<List<String>> packagesCaptor = ArgumentCaptor.forClass(List.class);
-        verify(getServices().accessibilityManagerInternal).getPermittedAccessibilityServicePackages(
-                packagesCaptor.capture(),
-                eq(userId) // The user ID
-        );
-        assertThat(packagesCaptor.getValue())
-                .containsExactlyElementsIn(adminAllowedList);
+        verify(getServices().accessibilityManagerInternal)
+                .getPermittedAccessibilityServicePackages(
+                        packagesCaptor.capture(), eq(userId) // The user ID
+                        );
+        assertThat(packagesCaptor.getValue()).containsExactlyElementsIn(adminAllowedList);
     }
 
     @Test
@@ -9387,16 +12075,20 @@ public class DevicePolicyManagerTest extends DpmTestBase {
     }
 
     private void setupVpnAuthorization(String userVpnPackage, int userVpnUid) {
-        final AppOpsManager.PackageOps vpnOp = new AppOpsManager.PackageOps(userVpnPackage,
-                userVpnUid, List.of(new AppOpsManager.OpEntry(
-                OP_ACTIVATE_VPN, MODE_ALLOWED, Collections.emptyMap())));
+        final AppOpsManager.PackageOps vpnOp =
+                new AppOpsManager.PackageOps(
+                        userVpnPackage,
+                        userVpnUid,
+                        List.of(
+                                new AppOpsManager.OpEntry(
+                                        OP_ACTIVATE_VPN, MODE_ALLOWED, Collections.emptyMap())));
         when(getServices().appOpsManager.getPackagesForOps(any(int[].class)))
                 .thenReturn(List.of(vpnOp));
     }
 
     private void simulateRestrictionAdded(String restriction) {
-        RestrictionsListener listener = new RestrictionsListener(
-                mServiceContext, getServices().userManagerInternal, dpms);
+        RestrictionsListener listener =
+                new RestrictionsListener(mServiceContext, getServices().userManagerInternal, dpms);
 
         final Bundle newRestrictions = new Bundle();
         newRestrictions.putBoolean(restriction, true);
@@ -9416,8 +12108,8 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         when(getServices().userManager.isUserUnlocked()).thenReturn(true);
 
         doReturn(Collections.singletonList(new ResolveInfo()))
-                .when(getServices().packageManager).queryIntentActivitiesAsUser(
-                        any(Intent.class), anyInt(), eq(CALLER_USER_HANDLE));
+                .when(getServices().packageManager)
+                .queryIntentActivitiesAsUser(any(Intent.class), anyInt(), eq(CALLER_USER_HANDLE));
 
         dpms.mMockInjector.setSystemCurrentTimeMillis(PROFILE_OFF_START);
         // To allow creation of Notification via Notification.Builder
@@ -9443,6 +12135,7 @@ public class DevicePolicyManagerTest extends DpmTestBase {
                 }
                 return true;
             }
+
             @Override
             public void describeTo(Description description) {
                 description.appendText("Notification{");
@@ -9459,13 +12152,13 @@ public class DevicePolicyManagerTest extends DpmTestBase {
 
     // admin1 is the outgoing DPC, adminAnotherPackage is the incoming one.
     private void assertDeviceOwnershipRevertedWithFakeTransferMetadata() throws Exception {
-        writeFakeTransferMetadataFile(UserHandle.USER_SYSTEM,
-                TransferOwnershipMetadataManager.ADMIN_TYPE_DEVICE_OWNER);
+        writeFakeTransferMetadataFile(
+                UserHandle.USER_SYSTEM, TransferOwnershipMetadataManager.ADMIN_TYPE_DEVICE_OWNER);
 
         final long ident = mServiceContext.binder.clearCallingIdentity();
         setUpPackageManagerForAdmin(admin1, DpmMockContext.CALLER_SYSTEM_USER_UID);
-        setUpPackageManagerForFakeAdmin(adminAnotherPackage,
-                DpmMockContext.CALLER_SYSTEM_USER_UID, admin1);
+        setUpPackageManagerForFakeAdmin(
+                adminAnotherPackage, DpmMockContext.CALLER_SYSTEM_USER_UID, admin1);
         // To simulate a reboot, we just reinitialize dpms and call systemReady
         initializeDpms();
 
@@ -9486,11 +12179,10 @@ public class DevicePolicyManagerTest extends DpmTestBase {
 
     // admin1 is the outgoing DPC, adminAnotherPackage is the incoming one.
     private void assertProfileOwnershipRevertedWithFakeTransferMetadata() throws Exception {
-        writeFakeTransferMetadataFile(CALLER_USER_HANDLE,
-                TransferOwnershipMetadataManager.ADMIN_TYPE_PROFILE_OWNER);
+        writeFakeTransferMetadataFile(
+                CALLER_USER_HANDLE, TransferOwnershipMetadataManager.ADMIN_TYPE_PROFILE_OWNER);
 
-        int uid = UserHandle.getUid(CALLER_USER_HANDLE,
-                DpmMockContext.CALLER_SYSTEM_USER_UID);
+        int uid = UserHandle.getUid(CALLER_USER_HANDLE, DpmMockContext.CALLER_SYSTEM_USER_UID);
         setUpPackageManagerForAdmin(admin1, uid);
         setUpPackageManagerForFakeAdmin(adminAnotherPackage, uid, admin1);
         // To simulate a reboot, we just reinitialize dpms and call systemReady
@@ -9510,7 +12202,8 @@ public class DevicePolicyManagerTest extends DpmTestBase {
 
         final TransferOwnershipMetadataManager.Metadata metadata =
                 new TransferOwnershipMetadataManager.Metadata(
-                        admin1.flattenToString(), adminAnotherPackage.flattenToString(),
+                        admin1.flattenToString(),
+                        adminAnotherPackage.flattenToString(),
                         callerUserHandle,
                         adminType);
         metadataManager.saveMetadataFile(metadata);
@@ -9538,19 +12231,31 @@ public class DevicePolicyManagerTest extends DpmTestBase {
     }
 
     private void setUserSetupCompleteForUser(boolean isUserSetupComplete, int userhandle) {
-        when(getServices().settings.settingsSecureGetIntForUser(Settings.Secure.USER_SETUP_COMPLETE, 0,
-                userhandle)).thenReturn(isUserSetupComplete ? 1 : 0);
+        when(getServices()
+                        .settings
+                        .settingsSecureGetIntForUser(
+                                Settings.Secure.USER_SETUP_COMPLETE, 0, userhandle))
+                .thenReturn(isUserSetupComplete ? 1 : 0);
         dpms.notifyChangeToContentObserver(
                 Settings.Secure.getUriFor(Settings.Secure.USER_SETUP_COMPLETE), userhandle);
     }
 
-    private void assertProvisioningAllowed(String action, boolean expected) {
-        assertWithMessage("isProvisioningAllowed(%s) returning unexpected result", action)
-                .that(dpm.isProvisioningAllowed(action)).isEqualTo(expected);
+    private void mockFullUser(@UserIdInt int userId) {
+        UserInfo userInfo = new UserInfo(userId, "full user", UserInfo.FLAG_FULL);
+        when(getServices().userManager.getUserInfo(userId)).thenReturn(userInfo);
+        when(getServices().userManagerInternal.getUserInfo(userId)).thenReturn(userInfo);
+        getServices().setUserRunning(userId, true);
+        setUserSetupCompleteForUser(false, userId);
     }
 
-    private void assertProvisioningAllowed(String action, boolean expected, String packageName,
-            int uid) {
+    private void assertProvisioningAllowed(String action, boolean expected) {
+        assertWithMessage("isProvisioningAllowed(%s) returning unexpected result", action)
+                .that(dpm.isProvisioningAllowed(action))
+                .isEqualTo(expected);
+    }
+
+    private void assertProvisioningAllowed(
+            String action, boolean expected, String packageName, int uid) {
         final String previousPackageName = mContext.packageName;
         final int previousUid = mMockContext.binder.callingUid;
 
@@ -9570,13 +12275,16 @@ public class DevicePolicyManagerTest extends DpmTestBase {
 
     private void assertCheckProvisioningPreCondition(
             String action, String packageName, int provisioningCondition) {
-        assertWithMessage("checkProvisioningPreCondition(%s, %s) returning unexpected result",
-                action, packageName).that(dpm.checkProvisioningPrecondition(action, packageName))
-                        .isEqualTo(provisioningCondition);
+        assertWithMessage(
+                        "checkProvisioningPreCondition(%s, %s) returning unexpected result",
+                        action, packageName)
+                .that(dpm.checkProvisioningPrecondition(action, packageName))
+                .isEqualTo(provisioningCondition);
     }
 
     /**
      * Setup a managed profile with the specified admin and its uid.
+     *
      * @param admin ComponentName that's visible to the test code, which doesn't have to exist.
      * @param adminUid uid of the admin package.
      * @param copyFromAdmin package information for {@code admin} will be built based on this
@@ -9587,22 +12295,22 @@ public class DevicePolicyManagerTest extends DpmTestBase {
             ComponentName admin, int adminUid, ComponentName copyFromAdmin, int appTargetSdk)
             throws Exception {
         final int userId = UserHandle.getUserId(adminUid);
-        getServices().addUser(userId, 0, UserManager.USER_TYPE_PROFILE_MANAGED,
-                UserHandle.USER_SYSTEM);
+        getServices()
+                .addUser(userId, 0, UserManager.USER_TYPE_PROFILE_MANAGED, UserHandle.USER_SYSTEM);
         mContext.callerPermissions.addAll(OWNER_SETUP_PERMISSIONS);
-        setUpPackageManagerForFakeAdmin(admin, adminUid, /* enabledSetting= */ null,
-                appTargetSdk, copyFromAdmin);
+        setUpPackageManagerForFakeAdmin(
+                admin, adminUid, /* enabledSetting= */ null, appTargetSdk, copyFromAdmin);
         dpm.setActiveAdmin(admin, false, userId);
         assertThat(dpm.setProfileOwner(admin, userId)).isTrue();
         mContext.callerPermissions.removeAll(OWNER_SETUP_PERMISSIONS);
     }
 
     /**
-     * Same as {@code addManagedProfile} above, except using development API level as the API
-     * level of the admin.
+     * Same as {@code addManagedProfile} above, except using development API level as the API level
+     * of the admin.
      */
-    private void addManagedProfile(
-            ComponentName admin, int adminUid, ComponentName copyFromAdmin) throws Exception {
+    private void addManagedProfile(ComponentName admin, int adminUid, ComponentName copyFromAdmin)
+            throws Exception {
         addManagedProfile(admin, adminUid, copyFromAdmin, VERSION_CODES.CUR_DEVELOPMENT);
     }
 
@@ -9624,9 +12332,7 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         mContext.callerPermissions.remove(permission.BIND_DEVICE_ADMIN);
     }
 
-    /**
-     * Sets {@code admin} as supervision authority admin on {@code adminUid} for {@code userId}.
-     */
+    /** Sets {@code admin} as supervision authority admin on {@code adminUid} for {@code userId}. */
     private void setUpSupervisionAuthorityAdmin(ComponentName admin, int userId, int adminUid)
             throws Exception {
         mContext.callerPermissions.addAll(OWNER_SETUP_PERMISSIONS);
@@ -9635,16 +12341,15 @@ public class DevicePolicyManagerTest extends DpmTestBase {
 
         setUpPackageManagerForAdmin(admin, adminUid);
         dpm.setActiveAdmin(admin, false, userId);
-        when(getServices().roleManagerLocal.getRolesAndHolders(
-                userId))
-                .thenReturn(Map.of(RoleManager.ROLE_SYSTEM_SUPERVISION,
-                        Set.of(admin.getPackageName())));
+        when(getServices().roleManagerLocal.getRolesAndHolders(userId))
+                .thenReturn(
+                        Map.of(
+                                RoleManager.ROLE_SYSTEM_SUPERVISION,
+                                Set.of(admin.getPackageName())));
         mContext.callerPermissions.removeAll(OWNER_SETUP_PERMISSIONS);
     }
 
-    /**
-     * Convert String[] to StringParceledListSlice.
-     */
+    /** Convert String[] to StringParceledListSlice. */
     private static StringParceledListSlice asSlice(String[] s) {
         return new StringParceledListSlice(Arrays.asList(s));
     }
@@ -9664,11 +12369,26 @@ public class DevicePolicyManagerTest extends DpmTestBase {
         when(mContext.resources.getStringArray(R.array.vendor_policy_exempt_apps)).thenReturn(apps);
     }
 
+    private void mockApplicationHiddenPolicyExemptApps(String... apps) {
+        Log.d(
+                TAG,
+                "Mocking R.array.application_hidden_policy_exempt_apps to return "
+                        + Arrays.toString(apps));
+        when(mContext.resources.getStringArray(R.array.application_hidden_policy_exempt_apps))
+                .thenReturn(apps);
+    }
+
     private void mockEmptyPolicyExemptApps() {
-        when(mContext.getResources().getStringArray(R.array.policy_exempt_apps))
-                .thenReturn(new String[0]);
-        when(mContext.getResources().getStringArray(R.array.vendor_policy_exempt_apps))
-                .thenReturn(new String[0]);
+        mockPolicyExemptApps();
+        mockVendorPolicyExemptApps();
+        mockApplicationHiddenPolicyExemptApps();
+    }
+
+    private void mockSetApplicationHiddenSettingAsUser(String packageName) {
+        doReturn(true)
+                .when(getServices().packageManager)
+                .setApplicationHiddenSettingAsUser(
+                        eq(packageName), anyBoolean(), any(UserHandle.class));
     }
 
     private boolean isDeprecatedPasswordApisSupported() {
@@ -9676,7 +12396,8 @@ public class DevicePolicyManagerTest extends DpmTestBase {
     }
 
     private void assumeDeprecatedPasswordApisSupported() {
-        assumeTrue("device doesn't support deprecated password APIs",
+        assumeTrue(
+                "device doesn't support deprecated password APIs",
                 isDeprecatedPasswordApisSupported());
     }
 
@@ -9689,17 +12410,698 @@ public class DevicePolicyManagerTest extends DpmTestBase {
     }
 
     private void setupMockAccessibilityManager(Set<String> services) {
-        doReturn(services).when(getServices().accessibilityManagerInternal)
+        doReturn(services)
+                .when(getServices().accessibilityManagerInternal)
                 .getPermittedAccessibilityServicePackages(any(), anyInt());
     }
 
-    private void setupAdminPermittedA11yServices(int userId, ComponentName adminComponent,
-            List<String> services) throws Exception {
+    private void setupAdminPermittedA11yServices(
+            int userId, ComponentName adminComponent, List<String> services) throws Exception {
         // Setup the admin as a profile owner for the given userId.
         final int adminUid = UserHandle.getUid(userId, DpmMockContext.CALLER_UID);
         setUpProfileOwnerAdmin(adminComponent, adminUid);
 
         // Set the permitted accessibility services using the DPM API.
         dpm.setPermittedAccessibilityServices(adminComponent, services);
+    }
+
+    private void setActiveAdmin(int adminUid, ComponentName adminComponent) {
+        // Temporary grant setup permissions to make both admin
+        mContext.permissions.addAll(OWNER_SETUP_PERMISSIONS);
+
+        mContext.binder.callingUid = adminUid;
+        mContext.packageName = adminComponent.getPackageName();
+        dpm.setActiveAdmin(adminComponent, false);
+
+        mContext.permissions.removeAll(OWNER_SETUP_PERMISSIONS);
+    }
+
+    @Test
+    @RequiresFlagsEnabled(
+            android.app.admin.flags.Flags.FLAG_MULTI_USER_MANAGEMENT_DEVICE_PROVISIONING)
+    public void testProvisionMultiuserManagedDevice_packageNotInstalled() throws Exception {
+        String adminPackage = "com.admin.pkg";
+        MultiuserManagedDeviceProvisioningParamsTransport params =
+                new MultiuserManagedDeviceProvisioningParamsTransport();
+        params.deviceControllerPackageName = adminPackage;
+        when(getServices()
+                        .ipackageManager
+                        .getApplicationInfo(eq(adminPackage), anyLong(), anyInt()))
+                .thenReturn(null);
+
+        assertThrows(
+                IllegalArgumentException.class,
+                () ->
+                        dpms.provisionMultiuserManagedDevice(
+                                params, "caller.pkg", mock(IDeviceProvisioningCallback.class)));
+    }
+
+    @Test
+    @RequiresFlagsEnabled(
+            android.app.admin.flags.Flags.FLAG_MULTI_USER_MANAGEMENT_DEVICE_PROVISIONING)
+    public void testProvisionMultiuserManagedDevice_packageInstalled() throws Exception {
+        mContext.callerPermissions.add(
+                android.Manifest.permission.MANAGE_PROFILE_AND_DEVICE_OWNERS);
+        when(getServices().userManagerForMock.isHeadlessSystemUserMode()).thenReturn(true);
+        doReturn(true)
+                .when(mContext.resources)
+                .getBoolean(eq(com.android.internal.R.bool.config_enableMultiuserManagement));
+        String callerPackage = "caller.pkg";
+        getServices().addTestPackageUid(callerPackage, DpmMockContext.CALLER_UID);
+        String adminPackage = "com.admin.pkg";
+        ComponentName adminComponent = new ComponentName(adminPackage, "com.admin.pkg.Receiver");
+        int adminUid = UserHandle.getUid(UserHandle.USER_SYSTEM, 12345);
+        setUpPackageManagerForFakeAdmin(adminComponent, adminUid, admin1);
+        MultiuserManagedDeviceProvisioningParamsTransport params =
+                new MultiuserManagedDeviceProvisioningParamsTransport();
+        params.deviceControllerPackageName = adminPackage;
+        final AtomicBoolean callbackCalled = new AtomicBoolean(false);
+        doAnswer(
+                        invocation -> {
+                            Consumer<Boolean> callback = invocation.getArgument(5);
+                            callback.accept(true);
+                            callbackCalled.set(true);
+                            return null;
+                        })
+                .when(getServices().roleManagerForMock)
+                .addRoleHolderAsUser(
+                        eq(RoleManager.ROLE_DEVICE_CONTROLLER),
+                        eq(adminPackage),
+                        anyInt(),
+                        any(UserHandle.class),
+                        any(Executor.class),
+                        any(Consumer.class));
+        PackageInfo pi = new PackageInfo();
+        pi.packageName = adminPackage;
+        pi.applicationInfo = new ApplicationInfo();
+        pi.applicationInfo.uid = adminUid;
+        pi.applicationInfo.packageName = adminPackage;
+        pi.receivers = new ActivityInfo[1];
+        pi.receivers[0] = new ActivityInfo();
+        pi.receivers[0].packageName = adminComponent.getPackageName();
+        pi.receivers[0].name = adminComponent.getClassName();
+        pi.receivers[0].applicationInfo = pi.applicationInfo;
+        when(getServices()
+                        .ipackageManager
+                        .getPackageInfo(eq(adminPackage), anyLong(), eq(UserHandle.USER_SYSTEM)))
+                .thenReturn(pi);
+        when(getServices()
+                        .ipackageManager
+                        .getApplicationInfo(eq(adminPackage), anyLong(), anyInt()))
+                .thenReturn(pi.applicationInfo);
+        when(getServices().userManagerInternal.isMainUserPermanentAdmin()).thenReturn(false);
+        UserInfo su = mock(UserInfo.class);
+        when(su.supportsSwitchTo()).thenReturn(true);
+        when(getServices().userManagerInternal.getUserInfo(UserHandle.USER_SYSTEM)).thenReturn(su);
+        when(getServices().accountManager.getAccounts()).thenReturn(new Account[0]);
+
+        dpms.provisionMultiuserManagedDevice(
+                params, callerPackage, mock(IDeviceProvisioningCallback.class));
+
+        // Verify that we reached later part of the method.
+        assertThat(callbackCalled.get()).isTrue();
+    }
+
+    @Test
+    @EnableFlags(android.app.dataleakprevention.flags.Flags.FLAG_ENABLE_DATA_LEAK_PREVENTION)
+    public void testSetScreenCaptureDisabled_flagEnabled() throws Exception {
+        DataLeakPreventionManagerInternal dlpManager =
+                mock(DataLeakPreventionManagerInternal.class);
+        LocalServices.removeServiceForTest(DataLeakPreventionManagerInternal.class);
+        LocalServices.addService(DataLeakPreventionManagerInternal.class, dlpManager);
+
+        try {
+            mContext.binder.callingUid = DpmMockContext.CALLER_SYSTEM_USER_UID;
+            setupDeviceOwner();
+
+            dpm.setScreenCaptureDisabled(admin1, true);
+
+            verify(dlpManager).setScreenCaptureDisallowedUser(eq(UserHandle.USER_ALL), eq(true));
+
+            dpm.setScreenCaptureDisabled(admin1, false);
+
+            verify(dlpManager).setScreenCaptureDisallowedUser(eq(UserHandle.USER_ALL), eq(false));
+        } finally {
+            LocalServices.removeServiceForTest(DataLeakPreventionManagerInternal.class);
+        }
+    }
+
+    @Test
+    @DisableFlags(android.app.dataleakprevention.flags.Flags.FLAG_ENABLE_DATA_LEAK_PREVENTION)
+    public void testSetScreenCaptureDisabled_flagDisabled() throws Exception {
+        DataLeakPreventionManagerInternal dlpManager =
+                mock(DataLeakPreventionManagerInternal.class);
+        LocalServices.removeServiceForTest(DataLeakPreventionManagerInternal.class);
+        LocalServices.addService(DataLeakPreventionManagerInternal.class, dlpManager);
+
+        try {
+            mContext.binder.callingUid = DpmMockContext.CALLER_SYSTEM_USER_UID;
+            setupDeviceOwner();
+
+            dpm.setScreenCaptureDisabled(admin1, true);
+
+            verify(dlpManager, never()).setScreenCaptureDisallowedUser(anyInt(), anyBoolean());
+        } finally {
+            LocalServices.removeServiceForTest(DataLeakPreventionManagerInternal.class);
+        }
+    }
+
+    @Test
+    @EnableFlags(android.app.dataleakprevention.flags.Flags.FLAG_ENABLE_DATA_LEAK_PREVENTION)
+    public void testSetDataLeakPreventionRules_flagEnabled() throws Exception {
+        DataLeakPreventionManagerInternal dlpManager =
+                mock(DataLeakPreventionManagerInternal.class);
+        LocalServices.removeServiceForTest(DataLeakPreventionManagerInternal.class);
+        LocalServices.addService(DataLeakPreventionManagerInternal.class, dlpManager);
+
+        try {
+            setupProfileOwner();
+            mContext.permissions.add(permission.MANAGE_DEVICE_POLICY_DATA_LEAK_PREVENTION);
+
+            DataLeakPreventionRules rules = createComplexDataLeakPreventionRules();
+
+            dpm.setDataLeakPreventionRules(rules);
+
+            verify(dlpManager)
+                    .onDataLeakPreventionRulesPolicyChanged(
+                            eq(DpmMockContext.CALLER_USER_HANDLE), eq(rules));
+        } finally {
+            LocalServices.removeServiceForTest(DataLeakPreventionManagerInternal.class);
+        }
+    }
+
+    @Test
+    @DisableFlags(android.app.dataleakprevention.flags.Flags.FLAG_ENABLE_DATA_LEAK_PREVENTION)
+    public void testSetDataLeakPreventionRules_flagDisabled() throws Exception {
+        DataLeakPreventionManagerInternal dlpManager =
+                mock(DataLeakPreventionManagerInternal.class);
+        LocalServices.removeServiceForTest(DataLeakPreventionManagerInternal.class);
+        LocalServices.addService(DataLeakPreventionManagerInternal.class, dlpManager);
+
+        try {
+            setupProfileOwner();
+            mContext.permissions.add(permission.MANAGE_DEVICE_POLICY_DATA_LEAK_PREVENTION);
+
+            DataLeakPreventionRules rules = createComplexDataLeakPreventionRules();
+
+            dpm.setDataLeakPreventionRules(rules);
+
+            verify(dlpManager, never()).onDataLeakPreventionRulesPolicyChanged(anyInt(), any());
+        } finally {
+            LocalServices.removeServiceForTest(DataLeakPreventionManagerInternal.class);
+        }
+    }
+
+    @Test
+    @EnableFlags(android.app.dataleakprevention.flags.Flags.FLAG_ENABLE_DATA_LEAK_PREVENTION)
+    public void testSetDataLeakPreventionRules_removePolicy_notifiesNullPolicy() throws Exception {
+        DataLeakPreventionManagerInternal dlpManager =
+                mock(DataLeakPreventionManagerInternal.class);
+        LocalServices.removeServiceForTest(DataLeakPreventionManagerInternal.class);
+        LocalServices.addService(DataLeakPreventionManagerInternal.class, dlpManager);
+
+        try {
+            setupProfileOwner();
+            mContext.permissions.add(permission.MANAGE_DEVICE_POLICY_DATA_LEAK_PREVENTION);
+
+            DataLeakPreventionRules rules = createComplexDataLeakPreventionRules();
+            dpm.setDataLeakPreventionRules(rules);
+
+            verify(dlpManager)
+                    .onDataLeakPreventionRulesPolicyChanged(
+                            eq(DpmMockContext.CALLER_USER_HANDLE), eq(rules));
+
+            // Remove policy by passing null
+            dpm.setDataLeakPreventionRules(null);
+
+            verify(dlpManager)
+                    .onDataLeakPreventionRulesPolicyChanged(
+                            eq(DpmMockContext.CALLER_USER_HANDLE),
+                            eq((DataLeakPreventionRules) null));
+
+            assertThat(dpm.getDataLeakPreventionRules()).isNull();
+        } finally {
+            LocalServices.removeServiceForTest(DataLeakPreventionManagerInternal.class);
+        }
+    }
+
+    @Test
+    @EnableFlags(android.app.dataleakprevention.flags.Flags.FLAG_ENABLE_DATA_LEAK_PREVENTION)
+    public void testSetDataLeakPreventionRules_serviceNull_doesNotThrow() throws Exception {
+        LocalServices.removeServiceForTest(DataLeakPreventionManagerInternal.class);
+
+        try {
+            setupProfileOwner();
+            mContext.permissions.add(permission.MANAGE_DEVICE_POLICY_DATA_LEAK_PREVENTION);
+
+            DataLeakPreventionRules rules = createComplexDataLeakPreventionRules();
+            dpm.setDataLeakPreventionRules(rules);
+
+            assertThat(dpm.getDataLeakPreventionRules()).isNotNull();
+        } finally {
+            LocalServices.removeServiceForTest(DataLeakPreventionManagerInternal.class);
+        }
+    }
+
+    private static DataLeakPreventionRules createComplexDataLeakPreventionRules() {
+        DataLeakPreventionRule rule1 =
+                new DataLeakPreventionRule.Builder(
+                                "block-sensitive-apps",
+                                new EnforcementAction(
+                                        EnforcementAction.VERDICT_BLOCKED,
+                                        /* reportingEnabled= */ true))
+                        .setSourceMatcher(
+                                new AppSourceMatcher(
+                                        new AppMatcher(List.of("com.example.confidential"))))
+                        .setDestinationMatcher(
+                                new AppDestinationMatcher(
+                                        new int[] {DestinationMatcher.USER_AFFILIATED_STATE_OTHER},
+                                        new AppMatcher(List.of("com.example.external"))))
+                        .setTransferActionMatcher(
+                                new TransferActionMatcher(
+                                        List.of(
+                                                new TransferAction(
+                                                        TransferAction.ACTION_TYPE_DATA_TRANSFER),
+                                                new TransferAction(
+                                                        TransferAction
+                                                                .ACTION_TYPE_SCREEN_CAPTURE))))
+                        .build();
+
+        DataLeakPreventionRule rule2 =
+                new DataLeakPreventionRule.Builder(
+                                "allow-internal-apps",
+                                new EnforcementAction(
+                                        EnforcementAction.VERDICT_ALLOWED,
+                                        /* reportingEnabled= */ false))
+                        .setSourceMatcher(
+                                new AppSourceMatcher(
+                                        new AppMatcher(List.of("com.example.internal"))))
+                        .build();
+
+        return new DataLeakPreventionRules(List.of(rule1, rule2));
+    }
+
+    @Test
+    @RequiresFlagsEnabled(Flags.FLAG_POLICY_STREAMLINING_NETWORK_LOGGING_ENABLED)
+    public void testSetNetworkLoggingEnabled_dpeEnabled() throws Exception {
+        mContext.binder.callingUid = DpmMockContext.CALLER_SYSTEM_USER_UID;
+        mContext.applicationInfo = new ApplicationInfo();
+        setupDeviceOwner();
+
+        // Enable
+        dpm.setNetworkLoggingEnabled(admin1, true);
+
+        // Verify it is enabled via DPE (legacy remains false)
+        assertThat(dpm.isNetworkLoggingEnabled(admin1)).isTrue();
+        assertThat(dpms.getDeviceOwnerAdminLocked().isNetworkLoggingEnabled).isFalse();
+
+        // Disable
+        dpm.setNetworkLoggingEnabled(admin1, false);
+
+        // Verify it is disabled
+        assertThat(dpm.isNetworkLoggingEnabled(admin1)).isFalse();
+    }
+
+    @Test
+    @EnableFlags({
+        Flags.FLAG_MULTI_USER_MANAGEMENT_REPORTING,
+        Flags.FLAG_POLICY_STREAMLINING_SECURITY_LOGGING_ENABLED
+    })
+    public void testGetSecurityLoggingTargetUserId_coverage() throws Exception {
+        java.lang.reflect.Method method =
+                DevicePolicyManagerService.class.getDeclaredMethod(
+                        "getSecurityLoggingTargetUserId", int.class);
+        method.setAccessible(true);
+
+        // Non-MUM with DO
+        mContext.binder.callingUid = DpmMockContext.CALLER_SYSTEM_USER_UID;
+        setupDeviceOwner();
+        int target = (int) method.invoke(dpms, UserHandle.USER_SYSTEM);
+        assertThat(target).isEqualTo(UserHandle.USER_ALL);
+        dpm.clearDeviceOwnerApp(admin1.getPackageName());
+        mContext.binder.callingUid = DpmMockContext.CALLER_UID;
+
+        getServices().removeUser(CALLER_USER_HANDLE);
+
+        // Non-MUM with PO on Org-owned device
+        final int MANAGED_PROFILE_USER_ID = 11;
+        final int MANAGED_PROFILE_ADMIN_UID =
+                UserHandle.getUid(MANAGED_PROFILE_USER_ID, DpmMockContext.SYSTEM_UID);
+        addManagedProfile(admin1, MANAGED_PROFILE_ADMIN_UID, admin1);
+        when(getServices().userManager.isManagedProfile(MANAGED_PROFILE_USER_ID)).thenReturn(true);
+        configureProfileOwnerOfOrgOwnedDevice(admin1, MANAGED_PROFILE_USER_ID);
+        target = (int) method.invoke(dpms, MANAGED_PROFILE_USER_ID);
+        assertThat(target).isEqualTo(MANAGED_PROFILE_USER_ID);
+
+        mContext.binder.callingUid = DpmMockContext.CALLER_SYSTEM_USER_UID;
+        getServices().removeUser(MANAGED_PROFILE_USER_ID);
+
+        // MUM with DC
+        setupDeviceController();
+        target = (int) method.invoke(dpms, UserHandle.USER_ALL);
+        assertThat(target).isEqualTo(UserHandle.USER_SYSTEM);
+        target = (int) method.invoke(dpms, UserHandle.USER_SYSTEM);
+        assertThat(target).isEqualTo(UserHandle.USER_SYSTEM);
+
+        // MUM non-PO user
+        target = (int) method.invoke(dpms, 12345);
+        assertThat(target).isEqualTo(UserHandle.USER_NULL);
+    }
+
+    private void mockMteNotSupported() {
+        when(getServices()
+                        .systemProperties
+                        .getBoolean(
+                                eq("ro.arm64.memtag.bootctl_device_policy_manager"), anyBoolean()))
+                .thenReturn(false);
+        when(getServices()
+                        .systemProperties
+                        .getBoolean(eq("ro.arm64.memtag.bootctl_settings_toggle"), anyBoolean()))
+                .thenReturn(false);
+    }
+
+    private void mockMteSupported() {
+        when(getServices()
+                        .systemProperties
+                        .getBoolean(
+                                eq("ro.arm64.memtag.bootctl_device_policy_manager"), anyBoolean()))
+                .thenReturn(true);
+    }
+
+    @Test
+    @RequiresFlagsEnabled({
+        Flags.FLAG_POLICY_STREAMLINING,
+        Flags.FLAG_POLICY_STREAMLINING_MEMORY_TAGGING_EXTENSION
+    })
+    public void setMtePolicy_notSupported_throwsUnsupportedOperationException() throws Exception {
+        mContext.binder.callingUid = DpmMockContext.CALLER_SYSTEM_USER_UID;
+        setupDeviceOwner();
+        mContext.permissions.add(permission.MANAGE_DEVICE_POLICY_MTE);
+        mContext.permissions.add(permission.MANAGE_DEVICE_POLICY_ACROSS_USERS);
+        mockMteNotSupported();
+
+        assertThrows(
+                UnsupportedOperationException.class,
+                () -> dpm.setMtePolicy(DevicePolicyManager.MTE_ENABLED));
+    }
+
+    @Test
+    @RequiresFlagsEnabled({
+        Flags.FLAG_POLICY_STREAMLINING,
+        Flags.FLAG_POLICY_STREAMLINING_MEMORY_TAGGING_EXTENSION
+    })
+    public void setPolicy_mte_notSupported_throwsUnsupportedHardwareException() throws Exception {
+        mContext.binder.callingUid = DpmMockContext.CALLER_SYSTEM_USER_UID;
+        setupDeviceOwner();
+        mContext.permissions.add(permission.MANAGE_DEVICE_POLICY_MTE);
+        mContext.permissions.add(permission.MANAGE_DEVICE_POLICY_ACROSS_USERS);
+        mockMteNotSupported();
+
+        assertThrows(
+                UnsupportedHardwareException.class,
+                () ->
+                        dpm.setPolicy(
+                                AdvancedSecurityOverrides.MEMORY_TAGGING_EXTENSION,
+                                DevicePolicyManager.POLICY_SCOPE_DEVICE,
+                                DevicePolicyManager.MTE_NOT_CONTROLLED_BY_POLICY));
+        assertThrows(
+                UnsupportedHardwareException.class,
+                () ->
+                        dpm.setPolicy(
+                                AdvancedSecurityOverrides.MEMORY_TAGGING_EXTENSION,
+                                DevicePolicyManager.POLICY_SCOPE_DEVICE,
+                                DevicePolicyManager.MTE_ENABLED));
+        assertThrows(
+                UnsupportedHardwareException.class,
+                () ->
+                        dpm.setPolicy(
+                                AdvancedSecurityOverrides.MEMORY_TAGGING_EXTENSION,
+                                DevicePolicyManager.POLICY_SCOPE_DEVICE,
+                                DevicePolicyManager.MTE_DISABLED));
+    }
+
+    @Test
+    @RequiresFlagsEnabled({
+        Flags.FLAG_POLICY_STREAMLINING,
+        Flags.FLAG_POLICY_STREAMLINING_MEMORY_TAGGING_EXTENSION
+    })
+    public void setPolicy_mte_nullValue_succeedsEvenWhenMteIsNotSupported() throws Exception {
+        mContext.binder.callingUid = DpmMockContext.CALLER_SYSTEM_USER_UID;
+        setupDeviceOwner();
+        mContext.permissions.add(permission.MANAGE_DEVICE_POLICY_MTE);
+        mContext.permissions.add(permission.MANAGE_DEVICE_POLICY_ACROSS_USERS);
+        mockMteNotSupported();
+
+        // Setting null policy (clearing policy) does NOT throw UnsupportedHardwareException
+        dpm.setPolicy(
+                AdvancedSecurityOverrides.MEMORY_TAGGING_EXTENSION,
+                DevicePolicyManager.POLICY_SCOPE_DEVICE,
+                null);
+    }
+
+    @Test
+    @RequiresFlagsEnabled({
+        Flags.FLAG_POLICY_STREAMLINING,
+        Flags.FLAG_POLICY_STREAMLINING_MEMORY_TAGGING_EXTENSION
+    })
+    public void getPolicy_mte_notSupported_returnsNull() throws Exception {
+        mContext.binder.callingUid = DpmMockContext.CALLER_SYSTEM_USER_UID;
+        setupDeviceOwner();
+        mContext.permissions.add(permission.MANAGE_DEVICE_POLICY_MTE);
+        mContext.permissions.add(permission.MANAGE_DEVICE_POLICY_ACROSS_USERS);
+        mockMteNotSupported();
+
+        assertThat(
+                        dpm.getPolicy(
+                                AdvancedSecurityOverrides.MEMORY_TAGGING_EXTENSION,
+                                DevicePolicyManager.POLICY_SCOPE_DEVICE))
+                .isNull();
+    }
+
+    @Test
+    @RequiresFlagsEnabled({
+        Flags.FLAG_POLICY_STREAMLINING,
+        Flags.FLAG_POLICY_STREAMLINING_MEMORY_TAGGING_EXTENSION
+    })
+    public void setPolicy_mte_disabled_byNonDeviceOwner_throwsSecurityException() throws Exception {
+        setupProfileOwner();
+        configureProfileOwnerOfOrgOwnedDevice(admin1, CALLER_USER_HANDLE);
+        mContext.permissions.add(permission.MANAGE_DEVICE_POLICY_MTE);
+        mockMteSupported();
+
+        assertThrows(
+                SecurityException.class,
+                () ->
+                        dpm.setPolicy(
+                                AdvancedSecurityOverrides.MEMORY_TAGGING_EXTENSION,
+                                DevicePolicyManager.POLICY_SCOPE_DEVICE,
+                                DevicePolicyManager.MTE_DISABLED));
+    }
+
+    @Test
+    @RequiresFlagsEnabled({
+        Flags.FLAG_POLICY_STREAMLINING,
+        Flags.FLAG_POLICY_STREAMLINING_MEMORY_TAGGING_EXTENSION
+    })
+    public void
+            setPolicy_mte_disabled_byNonDeviceOwner_notSupported_throwsUnsupportedHardwareException()
+                    throws Exception {
+        setupProfileOwner();
+        configureProfileOwnerOfOrgOwnedDevice(admin1, CALLER_USER_HANDLE);
+        mContext.permissions.add(permission.MANAGE_DEVICE_POLICY_MTE);
+        mockMteNotSupported();
+
+        assertThrows(
+                UnsupportedHardwareException.class,
+                () ->
+                        dpm.setPolicy(
+                                AdvancedSecurityOverrides.MEMORY_TAGGING_EXTENSION,
+                                DevicePolicyManager.POLICY_SCOPE_DEVICE,
+                                DevicePolicyManager.MTE_DISABLED));
+    }
+
+    @Test
+    @RequiresFlagsEnabled({
+        Flags.FLAG_POLICY_STREAMLINING,
+        Flags.FLAG_POLICY_STREAMLINING_MEMORY_TAGGING_EXTENSION
+    })
+    public void setPolicy_mte_disabled_byDeviceOwner_succeeds() throws Exception {
+        mContext.binder.callingUid = DpmMockContext.CALLER_SYSTEM_USER_UID;
+        setupDeviceOwner();
+        mContext.permissions.add(permission.MANAGE_DEVICE_POLICY_MTE);
+        mockMteSupported();
+
+        dpm.setPolicy(
+                AdvancedSecurityOverrides.MEMORY_TAGGING_EXTENSION,
+                DevicePolicyManager.POLICY_SCOPE_DEVICE,
+                DevicePolicyManager.MTE_DISABLED);
+
+        assertThat(
+                        dpm.getPolicy(
+                                AdvancedSecurityOverrides.MEMORY_TAGGING_EXTENSION,
+                                DevicePolicyManager.POLICY_SCOPE_DEVICE))
+                .isEqualTo(DevicePolicyManager.MTE_DISABLED);
+    }
+
+    @Test
+    @RequiresFlagsEnabled({
+        Flags.FLAG_POLICY_STREAMLINING,
+        Flags.FLAG_POLICY_STREAMLINING_MEMORY_TAGGING_EXTENSION
+    })
+    public void setPolicy_mte_enabled_byProfileOwnerOfOrgOwnedDevice_succeeds() throws Exception {
+        setupProfileOwner();
+        configureProfileOwnerOfOrgOwnedDevice(admin1, CALLER_USER_HANDLE);
+        mContext.permissions.add(permission.MANAGE_DEVICE_POLICY_MTE);
+        mockMteSupported();
+
+        dpm.setPolicy(
+                AdvancedSecurityOverrides.MEMORY_TAGGING_EXTENSION,
+                DevicePolicyManager.POLICY_SCOPE_DEVICE,
+                DevicePolicyManager.MTE_ENABLED);
+
+        assertThat(
+                        dpm.getPolicy(
+                                AdvancedSecurityOverrides.MEMORY_TAGGING_EXTENSION,
+                                DevicePolicyManager.POLICY_SCOPE_DEVICE))
+                .isEqualTo(DevicePolicyManager.MTE_ENABLED);
+    }
+
+    @Test
+    @RequiresFlagsDisabled(Flags.FLAG_USER_LOGIN_ATTEMPT_SECURITY_LOGGING_ENABLED)
+    public void testReportUserLoginAttempt_flagDisabled() {
+        // When flag is disabled, calling reportUserLoginAttempt should return early without
+        // throwing even if called with invalid arguments or without permissions.
+        dpm.reportUserLoginAttempt(-1, -1);
+    }
+
+    @Test
+    @RequiresFlagsEnabled(Flags.FLAG_USER_LOGIN_ATTEMPT_SECURITY_LOGGING_ENABLED)
+    public void testReportUserLoginAttempt_invalidUserId() {
+        assertThrows(
+                IllegalArgumentException.class,
+                () ->
+                        dpm.reportUserLoginAttempt(
+                                -1, DevicePolicyManager.LOGIN_ATTEMPT_STATUS_SUCCESS));
+    }
+
+    @Test
+    @RequiresFlagsEnabled(Flags.FLAG_USER_LOGIN_ATTEMPT_SECURITY_LOGGING_ENABLED)
+    public void testReportUserLoginAttempt_invalidStatus() {
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> dpm.reportUserLoginAttempt(UserHandle.USER_SYSTEM, -1));
+    }
+
+    @Test
+    @RequiresFlagsEnabled(Flags.FLAG_USER_LOGIN_ATTEMPT_SECURITY_LOGGING_ENABLED)
+    public void testReportUserLoginAttempt_missingPermission() {
+        mContext.binder.callingUid = DpmMockContext.CALLER_SYSTEM_USER_UID;
+        // Without BIND_DEVICE_ADMIN or cross-user permission, calling should throw
+        // SecurityException
+        assertThrows(
+                SecurityException.class,
+                () ->
+                        dpm.reportUserLoginAttempt(
+                                UserHandle.USER_SYSTEM,
+                                DevicePolicyManager.LOGIN_ATTEMPT_STATUS_SUCCESS));
+    }
+
+    @Test
+    @RequiresFlagsEnabled(Flags.FLAG_USER_LOGIN_ATTEMPT_SECURITY_LOGGING_ENABLED)
+    public void testReportUserLoginAttempt_missingCrossUserPermission() {
+        final int managedProfileUserId = 15;
+        final int managedProfileAdminUid = UserHandle.getUid(managedProfileUserId, 19436);
+        mContext.binder.callingUid = managedProfileAdminUid;
+        mContext.callerPermissions.add(permission.BIND_DEVICE_ADMIN);
+        try {
+            assertThrows(
+                    SecurityException.class,
+                    () ->
+                            dpm.reportUserLoginAttempt(
+                                    UserHandle.USER_SYSTEM,
+                                    DevicePolicyManager.LOGIN_ATTEMPT_STATUS_SUCCESS));
+        } finally {
+            mContext.callerPermissions.remove(permission.BIND_DEVICE_ADMIN);
+        }
+    }
+
+    @Test
+    @RequiresFlagsEnabled(Flags.FLAG_USER_LOGIN_ATTEMPT_SECURITY_LOGGING_ENABLED)
+    public void testReportUserLoginAttempt_securityLoggingDisabled() {
+        mContext.binder.callingUid = DpmMockContext.CALLER_SYSTEM_USER_UID;
+        mContext.callerPermissions.add(permission.BIND_DEVICE_ADMIN);
+        try {
+            when(getServices().settings.securityLogIsLoggingEnabled()).thenReturn(false);
+            dpm.reportUserLoginAttempt(
+                    UserHandle.USER_SYSTEM, DevicePolicyManager.LOGIN_ATTEMPT_STATUS_SUCCESS);
+        } finally {
+            mContext.callerPermissions.remove(permission.BIND_DEVICE_ADMIN);
+            reset(getServices().settings);
+        }
+    }
+
+    @Test
+    @RequiresFlagsEnabled(Flags.FLAG_USER_LOGIN_ATTEMPT_SECURITY_LOGGING_ENABLED)
+    public void testReportUserLoginAttempt_success() {
+        mContext.binder.callingUid = DpmMockContext.CALLER_SYSTEM_USER_UID;
+        mContext.callerPermissions.add(permission.BIND_DEVICE_ADMIN);
+        try {
+            when(getServices().settings.securityLogIsLoggingEnabled()).thenReturn(true);
+            dpm.reportUserLoginAttempt(
+                    UserHandle.USER_SYSTEM, DevicePolicyManager.LOGIN_ATTEMPT_STATUS_SUCCESS);
+        } finally {
+            mContext.callerPermissions.remove(permission.BIND_DEVICE_ADMIN);
+            reset(getServices().settings);
+        }
+    }
+
+    @Test
+    public void testSendDeviceManagementAppCommand_toDeviceController() throws Exception {
+        when(getServices()
+                        .roleManagerForMock
+                        .getRoleHoldersAsUser(
+                                RoleManager.ROLE_DEVICE_POLICY_MANAGEMENT, UserHandle.SYSTEM))
+                .thenReturn(List.of("com.example.dc"));
+
+        mContext.binder.callingPid = DpmMockContext.SYSTEM_PID;
+        dpms.sendDeviceManagementAppCommand(
+                DeviceAdminReceiver.ACTION_NETWORK_LOGS_AVAILABLE, null, UserHandle.USER_SYSTEM);
+
+        ArgumentCaptor<Intent> intentCaptor = ArgumentCaptor.forClass(Intent.class);
+        verify(mContext.spiedContext)
+                .sendBroadcastAsUser(intentCaptor.capture(), eq(UserHandle.SYSTEM));
+
+        Intent capturedIntent = intentCaptor.getValue();
+        assertThat(capturedIntent.getAction())
+                .isEqualTo(DeviceAdminReceiver.ACTION_NETWORK_LOGS_AVAILABLE);
+        assertThat(capturedIntent.getPackage()).isEqualTo("com.example.dc");
+    }
+
+    @Test
+    @RequiresFlagsEnabled(Flags.FLAG_USER_LOGIN_ATTEMPT_SECURITY_LOGGING_ENABLED)
+    public void testReportUserLoginAttempt_successWithManageDeviceAdminsPermission() {
+        mContext.binder.callingUid = DpmMockContext.CALLER_SYSTEM_USER_UID;
+        mContext.callerPermissions.add(permission.MANAGE_DEVICE_ADMINS);
+        try {
+            when(getServices().settings.securityLogIsLoggingEnabled()).thenReturn(true);
+            dpm.reportUserLoginAttempt(
+                    UserHandle.USER_SYSTEM, DevicePolicyManager.LOGIN_ATTEMPT_STATUS_SUCCESS);
+        } finally {
+            mContext.callerPermissions.remove(permission.MANAGE_DEVICE_ADMINS);
+            reset(getServices().settings);
+        }
+    }
+
+    @Test
+    @RequiresFlagsEnabled(Flags.FLAG_SINGLE_USER_DEVICE_MANAGEMENT_MODES_CONFIG_ENABLED)
+    public void testIsOrganizationOwnedManagedProfileProvisioningSupported() {
+        mServiceContext.permissions.add(permission.MANAGE_PROFILE_AND_DEVICE_OWNERS);
+
+        assertThat(dpm.isOrganizationOwnedManagedProfileProvisioningSupported()).isTrue();
+
+        when(mServiceContext.resources.getBoolean(
+                        R.bool.config_disableSingleUserDeviceManagementModes))
+                .thenReturn(true);
+        assertThat(dpm.isOrganizationOwnedManagedProfileProvisioningSupported()).isFalse();
     }
 }

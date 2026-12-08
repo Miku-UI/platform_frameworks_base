@@ -19,6 +19,7 @@
     xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
     <string name="title_unknown_source_blocked" msgid="50770689337399043">"Kërkohet leja"</string>
     <string name="title_install_blocked" msgid="8292546042865448054">"Instalimi u bllokua"</string>
+    <string name="title_three_button_unknown_source" msgid="958180097614673619">"Të lejohet që &lt;b&gt;<xliff:g id="SOURCE_NAME">%1$s</xliff:g>&lt;/b&gt; të instalojë aplikacione?"</string>
     <string name="title_install_staging" msgid="6207460764383813714">"Aplikacioni po përgatitet…"</string>
     <string name="title_install" msgid="6806728682404990326">"Të instalohet ky aplikacion?"</string>
     <string name="title_installing" msgid="3738380766257176010">"Po instalohet…"</string>
@@ -55,6 +56,19 @@
     <string name="title_restore_error_installer_disabled" msgid="6955341343521073762">"\"<xliff:g id="INSTALLER_NAME">%1$s</xliff:g>\" u çaktivizua"</string>
     <string name="title_restore_error_installer_absent" msgid="4650702260526161948">"\"<xliff:g id="INSTALLER_NAME">%1$s</xliff:g>\" nuk u instalua"</string>
     <string name="title_restore_error_generic" msgid="3675732737839176301">"Ndodhi një gabim"</string>
+    <string name="title_registered_app_store_confirmation" msgid="504903973530142795">"Të instalohet ky dyqan aplikacionesh?"</string>
+    <string name="title_registered_app_store_update_confirmation" msgid="7271222209682821565">"Të përditësohet ky dyqan aplikacionesh?"</string>
+    <string name="registered_app_store_registered" msgid="8421438933011653044">"Ky dyqan aplikacionesh është regjistruar me Android"</string>
+    <string name="registered_app_store_perm_install_manage" msgid="1873319984220304793">"Instalimi i këtij dyqani do ta lejojë atë që të instalojë dhe të menaxhojë aplikacionet në pajisjen tënde"</string>
+    <string name="registered_app_store_perm_install_manage_update" msgid="8336580917488544568">"Ky dyqan mund të instalojë dhe të menaxhojë aplikacionet në pajisjen tënde"</string>
+    <string name="registered_app_store_reviews_managed" msgid="3857180408850168093">"Çdo koment, shkarkim dhe përditësim i aplikacionit menaxhohet nga zhvilluesi, <xliff:g id="DEVELOPER_NAME">%1$s</xliff:g>"</string>
+    <string name="registered_app_store_reviews_managed_no_dev_name" msgid="4001549741780811645">"Çdo koment, shkarkim dhe përditësim i aplikacionit menaxhohet nga zhvilluesi i dyqanit"</string>
+    <string name="see_store_terms_policies_support" msgid="887353135466976802">"Shiko kushtet, politikat dhe mbështetjen e dyqanit"</string>
+    <string name="registered_app_store_about_registered_stores" msgid="7586805527851175987"><annotation id="link">"Mëso më shumë"</annotation>" rreth dyqaneve të regjistruara të aplikacioneve"</string>
+    <string name="title_store_installed" msgid="381818133713397157">"Dyqani u instalua"</string>
+    <string name="title_store_updated" msgid="5988721477410113270">"Dyqani u përditësua"</string>
+    <string name="title_store_failed_not_installed" msgid="7138285309393543632">"Dyqani nuk është instaluar"</string>
+    <string name="title_store_failed_not_updated" msgid="7028276721710630968">"Dyqani nuk është përditësuar"</string>
     <string name="message_update_owner_change" product="tablet" msgid="721928859405955082">"Ky aplikacion zakonisht merr përditësime nga &lt;b&gt;<xliff:g id="EXISTING_UPDATE_OWNER">%1$s</xliff:g>&lt;/b&gt;. Duke përditësuar nga një burim tjetër, mund të marrësh përditësime të ardhshme nga çdo burim në tabletin tënd. Funksionaliteti i aplikacionit mund të ndryshojë."</string>
     <string name="message_update_owner_change" product="tv" msgid="7398850682198100493">"Ky aplikacion zakonisht merr përditësime nga &lt;b&gt;<xliff:g id="EXISTING_UPDATE_OWNER">%1$s</xliff:g>&lt;/b&gt;. Duke përditësuar nga një burim tjetër, mund të marrësh përditësime të ardhshme nga çdo burim në televizorin tënd. Funksionaliteti i aplikacionit mund të ndryshojë."</string>
     <string name="message_update_owner_change" product="default" msgid="8415571223941666411">"Ky aplikacion zakonisht merr përditësime nga &lt;b&gt;<xliff:g id="EXISTING_UPDATE_OWNER">%1$s</xliff:g>&lt;/b&gt;. Duke përditësuar nga një burim tjetër, mund të marrësh përditësime të ardhshme nga çdo burim në telefonin tënd. Funksionaliteti i aplikacionit mund të ndryshojë."</string>
@@ -62,6 +76,10 @@
     <string name="message_external_source_blocked" product="tv" msgid="1394622045008552842">"Për sigurinë tënde, televizori yt nuk lejohet aktualisht të instalojë aplikacione të panjohura nga ky burim. Këtë mund ta ndryshosh te \"Cilësimet\"."</string>
     <string name="message_external_source_blocked" product="watch" msgid="1532513823566863443">"Për sigurinë tënde, ora jote nuk lejohet aktualisht të instalojë aplikacione të panjohura nga ky burim. Këtë mund ta ndryshosh te \"Cilësimet\"."</string>
     <string name="message_external_source_blocked" product="default" msgid="2781541659935183726">"Për sigurinë tënde, telefoni yt nuk lejohet aktualisht të instalojë aplikacione të panjohura nga ky burim. Këtë mund ta ndryshosh te \"Cilësimet\"."</string>
+    <string name="message_three_button_unknown_source" product="default" msgid="5022996913479592411">"Pajisja jote nuk është konfiguruar aktualisht për të instaluar aplikacione nga ky burim. Lejimi i këtij burimi për të instaluar aplikacione mund të vendosë pajisjen dhe të dhënat e tua në rrezik. Mund ta kontrollosh këtë leje te <xliff:g id="SETTINGS_LINK">%1$s</xliff:g>."</string>
+    <string name="message_three_button_unknown_source" product="tv" msgid="2585622159874000595">"Televizori yt nuk është konfiguruar aktualisht për të instaluar aplikacione nga ky burim. Lejimi i këtij burimi për të instaluar aplikacione mund të vendosë pajisjen dhe të dhënat e tua në rrezik. Mund ta kontrollosh këtë leje te <xliff:g id="SETTINGS_LINK">%1$s</xliff:g>."</string>
+    <string name="message_three_button_unknown_source" product="watch" msgid="2978261904238081367">"Ora jote nuk është konfiguruar aktualisht për të instaluar aplikacione nga ky burim. Lejimi i këtij burimi për të instaluar aplikacione mund të vendosë pajisjen dhe të dhënat e tua në rrezik. Mund ta kontrollosh këtë leje te <xliff:g id="SETTINGS_LINK">%1$s</xliff:g>."</string>
+    <string name="message_three_button_unknown_source" product="tablet" msgid="3724113402647536783">"Tableti yt nuk është konfiguruar aktualisht për të instaluar aplikacione nga ky burim. Lejimi i këtij burimi për të instaluar aplikacione mund të vendosë pajisjen dhe të dhënat e tua në rrezik. Mund ta kontrollosh këtë leje te <xliff:g id="SETTINGS_LINK">%1$s</xliff:g>."</string>
     <string name="message_anonymous_source_warning" product="default" msgid="4012873091955414109">"Telefoni dhe të dhënat e tua personale janë më të cenueshme nga sulmet nga aplikacione të panjohura. Duke instaluar këtë aplikacion, ti pranon se je përgjegjës për çdo dëm ndaj telefonit tënd ose çdo humbje të të dhënave që mund të rezultojë nga përdorimi i tij."</string>
     <string name="message_anonymous_source_warning" product="tablet" msgid="5167072167473447125">"Tableti dhe të dhënat e tua personale janë më të cenueshme nga sulmet nga aplikacione të panjohura. Duke instaluar këtë aplikacion, ti pranon se je përgjegjës për çdo dëm ndaj tabletit tënd ose çdo humbje të të dhënave që mund të rezultojë nga përdorimi i tij."</string>
     <string name="message_anonymous_source_warning" product="tv" msgid="6827454085562760175">"Televizori dhe të dhënat e tua personale janë më të cenueshme nga sulmet nga aplikacione të panjohura. Duke instaluar këtë aplikacion, ti pranon se je përgjegjës për çdo dëm ndaj televizorit tënd ose çdo humbje të të dhënave që mund të rezultojë nga përdorimi i tij."</string>
@@ -127,6 +145,10 @@
     <string name="button_restore" msgid="4388317532933866637">"Restauro"</string>
     <string name="button_uninstall_updates_system_app" msgid="5510230756003755497">"Çinstalo përditësimet"</string>
     <string name="button_settings" msgid="3837571366246132287">"Cilësimet"</string>
+    <string name="button_settings_inline" msgid="9012788593689803568">"cilësimet"</string>
     <string name="button_retry" msgid="6736082260813816198">"Provo përsëri"</string>
+    <string name="button_always_allow" msgid="3401056283520589832">"Lejo gjithmonë"</string>
+    <string name="button_allow_once" msgid="3024677838600258707">"Vetëm këtë herë"</string>
+    <string name="button_dont_allow" msgid="1666555952354189008">"Mos lejo"</string>
     <string name="string_cloned_app_label" msgid="3596634458716024562">"Klon i \"<xliff:g id="PACKAGE_LABEL">%1$s</xliff:g>\""</string>
 </resources>

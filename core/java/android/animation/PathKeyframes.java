@@ -15,8 +15,10 @@
  */
 package android.animation;
 
+import android.annotation.Hide;
 import android.graphics.Path;
 import android.graphics.PointF;
+import android.ravenwood.annotation.RavenwoodKeepWholeClass;
 
 import java.util.ArrayList;
 
@@ -34,8 +36,9 @@ import java.util.ArrayList;
  * Typically, the returned type is a PointF, but the individual components can be extracted
  * as either an IntKeyframes or FloatKeyframes.
  * </p>
- * @hide
  */
+@Hide
+@RavenwoodKeepWholeClass
 public class PathKeyframes implements Keyframes {
     private static final int FRACTION_OFFSET = 0;
     private static final int X_OFFSET = 1;

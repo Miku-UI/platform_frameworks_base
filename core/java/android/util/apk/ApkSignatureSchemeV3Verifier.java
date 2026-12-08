@@ -30,6 +30,7 @@ import static android.util.apk.ApkSigningBlockUtils.isSupportedSignatureAlgorith
 import static android.util.apk.ApkSigningBlockUtils.readLengthPrefixedByteArray;
 import static android.util.apk.ApkSigningBlockUtils.verifyProofOfRotationStruct;
 
+import android.annotation.Hide;
 import android.os.Build;
 import android.os.SystemClock;
 import android.util.ArrayMap;
@@ -37,10 +38,12 @@ import android.util.Pair;
 import android.util.apk.ApkSignatureVerifierMetrics.VerificationResult;
 
 import java.io.ByteArrayInputStream;
+import java.io.FileDescriptor;
 import java.io.IOException;
 import java.io.RandomAccessFile;
 import java.nio.BufferUnderflowException;
 import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
 import java.security.DigestException;
 import java.security.InvalidAlgorithmParameterException;
 import java.security.InvalidKeyException;
@@ -65,9 +68,8 @@ import java.util.OptionalInt;
 
 /**
  * APK Signature Scheme v3 verifier.
- *
- * @hide for internal use only.
  */
+@Hide
 public class ApkSignatureSchemeV3Verifier {
 
     /**
@@ -139,7 +141,17 @@ public class ApkSignatureSchemeV3Verifier {
      *                                    verify.
      * @throws IOException                if an I/O error occurs while reading the APK file.
      */
-    private static VerifiedSigner verify(RandomAccessFile apk, boolean verifyIntegrity)
+    static VerifiedSigner verify(RandomAccessFile apk, boolean verifyIntegrity)
+            throws SignatureNotFoundException, SecurityException, IOException {
+        return verify(ApkChannel.of(apk), verifyIntegrity);
+    }
+
+    static VerifiedSigner verify(FileChannel apkChannel, FileDescriptor fd, boolean verifyIntegrity)
+            throws SignatureNotFoundException, SecurityException, IOException {
+        return verify(ApkChannel.of(apkChannel, fd), verifyIntegrity);
+    }
+
+    static VerifiedSigner verify(ApkChannel apk, boolean verifyIntegrity)
             throws SignatureNotFoundException, SecurityException, IOException {
         ApkSignatureSchemeV3Verifier verifier = new ApkSignatureSchemeV3Verifier(apk,
                 verifyIntegrity);
@@ -180,6 +192,16 @@ public class ApkSignatureSchemeV3Verifier {
      */
     public static SignatureInfo findSignature(RandomAccessFile apk)
             throws IOException, SignatureNotFoundException {
+        return findSignature(ApkChannel.of(apk), APK_SIGNATURE_SCHEME_V3_BLOCK_ID);
+    }
+
+    public static SignatureInfo findSignature(FileChannel apk)
+            throws IOException, SignatureNotFoundException {
+        return findSignature(ApkChannel.of(apk), APK_SIGNATURE_SCHEME_V3_BLOCK_ID);
+    }
+
+    private static SignatureInfo findSignature(ApkChannel apk)
+            throws IOException, SignatureNotFoundException {
         return findSignature(apk, APK_SIGNATURE_SCHEME_V3_BLOCK_ID);
     }
 
@@ -193,10 +215,20 @@ public class ApkSignatureSchemeV3Verifier {
      **/
     private static SignatureInfo findSignature(RandomAccessFile apk, int blockId)
             throws IOException, SignatureNotFoundException {
+        return findSignature(ApkChannel.of(apk), blockId);
+    }
+
+    private static SignatureInfo findSignature(FileChannel apk, int blockId)
+            throws IOException, SignatureNotFoundException {
+        return findSignature(ApkChannel.of(apk), blockId);
+    }
+
+    private static SignatureInfo findSignature(ApkChannel apk, int blockId)
+            throws IOException, SignatureNotFoundException {
         return ApkSigningBlockUtils.findSignature(apk, blockId);
     }
 
-    private final RandomAccessFile mApk;
+    private final ApkChannel mApk;
     private final boolean mVerifyIntegrity;
     private OptionalInt mOptionalRotationMinSdkVersion = OptionalInt.empty();
     private OptionalInt mOptionalHybridMinSdkVersion = OptionalInt.empty();
@@ -204,7 +236,7 @@ public class ApkSignatureSchemeV3Verifier {
     private int mSignerMinSdkVersion;
     private int mBlockId;
 
-    private ApkSignatureSchemeV3Verifier(RandomAccessFile apk, boolean verifyIntegrity) {
+    private ApkSignatureSchemeV3Verifier(ApkChannel apk, boolean verifyIntegrity) {
         mApk = apk;
         mVerifyIntegrity = verifyIntegrity;
     }
@@ -332,7 +364,7 @@ public class ApkSignatureSchemeV3Verifier {
         if (result.contentDigests.containsKey(CONTENT_DIGEST_VERITY_CHUNKED_SHA256)) {
             byte[] verityDigest = result.contentDigests.get(CONTENT_DIGEST_VERITY_CHUNKED_SHA256);
             verityRootHash = ApkSigningBlockUtils.parseVerityDigestAndVerifySourceLength(
-                    verityDigest, mApk.getChannel().size(), signatureInfo);
+                    verityDigest, mApk.size(), signatureInfo);
         }
 
         result.verityRootHash = verityRootHash;
@@ -759,9 +791,18 @@ public class ApkSignatureSchemeV3Verifier {
                         // is not a "REL" platform.
                         if (Build.VERSION.SDK_INT == mSignerMinSdkVersion
                                 && "REL".equals(Build.VERSION.CODENAME)) {
-                            // Set the rotation-min-sdk-version to be verified against the stripping
-                            // attribute in the v3.0 block.
-                            mOptionalRotationMinSdkVersion = OptionalInt.of(mSignerMinSdkVersion);
+                            if (mBlockId == APK_SIGNATURE_SCHEME_V32_BLOCK_ID) {
+                                // Set the minimum and maximum SDK version to be verified against
+                                // the hybrid stripping protection attributes in the v3.0 / v3.1
+                                // blocks.
+                                mOptionalHybridMinSdkVersion = OptionalInt.of(minSdkVersion);
+                                mOptionalHybridMaxSdkVersion = OptionalInt.of(maxSdkVersion);
+                            } else {
+                                // Set the rotation-min-sdk-version to be verified against the
+                                // stripping attribute in the v3.0 block.
+                                mOptionalRotationMinSdkVersion = OptionalInt.of(
+                                        mSignerMinSdkVersion);
+                            }
                             throw new PlatformNotSupportedException(
                                     "The device is running a release version of "
                                             + mSignerMinSdkVersion
@@ -1067,9 +1108,8 @@ public class ApkSignatureSchemeV3Verifier {
 
     /**
      * Verified APK Signature Scheme v3 signer, including the proof of rotation structure.
-     *
-     * @hide for internal use only.
      */
+    @Hide
     public static class VerifiedSigner {
         public final X509Certificate[] certs;
         public final ApkSigningBlockUtils.VerifiedProofOfRotation por;

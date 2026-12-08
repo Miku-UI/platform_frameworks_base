@@ -14,7 +14,6 @@
  * limitations under the License.
  */
 
-
 package com.android.codegen
 
 import com.github.javaparser.JavaParser
@@ -31,30 +30,38 @@ import java.io.File
 class FileInfo(
         val sourceLines: List<String>,
         val cliArgs: Array<String>,
-        val file: File)
-    : Printer<FileInfo>, ImportsProvider {
+        val file: File
+) :
+    Printer<FileInfo>, ImportsProvider {
 
-    override val fileAst: CompilationUnit
-            = parseJava(JavaParser::parse, sourceLines.joinToString("\n"))
+    override val fileAst: CompilationUnit =
+            parseJava(JavaParser::parse, sourceLines.joinToString("\n"))
 
     override val stringBuilder = StringBuilder()
     override var currentIndent = INDENT_SINGLE
 
-
     val generatedWarning = run {
-        val fileEscaped = file.absolutePath.replace(
-                System.getenv("ANDROID_BUILD_TOP"), "\$ANDROID_BUILD_TOP")
+        val buildTop = System.getenv("ANDROID_BUILD_TOP") ?: ""
+        val fileEscaped =
+            if (buildTop.isNotEmpty()) {
+                file.absolutePath.replace(buildTop, "\$ANDROID_BUILD_TOP")
+            } else {
+                file.absolutePath
+            }
 
         """
 
 
-        // $GENERATED_WARNING_PREFIX v$CODEGEN_VERSION.
+        // region $GENERATED_WARNING_PREFIX v$CODEGEN_VERSION.
         //
         // DO NOT MODIFY!
         // CHECKSTYLE:OFF Generated code
+        // CHECKSTYLE:OFF LineLength
         //
         // To regenerate run:
-        // $ $THIS_SCRIPT_LOCATION$CODEGEN_NAME ${cliArgs.dropLast(1).joinToString("") { "$it " }}$fileEscaped
+        // $ $THIS_SCRIPT_LOCATION$CODEGEN_NAME ${cliArgs.dropLast(
+            1
+        ).joinToString("") { "$it " }}$fileEscaped
         //
         // To exclude the generated code from IntelliJ auto-formatting enable (one-time):
         //   Settings > Editor > Code Style > Formatter Control
@@ -62,8 +69,8 @@ class FileInfo(
 
         """
     }
-    private val generatedWarningNumPrecedingEmptyLines
-            = generatedWarning.lines().takeWhile { it.isBlank() }.size
+    private val generatedWarningNumPrecedingEmptyLines =
+            generatedWarning.lines().takeWhile { it.isBlank() }.size
 
     val classes = fileAst.types
             .filterIsInstance<ClassOrInterfaceDeclaration>()
@@ -91,7 +98,8 @@ class FileInfo(
     var codeChunks = buildList<CodeChunk> {
         val mainClassBounds = classBounds.find { it.nestedIn == null }!!
         add(CodeChunk.FileHeader(
-                mainClassBounds.fileInfo.sourceLines.subList(0, mainClassBounds.range.start)))
+                mainClassBounds.fileInfo.sourceLines.subList(0, mainClassBounds.range.start)
+        ))
         add(CodeChunk.DataClass.parse(mainClassBounds))
     }
 
@@ -101,13 +109,13 @@ class FileInfo(
     }
 
     fun print(chunk: CodeChunk) {
-        when(chunk) {
+        when (chunk) {
             is CodeChunk.GeneratedCode -> {
                 // Re-parse class code, discarding generated code and nested dataclasses
                 val ast = chunk.owner.chunks
                         .filter {
-                            it.javaClass == CodeChunk.Code::class.java
-                                    || it.javaClass == CodeChunk.ClosingBrace::class.java
+                            it.javaClass == CodeChunk.Code::class.java ||
+                                    it.javaClass == CodeChunk.ClosingBrace::class.java
                         }
                         .flatMap { (it as CodeChunk.Code).lines }
                         .joinToString("\n")
@@ -117,7 +125,7 @@ class FileInfo(
                         }
 
                 // Write new generated code
-                ClassPrinter(ast, fileInfo = this).print()
+                ClassPrinter(ast, fileInfo = this, originalAst = chunk.owner.ast).print()
             }
             is CodeChunk.ClosingBrace -> {
                 // Special case - print closing brace with -1 indent
@@ -140,9 +148,10 @@ class FileInfo(
             val ast: ClassOrInterfaceDeclaration,
             val fileInfo: FileInfo,
             val name: String = ast.nameAsString,
-            val range: ClosedRange<Int> = ast.range.get()!!.let { rng -> rng.begin.line-1..rng.end.line-1 },
+            val range: ClosedRange<Int> = ast.range.get()!!.let { rng -> rng.begin.line - 1..rng.end.line - 1 },
             val nested: MutableList<ClassBounds> = mutableListOf(),
-            var nestedIn: ClassBounds? = null) {
+            var nestedIn: ClassBounds? = null
+    ) {
 
         val nestedDataClasses: List<ClassBounds> by lazy {
             nested.filter { it.isDataclass }.sortedBy { it.range.start }
@@ -154,7 +163,12 @@ class FileInfo(
 
         val sourceNoPrefix = fileInfo.sourceLines.drop(range.start)
         val generatedCodeRange = sourceNoPrefix
-                .indexOfFirst { it.startsWith("$baseIndent$INDENT_SINGLE// $GENERATED_WARNING_PREFIX") }
+                .indexOfFirst { it.startsWith(
+                    "$baseIndent$INDENT_SINGLE// region $GENERATED_WARNING_PREFIX"
+                ) || it.startsWith(
+                    // Legacy generated code doesn't have the region marker
+                    "$baseIndent$INDENT_SINGLE// $GENERATED_WARNING_PREFIX"
+                ) }
                 .let { start ->
                     if (start < 0) {
                         null
@@ -166,9 +180,16 @@ class FileInfo(
                             // Legacy generated code doesn't have end markers
                             endInclusive = sourceNoPrefix.size - 2
                         }
+                        val preceding = fileInfo.generatedWarningNumPrecedingEmptyLines
+                        val actualPrecedingEmptyLines = sourceNoPrefix
+                                .subList(0, start)
+                                .takeLast(preceding)
+                                .takeLastWhile { it.isBlank() }
+                                .size
                         IntRange(
-                                range.start + start - fileInfo.generatedWarningNumPrecedingEmptyLines,
-                                range.start + endInclusive)
+                                range.start + start - actualPrecedingEmptyLines,
+                                range.start + endInclusive
+                        )
                     }
                 }
 
@@ -189,32 +210,36 @@ class FileInfo(
      */
     sealed class CodeChunk {
         /** General code */
-        open class Code(val lines: List<String>): CodeChunk() {}
+        open class Code(val lines: List<String>) : CodeChunk()
 
         /** Copyright + package + imports + main javadoc */
-        class FileHeader(lines: List<String>): Code(lines)
+        class FileHeader(lines: List<String>) : Code(lines)
 
         /** Code to be discarded and refreshed */
-        open class GeneratedCode(lines: List<String>): Code(lines) {
+        open class GeneratedCode(lines: List<String>) : Code(lines) {
             lateinit var owner: DataClass
 
-            class Placeholder: GeneratedCode(emptyList())
+            class Placeholder : GeneratedCode(emptyList())
         }
 
-        object ClosingBrace: Code(listOf("}"))
+        object ClosingBrace : Code(listOf("}"))
 
         data class DataClass(
                 val ast: ClassOrInterfaceDeclaration,
                 val chunks: List<CodeChunk>,
-                val generatedCode: GeneratedCode?): CodeChunk() {
+                val generatedCode: GeneratedCode?
+        ) : CodeChunk() {
 
             companion object {
                 fun parse(classBounds: ClassBounds): DataClass {
+                    val lowerBound = findLowerBound(
+                                    thisClass = classBounds,
+                                    nextNestedClass = classBounds.nestedDataClasses.getOrNull(0)
+                            )
                     val initial = Code(lines = classBounds.fileInfo.sourceLines.subList(
                             fromIndex = classBounds.range.start,
-                            toIndex = findLowerBound(
-                                    thisClass = classBounds,
-                                    nextNestedClass = classBounds.nestedDataClasses.getOrNull(0))))
+                            toIndex = lowerBound
+                    ))
 
                     val chunks = mutableListOf<CodeChunk>(initial)
 
@@ -230,13 +255,14 @@ class FileInfo(
 
                     var generatedCode = classBounds.generatedCodeRange?.let { rng ->
                         GeneratedCode(classBounds.fileInfo.sourceLines.subList(
-                                rng.start, rng.endInclusive+1))
+                                rng.start,
+                            rng.endInclusive + 1
+                        ))
                     }
                     if (generatedCode != null) {
                         chunks += generatedCode
                         chunks += ClosingBrace
                     } else if (classBounds.isDataclass) {
-
                         // Insert placeholder for generated code to be inserted for the 1st time
                         chunks[chunks.lastIndex] = (chunks.last() as Code)
                                 .lines
@@ -270,7 +296,7 @@ class FileInfo(
         }
 
         /** Debug info */
-        fun summary(): String = when(this) {
+        fun summary(): String = when (this) {
             is Code -> "${javaClass.simpleName}(${lines.size} lines): ${lines.getOrNull(0)?.take(70) ?: ""}..."
             is DataClass -> "DataClass ${ast.nameAsString} nested:${ast.nestedTypes.map { it.nameAsString }}:\n" +
                     chunks.joinToString("\n") { it.summary() } +

@@ -26,9 +26,9 @@ import android.util.ArrayMap;
 import android.view.Display;
 import android.widget.ImageView;
 
-import com.android.systemui.display.dagger.SystemUIDisplaySubcomponent.DisplayAware;
-import com.android.systemui.display.dagger.SystemUIDisplaySubcomponent.LifecycleListener;
-import com.android.systemui.display.dagger.SystemUIDisplaySubcomponent.PerDisplaySingleton;
+import com.android.systemui.display.DisplayLifecycleListener;
+import com.android.systemui.display.dagger.DisplayAware;
+import com.android.systemui.display.dagger.PerDisplaySingleton;
 import com.android.systemui.dump.DumpManager;
 
 import kotlinx.coroutines.flow.FlowKt;
@@ -41,11 +41,12 @@ import java.util.ArrayList;
 
 import javax.inject.Inject;
 
-/**
- */
+/** */
 @PerDisplaySingleton
-public class DarkIconDispatcherImpl implements SysuiDarkIconDispatcher,
-        LightBarTransitionsController.DarkIntensityApplier, LifecycleListener {
+public class DarkIconDispatcherImpl
+        implements SysuiDarkIconDispatcher,
+                LightBarTransitionsController.DarkIntensityApplier,
+                DisplayLifecycleListener {
 
     private final LightBarTransitionsController mTransitionsController;
     private final ArrayList<Rect> mTintAreas = new ArrayList<>();
@@ -93,6 +94,7 @@ public class DarkIconDispatcherImpl implements SysuiDarkIconDispatcher,
     @Override
     public void stop() {
         mDumpManager.unregisterDumpable(mDumpableName);
+        mTransitionsController.destroy();
     }
 
     private String getDumpableName(int displayId) {

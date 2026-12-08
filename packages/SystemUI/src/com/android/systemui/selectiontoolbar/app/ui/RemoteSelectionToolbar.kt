@@ -20,17 +20,19 @@ import android.animation.AnimatorListenerAdapter
 import android.animation.AnimatorSet
 import android.animation.ObjectAnimator
 import android.animation.ValueAnimator
+import android.app.PendingIntent
 import android.content.Context
 import android.graphics.Point
 import android.graphics.Rect
 import android.graphics.Region
 import android.graphics.drawable.AnimatedVectorDrawable
+import android.os.Bundle
 import android.os.Handler
+import android.os.LocaleList
 import android.os.Looper
+import android.os.Trace
+import android.service.selectiontoolbar.SelectionToolbarRenderCallback
 import android.service.selectiontoolbar.SelectionToolbarRenderService.OnPasteActionCallback
-import android.service.selectiontoolbar.SelectionToolbarRenderService.RemoteCallbackWrapper
-import android.service.selectiontoolbar.SelectionToolbarRenderService.TransferTouchListener
-import android.text.TextUtils
 import android.util.Log
 import android.util.Size
 import android.view.ContextThemeWrapper
@@ -44,6 +46,7 @@ import android.view.View.MeasureSpec
 import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
+import android.view.WindowManager
 import android.view.animation.Animation
 import android.view.animation.AnimationSet
 import android.view.animation.AnimationUtils
@@ -52,19 +55,23 @@ import android.view.animation.Transformation
 import android.view.selectiontoolbar.ShowInfo
 import android.view.selectiontoolbar.ToolbarMenuItem
 import android.view.selectiontoolbar.WidgetInfo
+import android.view.textclassifier.TextClassification
+import android.view.textclassifier.TextClassificationManager
+import android.view.textclassifier.TextClassifier
 import android.widget.ArrayAdapter
 import android.widget.FrameLayout
 import android.widget.ImageButton
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ListView
-import android.widget.TextView
 import android.window.InputTransferToken
+import androidx.annotation.VisibleForTesting
 import com.android.internal.R
 import com.android.internal.util.Preconditions
 import com.android.internal.widget.floatingtoolbar.FloatingToolbar
+import com.android.server.clipboard.Flags
 import java.io.PrintWriter
 import java.util.Objects
+import java.util.concurrent.Executors
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
@@ -72,8 +79,8 @@ import kotlin.math.sqrt
 
 /**
  * This class is responsible for rendering/animation of the selection toolbar in the remote system
- * process. It holds 2 panels (i.e. main panel and overflow panel) and an overflow button to
- * transition between panels.
+ * process. It holds 3 panels (i.e. main panel, stacked panel, and overflow panel) and an overflow
+ * button to transition between panels.
  *
  * @hide
  */
@@ -82,10 +89,10 @@ class RemoteSelectionToolbar(
     private val hostUid: Int,
     baseContext: Context,
     showInfo: ShowInfo,
-    private val callbackWrapper: RemoteCallbackWrapper,
-    transferTouchListener: TransferTouchListener,
+    private val callback: SelectionToolbarRenderCallback,
     onPasteActionCallback: OnPasteActionCallback,
-) {
+    private val selectionToolbarActionInflater: SelectionToolbarActionInflater,
+) : SelectionToolbar {
     private val context = wrapContext(baseContext, showInfo)
 
     private val handler =
@@ -97,9 +104,15 @@ class RemoteSelectionToolbar(
         )
     private val hostInputToken = InputTransferToken(showInfo.hostInputToken)
 
+    // Stores the default styling for panels in this toolbar so that they can be shown/hidden
+    // based on the overflow button state.
+    private var defaultPanelStyle: PanelStyle? = null
+
     /* View components */
     private val contentContainer =
         createContentContainer(context).apply {
+            defaultPanelStyle = PanelStyle(elevation, background?.constantState)
+            applyPanelStyle(this, null)
             addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
                 updateFloatingToolbarRootContentRect()
             }
@@ -108,28 +121,51 @@ class RemoteSelectionToolbar(
     // input to miss this embedded window. Then on the client popup window we need the same
     // touchable region again to avoid the input hitting the popup window after it misses
     // the embedded window.
-    private val insetsComputer =
-        ViewTreeObserver.OnComputeInternalInsetsListener { info ->
-            info.contentInsets.setEmpty()
-            info.visibleInsets.setEmpty()
-            val mainPanelSize = mainPanelSize ?: return@OnComputeInternalInsetsListener
-            val width: Int
-            val height: Int
-            if (isOverflowOpen && overflowPanelSize != null) {
-                width = overflowPanelSize!!.width
-                height = overflowPanelSize!!.height
-            } else {
-                width = mainPanelSize.width
-                height = mainPanelSize.height
+    @VisibleForTesting
+    internal val insetsComputer = ViewTreeObserver.OnComputeInternalInsetsListener { info ->
+        info.contentInsets.setEmpty()
+        info.visibleInsets.setEmpty()
+        val mainPanelSize = mainPanelSize ?: return@OnComputeInternalInsetsListener
+        val x = contentContainer.x.toInt()
+        val y = contentContainer.y.toInt()
+        if (isOverflowOpen && overflowPanelSize != null) {
+            info.touchableRegion.set(
+                x,
+                y,
+                x + overflowPanelSize!!.width,
+                y + overflowPanelSize!!.height,
+            )
+        } else {
+            val topPanelHeight =
+                if (topPanel === stackedPanel && stackedPanelSize.height == 0) lineHeight
+                else topPanelSize.height
+            val gapHeight = marginVertical
+            val bottomPanelY = y + topPanelHeight + gapHeight
+
+            info.touchableRegion.setEmpty()
+            if (topPanelSize.height > 0) {
+                info.touchableRegion.union(
+                    Rect(x, y, x + topPanelSize.width, y + topPanelSize.height)
+                )
             }
-            val x = contentContainer.x.toInt()
-            val y = contentContainer.y.toInt()
-            info.touchableRegion.set(x, y, x + width, y + height)
-            info.setTouchableInsets(ViewTreeObserver.InternalInsetsInfo.TOUCHABLE_INSETS_REGION)
+            if (bottomPanelSize.height > 0) {
+                info.touchableRegion.union(
+                    Rect(
+                        x,
+                        bottomPanelY,
+                        x + bottomPanelSize.width,
+                        bottomPanelY + bottomPanelSize.height,
+                    )
+                )
+            }
         }
-    private val contentHolder =
+        info.setTouchableInsets(ViewTreeObserver.InternalInsetsInfo.TOUCHABLE_INSETS_REGION)
+    }
+    @VisibleForTesting
+    val contentHolder =
         FrameLayout(context).apply {
             addView(contentContainer)
+            clipChildren = false
             addOnAttachStateChangeListener(
                 object : View.OnAttachStateChangeListener {
                     override fun onViewAttachedToWindow(v: View) {
@@ -186,7 +222,9 @@ class RemoteSelectionToolbar(
     private val overflowButton = createOverflowButton() // opens/closes the overflow.
     private val overflowButtonSize = measure(overflowButton)
     private val mainPanel = createMainPanel() // holds menu items that are initially displayed.
-    private val overflowPanelViewHelper = OverflowPanelViewHelper(context, iconTextSpacing)
+    private val stackedPanel = createStackedPanel() // holds the primary text assist item.
+    private val overflowPanelViewHelper =
+        OverflowPanelViewHelper(context, iconTextSpacing, selectionToolbarActionInflater)
     private val overflowPanel = createOverflowPanel()
 
     /* Animations. */
@@ -215,7 +253,7 @@ class RemoteSelectionToolbar(
                         return
                     }
                     releaseSurfaceControlViewHost()
-                    callbackWrapper.onInvisible()
+                    callback.onInvisible()
                 }
             },
         )
@@ -226,26 +264,44 @@ class RemoteSelectionToolbar(
             object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: Animator) {
                     releaseSurfaceControlViewHost()
-                    callbackWrapper.onInvisible()
+                    callback.onInvisible()
                 }
             },
         )
 
     /* Menu items and click listeners */
-    private val menuItemButtonOnClickListener =
-        View.OnClickListener { v: View ->
-            // Post the callback to fg thread because the onPasteAction() callback
-            // needs to be synchronous but it shouldn't block the main thread.
-            handler.post {
-                val tag = v.tag
-                if (tag is ToolbarMenuItem) {
-                    if (tag.itemId == R.id.paste || tag.itemId == R.id.pasteAsPlainText) {
-                        onPasteActionCallback.onPasteAction(hostUid)
+    private val menuItemButtonOnClickListener = View.OnClickListener { v: View ->
+        // Post the callback to fg thread because the onPasteAction() callback
+        // needs to be synchronous but it shouldn't block the main thread.
+        handler.post {
+            val tag = v.tag
+            if (tag is ToolbarMenuItem) {
+                if (
+                    tag.itemId == android.R.id.textAssist || tag.groupId == android.R.id.textAssist
+                ) {
+                    val intent = classificationResult?.pendingIntent
+                    if (intent != null) {
+                        try {
+                            val options = android.app.ActivityOptions.makeBasic()
+                            options.pendingIntentBackgroundActivityStartMode =
+                                android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                            intent.send(null, 0, null, null, null, null, options.toBundle())
+                        } catch (e: PendingIntent.CanceledException) {
+                            Log.e(TAG, "Failed to send pending intent", e)
+                        }
+                        dismiss(hostUid)
+                    } else {
+                        callback.onMenuItemClicked(tag.itemIndex)
                     }
-                    callbackWrapper.onMenuItemClicked(tag.itemIndex)
+                    return@post
                 }
+                if (tag.itemId == R.id.paste || tag.itemId == R.id.pasteAsPlainText) {
+                    onPasteActionCallback.onPasteAction(hostUid)
+                }
+                callback.onMenuItemClicked(tag.itemIndex)
             }
         }
+    }
 
     private val viewPortOnScreen = Rect() // portion of screen we can draw in.
 
@@ -256,7 +312,18 @@ class RemoteSelectionToolbar(
     private val relativeCoordsForToolbar = Point()
     private var sequenceNumber = 0
     private var menuItems: MutableList<ToolbarMenuItem>? = null
-    private var surfaceControlViewHost: SurfaceControlViewHost? = null
+    private var lastShowInfo: ShowInfo? = null
+    private var classificationResult: SelectionTextClassifier.ClassificationResult? = null
+    private val textClassifier =
+        SelectionTextClassifier(context, hostUid, handler) { result ->
+            classificationResult = result
+            updateAssistMenuItem(result?.assistItem)
+        }
+    @VisibleForTesting var surfaceControlViewHost: SurfaceControlViewHost? = null
+    @VisibleForTesting
+    internal val assistMenuItem: ToolbarMenuItem?
+        get() = menuItems?.firstOrNull { it.itemId == android.R.id.textAssist }
+
     private var surfacePackage: SurfacePackage? = null
 
     /** @see preparePopupContent */
@@ -270,9 +337,23 @@ class RemoteSelectionToolbar(
 
     private var overflowPanelSize: Size? = null // Should be null when there is no overflow.
     private var mainPanelSize: Size? = null
+    private var stackedPanelSize: Size = Size(0, 0)
 
     private var openOverflowUpwards = false // Whether the overflow opens upwards or downwards.
     private var isOverflowOpen = false
+    private var isPositionedBelowSelection = false
+
+    private val topPanel: View
+        get() = if (isPositionedBelowSelection) mainPanel else stackedPanel
+
+    private val bottomPanel: View
+        get() = if (isPositionedBelowSelection) stackedPanel else mainPanel
+
+    private val topPanelSize: Size
+        get() = if (isPositionedBelowSelection) mainPanelSize!! else stackedPanelSize
+
+    private val bottomPanelSize: Size
+        get() = if (isPositionedBelowSelection) stackedPanelSize else mainPanelSize!!
 
     private var transitionDurationScale = 0 // Used to scale the toolbar transition duration.
 
@@ -313,8 +394,9 @@ class RemoteSelectionToolbar(
             width = overflowPanelSize!!.width
             height = overflowPanelSize!!.height
         } else {
-            width = mainPanelSize!!.width
-            height = mainPanelSize!!.height
+            val containerSize = getContainerSize()
+            width = containerSize.width
+            height = containerSize.height
         }
         widgetInfo.touchableRegion =
             Region(
@@ -338,12 +420,14 @@ class RemoteSelectionToolbar(
             }
             surfaceControlViewHost =
                 SurfaceControlViewHost(
-                    context,
-                    context.display,
-                    hostInputToken,
-                    "RemoteSelectionToolbar",
-                )
-            surfaceControlViewHost!!.setView(contentHolder, popupWidth, popupHeight)
+                        context,
+                        context.display,
+                        hostInputToken,
+                        "RemoteSelectionToolbar",
+                    )
+                    .apply {
+                        setView(contentHolder, getWindowLayoutParams(popupWidth, popupHeight))
+                    }
         }
         if (surfacePackage == null) {
             surfacePackage = surfaceControlViewHost!!.surfacePackage
@@ -362,7 +446,10 @@ class RemoteSelectionToolbar(
         cancelOverflowAnimations()
         clearPanels()
 
-        layoutMainPanelItems(menuItems, getAdjustedToolbarWidth(suggestedWidth)).let {
+        val toolbarWidth = getAdjustedToolbarWidth(suggestedWidth)
+        val mainMenuItems = layoutStackedPanelItems(menuItems, toolbarWidth)
+
+        layoutMainPanelItems(mainMenuItems, toolbarWidth).let {
             if (it.isNotEmpty()) {
                 // Add remaining items to the overflow.
                 layoutOverflowPanelItems(it)
@@ -372,13 +459,17 @@ class RemoteSelectionToolbar(
     }
 
     /** Show the specified selection toolbar. */
-    fun show(showInfo: ShowInfo) {
+    override fun show(showInfo: ShowInfo) {
         debugLog("show() for $showInfo")
+        lastShowInfo = showInfo
 
         sequenceNumber = showInfo.sequenceNumber
-        menuItems = transformMenuItems(context, showInfo.menuItems)
+        val incomingItems = transformMenuItems(context, showInfo.menuItems)
+        classificationResult?.assistItem?.let { assist -> incomingItems.add(0, assist) }
+        menuItems = incomingItems
         viewPortOnScreen.set(showInfo.viewPortOnScreen)
 
+        val oldIsPositionedBelowSelection = isPositionedBelowSelection
         if (showInfo.layoutRequired) {
             layoutMenuItems(menuItems!!, showInfo.suggestedWidth)
         }
@@ -388,16 +479,20 @@ class RemoteSelectionToolbar(
         }
         cancelOverflowAnimations()
         refreshCoordinatesAndOverflowDirection(showInfo.contentRect)
+        if (oldIsPositionedBelowSelection != isPositionedBelowSelection) {
+            layoutMenuItems(menuItems!!, showInfo.suggestedWidth)
+            refreshCoordinatesAndOverflowDirection(showInfo.contentRect)
+        }
         preparePopupContent()
 
         if (!this.isShowing) {
             showAnimation.start()
-            callbackWrapper.onShown(createWidgetInfo())
+            callback.onShown(createWidgetInfo())
         } else {
-            callbackWrapper.onWidgetUpdated(createWidgetInfo())
+            callback.onUpdated(createWidgetInfo())
         }
 
-        surfaceControlViewHost!!.relayout(popupWidth, popupHeight)
+        surfaceControlViewHost!!.relayout(getWindowLayoutParams(popupWidth, popupHeight))
 
         state = TOOLBAR_STATE_SHOWN
         // TODO(b/215681595): Use Choreographer to coordinate for show between different thread
@@ -405,8 +500,11 @@ class RemoteSelectionToolbar(
     }
 
     /** Dismiss the specified selection toolbar. */
-    fun dismiss(uid: Int) {
+    override fun dismiss(uid: Int) {
         debugLog("dismiss for uid: $uid")
+        textClassifier.destroy()
+        classificationResult = null
+        lastShowInfo = null
         if (state == TOOLBAR_STATE_DISMISSED) {
             return
         }
@@ -418,7 +516,7 @@ class RemoteSelectionToolbar(
     }
 
     /** Hide the specified selection toolbar. */
-    fun hide(uid: Int) {
+    override fun hide(uid: Int) {
         debugLog("hide for uid: $uid")
         if (!this.isShowing) {
             return
@@ -452,7 +550,7 @@ class RemoteSelectionToolbar(
         val availableHeightBelowContent = viewPortOnScreen.bottom - contentRectOnScreen.bottom
 
         val margin = 2 * marginVertical
-        val toolbarHeightWithVerticalMargin = lineHeight + margin
+        val toolbarHeightWithVerticalMargin = getContainerSize().height + margin
 
         val y =
             if (hasOverflow()) {
@@ -494,6 +592,7 @@ class RemoteSelectionToolbar(
                 // Position above and open upwards.
                 updateOverflowHeight(availableHeightAboveContent - margin)
                 openOverflowUpwards = true
+                isPositionedBelowSelection = false
                 contentRectOnScreen.top - popupHeight
             }
 
@@ -504,6 +603,7 @@ class RemoteSelectionToolbar(
                 // Position above but open downwards.
                 updateOverflowHeight(availableHeightThroughContentDown - margin)
                 openOverflowUpwards = false
+                isPositionedBelowSelection = false
                 contentRectOnScreen.top - toolbarHeightWithVerticalMargin
             }
 
@@ -512,6 +612,7 @@ class RemoteSelectionToolbar(
                 // Position below and open downwards.
                 updateOverflowHeight(availableHeightBelowContent - margin)
                 openOverflowUpwards = false
+                isPositionedBelowSelection = true
                 contentRectOnScreen.bottom
             }
 
@@ -523,6 +624,7 @@ class RemoteSelectionToolbar(
                 // Position below but open upwards.
                 updateOverflowHeight(availableHeightThroughContentUp - margin)
                 openOverflowUpwards = true
+                isPositionedBelowSelection = true
                 contentRectOnScreen.bottom + toolbarHeightWithVerticalMargin - popupHeight
             }
 
@@ -531,6 +633,7 @@ class RemoteSelectionToolbar(
                 // Position at the top of the view port and open downwards.
                 updateOverflowHeight(viewPortOnScreen.height() - margin)
                 openOverflowUpwards = false
+                isPositionedBelowSelection = false
                 viewPortOnScreen.top
             }
         }
@@ -541,28 +644,33 @@ class RemoteSelectionToolbar(
         toolbarHeightWithVerticalMargin: Int,
         availableHeightAboveContent: Int,
         availableHeightBelowContent: Int,
-    ): Int =
-        when {
+    ): Int {
+        return when {
             availableHeightAboveContent >= toolbarHeightWithVerticalMargin -> {
                 // There is enough space at the top of the content.
+                isPositionedBelowSelection = false
                 contentRectOnScreen.top - toolbarHeightWithVerticalMargin
             }
 
             availableHeightBelowContent >= toolbarHeightWithVerticalMargin -> {
                 // There is enough space at the bottom of the content.
+                isPositionedBelowSelection = true
                 contentRectOnScreen.bottom
             }
 
             availableHeightBelowContent >= lineHeight -> {
                 // Just enough space to fit the toolbar with no vertical margins.
+                isPositionedBelowSelection = true
                 contentRectOnScreen.bottom - marginVertical
             }
 
             else -> {
                 // Not enough space. Prefer to position as high as possible.
+                isPositionedBelowSelection = false
                 max(viewPortOnScreen.top, contentRectOnScreen.top - toolbarHeightWithVerticalMargin)
             }
         }
+    }
 
     private fun cancelDismissAndHideAnimations() {
         delayedHideAnimation.cancel()
@@ -578,6 +686,9 @@ class RemoteSelectionToolbar(
     }
 
     private fun openOverflow() {
+        applyPanelStyle(contentContainer, defaultPanelStyle)
+        applyPanelStyle(mainPanel, null)
+        applyPanelStyle(stackedPanel, null)
         val targetWidth = overflowPanelSize!!.width
         val targetHeight = overflowPanelSize!!.height
         val startWidth = contentContainer.width
@@ -595,6 +706,7 @@ class RemoteSelectionToolbar(
 
                         // Lock the panels in place.
                         mainPanel.x = 0f
+                        stackedPanel.x = 0f
                         overflowPanel.x = 0f
                     } else {
                         contentContainer.x = right - contentContainer.width
@@ -602,6 +714,7 @@ class RemoteSelectionToolbar(
                         // Offset the panels' positions so they look like they're locked in place
                         // on the screen.
                         mainPanel.x = (contentContainer.width - startWidth).toFloat()
+                        stackedPanel.x = (contentContainer.width - startWidth).toFloat()
                         overflowPanel.x = (contentContainer.width - targetWidth).toFloat()
                     }
                 }
@@ -653,11 +766,19 @@ class RemoteSelectionToolbar(
             .setInterpolator(linearOutSlowInInterpolator)
             .setDuration(250)
             .start()
+        stackedPanel
+            .animate()
+            .alpha(0f)
+            .withLayer()
+            .setInterpolator(linearOutSlowInInterpolator)
+            .setDuration(250)
+            .start()
         overflowPanel.alpha = 1f // fadeIn in 0ms.
     }
 
     private fun closeOverflow() {
-        val targetWidth = mainPanelSize!!.width
+        val containerSize = getContainerSize()
+        val targetWidth = containerSize.width
         val startWidth = contentContainer.width
         val left = contentContainer.x
         val right = left + contentContainer.width
@@ -671,6 +792,7 @@ class RemoteSelectionToolbar(
 
                         // Lock the panels in place.
                         mainPanel.x = 0f
+                        stackedPanel.x = 0f
                         overflowPanel.x = 0f
                     } else {
                         contentContainer.x = right - contentContainer.width
@@ -678,11 +800,12 @@ class RemoteSelectionToolbar(
                         // Offset the panels' positions so they look like they're locked in place
                         // on the screen.
                         mainPanel.x = (contentContainer.width - targetWidth).toFloat()
+                        stackedPanel.x = (contentContainer.width - targetWidth).toFloat()
                         overflowPanel.x = (contentContainer.width - startWidth).toFloat()
                     }
                 }
             }
-        val targetHeight = mainPanelSize!!.height
+        val targetHeight = containerSize.height
         val startHeight = contentContainer.height
         val bottom = contentContainer.y + contentContainer.height
         val heightAnimation: Animation =
@@ -732,6 +855,13 @@ class RemoteSelectionToolbar(
             .setInterpolator(fastOutLinearInInterpolator)
             .setDuration(100)
             .start()
+        stackedPanel
+            .animate()
+            .alpha(1f)
+            .withLayer()
+            .setInterpolator(fastOutLinearInInterpolator)
+            .setDuration(100)
+            .start()
         overflowPanel
             .animate()
             .alpha(0f)
@@ -753,8 +883,13 @@ class RemoteSelectionToolbar(
             // Set open state.
             val containerSize = overflowPanelSize
             setSize(contentContainer, containerSize!!)
+            applyPanelStyle(contentContainer, defaultPanelStyle)
             mainPanel.alpha = 0f
             mainPanel.visibility = View.INVISIBLE
+            applyPanelStyle(mainPanel, null)
+            stackedPanel.alpha = 0f
+            stackedPanel.visibility = View.INVISIBLE
+            applyPanelStyle(stackedPanel, null)
             overflowPanel.alpha = 1f
             overflowPanel.visibility = View.VISIBLE
             overflowButton.setImageDrawable(arrow)
@@ -789,10 +924,22 @@ class RemoteSelectionToolbar(
             }
         } else {
             // Overflow not open. Set closed state.
-            val containerSize = mainPanelSize
-            setSize(contentContainer, containerSize!!)
+            val containerSize = getContainerSize()
+            setSize(contentContainer, containerSize)
+            applyPanelStyle(contentContainer, null)
+            val showMain = (mainPanelSize?.height ?: 0) > 0
+            applyPanelStyle(mainPanel, if (showMain) defaultPanelStyle else null)
+            val showStacked = stackedPanelSize.height > 0
+            val stackedPanelStyle =
+                selectionToolbarActionInflater.getStackedPanelStyle(
+                    assistMenuItem,
+                    defaultPanelStyle,
+                )
+            applyPanelStyle(stackedPanel, if (showStacked) stackedPanelStyle else null)
             mainPanel.alpha = 1f
             mainPanel.visibility = View.VISIBLE
+            stackedPanel.alpha = 1f
+            stackedPanel.visibility = View.VISIBLE
             overflowPanel.alpha = 0f
             overflowPanel.visibility = View.INVISIBLE
             overflowButton.setImageDrawable(overflow)
@@ -800,41 +947,62 @@ class RemoteSelectionToolbar(
                 context.getString(R.string.floating_toolbar_open_overflow_description)
 
             if (hasOverflow()) {
+                val mainPanelWidth = mainPanelSize?.width ?: 0
+                setWidth(mainPanel, mainPanelWidth)
+                overflowButton.elevation = defaultPanelStyle?.elevation ?: 0f
+                overflowButton.bringToFront()
                 // Update x-coordinates depending on RTL state.
                 if (isInRtlMode()) {
                     contentContainer.x = marginHorizontal.toFloat() // align left
                     mainPanel.x = 0f // align left
+                    stackedPanel.x = 0f
                     overflowButton.x = 0f // align left
                     overflowPanel.x = 0f // align left
                 } else {
                     contentContainer.x =
                         (popupWidth - containerSize.width - marginHorizontal).toFloat()
                     mainPanel.x = 0f // align left
-                    overflowButton.x = (containerSize.width - overflowButtonSize.width).toFloat()
+                    stackedPanel.x = 0f
+                    overflowButton.x = (mainPanelWidth - overflowButtonSize.width).toFloat()
                     overflowPanel.x = (containerSize.width - overflowPanelSize!!.width).toFloat()
                 }
 
                 // Update y-coordinates depending on overflow's open direction.
+                val topPanelHeight =
+                    if (topPanel === stackedPanel && stackedPanelSize.height == 0) lineHeight
+                    else topPanelSize.height
+                val gapHeight = marginVertical
+
                 if (openOverflowUpwards) {
                     contentContainer.y =
                         (marginVertical + overflowPanelSize!!.height - containerSize.height)
                             .toFloat()
-                    mainPanel.y = 0f // align top
-                    overflowButton.y = 0f // align top
+                    topPanel.y = 0f // align top
+                    bottomPanel.y = (topPanelHeight + gapHeight).toFloat()
+                    overflowButton.y = mainPanel.y
                     overflowPanel.y = (containerSize.height - overflowPanelSize!!.height).toFloat()
                 } else {
                     // opens downwards.
                     contentContainer.y = marginVertical.toFloat() // align top
-                    mainPanel.y = 0f // align top
-                    overflowButton.y = 0f // align top
-                    overflowPanel.y = overflowButtonSize.height.toFloat() // align bottom
+                    topPanel.y = 0f // align top
+                    bottomPanel.y = (topPanelHeight + gapHeight).toFloat()
+                    overflowButton.y = mainPanel.y
+                    overflowPanel.y = (mainPanelSize!!.height + overflowButtonSize.height).toFloat()
                 }
             } else {
                 // No overflow.
+                setWidth(mainPanel, mainPanelSize!!.width)
+
                 contentContainer.x = marginHorizontal.toFloat() // align left
                 contentContainer.y = marginVertical.toFloat() // align top
+                stackedPanel.x = 0f
+                val topPanelHeight =
+                    if (topPanel === stackedPanel && stackedPanelSize.height == 0) lineHeight
+                    else topPanelSize.height
+                val gapHeight = marginVertical
                 mainPanel.x = 0f // align left
-                mainPanel.y = 0f // align top
+                topPanel.y = 0f
+                bottomPanel.y = (topPanelHeight + gapHeight).toFloat()
             }
         }
     }
@@ -855,19 +1023,29 @@ class RemoteSelectionToolbar(
                     overflowButton.y -= deltaHeight
                 }
             } else {
-                setSize(contentContainer, mainPanelSize!!)
+                val containerSize = getContainerSize()
+                setSize(contentContainer, containerSize)
+                setWidth(mainPanel, containerSize.width)
             }
             updatePopupSize()
         }
     }
 
+    private fun getContainerSize(): Size {
+        val mainWidth = mainPanelSize?.width ?: 0
+        val mainHeight = mainPanelSize?.height ?: 0
+        val width = max(mainWidth, stackedPanelSize.width)
+        val stackedHeight = if (stackedPanelSize.height > 0) stackedPanelSize.height else lineHeight
+        val gapHeight = marginVertical
+        val height = mainHeight + stackedHeight + gapHeight
+        return Size(width, height)
+    }
+
     private fun updatePopupSize() {
-        var width = 0
-        var height = 0
-        if (mainPanelSize != null) {
-            width = max(width, mainPanelSize!!.width)
-            height = max(height, mainPanelSize!!.height)
-        }
+        val containerSize = if (mainPanelSize != null) getContainerSize() else Size(0, 0)
+        var width = containerSize.width
+        var height = containerSize.height
+
         if (overflowPanelSize != null) {
             width = max(width, overflowPanelSize!!.width)
             height = max(height, overflowPanelSize!!.height)
@@ -886,9 +1064,11 @@ class RemoteSelectionToolbar(
                     context.resources.getDimensionPixelSize(
                         R.dimen.floating_toolbar_horizontal_margin
                     )
+
         if (width <= 0) {
-            width =
+            val preferredWidth =
                 context.resources.getDimensionPixelSize(R.dimen.floating_toolbar_preferred_width)
+            width = max(width, preferredWidth)
         }
         return min(width, maximumWidth)
     }
@@ -941,8 +1121,26 @@ class RemoteSelectionToolbar(
                 break
             }
             val showIcon = isFirstItem && menuItem.itemId == R.id.textAssist
-            val menuItemButton: View =
-                createMenuItemButton(context, menuItem, iconTextSpacing, showIcon)
+            var menuItemButtonNullable: View? =
+                selectionToolbarActionInflater.createMenuItemButton(
+                    context,
+                    menuItem,
+                    iconTextSpacing,
+                    showIcon,
+                    isPositionedBelowSelection,
+                )
+            if (menuItemButtonNullable == null) {
+                menuItemButtonNullable =
+                    LayoutInflater.from(context)
+                        .inflate(com.android.internal.R.layout.floating_popup_menu_button, null)
+                selectionToolbarActionInflater.updateMenuItemButton(
+                    menuItemButtonNullable,
+                    menuItem,
+                    iconTextSpacing,
+                    showIcon,
+                )
+            }
+            val menuItemButton: View = menuItemButtonNullable!!
             if (!showIcon && menuItemButton is LinearLayout) {
                 menuItemButton.gravity = Gravity.CENTER
             }
@@ -1023,6 +1221,7 @@ class RemoteSelectionToolbar(
         if (hasOverflow()) {
             contentContainer.addView(overflowPanel)
         }
+        contentContainer.addView(stackedPanel)
         contentContainer.addView(mainPanel)
         if (hasOverflow()) {
             contentContainer.addView(overflowButton)
@@ -1043,17 +1242,21 @@ class RemoteSelectionToolbar(
         isOverflowOpen = false
         mainPanelSize = null
         mainPanel.removeAllViews()
+        stackedPanelSize = Size(0, 0)
+        stackedPanel.removeAllViews()
         overflowPanelSize = null
         val overflowPanelAdapter = overflowPanel.adapter as ArrayAdapter<ToolbarMenuItem>
         overflowPanelAdapter.clear()
         overflowPanel.adapter = overflowPanelAdapter
         contentContainer.removeAllViews()
+        mainPanel.minimumWidth = 0
     }
 
     private fun positionContentYCoordinatesIfOpeningOverflowUpwards() {
         if (openOverflowUpwards) {
-            mainPanel.y = (contentContainer.height - mainPanelSize!!.height).toFloat()
-            overflowButton.y = (contentContainer.height - overflowButton.height).toFloat()
+            topPanel.y = 0f
+            bottomPanel.y = (contentContainer.height - bottomPanelSize.height).toFloat()
+            overflowButton.y = mainPanel.y
             overflowPanel.y = (contentContainer.height - overflowPanelSize!!.height).toFloat()
         }
     }
@@ -1114,7 +1317,39 @@ class RemoteSelectionToolbar(
         }
     }
 
+    private fun applyPanelStyle(view: View, style: PanelStyle?) {
+        if (style != null) {
+            view.background = style.backgroundState?.newDrawable(view.context.resources)
+            view.elevation = style.elevation
+            view.clipToOutline = style.clipToOutline
+        } else {
+            view.background = null
+            view.elevation = 0f
+            view.clipToOutline = false
+        }
+    }
+
     private fun createMainPanel(): ViewGroup {
+        return object : LinearLayout(context) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                var widthMeasureSpec = widthMeasureSpec
+                if (mainPanelSize != null && isOverflowAnimating()) {
+                    // Update widthMeasureSpec to make sure that this view is not clipped
+                    // as we offset its coordinates with respect to its parent.
+                    widthMeasureSpec =
+                        MeasureSpec.makeMeasureSpec(mainPanelSize!!.width, MeasureSpec.EXACTLY)
+                }
+                super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+            }
+
+            override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+                // Intercept the touch event while the overflow is animating.
+                return isOverflowAnimating()
+            }
+        }
+    }
+
+    private fun createStackedPanel(): ViewGroup {
         return object : LinearLayout(context) {
             override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
                 var widthMeasureSpec = widthMeasureSpec
@@ -1122,7 +1357,7 @@ class RemoteSelectionToolbar(
                     // Update widthMeasureSpec to make sure that this view is not clipped
                     // as we offset its coordinates with respect to its parent.
                     widthMeasureSpec =
-                        MeasureSpec.makeMeasureSpec(mainPanelSize!!.width, MeasureSpec.EXACTLY)
+                        MeasureSpec.makeMeasureSpec(stackedPanelSize.width, MeasureSpec.EXACTLY)
                 }
                 super.onMeasure(widthMeasureSpec, heightMeasureSpec)
             }
@@ -1143,8 +1378,8 @@ class RemoteSelectionToolbar(
             if (isShowing) {
                 preparePopupContent()
                 val widgetInfo = createWidgetInfo()
-                surfaceControlViewHost!!.relayout(popupWidth, popupHeight)
-                callbackWrapper.onWidgetUpdated(widgetInfo)
+                surfaceControlViewHost!!.relayout(getWindowLayoutParams(popupWidth, popupHeight))
+                callback.onUpdated(widgetInfo)
             }
             if (isOverflowOpen) {
                 overflowButton.setImageDrawable(toOverflow)
@@ -1182,7 +1417,7 @@ class RemoteSelectionToolbar(
         overflowPanel.adapter = adapter
         overflowPanel.setOnItemClickListener { _, _, position: Int, _ ->
             val menuItem = overflowPanel.adapter.getItem(position) as ToolbarMenuItem
-            callbackWrapper.onMenuItemClicked(menuItem.itemIndex)
+            callback.onMenuItemClicked(menuItem.itemIndex)
         }
         return overflowPanel
     }
@@ -1204,6 +1439,7 @@ class RemoteSelectionToolbar(
                 // Ensure both panels have visibility turned on when the overflow animation
                 // starts.
                 mainPanel.visibility = View.VISIBLE
+                stackedPanel.visibility = View.VISIBLE
                 overflowPanel.visibility = View.VISIBLE
             }
 
@@ -1213,7 +1449,7 @@ class RemoteSelectionToolbar(
                 contentContainer.post {
                     setPanelsStatesAtRestingPosition()
                     if (isShowing) {
-                        callbackWrapper.onWidgetUpdated(createWidgetInfo())
+                        callback.onUpdated(createWidgetInfo())
                     }
                 }
             }
@@ -1271,7 +1507,11 @@ class RemoteSelectionToolbar(
     }
 
     /** A helper for generating views for the overflow panel. */
-    private class OverflowPanelViewHelper(context: Context, private val mIconTextSpacing: Int) {
+    private class OverflowPanelViewHelper(
+        context: Context,
+        private val mIconTextSpacing: Int,
+        private val inflater: SelectionToolbarActionInflater,
+    ) {
         private val mContext = Objects.requireNonNull(context)
         private val mSidePadding: Int =
             context.resources.getDimensionPixelSize(R.dimen.floating_toolbar_overflow_side_padding)
@@ -1280,7 +1520,7 @@ class RemoteSelectionToolbar(
         fun getView(menuItem: ToolbarMenuItem, minimumWidth: Int, convertView: View?): View {
             var convertView = convertView
             if (convertView != null) {
-                updateMenuItemButton(
+                inflater.updateMenuItemButton(
                     convertView,
                     menuItem,
                     mIconTextSpacing,
@@ -1294,15 +1534,34 @@ class RemoteSelectionToolbar(
         }
 
         fun calculateWidth(menuItem: ToolbarMenuItem): Int {
-            updateMenuItemButton(mCalculator, menuItem, mIconTextSpacing, shouldShowIcon(menuItem))
+            inflater.updateMenuItemButton(
+                mCalculator,
+                menuItem,
+                mIconTextSpacing,
+                shouldShowIcon(menuItem),
+            )
             mCalculator.measure(MeasureSpec.UNSPECIFIED, MeasureSpec.UNSPECIFIED)
             return mCalculator.measuredWidth
         }
 
         fun createMenuButton(menuItem: ToolbarMenuItem?): View {
-            val button: View =
-                createMenuItemButton(mContext, menuItem, mIconTextSpacing, shouldShowIcon(menuItem))
-            button.setPadding(mSidePadding, 0, mSidePadding, 0)
+            var button: View? =
+                inflater.createMenuItemButton(
+                    mContext,
+                    menuItem,
+                    mIconTextSpacing,
+                    shouldShowIcon(menuItem),
+                )
+            if (button == null) {
+                // Fallback for test environments where the inflater might return null
+                button =
+                    LayoutInflater.from(mContext)
+                        .inflate(com.android.internal.R.layout.floating_popup_menu_button, null)
+                menuItem?.let {
+                    inflater.updateMenuItemButton(button, it, mIconTextSpacing, shouldShowIcon(it))
+                }
+            }
+            button!!.setPadding(mSidePadding, 0, mSidePadding, 0)
             return button
         }
 
@@ -1315,7 +1574,7 @@ class RemoteSelectionToolbar(
     }
 
     /** Dumps information about this class. */
-    fun dump(prefix: String, pw: PrintWriter) {
+    override fun dump(prefix: String, pw: PrintWriter) {
         pw.print(prefix)
         pw.print("state: ")
         pw.println(
@@ -1365,6 +1624,46 @@ class RemoteSelectionToolbar(
         }
     }
 
+    override fun selectText(text: CharSequence, start: Int, end: Int, locales: LocaleList) {
+        debugLog("selectText for text: $text, start: $start, end: $end, locales: $locales")
+        classificationResult = null
+        updateAssistMenuItem(null)
+        textClassifier.classify(text, start, end, locales)
+    }
+
+    override fun clearTextSelection() {
+        debugLog("clearTextSelection")
+        textClassifier.cancel()
+        classificationResult = null
+        updateAssistMenuItem(null)
+    }
+
+    private fun updateAssistMenuItem(assistItem: ToolbarMenuItem?) {
+        val currentItems = menuItems ?: mutableListOf()
+        currentItems.removeAll { it.itemId == android.R.id.textAssist }
+        if (assistItem != null) {
+            currentItems.add(0, assistItem)
+        }
+        menuItems = currentItems
+
+        val showInfo = lastShowInfo
+        if (showInfo != null) {
+            val oldIsPositionedBelowSelection = isPositionedBelowSelection
+            layoutMenuItems(currentItems, showInfo.suggestedWidth)
+            if (isShowing) {
+                refreshCoordinatesAndOverflowDirection(showInfo.contentRect)
+                if (oldIsPositionedBelowSelection != isPositionedBelowSelection) {
+                    layoutMenuItems(currentItems, showInfo.suggestedWidth)
+                    refreshCoordinatesAndOverflowDirection(showInfo.contentRect)
+                }
+                preparePopupContent()
+                val widgetInfo = createWidgetInfo()
+                surfaceControlViewHost?.relayout(popupWidth, popupHeight)
+                callback.onUpdated(widgetInfo)
+            }
+        }
+    }
+
     companion object {
         private const val TAG = "RemoteSelectionToolbar"
 
@@ -1398,12 +1697,14 @@ class RemoteSelectionToolbar(
 
         private fun setWidth(view: View, width: Int) {
             val params = view.layoutParams
-            setSize(view, width, params.height)
+            val height = params?.height ?: ViewGroup.LayoutParams.WRAP_CONTENT
+            setSize(view, width, height)
         }
 
         private fun setHeight(view: View, height: Int) {
             val params = view.layoutParams
-            setSize(view, params.width, height)
+            val width = params?.width ?: ViewGroup.LayoutParams.WRAP_CONTENT
+            setSize(view, width, height)
         }
 
         private fun transformMenuItems(
@@ -1414,9 +1715,12 @@ class RemoteSelectionToolbar(
             for (i in menuItems.indices) {
                 val menuItem = menuItems[i]
 
+                val title = menuItem.title?.toString()
                 transformedMenuItems.add(
-                    when (menuItem.itemId) {
-                        android.R.id.paste -> {
+                    when {
+                        menuItem.itemId == android.R.id.paste ||
+                            (Flags.titleBasedPasteDetectionEnabled() &&
+                                title == context.getString(R.string.paste)) -> {
                             val newMenuItem = ToolbarMenuItem()
 
                             newMenuItem.groupId = menuItem.groupId
@@ -1430,7 +1734,9 @@ class RemoteSelectionToolbar(
                             newMenuItem
                         }
 
-                        android.R.id.pasteAsPlainText -> {
+                        menuItem.itemId == android.R.id.pasteAsPlainText ||
+                            (Flags.titleBasedPasteDetectionEnabled() &&
+                                title == context.getString(R.string.paste_as_plain_text)) -> {
                             val newMenuItem = ToolbarMenuItem()
 
                             newMenuItem.groupId = menuItem.groupId
@@ -1453,53 +1759,6 @@ class RemoteSelectionToolbar(
             return transformedMenuItems
         }
 
-        /** Creates and returns a menu button for the specified menu item. */
-        private fun createMenuItemButton(
-            context: Context,
-            menuItem: ToolbarMenuItem?,
-            iconTextSpacing: Int,
-            showIcon: Boolean,
-        ): View {
-            val menuItemButton =
-                LayoutInflater.from(context).inflate(R.layout.floating_popup_menu_button, null)
-            menuItem?.let { updateMenuItemButton(menuItemButton, it, iconTextSpacing, showIcon) }
-            return menuItemButton
-        }
-
-        /** Updates the specified menu item button with the specified menu item data. */
-        private fun updateMenuItemButton(
-            menuItemButton: View,
-            menuItem: ToolbarMenuItem,
-            iconTextSpacing: Int,
-            showIcon: Boolean,
-        ) {
-            val buttonText =
-                menuItemButton.findViewById<TextView>(R.id.floating_toolbar_menu_item_text)
-            buttonText.ellipsize = null
-            if (TextUtils.isEmpty(menuItem.title)) {
-                buttonText.visibility = View.GONE
-            } else {
-                buttonText.visibility = View.VISIBLE
-                buttonText.text = menuItem.title
-            }
-            val buttonIcon =
-                menuItemButton.findViewById<ImageView>(R.id.floating_toolbar_menu_item_image)
-            if (menuItem.icon == null || !showIcon) {
-                buttonIcon.visibility = View.GONE
-                buttonText.setPaddingRelative(0, 0, 0, 0)
-            } else {
-                buttonIcon.visibility = View.VISIBLE
-                buttonIcon.setImageDrawable(menuItem.icon.loadDrawable(menuItemButton.context))
-                buttonText.setPaddingRelative(iconTextSpacing, 0, 0, 0)
-            }
-            val contentDescription = menuItem.contentDescription
-            if (TextUtils.isEmpty(contentDescription)) {
-                menuItemButton.contentDescription = menuItem.title
-            } else {
-                menuItemButton.contentDescription = contentDescription
-            }
-        }
-
         private fun createContentContainer(context: Context): ViewGroup {
             val contentContainer =
                 LayoutInflater.from(context).inflate(R.layout.floating_popup_container, null)
@@ -1511,7 +1770,21 @@ class RemoteSelectionToolbar(
                 )
             contentContainer.tag = FloatingToolbar.FLOATING_TOOLBAR_TAG
             contentContainer.clipToOutline = true
+            contentContainer.clipChildren = false
             return contentContainer
+        }
+
+        /**
+         * @return the layout parameters for a [SurfaceControlViewHost] that is a trusted overlay.
+         */
+        @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
+        fun getWindowLayoutParams(width: Int, height: Int): WindowManager.LayoutParams {
+            return SurfaceControlViewHost.LayoutParams(width, height, true)
+                .toWindowManagerLayoutParams()
+                .apply {
+                    privateFlags =
+                        privateFlags or WindowManager.LayoutParams.PRIVATE_FLAG_TRUSTED_OVERLAY
+                }
         }
 
         /**
@@ -1564,5 +1837,174 @@ class RemoteSelectionToolbar(
                 Log.d(TAG, message)
             }
         }
+    }
+
+    private fun layoutStackedPanelItems(
+        menuItems: List<ToolbarMenuItem>,
+        toolbarWidth: Int,
+    ): List<ToolbarMenuItem> {
+        stackedPanel.removeAllViews()
+        stackedPanel.setPaddingRelative(0, 0, 0, 0)
+
+        for (menuItem in menuItems) {
+            if (menuItem.itemId == android.R.id.textAssist) {
+                Trace.endAsyncSection("RemoteSelectionToolbar.textAssist", 0)
+                val showIcon = true
+                var menuItemButtonNullable: View? =
+                    selectionToolbarActionInflater.createMenuItemButton(
+                        context,
+                        menuItem,
+                        iconTextSpacing,
+                        showIcon,
+                        isPositionedBelowSelection,
+                    )
+                if (menuItemButtonNullable == null) {
+                    menuItemButtonNullable =
+                        LayoutInflater.from(context)
+                            .inflate(com.android.internal.R.layout.floating_popup_menu_button, null)
+                    selectionToolbarActionInflater.updateMenuItemButton(
+                        menuItemButtonNullable,
+                        menuItem,
+                        iconTextSpacing,
+                        showIcon,
+                    )
+                }
+                val menuItemButton: View = menuItemButtonNullable!!
+                menuItemButton.setPaddingRelative(
+                    (1.5 * menuItemButton.paddingStart).toInt(),
+                    menuItemButton.paddingTop,
+                    (1.5 * menuItemButton.paddingEnd).toInt(),
+                    menuItemButton.paddingBottom,
+                )
+                menuItemButton.measure(MeasureSpec.UNSPECIFIED, MeasureSpec.UNSPECIFIED)
+                val menuItemButtonWidth = min(menuItemButton.measuredWidth, toolbarWidth)
+                menuItemButton.tag = menuItem
+                menuItemButton.setOnClickListener(menuItemButtonOnClickListener)
+                menuItemButton.tooltipText = menuItem.tooltipText
+                stackedPanel.addView(menuItemButton)
+                val params = menuItemButton.layoutParams
+                params.width = menuItemButtonWidth
+                menuItemButton.layoutParams = params
+                stackedPanelSize = measure(stackedPanel)
+                return menuItems - menuItem
+            }
+        }
+
+        stackedPanelSize = measure(stackedPanel)
+        return menuItems
+    }
+}
+
+internal class SelectionTextClassifier(
+    private val context: Context,
+    private val hostUid: Int,
+    private val handler: Handler,
+    private val onResult: (ClassificationResult?) -> Unit,
+) {
+    data class ClassificationResult(
+        val assistItem: ToolbarMenuItem,
+        val pendingIntent: PendingIntent?,
+    )
+
+    private val executor = Executors.newSingleThreadExecutor()
+    private var activeFuture: java.util.concurrent.Future<*>? = null
+    private var sequenceNumber = 0
+    private var session: android.view.textclassifier.TextClassifier? = null
+
+    private fun getOrCreateSession(): android.view.textclassifier.TextClassifier? {
+        if (session != null && !session!!.isDestroyed) {
+            return session
+        }
+        val userContext =
+            context.createContextAsUser(android.os.UserHandle.getUserHandleForUid(hostUid), 0)
+        val classificationManager =
+            userContext.getSystemService(
+                android.view.textclassifier.TextClassificationManager::class.java
+            ) ?: return null
+        val packageName = userContext.packageManager?.getNameForUid(hostUid) ?: ""
+        val classificationContext =
+            android.view.textclassifier.TextClassificationContext.Builder(
+                    packageName,
+                    android.view.textclassifier.TextClassifier.WIDGET_TYPE_UNKNOWN,
+                )
+                .build()
+        session = classificationManager.createTextClassificationSession(classificationContext)
+        return session
+    }
+
+    fun classify(text: CharSequence, start: Int, end: Int, locales: LocaleList) {
+        activeFuture?.cancel(true)
+        val currentRequestId = ++sequenceNumber
+
+        activeFuture = executor.submit {
+            try {
+                val textClassifier = getOrCreateSession() ?: return@submit
+
+                val extras =
+                    Bundle().apply {
+                        putLong(
+                            TextClassifier.EXTRA_CLASSIFICATION_TIMEOUT_MS,
+                            TextClassifier.TIMEOUT_NO_TIMEOUT,
+                        )
+                    }
+
+                val request =
+                    TextClassification.Request.Builder(text, start, end)
+                        .setDefaultLocales(locales)
+                        .setExtras(extras)
+                        .build()
+                Trace.beginAsyncSection("RemoteSelectionToolbar.textAssist", 0)
+                val classification = textClassifier.classifyText(request)
+
+                var title: CharSequence? = null
+                var icon: android.graphics.drawable.Icon? = null
+                var pendingIntent: PendingIntent? = null
+                var contentDescription: CharSequence? = null
+
+                if (classification.actions.isNotEmpty()) {
+                    val action = classification.actions[0]
+                    title = action.title
+                    contentDescription = action.contentDescription
+                    if (action.shouldShowIcon()) {
+                        icon = action.icon
+                    }
+                    pendingIntent = action.actionIntent
+                }
+
+                if (title != null) {
+                    val assistItem =
+                        ToolbarMenuItem().apply {
+                            this.itemId = android.R.id.textAssist
+                            this.groupId = android.R.id.textAssist
+                            this.priority = ToolbarMenuItem.PRIORITY_PRIMARY
+                            this.title = title
+                            this.contentDescription = contentDescription
+                            this.icon = icon
+                            this.itemIndex = -1
+                        }
+                    val result = ClassificationResult(assistItem, pendingIntent)
+
+                    handler.post {
+                        if (currentRequestId == sequenceNumber) {
+                            onResult(result)
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e("RemoteSelectionToolbar", "Failed to classify text", e)
+            }
+        }
+    }
+
+    fun cancel() {
+        activeFuture?.cancel(true)
+        sequenceNumber = Int.MAX_VALUE
+    }
+
+    fun destroy() {
+        cancel()
+        session?.destroy()
+        session = null
+        executor.shutdown()
     }
 }

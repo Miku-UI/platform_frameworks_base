@@ -18,6 +18,7 @@ package com.android.systemui.keyevent
 
 import android.app.contextualsearch.ContextualSearchManager
 import android.content.res.Resources
+import android.graphics.PointF
 import android.hardware.input.InputManager
 import android.hardware.input.InputManager.KeyGestureEventHandler
 import android.hardware.input.InputManager.KeyGestureEventListener
@@ -30,12 +31,16 @@ import android.hardware.input.KeyGestureEvent.KEY_GESTURE_TYPE_TAKE_PARTIAL_SCRE
 import android.hardware.input.KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_NOTIFICATION_PANEL
 import android.hardware.input.KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_QUICK_SETTINGS_PANEL
 import android.hardware.input.KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_TASKBAR
+import android.platform.test.annotations.DisableFlags
 import android.platform.test.annotations.EnableFlags
+import android.view.KeyEvent
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
 import com.android.systemui.Flags.FLAG_SCENE_CONTAINER
 import com.android.systemui.LauncherProxyService
 import com.android.systemui.SysuiTestCase
+import com.android.systemui.contextualcursor.domain.interactor.ContextualCursorInteractor
+import com.android.systemui.contextualcursor.domain.interactor.ContextualCursorInteractor.EntryPointType
 import com.android.systemui.res.R
 import com.android.systemui.screencapture.domain.interactor.ScreenCaptureKeyboardShortcutInteractor
 import com.android.systemui.shade.display.domain.interactor.ShadeExpansionTargetDisplayInteractor
@@ -43,6 +48,7 @@ import com.android.systemui.shared.recents.ILauncherProxy
 import com.android.systemui.statusbar.CommandQueue
 import com.android.wm.shell.shared.desktopmode.FakeDesktopState
 import com.google.common.truth.Truth.assertThat
+import java.util.Optional
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -73,6 +79,9 @@ class SysUIKeyGestureEventInitializerTest : SysuiTestCase() {
     @Mock private lateinit var resources: Resources
     @Mock private lateinit var launcherProxyService: LauncherProxyService
     @Mock private lateinit var launcherProxy: ILauncherProxy
+
+    @Mock private lateinit var contextualCursorInteractor: ContextualCursorInteractor
+
     @Captor private lateinit var keyGestureEventsCaptor: ArgumentCaptor<List<Int>>
     @Captor
     private lateinit var keyGestureEventHandlerCaptor: ArgumentCaptor<KeyGestureEventHandler>
@@ -96,13 +105,12 @@ class SysUIKeyGestureEventInitializerTest : SysuiTestCase() {
                 shadeExpansionTargetDisplayInteractor,
                 screenCaptureKeyboardShortcutInteractor,
                 launcherProxyService,
+                Optional.of(contextualCursorInteractor),
             )
     }
 
     @Test
     @EnableFlags(
-        com.android.hardware.input.Flags.FLAG_ENABLE_QUICK_SETTINGS_PANEL_SHORTCUT,
-        com.android.hardware.input.Flags.FLAG_ENABLE_PARTIAL_SCREENSHOT_KEYBOARD_SHORTCUT,
         com.android.hardware.input.Flags.FLAG_ENABLE_CONTEXTUAL_SEARCH_DESKTOP_ENTRYPOINTS,
         com.android.hardware.input.Flags.FLAG_ENABLE_CONTEXTUAL_CURSOR_DESKTOP_ENTRYPOINTS,
     )
@@ -159,7 +167,6 @@ class SysUIKeyGestureEventInitializerTest : SysuiTestCase() {
     }
 
     @Test
-    @EnableFlags(com.android.hardware.input.Flags.FLAG_ENABLE_QUICK_SETTINGS_PANEL_SHORTCUT)
     fun handleKeyGestureEvent_eventTypeToggleQuickSettingsPanel_toggleQuickSettingsPanel() {
         underTest.start()
         verify(inputManager)
@@ -177,7 +184,6 @@ class SysUIKeyGestureEventInitializerTest : SysuiTestCase() {
     }
 
     @Test
-    @EnableFlags(com.android.hardware.input.Flags.FLAG_ENABLE_QUICK_SETTINGS_PANEL_SHORTCUT)
     fun handleKeyGestureEvent_eventTypeToggleQuickSettingsPanel_shadeNotMoved() {
         desktopState.canEnterDesktopMode = false
         underTest.start()
@@ -196,7 +202,6 @@ class SysUIKeyGestureEventInitializerTest : SysuiTestCase() {
     }
 
     @Test
-    @EnableFlags(com.android.hardware.input.Flags.FLAG_ENABLE_PARTIAL_SCREENSHOT_KEYBOARD_SHORTCUT)
     fun handleKeyGestureEvent_eventTypeTakePartialScreenshot_callsScreenCaptureInteractor() {
         underTest.start()
         verify(inputManager)
@@ -213,7 +218,6 @@ class SysUIKeyGestureEventInitializerTest : SysuiTestCase() {
     }
 
     @Test
-    @EnableFlags(com.android.hardware.input.Flags.FLAG_ENABLE_PARTIAL_SCREENSHOT_KEYBOARD_SHORTCUT)
     fun handleKeyGestureEvent_eventTypeTakeAppWindowScreenshot_callsScreenCaptureInteractor() {
         underTest.start()
         verify(inputManager)
@@ -232,6 +236,7 @@ class SysUIKeyGestureEventInitializerTest : SysuiTestCase() {
     @Test
     @EnableFlags(com.android.hardware.input.Flags.FLAG_ENABLE_CONTEXTUAL_SEARCH_DESKTOP_ENTRYPOINTS)
     fun handleKeyGestureEvent_eventTypeContextualSearch_invokesContextualSearch() {
+        val displayId = 2
         underTest.start()
         verify(inputManager)
             .registerKeyGestureEventHandler(any(), keyGestureEventHandlerCaptor.capture())
@@ -239,20 +244,28 @@ class SysUIKeyGestureEventInitializerTest : SysuiTestCase() {
         keyGestureEventHandlerCaptor.value.handleKeyGestureEvent(
             KeyGestureEvent.Builder()
                 .setKeyGestureType(KEY_GESTURE_TYPE_LAUNCH_CONTEXTUAL_SEARCH)
+                .setDisplayId(displayId)
                 .build(),
             /* focusedToken= */ null,
         )
 
+        val configCaptor =
+            ArgumentCaptor.forClass(android.app.contextualsearch.ContextualSearchConfig::class.java)
         verify(launcherProxy)
             .invokeContextualSearch(
                 eq(ContextualSearchManager.ENTRYPOINT_KEYBOARD_SHORTCUT),
-                eq(null),
+                configCaptor.capture(),
             )
+        assertThat(configCaptor.value.displayId).isEqualTo(displayId)
     }
 
     @Test
     @EnableFlags(com.android.hardware.input.Flags.FLAG_ENABLE_CONTEXTUAL_CURSOR_DESKTOP_ENTRYPOINTS)
-    fun handleKeyGestureEvent_eventTypeContextualCursor_invokesContextualSearch() {
+    fun handleKeyGestureEvent_eventTypeContextualCursor_fromKeyboard_invokesContextualCursor() {
+        val displayId = 2
+        val expectedPosition = PointF(123f, 456f)
+        whenever(inputManager.getCursorPosition(displayId)).thenReturn(expectedPosition)
+
         underTest.start()
         verify(inputManager)
             .registerKeyGestureEventHandler(any(), keyGestureEventHandlerCaptor.capture())
@@ -260,15 +273,55 @@ class SysUIKeyGestureEventInitializerTest : SysuiTestCase() {
         keyGestureEventHandlerCaptor.value.handleKeyGestureEvent(
             KeyGestureEvent.Builder()
                 .setKeyGestureType(KEY_GESTURE_TYPE_LAUNCH_CONTEXTUAL_CURSOR)
+                .setDisplayId(displayId)
                 .build(),
             /* focusedToken= */ null,
         )
 
-        verify(launcherProxy)
-            .invokeContextualSearch(
-                eq(ContextualSearchManager.ENTRYPOINT_KEYBOARD_SHORTCUT),
-                eq(null),
-            )
+        verify(contextualCursorInteractor)
+            .onUserTrigger(eq(EntryPointType.KEYBOARD_SHORTCUT), eq(displayId), eq(123f), eq(456f))
+    }
+
+    @Test
+    @EnableFlags(
+        com.android.hardware.input.Flags.FLAG_ENABLE_CONTEXTUAL_CURSOR_DESKTOP_ENTRYPOINTS,
+        com.android.hardware.input.Flags.FLAG_ENABLE_NEW_26Q3_KEYCODES,
+    )
+    fun handleKeyGestureEvent_eventTypeContextualCursor_fromHidEvent_invokesContextualCursor() {
+        underTest.start()
+        verify(inputManager)
+            .registerKeyGestureEventHandler(any(), keyGestureEventHandlerCaptor.capture())
+
+        keyGestureEventHandlerCaptor.value.handleKeyGestureEvent(
+            KeyGestureEvent.Builder()
+                .setKeyGestureType(KEY_GESTURE_TYPE_LAUNCH_CONTEXTUAL_CURSOR)
+                .setKeycodes(intArrayOf(KeyEvent.KEYCODE_CONTEXTUAL_QUERY))
+                .build(),
+            /* focusedToken= */ null,
+        )
+
+        verify(contextualCursorInteractor)
+            .onUserTrigger(eq(EntryPointType.HID_EVENT), any(), any(), any())
+    }
+
+    @Test
+    @EnableFlags(com.android.hardware.input.Flags.FLAG_ENABLE_CONTEXTUAL_CURSOR_DESKTOP_ENTRYPOINTS)
+    @DisableFlags(com.android.hardware.input.Flags.FLAG_ENABLE_NEW_26Q3_KEYCODES)
+    fun handleKeyGestureEvent_eventTypeContextualCursor_fromHidEvent_flagDisabled_invokesContextualCursorAsKeyboardShortcut() {
+        underTest.start()
+        verify(inputManager)
+            .registerKeyGestureEventHandler(any(), keyGestureEventHandlerCaptor.capture())
+
+        keyGestureEventHandlerCaptor.value.handleKeyGestureEvent(
+            KeyGestureEvent.Builder()
+                .setKeyGestureType(KEY_GESTURE_TYPE_LAUNCH_CONTEXTUAL_CURSOR)
+                .setKeycodes(intArrayOf(KeyEvent.KEYCODE_CONTEXTUAL_QUERY))
+                .build(),
+            /* focusedToken= */ null,
+        )
+
+        verify(contextualCursorInteractor)
+            .onUserTrigger(eq(EntryPointType.KEYBOARD_SHORTCUT), any(), any(), any())
     }
 
     @Test

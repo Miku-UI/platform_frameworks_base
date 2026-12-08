@@ -29,6 +29,7 @@ import static android.content.pm.UserInfo.FLAG_RESTRICTED;
 import static android.content.pm.UserInfo.FLAG_SYSTEM;
 import static android.os.UserManager.USER_TYPE_FULL_DEMO;
 import static android.os.UserManager.USER_TYPE_FULL_GUEST;
+import static android.os.UserManager.USER_TYPE_FULL_DEDICATED_TASK;
 import static android.os.UserManager.USER_TYPE_FULL_RESTRICTED;
 import static android.os.UserManager.USER_TYPE_FULL_SECONDARY;
 import static android.os.UserManager.USER_TYPE_FULL_SYSTEM;
@@ -40,6 +41,7 @@ import static android.os.UserManager.USER_TYPE_PROFILE_SUPERVISING;
 import static android.os.UserManager.USER_TYPE_PROFILE_TEST;
 import static android.os.UserManager.USER_TYPE_SYSTEM_HEADLESS;
 
+import android.annotation.Hide;
 import android.app.ActivityManager;
 import android.content.pm.UserInfo;
 import android.content.pm.UserProperties;
@@ -80,8 +82,8 @@ import java.util.function.Consumer;
  * happen as of the time of this writing).
  *
  * Tests are located in {@link UserManagerServiceUserTypeTest}.
- * @hide
  */
+@Hide
 public final class UserTypeFactory {
 
     private static final String LOG_TAG = "UserTypeFactory";
@@ -118,6 +120,9 @@ public final class UserTypeFactory {
         builders.put(USER_TYPE_FULL_GUEST, getDefaultTypeFullGuest());
         builders.put(USER_TYPE_FULL_DEMO, getDefaultTypeFullDemo());
         builders.put(USER_TYPE_FULL_RESTRICTED, getDefaultTypeFullRestricted());
+        if (android.multiuser.Flags.kioskUser()) {
+            builders.put(USER_TYPE_FULL_DEDICATED_TASK, getDefaultTypeFullDedicatedTask());
+        }
         builders.put(USER_TYPE_SYSTEM_HEADLESS, getDefaultTypeSystemHeadless());
         builders.put(USER_TYPE_PROFILE_CLONE, getDefaultTypeProfileClone());
         builders.put(USER_TYPE_PROFILE_COMMUNAL, getDefaultTypeProfileCommunal());
@@ -139,7 +144,7 @@ public final class UserTypeFactory {
         return new UserTypeDetails.Builder()
                 .setName(USER_TYPE_PROFILE_CLONE)
                 .setBaseType(FLAG_PROFILE)
-                .setMaxAllowed(getDefaultMaxAllowedForSwitchableTypes())
+                .setMaxAllowed(getMaxSwitchableUsers())
                 .setMaxAllowedPerParent(1)
                 .setProfileParentRequired(true)
                 .setLabels(R.string.profile_label_clone)
@@ -317,7 +322,8 @@ public final class UserTypeFactory {
                 .setName(USER_TYPE_PROFILE_PRIVATE)
                 .setBaseType(FLAG_PROFILE)
                 .setProfileParentRequired(true)
-                .setMaxAllowed(1)
+                .setMaxAllowed(android.multiuser.Flags.privateProfilesForAll()
+                        ? getMaxSwitchableUsers() : 1)
                 .setMaxAllowedPerParent(1)
                 .setEnabled(!android.multiuser.Flags.blockPrivateSpaceCreation()
                         || !ActivityManager.isLowRamDeviceStatic() ? 1 : 0)
@@ -393,7 +399,8 @@ public final class UserTypeFactory {
                 .setName(USER_TYPE_FULL_SECONDARY)
                 .setBaseType(FLAG_FULL)
                 .setMaxAllowed(getDefaultMaxAllowedForSwitchableTypes())
-                .setDefaultRestrictions(getDefaultSecondaryUserRestrictions());
+                .setDefaultRestrictions(getDefaultSecondaryUserRestrictions())
+                .setIsSubjectToSwitchableUserMax(true);
     }
 
     /**
@@ -410,7 +417,8 @@ public final class UserTypeFactory {
                 .setDefaultUserInfoPropertyFlags(flags)
                 .setEnabled(getMaxSwitchableUsers() > 1 ? 1 : 0)
                 .setMaxAllowed(1)
-                .setDefaultRestrictions(getDefaultGuestUserRestrictions());
+                .setDefaultRestrictions(getDefaultGuestUserRestrictions())
+                .setIsSubjectToSwitchableUserMax(false);
     }
 
     /**
@@ -422,7 +430,24 @@ public final class UserTypeFactory {
                 .setBaseType(FLAG_FULL)
                 .setDefaultUserInfoPropertyFlags(FLAG_DEMO)
                 .setMaxAllowed(3)
-                .setDefaultRestrictions(null);
+                .setDefaultRestrictions(null)
+                .setIsSubjectToSwitchableUserMax(false);
+    }
+
+    /**
+     * Returns the Builder for the default {@link UserManager#USER_TYPE_FULL_DEDICATED_TASK}
+     * configuration.
+     */
+    private static UserTypeDetails.Builder getDefaultTypeFullDedicatedTask() {
+        return new UserTypeDetails.Builder()
+                .setName(USER_TYPE_FULL_DEDICATED_TASK)
+                .setBaseType(FLAG_FULL)
+                .setMaxAllowed(1)
+                .setIsSubjectToSwitchableUserMax(false)
+                .setDefaultRestrictions(getDefaultDedicatedTaskUserRestrictions())
+                .setDefaultUserProperties(new UserProperties.Builder()
+                        .setItemsRestrictedOnHomeScreen(true)
+                        .setShowInUserSwitcher(UserProperties.SHOW_IN_USER_SWITCHER_NO));
     }
 
     /**
@@ -430,6 +455,18 @@ public final class UserTypeFactory {
      * configuration.
      */
     private static UserTypeDetails.Builder getDefaultTypeFullRestricted() {
+        final Bundle restrictions = new Bundle();
+        if (android.multiuser.Flags.hsuDeniedLocation()) {
+            restrictions.putBoolean(UserManager.DISALLOW_MODIFY_ACCOUNTS, true);
+            restrictions.putBoolean(UserManager.DISALLOW_SHARE_LOCATION, true);
+        }
+
+        final Bundle secureSettings = new Bundle();
+        if (android.multiuser.Flags.hsuDeniedLocation()) {
+            secureSettings.putString(android.provider.Settings.Secure.LOCATION_MODE,
+                    String.valueOf(android.provider.Settings.Secure.LOCATION_MODE_OFF));
+        }
+
         // NB: Even if enabled here, note that whether Restricted Profiles are actually available
         // via UI is dictated by com.android.settings.R.bool.config_offer_restricted_profiles.
         return new UserTypeDetails.Builder()
@@ -438,8 +475,9 @@ public final class UserTypeFactory {
                 .setDefaultUserInfoPropertyFlags(FLAG_RESTRICTED)
                 .setMaxAllowed(getDefaultMaxAllowedForSwitchableTypes())
                 .setProfileParentRequired(false) // they have a "parent", but not a profile parent
-                // NB: UserManagerService.createRestrictedProfile() applies hardcoded restrictions.
-                .setDefaultRestrictions(null);
+                .setDefaultRestrictions(restrictions)
+                .setDefaultSecureSettings(secureSettings)
+                .setIsSubjectToSwitchableUserMax(true);
     }
 
     /**
@@ -451,7 +489,8 @@ public final class UserTypeFactory {
                 .setBaseType(FLAG_SYSTEM | FLAG_FULL)
                 .setDefaultUserInfoPropertyFlags(FLAG_PRIMARY | FLAG_ADMIN | FLAG_MAIN)
                 .setMaxAllowed(1)
-                .setDefaultRestrictions(getDefaultSystemUserRestrictions());
+                .setDefaultRestrictions(getDefaultSystemUserRestrictions())
+                .setIsSubjectToSwitchableUserMax(true);
     }
 
     /**
@@ -459,13 +498,27 @@ public final class UserTypeFactory {
      * configuration.
      */
     private static UserTypeDetails.Builder getDefaultTypeSystemHeadless() {
+        final Bundle restrictions = getDefaultSystemUserRestrictions();
+        restrictions.putBoolean(UserManager.DISALLOW_MODIFY_ACCOUNTS, true);
+        if (android.multiuser.Flags.hsuDeniedLocation()) {
+            // DISALLOW_SHARE_LOCATION blocks callers getting location and also prevents them from
+            // enabling LOCATION_MODE.
+            restrictions.putBoolean(UserManager.DISALLOW_SHARE_LOCATION, true);
+        }
+
+        final Bundle secureSettings = new Bundle();
+        if (android.multiuser.Flags.hsuDeniedLocation()) {
+            secureSettings.putString(android.provider.Settings.Secure.LOCATION_MODE,
+                    String.valueOf(android.provider.Settings.Secure.LOCATION_MODE_OFF));
+        }
+
         final UserTypeDetails.Builder builder = new UserTypeDetails.Builder()
                 .setName(USER_TYPE_SYSTEM_HEADLESS)
                 .setBaseType(FLAG_SYSTEM)
-                .setDefaultUserInfoPropertyFlags(FLAG_PRIMARY
-                        | (android.multiuser.Flags.hsuNotAdmin() ? 0 : FLAG_ADMIN))
+                .setDefaultUserInfoPropertyFlags(FLAG_PRIMARY)
                 .setMaxAllowed(1)
-                .setDefaultRestrictions(getDefaultHeadlessSystemUserRestrictions());
+                .setDefaultRestrictions(restrictions)
+                .setDefaultSecureSettings(secureSettings);
 
         if (android.multiuser.Flags.hsuAllowlistActivities()) {
             builder.setActivitiesAllowlist(
@@ -510,11 +563,6 @@ public final class UserTypeFactory {
         return restrictions;
     }
 
-    private static Bundle getDefaultHeadlessSystemUserRestrictions() {
-        final Bundle restrictions = getDefaultSystemUserRestrictions();
-        restrictions.putBoolean(UserManager.DISALLOW_MODIFY_ACCOUNTS, true);
-        return restrictions;
-    }
 
     private static Bundle getDefaultSecondaryUserRestrictions() {
         final Bundle restrictions = new Bundle();
@@ -533,6 +581,18 @@ public final class UserTypeFactory {
         }
         restrictions.putBoolean(UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES, true);
         restrictions.putBoolean(UserManager.DISALLOW_CONFIG_CREDENTIALS, true);
+        return restrictions;
+    }
+
+    private static Bundle getDefaultDedicatedTaskUserRestrictions() {
+        final Bundle restrictions = new Bundle();
+        restrictions.putBoolean(UserManager.DISALLOW_MODIFY_ACCOUNTS, true);
+        restrictions.putBoolean(UserManager.DISALLOW_OUTGOING_CALLS, true);
+        restrictions.putBoolean(UserManager.DISALLOW_SMS, true);
+        restrictions.putBoolean(UserManager.DISALLOW_CONFIG_WIFI_SHARED, true);
+        restrictions.putBoolean(UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES, true);
+        restrictions.putBoolean(UserManager.DISALLOW_CONFIG_CREDENTIALS, true);
+        restrictions.putBoolean(UserManager.DISALLOW_BLUETOOTH_SHARING, true);
         return restrictions;
     }
 
@@ -565,6 +625,16 @@ public final class UserTypeFactory {
         return settings;
     }
 
+    /** Gets a default bundle, keyed by Settings.Secure String names, for non-managed profiles. */
+    private static Bundle getDefaultNonManagedProfileSecureSettings() {
+        final Bundle settings = new Bundle();
+        // Non-managed profiles go through neither SetupWizard nor DPC flows, so we automatically
+        // mark them as setup.
+        settings.putString(android.provider.Settings.Secure.USER_SETUP_COMPLETE, "1");
+        return settings;
+    }
+
+
     private static List<DefaultCrossProfileIntentFilter>
             getDefaultManagedCrossProfileIntentFilter() {
         return DefaultCrossProfileIntentFiltersUtils.getDefaultManagedProfileFilters();
@@ -577,15 +647,6 @@ public final class UserTypeFactory {
     private static List<DefaultCrossProfileIntentFilter> getDefaultPrivateCrossProfileIntentFilter()
     {
         return DefaultCrossProfileIntentFiltersUtils.getDefaultPrivateProfileFilters();
-    }
-
-    /** Gets a default bundle, keyed by Settings.Secure String names, for non-managed profiles. */
-    private static Bundle getDefaultNonManagedProfileSecureSettings() {
-        final Bundle settings = new Bundle();
-        // Non-managed profiles go through neither SetupWizard nor DPC flows, so we automatically
-        // mark them as setup.
-        settings.putString(android.provider.Settings.Secure.USER_SETUP_COMPLETE, "1");
-        return settings;
     }
 
     /**

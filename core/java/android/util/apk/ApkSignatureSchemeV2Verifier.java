@@ -26,14 +26,17 @@ import static android.util.apk.ApkSigningBlockUtils.getSignatureAlgorithmJcaSign
 import static android.util.apk.ApkSigningBlockUtils.isSupportedSignatureAlgorithm;
 import static android.util.apk.ApkSigningBlockUtils.readLengthPrefixedByteArray;
 
+import android.annotation.Hide;
 import android.util.ArrayMap;
 import android.util.Pair;
 
 import java.io.ByteArrayInputStream;
+import java.io.FileDescriptor;
 import java.io.IOException;
 import java.io.RandomAccessFile;
 import java.nio.BufferUnderflowException;
 import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
 import java.security.DigestException;
 import java.security.InvalidAlgorithmParameterException;
 import java.security.InvalidKeyException;
@@ -62,9 +65,8 @@ import java.util.Map;
  * uncompressed contents of ZIP entries.
  *
  * @see <a href="https://source.android.com/security/apksigning/v2.html">APK Signature Scheme v2</a>
- *
- * @hide for internal use only.
  */
+@Hide
 public class ApkSignatureSchemeV2Verifier {
 
     /**
@@ -142,7 +144,17 @@ public class ApkSignatureSchemeV2Verifier {
      *         verify.
      * @throws IOException if an I/O error occurs while reading the APK file.
      */
-    private static VerifiedSigner verify(RandomAccessFile apk, boolean verifyIntegrity)
+    static VerifiedSigner verify(RandomAccessFile apk, boolean verifyIntegrity)
+            throws SignatureNotFoundException, SecurityException, IOException {
+        return verify(ApkChannel.of(apk), verifyIntegrity);
+    }
+
+    static VerifiedSigner verify(FileChannel apkChannel, FileDescriptor fd, boolean verifyIntegrity)
+            throws SignatureNotFoundException, SecurityException, IOException {
+        return verify(ApkChannel.of(apkChannel, fd), verifyIntegrity);
+    }
+
+    static VerifiedSigner verify(ApkChannel apk, boolean verifyIntegrity)
             throws SignatureNotFoundException, SecurityException, IOException {
         SignatureInfo signatureInfo = findSignature(apk);
         return verify(apk, signatureInfo, verifyIntegrity);
@@ -157,6 +169,16 @@ public class ApkSignatureSchemeV2Verifier {
      */
     public static SignatureInfo findSignature(RandomAccessFile apk)
             throws IOException, SignatureNotFoundException {
+        return findSignature(ApkChannel.of(apk));
+    }
+
+    public static SignatureInfo findSignature(FileChannel apk)
+            throws IOException, SignatureNotFoundException {
+        return findSignature(ApkChannel.of(apk));
+    }
+
+    private static SignatureInfo findSignature(ApkChannel apk)
+            throws IOException, SignatureNotFoundException {
         return ApkSigningBlockUtils.findSignature(apk, APK_SIGNATURE_SCHEME_V2_BLOCK_ID);
     }
 
@@ -169,6 +191,13 @@ public class ApkSignatureSchemeV2Verifier {
      */
     private static VerifiedSigner verify(
             RandomAccessFile apk,
+            SignatureInfo signatureInfo,
+            boolean doVerifyIntegrity) throws SecurityException, IOException {
+        return verify(ApkChannel.of(apk), signatureInfo, doVerifyIntegrity);
+    }
+
+    private static VerifiedSigner verify(
+            ApkChannel apk,
             SignatureInfo signatureInfo,
             boolean doVerifyIntegrity) throws SecurityException, IOException {
         int signerCount = 0;
@@ -220,7 +249,7 @@ public class ApkSignatureSchemeV2Verifier {
         if (contentDigests.containsKey(CONTENT_DIGEST_VERITY_CHUNKED_SHA256)) {
             byte[] verityDigest = contentDigests.get(CONTENT_DIGEST_VERITY_CHUNKED_SHA256);
             verityRootHash = ApkSigningBlockUtils.parseVerityDigestAndVerifySourceLength(
-                    verityDigest, apk.getChannel().size(), signatureInfo);
+                    verityDigest, apk.size(), signatureInfo);
         }
 
         return new VerifiedSigner(
@@ -419,9 +448,8 @@ public class ApkSignatureSchemeV2Verifier {
 
     /**
      * Verified APK Signature Scheme v2 signer.
-     *
-     * @hide for internal use only.
      */
+    @Hide
     public static class VerifiedSigner {
         public final X509Certificate[][] certs;
 

@@ -230,8 +230,6 @@ public class AlarmManagerService extends SystemService {
     static final int RARE_INDEX = 3;
     static final int NEVER_INDEX = 4;
 
-    private static final long TEMPORARY_QUOTA_DURATION = INTERVAL_DAY;
-
     private final Intent mBackgroundIntent
             = new Intent().addFlags(Intent.FLAG_FROM_BACKGROUND);
 
@@ -314,7 +312,6 @@ public class AlarmManagerService extends SystemService {
     AppWakeupHistory mAllowWhileIdleCompatHistory;
     @VisibleForTesting
     AppWakeupHistory mAllowWhileIdleListenerHistory;
-    TemporaryQuotaReserve mTemporaryQuotaReserve;
     private final SparseLongArray mLastPriorityAlarmDispatch = new SparseLongArray();
     private final SparseArray<RingBuffer<RemovedAlarm>> mRemovalHistory = new SparseArray<>();
     ClockReceiver mClockReceiver;
@@ -398,133 +395,6 @@ public class AlarmManagerService extends SystemService {
     private AppStateTrackerImpl mAppStateTracker;
     @VisibleForTesting
     boolean mAppStandbyParole;
-
-    /**
-     * Holds information about temporary quota that can be allotted to apps to use as a "reserve"
-     * when they run out of their standard app-standby quota.
-     * This reserve only lasts for a fixed duration of time from when it was last replenished.
-     */
-    static class TemporaryQuotaReserve {
-
-        private static class QuotaInfo {
-            public int remainingQuota;
-            public long expirationTime;
-            public long lastUsage;
-        }
-        /** Map of {package, user} -> {quotaInfo} */
-        private final ArrayMap<UserPackage, QuotaInfo> mQuotaBuffer = new ArrayMap<>();
-
-        private long mMaxDuration;
-
-        TemporaryQuotaReserve(long maxDuration) {
-            mMaxDuration = maxDuration;
-        }
-
-        void replenishQuota(String packageName, int userId, int quota, long nowElapsed) {
-            if (quota <= 0) {
-                return;
-            }
-            final UserPackage userPackage = UserPackage.of(userId, packageName);
-            QuotaInfo currentQuotaInfo = mQuotaBuffer.get(userPackage);
-            if (currentQuotaInfo == null) {
-                currentQuotaInfo = new QuotaInfo();
-                mQuotaBuffer.put(userPackage, currentQuotaInfo);
-            }
-            currentQuotaInfo.remainingQuota = quota;
-            currentQuotaInfo.expirationTime = nowElapsed + mMaxDuration;
-        }
-
-        /** Returns if the supplied package has reserve quota to fire at the given time. */
-        boolean hasQuota(String packageName, int userId, long triggerElapsed) {
-            final UserPackage userPackage = UserPackage.of(userId, packageName);
-            final QuotaInfo quotaInfo = mQuotaBuffer.get(userPackage);
-
-            return quotaInfo != null && quotaInfo.remainingQuota > 0
-                    && triggerElapsed <= quotaInfo.expirationTime;
-        }
-
-        /**
-         * Records quota usage of the given package at the given time and subtracts quota if
-         * required.
-         */
-        void recordUsage(String packageName, int userId, long nowElapsed) {
-            final UserPackage userPackage = UserPackage.of(userId, packageName);
-            final QuotaInfo quotaInfo = mQuotaBuffer.get(userPackage);
-
-            if (quotaInfo == null) {
-                Slog.wtf(TAG, "Temporary quota being consumed at " + nowElapsed
-                        + " but not found for package: " + packageName + ", user: " + userId);
-                return;
-            }
-            // Only consume quota if this usage is later than the last one recorded. This is
-            // needed as this can be called multiple times when a batch of alarms is delivered.
-            if (nowElapsed > quotaInfo.lastUsage) {
-                if (quotaInfo.remainingQuota <= 0) {
-                    Slog.wtf(TAG, "Temporary quota being consumed at " + nowElapsed
-                            + " but remaining only " + quotaInfo.remainingQuota
-                            + " for package: " + packageName + ", user: " + userId);
-                } else if (quotaInfo.expirationTime < nowElapsed) {
-                    Slog.wtf(TAG, "Temporary quota being consumed at " + nowElapsed
-                            + " but expired at " + quotaInfo.expirationTime
-                            + " for package: " + packageName + ", user: " + userId);
-                } else {
-                    quotaInfo.remainingQuota--;
-                    // We keep the quotaInfo entry even if remaining quota reduces to 0 as
-                    // following calls can be made with nowElapsed <= lastUsage. The object will
-                    // eventually be removed in cleanUpExpiredQuotas or reused in replenishQuota.
-                }
-                quotaInfo.lastUsage = nowElapsed;
-            }
-        }
-
-        /** Clean up any quotas that have expired before the given time. */
-        void cleanUpExpiredQuotas(long nowElapsed) {
-            for (int i = mQuotaBuffer.size() - 1; i >= 0; i--) {
-                final QuotaInfo quotaInfo = mQuotaBuffer.valueAt(i);
-                if (quotaInfo.expirationTime < nowElapsed) {
-                    mQuotaBuffer.removeAt(i);
-                }
-            }
-        }
-
-        void removeForUser(int userId) {
-            for (int i = mQuotaBuffer.size() - 1; i >= 0; i--) {
-                final UserPackage userPackageKey = mQuotaBuffer.keyAt(i);
-                if (userPackageKey.userId == userId) {
-                    mQuotaBuffer.removeAt(i);
-                }
-            }
-        }
-
-        void removeForPackage(String packageName, int userId) {
-            final UserPackage userPackage = UserPackage.of(userId, packageName);
-            mQuotaBuffer.remove(userPackage);
-        }
-
-        void dump(IndentingPrintWriter pw, long nowElapsed) {
-            pw.increaseIndent();
-            for (int i = 0; i < mQuotaBuffer.size(); i++) {
-                final UserPackage userPackage = mQuotaBuffer.keyAt(i);
-                final QuotaInfo quotaInfo = mQuotaBuffer.valueAt(i);
-                pw.print(userPackage.packageName);
-                pw.print(", u");
-                pw.print(userPackage.userId);
-                pw.print(": ");
-                if (quotaInfo == null) {
-                    pw.print("--");
-                } else {
-                    pw.print("quota: ");
-                    pw.print(quotaInfo.remainingQuota);
-                    pw.print(", expiration: ");
-                    TimeUtils.formatDuration(quotaInfo.expirationTime, nowElapsed, pw);
-                    pw.print(" last used: ");
-                    TimeUtils.formatDuration(quotaInfo.lastUsage, nowElapsed, pw);
-                }
-                pw.println();
-            }
-            pw.decreaseIndent();
-        }
-    }
 
     /**
      * A container to keep rolling window history of previous times when an alarm was sent to
@@ -746,8 +616,6 @@ public class AlarmManagerService extends SystemService {
         @VisibleForTesting
         static final String KEY_MAX_DEVICE_IDLE_FUZZ = "max_device_idle_fuzz";
         @VisibleForTesting
-        static final String KEY_TEMPORARY_QUOTA_BUMP = "temporary_quota_bump";
-        @VisibleForTesting
         static final String KEY_CACHED_LISTENER_REMOVAL_DELAY = "cached_listener_removal_delay";
 
         private static final long DEFAULT_MIN_FUTURITY = 5 * 1000;
@@ -790,8 +658,6 @@ public class AlarmManagerService extends SystemService {
         private static final long DEFAULT_MIN_DEVICE_IDLE_FUZZ = 2 * 60_000;
         private static final long DEFAULT_MAX_DEVICE_IDLE_FUZZ = 15 * 60_000;
 
-        private static final int DEFAULT_TEMPORARY_QUOTA_BUMP = 0;
-
         private static final boolean DEFAULT_DELAY_NONWAKEUP_ALARMS_WHILE_SCREEN_OFF = true;
 
         private static final long DEFAULT_CACHED_LISTENER_REMOVAL_DELAY = 10_000;
@@ -817,7 +683,8 @@ public class AlarmManagerService extends SystemService {
         public int MAX_ALARMS_PER_UID = DEFAULT_MAX_ALARMS_PER_UID;
 
         public long APP_STANDBY_WINDOW = DEFAULT_APP_STANDBY_WINDOW;
-        public int[] APP_STANDBY_QUOTAS = new int[DEFAULT_APP_STANDBY_QUOTAS.length];
+        public final int[] APP_STANDBY_QUOTAS =
+                Arrays.copyOf(DEFAULT_APP_STANDBY_QUOTAS, DEFAULT_APP_STANDBY_QUOTAS.length);
         public int APP_STANDBY_RESTRICTED_QUOTA = DEFAULT_APP_STANDBY_RESTRICTED_QUOTA;
         public long APP_STANDBY_RESTRICTED_WINDOW = DEFAULT_APP_STANDBY_RESTRICTED_WINDOW;
 
@@ -861,17 +728,6 @@ public class AlarmManagerService extends SystemService {
          */
         public long MAX_DEVICE_IDLE_FUZZ = DEFAULT_MAX_DEVICE_IDLE_FUZZ;
 
-        /**
-         * The amount of temporary reserve quota to give apps on receiving the
-         * {@link AppIdleStateChangeListener#triggerTemporaryQuotaBump(String, int)} callback
-         * from {@link com.android.server.usage.AppStandbyController}.
-         * <p> This quota adds on top of the standard standby bucket quota available to the app, and
-         * works the same way, i.e. each count of quota denotes one point in time when the app can
-         * receive any number of alarms together.
-         * This quota is tracked per package and expires after {@link #TEMPORARY_QUOTA_DURATION}.
-         */
-        public int TEMPORARY_QUOTA_BUMP = DEFAULT_TEMPORARY_QUOTA_BUMP;
-
         public boolean DELAY_NONWAKEUP_ALARMS_WHILE_SCREEN_OFF =
                 DEFAULT_DELAY_NONWAKEUP_ALARMS_WHILE_SCREEN_OFF;
 
@@ -904,9 +760,6 @@ public class AlarmManagerService extends SystemService {
 
         Constants(Handler handler) {
             updateAllowWhileIdleWhitelistDurationLocked();
-            for (int i = 0; i < APP_STANDBY_QUOTAS.length; i++) {
-                APP_STANDBY_QUOTAS[i] = DEFAULT_APP_STANDBY_QUOTAS[i];
-            }
         }
 
         public int getVersion() {
@@ -1079,10 +932,6 @@ public class AlarmManagerService extends SystemService {
                                 deviceIdleFuzzBoundariesUpdated = true;
                             }
                             break;
-                        case KEY_TEMPORARY_QUOTA_BUMP:
-                            TEMPORARY_QUOTA_BUMP = properties.getInt(KEY_TEMPORARY_QUOTA_BUMP,
-                                    DEFAULT_TEMPORARY_QUOTA_BUMP);
-                            break;
                         case KEY_DELAY_NONWAKEUP_ALARMS_WHILE_SCREEN_OFF:
                             DELAY_NONWAKEUP_ALARMS_WHILE_SCREEN_OFF = properties.getBoolean(
                                     KEY_DELAY_NONWAKEUP_ALARMS_WHILE_SCREEN_OFF,
@@ -1168,6 +1017,13 @@ public class AlarmManagerService extends SystemService {
                             DEFAULT_APP_STANDBY_RESTRICTED_WINDOW));
         }
 
+        private void dumpDuration(IndentingPrintWriter pw, String key, long duration) {
+            pw.print(key);
+            pw.print("=");
+            TimeUtils.formatDuration(duration, pw);
+            pw.println();
+        }
+
         void dump(IndentingPrintWriter pw) {
             pw.println("Settings:");
 
@@ -1176,67 +1032,34 @@ public class AlarmManagerService extends SystemService {
             pw.print("version", mVersion);
             pw.println();
 
-            pw.print(KEY_MIN_FUTURITY);
-            pw.print("=");
-            TimeUtils.formatDuration(MIN_FUTURITY, pw);
-            pw.println();
-
-            pw.print(KEY_MIN_INTERVAL);
-            pw.print("=");
-            TimeUtils.formatDuration(MIN_INTERVAL, pw);
-            pw.println();
-
-            pw.print(KEY_MAX_INTERVAL);
-            pw.print("=");
-            TimeUtils.formatDuration(MAX_INTERVAL, pw);
-            pw.println();
-
-            pw.print(KEY_MIN_WINDOW);
-            pw.print("=");
-            TimeUtils.formatDuration(MIN_WINDOW, pw);
-            pw.println();
-
-            pw.print(KEY_LISTENER_TIMEOUT);
-            pw.print("=");
-            TimeUtils.formatDuration(LISTENER_TIMEOUT, pw);
-            pw.println();
+            dumpDuration(pw, KEY_MIN_FUTURITY, MIN_FUTURITY);
+            dumpDuration(pw, KEY_MIN_INTERVAL, MIN_INTERVAL);
+            dumpDuration(pw, KEY_MAX_INTERVAL, MAX_INTERVAL);
+            dumpDuration(pw, KEY_MIN_WINDOW, MIN_WINDOW);
+            dumpDuration(pw, KEY_LISTENER_TIMEOUT, LISTENER_TIMEOUT);
 
             pw.print(KEY_ALLOW_WHILE_IDLE_QUOTA, ALLOW_WHILE_IDLE_QUOTA);
             pw.println();
 
-            pw.print(KEY_ALLOW_WHILE_IDLE_WINDOW);
-            pw.print("=");
-            TimeUtils.formatDuration(ALLOW_WHILE_IDLE_WINDOW, pw);
-            pw.println();
+            dumpDuration(pw, KEY_ALLOW_WHILE_IDLE_WINDOW, ALLOW_WHILE_IDLE_WINDOW);
 
             pw.print(KEY_ALLOW_WHILE_IDLE_COMPAT_QUOTA, ALLOW_WHILE_IDLE_COMPAT_QUOTA);
             pw.println();
 
-            pw.print(KEY_ALLOW_WHILE_IDLE_COMPAT_WINDOW);
-            pw.print("=");
-            TimeUtils.formatDuration(ALLOW_WHILE_IDLE_COMPAT_WINDOW, pw);
-            pw.println();
+            dumpDuration(pw, KEY_ALLOW_WHILE_IDLE_COMPAT_WINDOW, ALLOW_WHILE_IDLE_COMPAT_WINDOW);
 
             pw.print(KEY_ALLOW_WHILE_IDLE_LISTENER_QUOTA, ALLOW_WHILE_IDLE_LISTENER_QUOTA);
             pw.println();
 
-            pw.print(KEY_ALLOW_WHILE_IDLE_LISTENER_WINDOW);
-            pw.print("=");
-            TimeUtils.formatDuration(ALLOW_WHILE_IDLE_LISTENER_WINDOW, pw);
-            pw.println();
-
-            pw.print(KEY_ALLOW_WHILE_IDLE_WHITELIST_DURATION);
-            pw.print("=");
-            TimeUtils.formatDuration(ALLOW_WHILE_IDLE_WHITELIST_DURATION, pw);
-            pw.println();
+            dumpDuration(pw, KEY_ALLOW_WHILE_IDLE_LISTENER_WINDOW,
+                    ALLOW_WHILE_IDLE_LISTENER_WINDOW);
+            dumpDuration(pw, KEY_ALLOW_WHILE_IDLE_WHITELIST_DURATION,
+                    ALLOW_WHILE_IDLE_WHITELIST_DURATION);
 
             pw.print(KEY_MAX_ALARMS_PER_UID, MAX_ALARMS_PER_UID);
             pw.println();
 
-            pw.print(KEY_APP_STANDBY_WINDOW);
-            pw.print("=");
-            TimeUtils.formatDuration(APP_STANDBY_WINDOW, pw);
-            pw.println();
+            dumpDuration(pw, KEY_APP_STANDBY_WINDOW, APP_STANDBY_WINDOW);
 
             for (int i = 0; i < KEYS_APP_STANDBY_QUOTAS.length; i++) {
                 pw.print(KEYS_APP_STANDBY_QUOTAS[i], APP_STANDBY_QUOTAS[i]);
@@ -1246,40 +1069,20 @@ public class AlarmManagerService extends SystemService {
             pw.print(KEY_APP_STANDBY_RESTRICTED_QUOTA, APP_STANDBY_RESTRICTED_QUOTA);
             pw.println();
 
-            pw.print(KEY_APP_STANDBY_RESTRICTED_WINDOW);
-            pw.print("=");
-            TimeUtils.formatDuration(APP_STANDBY_RESTRICTED_WINDOW, pw);
-            pw.println();
+            dumpDuration(pw, KEY_APP_STANDBY_RESTRICTED_WINDOW, APP_STANDBY_RESTRICTED_WINDOW);
 
             pw.print(KEY_TIME_TICK_ALLOWED_WHILE_IDLE, TIME_TICK_ALLOWED_WHILE_IDLE);
             pw.println();
 
-            pw.print(KEY_PRIORITY_ALARM_DELAY);
-            pw.print("=");
-            TimeUtils.formatDuration(PRIORITY_ALARM_DELAY, pw);
-            pw.println();
-
-            pw.print(KEY_MIN_DEVICE_IDLE_FUZZ);
-            pw.print("=");
-            TimeUtils.formatDuration(MIN_DEVICE_IDLE_FUZZ, pw);
-            pw.println();
-
-            pw.print(KEY_MAX_DEVICE_IDLE_FUZZ);
-            pw.print("=");
-            TimeUtils.formatDuration(MAX_DEVICE_IDLE_FUZZ, pw);
-            pw.println();
-
-            pw.print(KEY_TEMPORARY_QUOTA_BUMP, TEMPORARY_QUOTA_BUMP);
-            pw.println();
+            dumpDuration(pw, KEY_PRIORITY_ALARM_DELAY, PRIORITY_ALARM_DELAY);
+            dumpDuration(pw, KEY_MIN_DEVICE_IDLE_FUZZ, MIN_DEVICE_IDLE_FUZZ);
+            dumpDuration(pw, KEY_MAX_DEVICE_IDLE_FUZZ, MAX_DEVICE_IDLE_FUZZ);
 
             pw.print(KEY_DELAY_NONWAKEUP_ALARMS_WHILE_SCREEN_OFF,
                     DELAY_NONWAKEUP_ALARMS_WHILE_SCREEN_OFF);
             pw.println();
 
-            pw.print(KEY_CACHED_LISTENER_REMOVAL_DELAY);
-            pw.print("=");
-            TimeUtils.formatDuration(CACHED_LISTENER_REMOVAL_DELAY, pw);
-            pw.println();
+            dumpDuration(pw, KEY_CACHED_LISTENER_REMOVAL_DELAY, CACHED_LISTENER_REMOVAL_DELAY);
 
             pw.decreaseIndent();
         }
@@ -1396,7 +1199,7 @@ public class AlarmManagerService extends SystemService {
 
     UserWakeupStore mUserWakeupStore;
     // set to non-null if in idle mode; while in this mode, any alarms we don't want
-    // to run during this time are rescehduled to go off after this alarm.
+    // to run during this time are rescheduled to go off after this alarm.
     Alarm mPendingIdleUntil = null;
     Alarm mNextWakeFromIdle = null;
 
@@ -1549,12 +1352,13 @@ public class AlarmManagerService extends SystemService {
                 Slog.d(TAG, "Sending blocked alarms for uid " + uid + ", package " + packageName);
             }
             alarmsToDeliver = new ArrayList<>();
-            for (int i = alarmsForUid.size() - 1; i >= 0; i--) {
-                final Alarm a = alarmsForUid.get(i);
+            alarmsForUid.removeIf(a -> {
                 if (a.matches(packageName)) {
-                    alarmsToDeliver.add(alarmsForUid.remove(i));
+                    alarmsToDeliver.add(a);
+                    return true;
                 }
-            }
+                return false;
+            });
             if (alarmsForUid.size() == 0) {
                 mPendingBackgroundAlarms.remove(uid);
             }
@@ -1595,16 +1399,13 @@ public class AlarmManagerService extends SystemService {
         for (int uidIndex = pendingAlarms.size() - 1; uidIndex >= 0; uidIndex--) {
             final ArrayList<Alarm> alarmsForUid = pendingAlarms.valueAt(uidIndex);
 
-            for (int alarmIndex = alarmsForUid.size() - 1; alarmIndex >= 0; alarmIndex--) {
-                final Alarm alarm = alarmsForUid.get(alarmIndex);
-
+            alarmsForUid.removeIf(alarm -> {
                 if (isBackgroundRestricted.test(alarm)) {
-                    continue;
+                    return false;
                 }
-
                 unrestrictedAlarms.add(alarm);
-                alarmsForUid.remove(alarmIndex);
-            }
+                return true;
+            });
 
             if (alarmsForUid.size() == 0) {
                 pendingAlarms.removeAt(uidIndex);
@@ -1633,8 +1434,8 @@ public class AlarmManagerService extends SystemService {
                         alarm.repeatInterval);
                 setImplLocked(alarm.type, alarm.origWhen + delta, nextElapsed,
                         nextMaxElapsed - nextElapsed, alarm.repeatInterval, alarm.operation, null,
-                        null, alarm.flags, alarm.workSource, alarm.alarmClock, alarm.uid,
-                        alarm.packageName, null, EXACT_ALLOW_REASON_NOT_APPLICABLE);
+                        null, alarm.statsTag, alarm.flags, alarm.workSource, alarm.alarmClock,
+                        alarm.uid, alarm.packageName, null, EXACT_ALLOW_REASON_NOT_APPLICABLE);
                 // Kernel alarms will be rescheduled as needed in setImplLocked
             }
         }
@@ -1928,8 +1729,6 @@ public class AlarmManagerService extends SystemService {
             mAllowWhileIdleListenerHistory = new AppWakeupHistory(INTERVAL_HOUR);
             mAllowWhileIdleCompatHistory = new AppWakeupHistory(INTERVAL_HOUR);
 
-            mTemporaryQuotaReserve = new TemporaryQuotaReserve(TEMPORARY_QUOTA_DURATION);
-
             mNextWakeup = mNextNonWakeup = 0;
 
             // Ensure that we're booting with a halfway sensible current time.
@@ -2165,9 +1964,7 @@ public class AlarmManagerService extends SystemService {
 
             mMetricsHelper.registerPuller(() -> mAlarmStore);
 
-            if (android.timezone.flags.Flags.enableTimeZoneOffsetChangeBroadcast()) {
-                mTimeZoneOffsetHelper.scheduleNextTzOffsetTransition(/* newTimeZone= */ null);
-            }
+            mTimeZoneOffsetHelper.scheduleNextTzOffsetTransition(/* newTimeZone= */ null);
         }
     }
 
@@ -2186,9 +1983,7 @@ public class AlarmManagerService extends SystemService {
         synchronized (mLock) {
             mInjector.setCurrentTimeMillis(newSystemClockTimeMillis, confidence, logMsg);
 
-            if (android.timezone.flags.Flags.enableTimeZoneOffsetChangeBroadcast()) {
-                mTimeZoneOffsetHelper.scheduleNextTzOffsetTransition(/* newTimeZone= */ null);
-            }
+            mTimeZoneOffsetHelper.scheduleNextTzOffsetTransition(/* newTimeZone= */ null);
 
             // The native implementation of setKernelTime can return -1 even when the kernel
             // time was set correctly, so assume setting kernel time was successful and always
@@ -2221,9 +2016,7 @@ public class AlarmManagerService extends SystemService {
             // Don't wait for broadcasts to update our midnight alarm
             mClockReceiver.scheduleDateChangedEvent();
 
-            if (android.timezone.flags.Flags.enableTimeZoneOffsetChangeBroadcast()) {
-                mTimeZoneOffsetHelper.scheduleNextTzOffsetTransition(newZone);
-            }
+            mTimeZoneOffsetHelper.scheduleNextTzOffsetTransition(newZone);
 
             // And now let everyone else know
             Intent intent = new Intent(Intent.ACTION_TIMEZONE_CHANGED);
@@ -2328,6 +2121,8 @@ public class AlarmManagerService extends SystemService {
             }
             maxElapsed = triggerElapsed + windowLength;
         }
+        // Constructed outside of the lock as it calls out to ActivityManagerService.
+        final String statsTag = Alarm.makeTag(operation, listenerTag, type);
         synchronized (mLock) {
             if (DEBUG_BATCH) {
                 Slog.v(TAG, "set(" + operation + ") : type=" + type
@@ -2348,19 +2143,19 @@ public class AlarmManagerService extends SystemService {
                 }
             }
             setImplLocked(type, triggerAtTime, triggerElapsed, windowLength, interval, operation,
-                    directReceiver, listenerTag, flags, workSource, alarmClock, callingUid,
-                    callingPackage, idleOptions, exactAllowReason);
+                    directReceiver, listenerTag, statsTag, flags, workSource, alarmClock,
+                    callingUid, callingPackage, idleOptions, exactAllowReason);
         }
     }
 
     @GuardedBy("mLock")
     private void setImplLocked(int type, long when, long whenElapsed, long windowLength,
             long interval, PendingIntent operation, IAlarmListener directReceiver,
-            String listenerTag, int flags, WorkSource workSource,
+            String listenerTag, String statsTag, int flags, WorkSource workSource,
             AlarmManager.AlarmClockInfo alarmClock, int callingUid, String callingPackage,
             Bundle idleOptions, int exactAllowReason) {
         final Alarm a = new Alarm(type, when, whenElapsed, windowLength, interval,
-                operation, directReceiver, listenerTag, workSource, flags, alarmClock,
+                operation, directReceiver, listenerTag, statsTag, workSource, flags, alarmClock,
                 callingUid, callingPackage, idleOptions, exactAllowReason);
         if (mActivityManagerInternal.isAppStartModeDisabled(callingUid, callingPackage)) {
             Slog.w(TAG, "Not setting alarm from " + callingUid + ":" + a
@@ -2606,12 +2401,6 @@ public class AlarmManagerService extends SystemService {
             final int quotaForBucket = getQuotaForBucketLocked(standbyBucket);
             if (wakeupsInWindow >= quotaForBucket) {
                 final long minElapsed;
-                if (mTemporaryQuotaReserve.hasQuota(sourcePackage, sourceUserId, nowElapsed)) {
-                    // We will let this alarm go out as usual, but mark it so it consumes the quota
-                    // at the time of delivery.
-                    alarm.mUsingReserveQuota = true;
-                    return alarm.setPolicyElapsed(APP_STANDBY_POLICY_INDEX, nowElapsed);
-                }
                 if (quotaForBucket <= 0) {
                     // Just keep deferring indefinitely till the quota changes.
                     minElapsed = nowElapsed + INDEFINITE_DELAY;
@@ -2626,7 +2415,6 @@ public class AlarmManagerService extends SystemService {
             }
         }
         // wakeupsInWindow are less than the permitted quota, hence no deferring is needed.
-        alarm.mUsingReserveQuota = false;
         return alarm.setPolicyElapsed(APP_STANDBY_POLICY_INDEX, nowElapsed);
     }
 
@@ -3348,10 +3136,6 @@ public class AlarmManagerService extends SystemService {
 
             pw.println("App Alarm history:");
             mAppWakeupHistory.dump(pw, nowELAPSED);
-
-            pw.println();
-            pw.println("Temporary Quota Reserves:");
-            mTemporaryQuotaReserve.dump(pw, nowELAPSED);
 
             if (mPendingIdleUntil != null) {
                 pw.println();
@@ -4367,8 +4151,8 @@ public class AlarmManagerService extends SystemService {
                         alarm.repeatInterval);
                 setImplLocked(alarm.type, alarm.origWhen + delta, nextElapsed,
                         nextMaxElapsed - nextElapsed, alarm.repeatInterval, alarm.operation, null,
-                        null, alarm.flags, alarm.workSource, alarm.alarmClock, alarm.uid,
-                        alarm.packageName, null, EXACT_ALLOW_REASON_NOT_APPLICABLE);
+                        null, alarm.statsTag, alarm.flags, alarm.workSource, alarm.alarmClock,
+                        alarm.uid, alarm.packageName, null, EXACT_ALLOW_REASON_NOT_APPLICABLE);
             }
 
             if (alarm.wakeup) {
@@ -4728,7 +4512,6 @@ public class AlarmManagerService extends SystemService {
                                         wakeupUids.toArray());
                             }
                             deliverAlarmsLocked(triggerList, nowELAPSED);
-                            mTemporaryQuotaReserve.cleanUpExpiredQuotas(nowELAPSED);
                             reorderAlarmsBasedOnStandbyBuckets(triggerPackages);
                             rescheduleKernelAlarmsLocked();
                             updateNextAlarmClockLocked();
@@ -4839,7 +4622,7 @@ public class AlarmManagerService extends SystemService {
         // Unused id 10
         public static final int REFRESH_EXACT_ALARM_CANDIDATES = 11;
         public static final int CHECK_EXACT_ALARM_PERMISSION_ON_UPDATE = 13;
-        public static final int TEMPORARY_QUOTA_CHANGED = 14;
+        // Unused id 14
         public static final int REMOVE_EXACT_LISTENER_ALARMS_ON_CACHED = 15;
 
         AlarmHandler() {
@@ -4906,7 +4689,6 @@ public class AlarmManagerService extends SystemService {
                     }
                     break;
 
-                case TEMPORARY_QUOTA_CHANGED:
                 case APP_STANDBY_BUCKET_CHANGED:
                     synchronized (mLock) {
                         final ArraySet<UserPackage> filterPackages = new ArraySet<>();
@@ -5103,7 +4885,6 @@ public class AlarmManagerService extends SystemService {
                             mAllowWhileIdleHistory.removeForUser(userHandle);
                             mAllowWhileIdleListenerHistory.removeForUser(userHandle);
                             mAllowWhileIdleCompatHistory.removeForUser(userHandle);
-                            mTemporaryQuotaReserve.removeForUser(userHandle);
                         }
                         return;
                     case Intent.ACTION_USER_REMOVED:
@@ -5162,7 +4943,6 @@ public class AlarmManagerService extends SystemService {
                                     UserHandle.getUserId(uid));
                             mAllowWhileIdleCompatHistory.removeForPackage(pkg,
                                     UserHandle.getUserId(uid));
-                            mTemporaryQuotaReserve.removeForPackage(pkg, UserHandle.getUserId(uid));
                             removeLocked(uid, REMOVE_REASON_UNDEFINED);
                         } else {
                             // external-applications-unavailable case
@@ -5195,30 +4975,6 @@ public class AlarmManagerService extends SystemService {
             }
             mHandler.obtainMessage(AlarmHandler.APP_STANDBY_BUCKET_CHANGED, userId, -1, packageName)
                     .sendToTarget();
-        }
-
-        @Override
-        public void triggerTemporaryQuotaBump(String packageName, int userId) {
-            final int quotaBump;
-            synchronized (mLock) {
-                quotaBump = mConstants.TEMPORARY_QUOTA_BUMP;
-            }
-            if (quotaBump <= 0) {
-                return;
-            }
-            final int uid = mPackageManagerInternal.getPackageUid(packageName, 0, userId);
-            if (uid < 0 || UserHandle.isCore(uid)) {
-                return;
-            }
-            if (DEBUG_STANDBY) {
-                Slog.d(TAG, "Bumping quota temporarily for " + packageName + " for user " + userId);
-            }
-            synchronized (mLock) {
-                mTemporaryQuotaReserve.replenishQuota(packageName, userId, quotaBump,
-                        mInjector.getElapsedRealtimeMillis());
-            }
-            mHandler.obtainMessage(AlarmHandler.TEMPORARY_QUOTA_CHANGED, userId, -1,
-                    packageName).sendToTarget();
         }
     }
 
@@ -5622,12 +5378,8 @@ public class AlarmManagerService extends SystemService {
             }
             if (!isExemptFromAppStandby(alarm)) {
                 final int userId = UserHandle.getUserId(alarm.creatorUid);
-                if (alarm.mUsingReserveQuota) {
-                    mTemporaryQuotaReserve.recordUsage(alarm.sourcePackage, userId, nowELAPSED);
-                } else {
-                    mAppWakeupHistory.recordAlarmForPackage(alarm.sourcePackage, userId,
-                            nowELAPSED);
-                }
+                mAppWakeupHistory.recordAlarmForPackage(alarm.sourcePackage, userId,
+                        nowELAPSED);
             }
             final BroadcastStats bs = inflight.mBroadcastStats;
             bs.count++;

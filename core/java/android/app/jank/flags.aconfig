@@ -41,23 +41,18 @@ flag {
   }
 
  flag {
-   name: "retain_widget_parameters"
-   namespace: "system_performance"
-   description: "fixes issue where widget parameters are not retained when creating pending stats"
-   bug: "446005107"
-   metadata {
-     purpose: PURPOSE_BUGFIX
-   }
-  }
+    name: "flush_pending_stats"
+    namespace: "system_performance"
+    description: "when enabled janktracker will flush pending stats when activity is paused/stopped"
+    bug: "546193834"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+ }
 
 flag {
-    name: "disable_user_build_jank_metrics"
-    namespace: "system_performance"
-    description: "when enabled jank metrics will not be collected on user builds"
-    bug: "450107675"
-    metadata {
-    purpose: PURPOSE_BUGFIX
-  }
+  name: "instrument_predictive_back_states"
+  namespace: "system_performance"
+  description: "when enabled custom predictive back callbacks will report state changes to janktracker"
+  bug: "540085475"
 }
-
-

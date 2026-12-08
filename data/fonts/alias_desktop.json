@@ -1,0 +1,23 @@
+[
+  { "name": "arial", "to": "arimo" },
+  { "name": "arial", "to": "arvos", "if_flag_enabled": "RELEASE_ENABLE_ARVOS_FONT" },
+  { "name": "arial-black", "to": "archivo-black" },
+  { "name": "arial-black", "to": "arvos-black", "if_flag_enabled": "RELEASE_ENABLE_ARVOS_FONT" },
+  { "name": "arial-narrow", "to": "archivo-narrow" },
+  { "name": "arial-narrow", "to": "arvos-narrow", "if_flag_enabled": "RELEASE_ENABLE_ARVOS_FONT" },
+  { "name": "comic-sans", "to": "comedic-sans" },
+  { "name": "courier", "to": "codecs" },
+  { "name": "courier-new", "to": "codecs" },
+  { "name": "garamond", "to": "gaumond" },
+  { "name": "georgia", "to": "geotic" },
+  { "name": "tahoma", "to": "tachyonic" },
+  { "name": "times", "to": "tisane" },
+  { "name": "times-new-roman", "to": "tisane" },
+  { "name": "trebuchet", "to": "trophis" },
+  { "name": "trebuchet-ms", "to": "trophis" },
+  { "name": "verdana", "to": "velarium" },
+  { "name": "wingdings", "to": "whendings-1" },
+  { "name": "wingdings-2", "to": "whendings-2" },
+  { "name": "wingdings-3", "to": "whendings-3" },
+  { "name": "wingdings-4", "to": "whendings-4" }
+]

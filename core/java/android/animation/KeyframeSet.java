@@ -19,7 +19,9 @@ package android.animation;
 import android.animation.Keyframe.FloatKeyframe;
 import android.animation.Keyframe.IntKeyframe;
 import android.animation.Keyframe.ObjectKeyframe;
+import android.annotation.Hide;
 import android.graphics.Path;
+import android.ravenwood.annotation.RavenwoodKeepWholeClass;
 import android.util.Log;
 
 import java.util.Arrays;
@@ -29,8 +31,9 @@ import java.util.List;
  * This class holds a collection of Keyframe objects and is called by ValueAnimator to calculate
  * values between those keyframes for a given animation. The class internal to the animation
  * package because it is an implementation detail of how Keyframes are stored and used.
- * @hide
  */
+@Hide
+@RavenwoodKeepWholeClass
 public class KeyframeSet implements Keyframes {
 
     int mNumKeyframes;

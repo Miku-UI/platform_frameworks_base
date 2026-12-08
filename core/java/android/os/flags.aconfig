@@ -1,13 +1,13 @@
+# Project link: https://gantry.corp.google.com/projects/system_performance/changes
 package: "android.os"
 container: "system"
 
 # keep-sorted start block=yes newline_separated=yes
 flag {
-    name: "adpf_audio_performance"
-    is_exported: false
-    namespace: "media_audio"
-    description: "Guards the ADPF audio performance API"
-    bug: "466441536"
+    name: "admin_states_on_managed_devices"
+    namespace: "users_and_accounts"
+    description: "Grants admin status to all full users on managed devices by default to allow basic device settings management."
+    bug: "516453010"
 }
 
 flag {
@@ -151,6 +151,13 @@ flag {
 }
 
 flag {
+    name: "battery_state_change_listener"
+    namespace: "backstage_power"
+    description: "Feature flag for adding BatteryState changed listener APIs."
+    bug: "489090096"
+}
+
+flag {
     name: "binder_frozen_state_change_callback"
     is_exported: true
     namespace: "system_performance"
@@ -198,11 +205,10 @@ flag {
 }
 
 flag {
-    name: "cpu_gpu_headrooms"
-    namespace: "game"
-    description: "Feature flag for adding CPU/GPU headroom API"
-    bug: "346604998"
-    is_exported: true
+    name: "cpu_stats_client_migration_enabled"
+    namespace: "system_performance"
+    description: "Migrates Java CPU stats clients to the userspace cpustats daemon."
+    bug: "515821158"
 }
 
 flag {
@@ -213,10 +219,24 @@ flag {
 }
 
 flag {
-    name: "enable_angle_deny_list"
+    name: "do_not_set_native_driver_option_for_default_angle_query_result"
     namespace: "gpu"
-    description: "Whether to use native driver for apps in the denylist"
-    bug: "434014731"
+    description: "If queryAngleChoice() returns default, do not pass usNativeDriver==true to EGL loader"
+    bug: "507841838"
+}
+
+flag {
+    name: "early_init_egl_driver"
+    namespace: "gpu"
+    description: "Whether to immediately initialize egl driver after GraphicsEnvironment setup"
+    bug: "512126823"
+}
+
+flag {
+    name: "enable_angle_denylist_wildcard"
+    namespace: "gpu"
+    description: "Enable wildcard support in ANGLE deny list"
+    bug: "445275223"
 }
 
 flag {
@@ -224,6 +244,29 @@ flag {
     namespace: "gpu"
     description: "Whether to use angle driver for games not in the denylist"
     bug: "440630034"
+}
+
+flag {
+    name: "enable_deliqueue_for_all_apps"
+    namespace: "system_performance"
+    description: "Enables DeliQueue (lock-free MessageQueue) for all apps."
+    bug: "543507954"
+}
+
+flag {
+    name: "enable_frozen_object_exception"
+    namespace: "system_performance"
+    description: "Guards the FrozenObjectException class."
+    bug: "449200336"
+    is_exported: true
+}
+
+flag {
+    name: "expose_set_process_thread_group"
+    namespace: "system_performance"
+    description: "Expose setProcessThreadGroup API to manage process scheduling group"
+    bug: "520396470"
+    is_exported: true
 }
 
 flag {
@@ -338,15 +381,6 @@ flag {
 }
 
 flag {
-     name: "message_queue_testability"
-     namespace: "system_performance"
-     is_exported: true
-     description: "Whether MessageQueue implements test APIs."
-     bug: "379472827"
-     is_fixed_read_only: true
-}
-
-flag {
     name: "native_app_zygote"
     namespace: "system_performance"
     description: "Enable support for the native-only variant of App Zygote"
@@ -379,11 +413,42 @@ flag {
 }
 
 flag {
+    name: "remote_callback_list_deadlock_resolution"
+    namespace: "backstage_power"
+    description: "Resolve potential deadlock in RemoteCallbackList by running callbacks outside the lock."
+    bug: "525325569"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "remote_callback_list_unfrozen_callback"
+    namespace: "backstage_power"
+    description: "Guards the RemoteCallbackList unfrozen callback API."
+    bug: "489090096"
+}
+
+flag {
     name: "remove_app_profiler_pss_collection"
     is_exported: true
     namespace: "backstage_power"
     description: "Replaces background PSS collection in AppProfiler with RSS"
     bug: "297542292"
+}
+
+flag {
+    name: "remove_setup_angle_from_settings_apk"
+    namespace: "gpu"
+    description: "remove the option to use ANGLE libraries packaged inside ANGLE Settings apk"
+    bug: "500774439"
+}
+
+flag {
+    name: "scudo_purge_all_enabled"
+    namespace: "system_performance"
+    description: "Use mallopt(M_PURGE_ALL) on background transitions to aggressively reclaim memory"
+    bug: "516579118"
 }
 
 flag {
@@ -444,13 +509,6 @@ flag {
 }
 
 flag {
-     name: "use_concurrent_message_queue_in_apps"
-     namespace: "system_performance"
-     description: "Whether MessageQueue can use the new concurrent implementation in any process"
-     bug: "418770969"
-}
-
-flag {
     name: "use_query_angle_choice"
     namespace: "gpu"
     description: "Use new query for ANGLE choice"
@@ -468,22 +526,6 @@ flag {
 
 flag {
     namespace: "system_performance"
-    name: "native_looper_skip_epoll_wait_for_zero_timeout"
-    description: "Skips epoll_wait if pollOnce is called with a timeout of 0."
-    bug: "410218466"
-}
-
-flag {
-     namespace: "system_performance"
-     name: "parcel_marshall_bytebuffer"
-     is_exported: true
-     description: "Parcel marshal/unmarshall APIs that use ByteBuffer."
-     is_fixed_read_only: true
-     bug: "401362825"
-}
-
-flag {
-    namespace: "system_performance"
     name: "perfetto_sdk_tracing_disable_app_registration_sharding"
     description: "Disables sharding for Perfetto SDK tracing app registration, allowing all apps to register. This flag is intended for local debugging only and will never be enabled in the field."
     bug: "303199244"
@@ -494,13 +536,6 @@ flag {
     name: "perfetto_sdk_tracing_enable_app_registration"
     description: "Enables applications to register with Perfetto SDK tracing."
     bug: "303199244"
-}
-
-flag {
-     namespace: "system_performance"
-     name: "perfetto_sdk_tracing_v3"
-     description: "Tracing using Perfetto SDK API from the 'dev.perfetto.sdk' package."
-     bug: "303199244"
 }
 
 flag {

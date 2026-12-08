@@ -16,6 +16,7 @@
 
 package android.text.method;
 
+import android.annotation.Hide;
 import android.app.compat.CompatChanges;
 import android.compat.annotation.UnsupportedAppUsage;
 import android.graphics.Rect;
@@ -34,7 +35,6 @@ import android.text.style.UpdateLayout;
 import android.view.View;
 
 import com.android.internal.annotations.VisibleForTesting;
-import com.android.text.flags.Flags;
 
 import java.lang.ref.WeakReference;
 
@@ -112,9 +112,8 @@ implements TransformationMethod, TextWatcher
             final int pref = TextKeyListener.getInstance().getPrefs(v.getContext());
             boolean shouldShowPassword;
 
-            if (Flags.splitShowPasswordsToTouchAndPhysical()
-                    && CompatChanges.isChangeEnabled(
-                            ShowSecretsSetting.SPLIT_SHOW_PASSWORDS_TO_TOUCH_AND_PHYSICAL)) {
+            if (CompatChanges.isChangeEnabled(
+                    ShowSecretsSetting.SPLIT_SHOW_PASSWORDS_TO_TOUCH_AND_PHYSICAL)) {
                 final boolean showTouch = (pref & TextKeyListener.SHOW_PASSWORD_TOUCH) != 0;
                 final boolean showPhysical = (pref & TextKeyListener.SHOW_PASSWORD_PHYSICAL) != 0;
                 // No need to differentiate where the event came from if the settings are identical.
@@ -274,17 +273,18 @@ implements TransformationMethod, TextWatcher
         private CharSequence mSource;
     }
 
-    /** @hide */
+    @Hide
     @VisibleForTesting
     public static class Visible extends Handler implements UpdateLayout, Runnable {
-        /** @hide */
+
+        @Hide
         public Visible(Spannable sp, PasswordTransformationMethod ptm) {
             mText = sp;
             mTransformer = ptm;
             postAtTime(this, SystemClock.uptimeMillis() + 1500);
         }
 
-        /** @hide */
+        @Hide
         public void run() {
             mText.removeSpan(this);
         }

@@ -38,6 +38,7 @@ import android.os.RemoteCallbackList;
 import android.os.RemoteException;
 import android.os.SystemClock;
 import android.os.UserHandle;
+import android.util.IndentingPrintWriter;
 import android.util.Slog;
 import android.util.SparseArray;
 import android.util.SparseIntArray;
@@ -49,7 +50,6 @@ import com.android.internal.annotations.VisibleForTesting;
 import com.android.server.am.ActivityManagerServiceDumpProcessesProto.UidObserverRegistrationProto;
 import com.android.server.am.psc.Constants.OomAdjust;
 
-import java.io.PrintWriter;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.UUID;
@@ -110,6 +110,20 @@ public class UidObserverController {
         synchronized (mLock) {
             mUidObservers.unregister(observer);
         }
+    }
+
+    boolean hasUidObservers(int uid) {
+        synchronized (mLock) {
+            final int count = mUidObservers.getRegisteredCallbackCount();
+            for (int i = 0; i < count; i++) {
+                final UidObserverRegistration reg = (UidObserverRegistration)
+                        mUidObservers.getRegisteredCallbackCookie(i);
+                if (reg.mUid == uid) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     final void addUidToObserver(@NonNull IBinder observerToken, int uid) {
@@ -443,7 +457,7 @@ public class UidObserverController {
         }
     }
 
-    void dump(@NonNull PrintWriter pw, @Nullable String dumpPackage) {
+    void dump(@NonNull IndentingPrintWriter pw, @Nullable String dumpPackage) {
         synchronized (mLock) {
             final int count = mUidObservers.getRegisteredCallbackCount();
             boolean printed = false;
@@ -452,23 +466,25 @@ public class UidObserverController {
                         mUidObservers.getRegisteredCallbackCookie(i);
                 if (dumpPackage == null || dumpPackage.equals(reg.mPkg)) {
                     if (!printed) {
-                        pw.println("  mUidObservers:");
+                        pw.println("mUidObservers:");
                         printed = true;
                     }
+                    pw.increaseIndent();
                     reg.dump(pw, mUidObservers.getRegisteredCallbackItem(i));
+                    pw.decreaseIndent();
                 }
             }
 
             if (dumpPackage == null) {
                 pw.println();
-                pw.print("  mUidChangeDispatchCount=");
+                pw.print("mUidChangeDispatchCount=");
                 pw.print(mUidChangeDispatchCount);
                 pw.println();
-                pw.println("  Slow UID dispatches:");
+                pw.println("Slow UID dispatches:");
+                pw.increaseIndent();
                 for (int i = 0; i < count; i++) {
                     final UidObserverRegistration reg = (UidObserverRegistration)
                             mUidObservers.getRegisteredCallbackCookie(i);
-                    pw.print("    ");
                     pw.print(mUidObservers.getRegisteredCallbackItem(i).getClass().getTypeName());
                     pw.print(": ");
                     pw.print(reg.mSlowDispatchCount);
@@ -476,6 +492,7 @@ public class UidObserverController {
                     pw.print(reg.mMaxDispatchTime);
                     pw.println("ms");
                 }
+                pw.decreaseIndent();
             }
         }
     }
@@ -493,8 +510,8 @@ public class UidObserverController {
         }
     }
 
-    boolean dumpValidateUids(@NonNull PrintWriter pw, @Nullable String dumpPackage, int dumpAppId,
-            @NonNull String header, boolean needSep) {
+    boolean dumpValidateUids(@NonNull IndentingPrintWriter ipw, @Nullable String dumpPackage,
+            int dumpAppId, @NonNull String header, boolean needSep) {
         synchronized (mLock) {
             boolean printed = false;
             int size = mValidateUids.size();
@@ -506,16 +523,23 @@ public class UidObserverController {
                 if (!printed) {
                     printed = true;
                     if (needSep) {
-                        pw.println();
+                        ipw.println();
                     }
-                    pw.print("  "); pw.println(header);
+                    ipw.println(header);
                 }
-                pw.print("    UID "); UserHandle.formatUid(pw, validateUid.getUid());
-                pw.print(": "); pw.println(validateUid);
-                pw.print("      procState="); pw.print(validateUid.getProcState());
-                pw.print(" capability=");
-                ActivityManager.printCapabilitiesFull(pw, validateUid.getCapability());
-                pw.println();
+
+                ipw.increaseIndent();
+                ipw.print("UID "); UserHandle.formatUid(ipw, validateUid.getUid());
+                ipw.print(": "); ipw.println(validateUid);
+
+                ipw.increaseIndent();
+                ipw.print("procState", validateUid.getProcState());
+                ipw.print("capability=");
+                ActivityManager.printCapabilitiesFull(ipw, validateUid.getCapability());
+                ipw.println();
+                ipw.decreaseIndent();
+
+                ipw.decreaseIndent();
             }
             return printed;
         }
@@ -613,7 +637,7 @@ public class UidObserverController {
             sb.append(' ');
             UserHandle.formatUid(sb, mUid);
             sb.append(' ');
-            sb.append(ProcessList.makeProcStateString(mProcState));
+            sb.append(ActivityManager.procStateToString(mProcState));
             if (mIdle) {
                 sb.append(" idle");
             }
@@ -626,7 +650,7 @@ public class UidObserverController {
         void dumpDebug(ProtoOutputStream proto, long fieldId) {
             final long token = proto.start(fieldId);
             proto.write(UidRecordProto.UID, mUid);
-            proto.write(UidRecordProto.CURRENT, ProcessList.makeProcStateProtoEnum(mProcState));
+            proto.write(UidRecordProto.CURRENT, ActivityManager.processStateAmToProto(mProcState));
             proto.write(UidRecordProto.IDLE, mIdle);
             proto.end(token);
         }
@@ -759,8 +783,7 @@ public class UidObserverController {
             return mToken;
         }
 
-        void dump(@NonNull PrintWriter pw, @NonNull IUidObserver observer) {
-            pw.print("    ");
+        void dump(@NonNull IndentingPrintWriter pw, @NonNull IUidObserver observer) {
             UserHandle.formatUid(pw, mUid);
             pw.print(" ");
             pw.print(mPkg);
@@ -788,12 +811,14 @@ public class UidObserverController {
             pw.println();
             if (mLastProcStates != null) {
                 final int size = mLastProcStates.size();
+                pw.increaseIndent();
                 for (int j = 0; j < size; j++) {
-                    pw.print("      Last ");
+                    pw.print("Last ");
                     UserHandle.formatUid(pw, mLastProcStates.keyAt(j));
                     pw.print(": ");
                     pw.println(mLastProcStates.valueAt(j));
                 }
+                pw.decreaseIndent();
             }
         }
 

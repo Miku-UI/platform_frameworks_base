@@ -16,17 +16,18 @@
 
 package com.android.internal.protolog;
 
-import static android.internal.perfetto.protos.Protolog.ProtoLogViewerConfig.GROUPS;
-import static android.internal.perfetto.protos.Protolog.ProtoLogViewerConfig.Group.ID;
-import static android.internal.perfetto.protos.Protolog.ProtoLogViewerConfig.Group.NAME;
-import static android.internal.perfetto.protos.Protolog.ProtoLogViewerConfig.Group.TAG;
-import static android.internal.perfetto.protos.Protolog.ProtoLogViewerConfig.MESSAGES;
-import static android.internal.perfetto.protos.Protolog.ProtoLogViewerConfig.MessageData.GROUP_ID;
-import static android.internal.perfetto.protos.Protolog.ProtoLogViewerConfig.MessageData.LEVEL;
-import static android.internal.perfetto.protos.Protolog.ProtoLogViewerConfig.MessageData.MESSAGE;
-import static android.internal.perfetto.protos.Protolog.ProtoLogViewerConfig.MessageData.MESSAGE_ID;
 import static android.tools.traces.Utils.busyWaitForDataSourceRegistration;
 import static android.tracing.perfetto.TestUtils.createTempWriter;
+
+import static com.android.internal.tracing.winscope.protos.Protolog.ProtoLogViewerConfig.GROUPS;
+import static com.android.internal.tracing.winscope.protos.Protolog.ProtoLogViewerConfig.Group.ID;
+import static com.android.internal.tracing.winscope.protos.Protolog.ProtoLogViewerConfig.Group.NAME;
+import static com.android.internal.tracing.winscope.protos.Protolog.ProtoLogViewerConfig.Group.TAG;
+import static com.android.internal.tracing.winscope.protos.Protolog.ProtoLogViewerConfig.MESSAGES;
+import static com.android.internal.tracing.winscope.protos.Protolog.ProtoLogViewerConfig.MessageData.GROUP_ID;
+import static com.android.internal.tracing.winscope.protos.Protolog.ProtoLogViewerConfig.MessageData.LEVEL;
+import static com.android.internal.tracing.winscope.protos.Protolog.ProtoLogViewerConfig.MessageData.MESSAGE;
+import static com.android.internal.tracing.winscope.protos.Protolog.ProtoLogViewerConfig.MessageData.MESSAGE_ID;
 
 import static com.google.common.truth.Truth.assertWithMessage;
 
@@ -130,6 +131,14 @@ public class ProtoLogNativeTest {
 
     @BeforeClass
     public static void setUpClass() {
+        ProtoLogNative.init();
+    }
+
+    @Test
+    public void testInit_multipleCalls_doNotCrash() {
+        // init() is already called in @BeforeClass.
+        // Calling it again should be a no-op (guarded by sInitialized) and should not throw any exceptions.
+        ProtoLogNative.init();
         ProtoLogNative.init();
     }
 
@@ -387,18 +396,37 @@ public class ProtoLogNativeTest {
     }
 
     @Test
-    public void testLogString_invalidFormatSpecifier_isLogged() throws IOException {
+    public void testLogString_invalidFormatSpecifier_throwsException() {
         final String format = "Invalid specifier: %z";
-        final String expectedMessage = "Invalid specifier: %z";
 
-        ProtoLogTrace trace = logAndReadTrace(() -> {
-            Object[] args = {};
-            ProtoLogNative.log(ProtoLogNative.PROTO_LOG_LEVEL_WARN, "TEST_TAG", format, args);
-        });
+        IllegalArgumentException thrown = assertThrows(
+                IllegalArgumentException.class,
+                () -> logAndReadTrace(() -> {
+                    Object[] args = {};
+                    ProtoLogNative.log(
+                            ProtoLogNative.PROTO_LOG_LEVEL_WARN, "TEST_TAG", format, args);
+                })
+        );
 
-        assertWithMessage("Trace should contain the message with the invalid specifier intact")
-                .that(trace.messages.stream().map(ProtoLogMessage::getMessage))
-                .contains(expectedMessage);
+        Truth.assertThat(thrown).hasMessageThat()
+                .contains("Unknown format specifier 'z' in format string 'Invalid specifier: %z'");
+    }
+
+    @Test
+    public void testLogString_trailingPercent_throwsException() {
+        final String format = "Trailing percent: %";
+
+        IllegalArgumentException thrown = assertThrows(
+                IllegalArgumentException.class,
+                () -> logAndReadTrace(() -> {
+                    Object[] args = {};
+                    ProtoLogNative.log(
+                            ProtoLogNative.PROTO_LOG_LEVEL_WARN, "TEST_TAG", format, args);
+                })
+        );
+
+        Truth.assertThat(thrown).hasMessageThat()
+                .contains("Invalid format string: trailing %");
     }
 
     @Test
@@ -660,5 +688,68 @@ public class ProtoLogNativeTest {
         assertWithMessage("Number of arguments should match format string")
                 .that(args.length).isEqualTo(types.size());
         return LogDataType.logDataTypesToBitMask(types);
+    }
+
+    @Test
+    public void testMultipleListeners() {
+        class TestListener implements ProtoLogNative.NativeDataSourceListener {
+            int mStartCount = 0;
+            int mStopCount = 0;
+            int mLastInstanceIdx = -1;
+            byte[] mLastConfig = null;
+            String mLastDsName = null;
+
+            @Override
+            public void onTracingInstanceStart(String dsName, int instanceIdx, byte[] config) {
+                mStartCount++;
+                mLastInstanceIdx = instanceIdx;
+                mLastConfig = config;
+                mLastDsName = dsName;
+            }
+
+            @Override
+            public void onTracingInstanceStop(String dsName, int instanceIdx, byte[] config) {
+                mStopCount++;
+                mLastInstanceIdx = instanceIdx;
+                mLastConfig = config;
+                mLastDsName = dsName;
+            }
+        }
+
+        TestListener listener1 = new TestListener();
+        TestListener listener2 = new TestListener();
+
+        ProtoLogNative.registerListener(listener1);
+        ProtoLogNative.registerListener(listener2);
+
+        byte[] config = new byte[]{1, 2, 3};
+        ProtoLogNative.onTracingInstanceStart("android.protolog", 1, config);
+
+        Truth.assertThat(listener1.mStartCount).isEqualTo(1);
+        Truth.assertThat(listener1.mLastInstanceIdx).isEqualTo(1);
+        Truth.assertThat(listener1.mLastConfig).isEqualTo(config);
+        Truth.assertThat(listener1.mLastDsName).isEqualTo("android.protolog");
+        Truth.assertThat(listener2.mStartCount).isEqualTo(1);
+        Truth.assertThat(listener2.mLastInstanceIdx).isEqualTo(1);
+        Truth.assertThat(listener2.mLastConfig).isEqualTo(config);
+        Truth.assertThat(listener2.mLastDsName).isEqualTo("android.protolog");
+
+        ProtoLogNative.onTracingInstanceStop("android.protolog", 2, config);
+
+        Truth.assertThat(listener1.mStopCount).isEqualTo(1);
+        Truth.assertThat(listener1.mLastInstanceIdx).isEqualTo(2);
+        Truth.assertThat(listener1.mLastDsName).isEqualTo("android.protolog");
+        Truth.assertThat(listener2.mStopCount).isEqualTo(1);
+        Truth.assertThat(listener2.mLastInstanceIdx).isEqualTo(2);
+        Truth.assertThat(listener2.mLastDsName).isEqualTo("android.protolog");
+
+        ProtoLogNative.unregisterListener(listener1);
+        ProtoLogNative.onTracingInstanceStart("android.protolog", 3, config);
+
+        Truth.assertThat(listener1.mStartCount).isEqualTo(1); // No increase
+        Truth.assertThat(listener2.mStartCount).isEqualTo(2); // Increased
+
+        // Cleanup
+        ProtoLogNative.unregisterListener(listener2);
     }
 }

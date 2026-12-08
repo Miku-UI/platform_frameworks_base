@@ -27,6 +27,7 @@ import androidx.compose.ui.util.fastForEachIndexed
 import com.android.app.tracing.coroutines.launchInTraced
 import com.android.app.tracing.coroutines.launchTraced
 import com.android.internal.graphics.drawable.BackgroundBlurDrawable
+import com.android.systemui.common.shared.colors.BlurPanelColors.panelWithSE0
 import com.android.systemui.res.R
 import com.android.systemui.util.children
 import com.android.systemui.volume.dialog.dagger.scope.VolumeDialogScope
@@ -112,37 +113,28 @@ constructor(
             return
         }
         val surfaceEffect = background as GradientDrawable
-        val blurDrawable = viewRootImpl.createBackgroundBlurDrawable()
-        val dialogCornerRadius: Int =
-            context.resources.getDimensionPixelSize(
-                R.dimen.volume_dialog_floating_slider_background_corner_radius
-            )
-        blurDrawable.setCornerRadius(dialogCornerRadius.toFloat())
-        blurDrawable.setBlurRadius(0)
+        val blurDrawable =
+            viewRootImpl.createBackgroundBlurDrawable().apply {
+                setCornerRadius(
+                    context.resources.getDimension(
+                        R.dimen.volume_dialog_floating_slider_background_corner_radius
+                    )
+                )
+                setBlurRadius(
+                    context.resources.getDimensionPixelSize(
+                        R.dimen.volume_dialog_background_surface_blur_radius
+                    )
+                )
+                setVisible(false, false)
+            }
         background = LayerDrawable(arrayOf<Drawable>(blurDrawable, surfaceEffect))
         setIsBlurSupported(windowRootViewBlurInteractor.isBlurCurrentlySupported.value)
     }
 
     private fun View.setIsBlurSupported(supported: Boolean) {
         val layers = (background as LayerDrawable)
-        (layers.getDrawable(0) as BackgroundBlurDrawable).setBlurRadius(
-            if (supported) {
-                context.resources.getDimensionPixelSize(
-                    R.dimen.volume_dialog_background_surface_blur_radius
-                )
-            } else {
-                0
-            }
-        )
-        (layers.getDrawable(1) as GradientDrawable).setColor(
-            context.getColor(
-                if (supported) {
-                    R.color.volume_dialog_view_background_blur
-                } else {
-                    R.color.volume_dialog_view_background_blur_fallback
-                }
-            )
-        )
+        (layers.getDrawable(0) as BackgroundBlurDrawable).setVisible(supported, false)
+        (layers.getDrawable(1) as GradientDrawable).setColor(panelWithSE0(context, supported))
     }
 
     private fun CoroutineScope.bindSlider(

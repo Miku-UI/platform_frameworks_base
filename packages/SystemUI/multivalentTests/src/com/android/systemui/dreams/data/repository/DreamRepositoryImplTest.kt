@@ -32,10 +32,12 @@ import android.service.dreams.DreamPlaylist
 import android.service.dreams.Flags.FLAG_DREAMS_SWITCHER
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
+import com.android.systemui.Flags.FLAG_DREAM_OCCLUSION_REFACTOR
 import com.android.systemui.SysuiTestCase
 import com.android.systemui.dreams.shared.model.DreamAppModel
 import com.android.systemui.dreams.shared.model.DreamItemModel
 import com.android.systemui.dreams.shared.model.DreamPlaylistModel
+import com.android.systemui.dreams.shared.model.OcclusionReason
 import com.android.systemui.kosmos.Kosmos
 import com.android.systemui.kosmos.applicationCoroutineScope
 import com.android.systemui.kosmos.collectLastValue
@@ -52,6 +54,7 @@ import com.android.systemui.user.utils.FakeUserScopedService
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.launchIn
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.Mockito.clearInvocations
@@ -68,6 +71,14 @@ import org.mockito.kotlin.whenever
 @OptIn(ExperimentalCoroutinesApi::class)
 class DreamRepositoryImplTest : SysuiTestCase() {
     private val kosmos = testKosmos().useUnconfinedTestDispatcher()
+
+    @Before
+    fun setup() {
+        mContext.orCreateTestableResources.addOverride(
+            com.android.internal.R.bool.config_dreamSwitcherEnabled,
+            true,
+        )
+    }
 
     private val Kosmos.dreamManager by
         Kosmos.Fixture {
@@ -110,6 +121,7 @@ class DreamRepositoryImplTest : SysuiTestCase() {
         }
 
     @Test
+    @EnableFlags(FLAG_DREAMS_SWITCHER)
     fun dreamState_initialValue_fromManager() =
         kosmos.runTest {
             val playlist = createDreamPlaylist("Dream1")
@@ -120,6 +132,7 @@ class DreamRepositoryImplTest : SysuiTestCase() {
         }
 
     @Test
+    @EnableFlags(FLAG_DREAMS_SWITCHER)
     fun dreamState_updatesOnPlaylistChanged() =
         kosmos.runTest {
             val dreamState by collectLastValue(underTest.dreamState)
@@ -134,6 +147,7 @@ class DreamRepositoryImplTest : SysuiTestCase() {
         }
 
     @Test
+    @EnableFlags(FLAG_DREAMS_SWITCHER)
     fun dreamState_updatesOnUserChange() =
         kosmos.runTest {
             val dreamState by collectLastValue(underTest.dreamState)
@@ -165,6 +179,7 @@ class DreamRepositoryImplTest : SysuiTestCase() {
         }
 
     @Test
+    @EnableFlags(FLAG_DREAMS_SWITCHER)
     fun setActiveDream_returnsTrue() =
         kosmos.runTest {
             val componentName = ComponentName("com.android.systemui", "Dream1")
@@ -176,6 +191,7 @@ class DreamRepositoryImplTest : SysuiTestCase() {
         }
 
     @Test
+    @EnableFlags(FLAG_DREAMS_SWITCHER)
     fun setActiveDream_returnsFalse() =
         kosmos.runTest {
             whenever(dreamManager.setActiveDreamComponent(any())).thenReturn(false)
@@ -188,6 +204,7 @@ class DreamRepositoryImplTest : SysuiTestCase() {
         }
 
     @Test
+    @EnableFlags(FLAG_DREAMS_SWITCHER)
     fun setActiveDream_returnsFalseOnRemoteException() =
         kosmos.runTest {
             whenever(dreamManager.setActiveDreamComponent(any()))
@@ -200,6 +217,7 @@ class DreamRepositoryImplTest : SysuiTestCase() {
         }
 
     @Test
+    @EnableFlags(FLAG_DREAMS_SWITCHER)
     fun dreamState_registerListener_remoteException_doesNotCrash() =
         kosmos.runTest {
             whenever(dreamManager.registerListener(any(), any()))
@@ -211,6 +229,7 @@ class DreamRepositoryImplTest : SysuiTestCase() {
         }
 
     @Test
+    @EnableFlags(FLAG_DREAMS_SWITCHER)
     fun dreamState_fetchInitialPlaylist_remoteException_doesNotCrash() =
         kosmos.runTest {
             whenever(dreamManager.dreamPlaylist)
@@ -222,6 +241,7 @@ class DreamRepositoryImplTest : SysuiTestCase() {
         }
 
     @Test
+    @EnableFlags(FLAG_DREAMS_SWITCHER)
     fun dreamState_unregisterListener_remoteException_doesNotCrash() =
         kosmos.runTest {
             whenever(dreamManager.unregisterListener(any()))
@@ -230,6 +250,31 @@ class DreamRepositoryImplTest : SysuiTestCase() {
             val job = underTest.dreamState.launchIn(testScope)
             verify(dreamManager).registerListener(any(), any())
             job.cancel()
+        }
+
+    @Test
+    @EnableFlags(FLAG_DREAMS_SWITCHER)
+    fun dreamState_registerListener_unsupportedOperationException_doesNotCrash() =
+        kosmos.runTest {
+            whenever(dreamManager.registerListener(any(), any()))
+                .thenThrow(UnsupportedOperationException("Fail"))
+
+            val dreamState by collectLastValue(underTest.dreamState)
+
+            assertThat(dreamState).isEqualTo(DreamPlaylistModel.EMPTY)
+        }
+
+    @Test
+    @EnableFlags(FLAG_DREAMS_SWITCHER)
+    fun setActiveDream_unsupportedOperationException_returnsFalse() =
+        kosmos.runTest {
+            whenever(dreamManager.setActiveDreamComponent(any()))
+                .thenThrow(UnsupportedOperationException("Fail"))
+
+            val componentName = ComponentName("com.android.systemui", "Dream1")
+            val user = UserHandle.of(0)
+
+            assertThat(underTest.setActiveDream(componentName, user)).isFalse()
         }
 
     @Test
@@ -263,20 +308,36 @@ class DreamRepositoryImplTest : SysuiTestCase() {
     }
 
     @Test
-    fun dreamSwitcherDialogShowing_defaultsToFalse() =
+    @EnableFlags(FLAG_DREAM_OCCLUSION_REFACTOR)
+    fun setDreamIsObscured_callsDreamManager() =
         kosmos.runTest {
-            val showing by collectLastValue(underTest.dreamSwitcherDialogShowing)
-            assertThat(showing).isFalse()
+            underTest.setDreamOcclusionReasons(setOf(OcclusionReason.ALTERNATE_BOUNCER))
+            verify(dreamManager).setDreamIsObscured(true)
+
+            underTest.setDreamOcclusionReasons(emptySet())
+            verify(dreamManager).setDreamIsObscured(false)
         }
 
     @Test
-    fun setSwitcherDialogShowing_updatesDreamSwitcherDialogShowing() =
+    @EnableFlags(FLAG_DREAM_OCCLUSION_REFACTOR)
+    fun setDreamOcclusionReasons_onlyPrompt_doesNotObscure() =
         kosmos.runTest {
-            val showing by collectLastValue(underTest.dreamSwitcherDialogShowing)
-            underTest.setSwitcherDialogShowing(true)
-            assertThat(showing).isTrue()
-            underTest.setSwitcherDialogShowing(false)
-            assertThat(showing).isFalse()
+            underTest.setDreamOcclusionReasons(setOf(OcclusionReason.BIOMETRIC_PROMPT))
+            verify(dreamManager, never()).setDreamIsObscured(any())
+        }
+
+    @Test
+    @EnableFlags(FLAG_DREAM_OCCLUSION_REFACTOR)
+    fun setDreamOcclusionReasons_promptAndBouncerThenOnlyPrompt_setsNotObscured() =
+        kosmos.runTest {
+            underTest.setDreamOcclusionReasons(
+                setOf(OcclusionReason.ALTERNATE_BOUNCER, OcclusionReason.BIOMETRIC_PROMPT)
+            )
+            verify(dreamManager).setDreamIsObscured(true)
+            clearInvocations(dreamManager)
+
+            underTest.setDreamOcclusionReasons(setOf(OcclusionReason.BIOMETRIC_PROMPT))
+            verify(dreamManager).setDreamIsObscured(false)
         }
 
     private fun createDreamPlaylist(vararg names: String, activeIndex: Int = 0): DreamPlaylist {

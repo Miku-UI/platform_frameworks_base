@@ -19,12 +19,16 @@ package com.android.internal.pm.pkg.component;
 import android.annotation.NonNull;
 import android.annotation.SuppressLint;
 import android.content.pm.ApplicationInfo;
+import android.content.pm.MemoryBudgetInfo;
+import android.ravenwood.annotation.RavenwoodKeepWholeClass;
 import android.util.ArrayMap;
 
+import java.util.List;
 import java.util.Set;
 
 /** @hide */
 //@SystemApi(client = SystemApi.Client.SYSTEM_SERVER)
+@RavenwoodKeepWholeClass
 public interface ParsedProcess {
 
     @NonNull
@@ -53,4 +57,12 @@ public interface ParsedProcess {
     int getNativeHeapZeroInitialized();
 
     boolean isUseEmbeddedDex();
+
+    /**
+     * Returns the memory budgets for the processn.
+     */
+    @NonNull
+    List<MemoryBudgetInfo> getMemoryBudgets();
+
+    boolean isSingleUser();
 }

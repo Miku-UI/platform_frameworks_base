@@ -17,6 +17,7 @@
 package com.android.server.wm;
 
 import static android.app.ActivityTaskManager.INVALID_TASK_ID;
+import static android.app.dataleakprevention.flags.Flags.FLAG_ENABLE_DATA_LEAK_PREVENTION;
 import static android.app.WindowConfiguration.ACTIVITY_TYPE_HOME;
 import static android.app.WindowConfiguration.ACTIVITY_TYPE_STANDARD;
 import static android.app.WindowConfiguration.WINDOWING_MODE_FREEFORM;
@@ -78,11 +79,14 @@ import static org.mockito.Mockito.when;
 
 import android.app.ActivityManager;
 import android.app.ActivityOptions;
+import android.app.ActivityTaskManager.RootTaskInfo;
+import android.app.PictureInPictureParams;
 import android.app.TaskInfo;
 import android.app.WindowConfiguration;
 import android.compat.testing.PlatformCompatChangeRule;
 import android.content.ComponentName;
 import android.content.Intent;
+import android.content.LocusId;
 import android.content.pm.ActivityInfo;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManagerInternal;
@@ -95,7 +99,10 @@ import android.os.UserHandle;
 import android.platform.test.annotations.DisableFlags;
 import android.platform.test.annotations.EnableFlags;
 import android.platform.test.annotations.Presubmit;
+import android.platform.test.annotations.RequiresFlagsDisabled;
+import android.platform.test.annotations.RequiresFlagsEnabled;
 import android.util.DisplayMetrics;
+import android.util.Rational;
 import android.util.TypedValue;
 import android.util.Xml;
 import android.view.DisplayInfo;
@@ -109,6 +116,7 @@ import androidx.test.filters.MediumTest;
 import com.android.modules.utils.TypedXmlPullParser;
 import com.android.modules.utils.TypedXmlSerializer;
 import com.android.server.LocalServices;
+import com.android.server.dataleakprevention.DataLeakPreventionManagerInternal;
 import com.android.window.flags.Flags;
 
 import org.junit.Assert;
@@ -126,6 +134,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.Reader;
+import java.lang.reflect.Field;
 
 /**
  * Test class for {@link Task}.
@@ -137,6 +146,8 @@ import java.io.Reader;
 @Presubmit
 @RunWith(WindowTestRunner.class)
 public class TaskTests extends WindowTestsBase {
+
+
 
     @Rule
     public TestRule compatChangeRule = new PlatformCompatChangeRule();
@@ -151,6 +162,9 @@ public class TaskTests extends WindowTestsBase {
         mParentBounds = new Rect(10 /*left*/, 30 /*top*/, 80 /*right*/, 60 /*bottom*/);
         removeGlobalMinSizeRestriction();
         mMockPmInternal = LocalServices.getService(PackageManagerInternal.class);
+        mDisplayContent.setIgnoreOrientationRequest(false);
+        mDisplayContent.getDisplayRotation().setFixedToUserRotation(
+                android.view.IWindowManager.FIXED_TO_USER_ROTATION_DISABLED);
     }
 
     @Test
@@ -240,6 +254,215 @@ public class TaskTests extends WindowTestsBase {
     }
 
     @Test
+    @DisableFlags(Flags.FLAG_FREEFORM_DEPRECATION_ENABLED)
+    public void testCanResizeToBounds_flagDisabled() {
+        final Task task = new TaskBuilder(mSupervisor)
+                .setWindowingMode(WINDOWING_MODE_FREEFORM)
+                .build();
+        final Rect bounds = new Rect(0, 0, 100, 200);
+        assertTrue(task.canResizeToBounds(bounds));
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_FREEFORM_DEPRECATION_ENABLED)
+    public void testCanResizeToBounds_flagEnabled() {
+        final Task rootTask = new TaskBuilder(mSupervisor)
+                .setWindowingMode(WINDOWING_MODE_MULTI_WINDOW)
+                .setCreatedByOrganizer(true)
+                .build();
+        rootTask.setCanLeafTasksResizeFreely(true);
+        final Rect bounds = new Rect(0, 0, 100, 200);
+        assertTrue(rootTask.canResizeToBounds(bounds));
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_FREEFORM_DEPRECATION_ENABLED)
+    public void testCanResizeFreely_flagEnabled_fullscreen() {
+        final Task rootTask = new TaskBuilder(mSupervisor)
+                .setWindowingMode(WINDOWING_MODE_FULLSCREEN)
+                .setCreatedByOrganizer(true)
+                .build();
+        rootTask.setCanLeafTasksResizeFreely(true);
+        final Task childTask = new TaskBuilder(mSupervisor)
+                .setParentTask(rootTask)
+                .build();
+        assertFalse(childTask.canResizeFreely());
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_FREEFORM_DEPRECATION_ENABLED)
+    public void testCanResizeFreely_flagEnabled_multiWindow() {
+        final Task rootTask = new TaskBuilder(mSupervisor)
+                .setWindowingMode(WINDOWING_MODE_MULTI_WINDOW)
+                .setCreatedByOrganizer(true)
+                .build();
+        rootTask.setCanLeafTasksResizeFreely(true);
+        final Task childTask = new TaskBuilder(mSupervisor)
+                .setParentTask(rootTask)
+                .build();
+        assertTrue(childTask.canResizeFreely());
+    }
+
+    @Test
+    public void testCanHoldSelfMovableTasks_isRootTask() {
+        final Task rootTask = new TaskBuilder(mSupervisor)
+                .setCreatedByOrganizer(true)
+                .build();
+        assertTrue(rootTask.canHoldSelfMovableTasks());
+    }
+
+    @Test
+    public void testCanHoldSelfMovableTasks_isRootTask_notCreatedByOrganizer() {
+        final Task rootTask = new TaskBuilder(mSupervisor)
+                .setCreatedByOrganizer(false)
+                .build();
+        assertFalse(rootTask.canHoldSelfMovableTasks());
+    }
+
+    @Test
+    public void testCanHoldSelfMovableTasks_notRootTask() {
+        final Task rootTask = new TaskBuilder(mSupervisor)
+                .setCreatedByOrganizer(true)
+                .build();
+        final Task task = new TaskBuilder(mSupervisor)
+                .setParentTask(rootTask)
+                .build();
+        assertFalse(task.canHoldSelfMovableTasks());
+    }
+
+    @Test
+    public void testCanHoldSelfMovableTasks_detached() {
+        final Task task = new Task.Builder(mAtm).buildInner();
+        assertFalse(task.canHoldSelfMovableTasks());
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_FREEFORM_DEPRECATION_ENABLED)
+    public void testGetIsTaskMoveAllowed_flagDisabled_freeform() {
+        final Task task = new TaskBuilder(mSupervisor)
+                .setWindowingMode(WINDOWING_MODE_FREEFORM)
+                .build();
+        assertTrue(task.getIsTaskMoveAllowed());
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_FREEFORM_DEPRECATION_ENABLED)
+    public void testGetIsTaskMoveAllowed_flagDisabled_nonFreeform() {
+        final Task task = new TaskBuilder(mSupervisor)
+                .setWindowingMode(WINDOWING_MODE_FULLSCREEN)
+                .build();
+        assertFalse(task.getIsTaskMoveAllowed());
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_FREEFORM_DEPRECATION_ENABLED)
+    public void testGetIsTaskMoveAllowed_flagEnabled_allowed() {
+        final Task rootTask = new TaskBuilder(mSupervisor)
+                .setCreatedByOrganizer(true)
+                .build();
+        rootTask.setIsTaskMoveAllowed(true);
+        assertTrue(rootTask.getIsTaskMoveAllowed());
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_FREEFORM_DEPRECATION_ENABLED)
+    public void testGetIsTaskMoveAllowed_flagEnabled_disallowed() {
+        final Task rootTask = new TaskBuilder(mSupervisor)
+                .setCreatedByOrganizer(true)
+                .build();
+        rootTask.setIsTaskMoveAllowed(false);
+        assertFalse(rootTask.getIsTaskMoveAllowed());
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_FREEFORM_DEPRECATION_ENABLED)
+    public void testIsSelfMovable_flagDisabled_freeform() {
+        final Task task = new TaskBuilder(mSupervisor)
+                .setWindowingMode(WINDOWING_MODE_FREEFORM)
+                .build();
+        assertTrue(task.isSelfMovable());
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_FREEFORM_DEPRECATION_ENABLED)
+    public void testIsSelfMovable_flagDisabled_nonFreeform() {
+        final Task task = new TaskBuilder(mSupervisor)
+                .setWindowingMode(WINDOWING_MODE_FULLSCREEN)
+                .build();
+        assertFalse(task.isSelfMovable());
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_FREEFORM_DEPRECATION_ENABLED)
+    public void testIsSelfMovable_flagEnabled_allowed() {
+        final Task task = new TaskBuilder(mSupervisor)
+                .setWindowingMode(WINDOWING_MODE_MULTI_WINDOW)
+                .build();
+        task.setSelfMovable(TaskInfo.SELF_MOVABLE_ALLOWED);
+        assertTrue(task.isSelfMovable());
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_FREEFORM_DEPRECATION_ENABLED)
+    public void testIsSelfMovable_flagEnabled_denied() {
+        final Task task = new TaskBuilder(mSupervisor)
+                .setWindowingMode(WINDOWING_MODE_MULTI_WINDOW)
+                .build();
+        task.setSelfMovable(TaskInfo.SELF_MOVABLE_DENIED);
+        assertFalse(task.isSelfMovable());
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_FREEFORM_DEPRECATION_ENABLED)
+    public void testIsSelfMovable_flagEnabled_default_moveAllowed() {
+        final Task rootTask = new TaskBuilder(mSupervisor)
+                .setWindowingMode(WINDOWING_MODE_MULTI_WINDOW)
+                .setCreatedByOrganizer(true)
+                .build();
+        rootTask.setIsTaskMoveAllowed(true);
+        final Task task = new TaskBuilder(mSupervisor)
+                .setParentTask(rootTask)
+                .build();
+        task.setSelfMovable(TaskInfo.SELF_MOVABLE_DEFAULT);
+        assertTrue(task.isSelfMovable());
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_FREEFORM_DEPRECATION_ENABLED)
+    public void testIsSelfMovable_flagEnabled_default_moveDisallowed() {
+        final Task rootTask = new TaskBuilder(mSupervisor)
+                .setWindowingMode(WINDOWING_MODE_MULTI_WINDOW)
+                .setCreatedByOrganizer(true)
+                .build();
+        rootTask.setIsTaskMoveAllowed(false);
+        final Task task = new TaskBuilder(mSupervisor)
+                .setParentTask(rootTask)
+                .build();
+        task.setSelfMovable(TaskInfo.SELF_MOVABLE_DEFAULT);
+        assertFalse(task.isSelfMovable());
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_FREEFORM_DEPRECATION_ENABLED)
+    public void testIsSelfMovable_flagEnabled_fullscreen_allowed() {
+        final Task task = new TaskBuilder(mSupervisor)
+                .setWindowingMode(WINDOWING_MODE_FULLSCREEN)
+                .build();
+        task.setSelfMovable(TaskInfo.SELF_MOVABLE_ALLOWED);
+        assertTrue(task.isSelfMovable());
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_FREEFORM_DEPRECATION_ENABLED)
+    public void testIsSelfMovable_flagEnabled_fullscreen_default() {
+        final Task task = new TaskBuilder(mSupervisor)
+                .setWindowingMode(WINDOWING_MODE_FULLSCREEN)
+                .build();
+        task.setSelfMovable(TaskInfo.SELF_MOVABLE_DEFAULT);
+        assertFalse(task.isSelfMovable());
+    }
+
+    @Test
     public void testReparent() {
         final Task taskController1 = createTask(mDisplayContent);
         final Task task = createTaskInRootTask(taskController1, 0 /* userId */);
@@ -288,7 +511,6 @@ public class TaskTests extends WindowTestsBase {
         assertThat(mAtm.getRecentTasks().getRawTasks()).containsExactly(originalTask);
     }
 
-    @EnableFlags(Flags.FLAG_ENABLE_BUBBLE_ROOT_TASK)
     @Test
     public void testNotifyExitPipMode_onConfigurationChanged_flagEnabled() {
         // Create a task and move it to pinned mode.
@@ -303,24 +525,6 @@ public class TaskTests extends WindowTestsBase {
 
         // Verify that the exit pip mode is notified. This is called from onConfigurationChanged
         // when the flag is enabled.
-        verify(mRootWindowContainer).notifyActivityPipModeChanged(eq(pinnedTask), eq(null));
-    }
-
-    @DisableFlags(Flags.FLAG_ENABLE_BUBBLE_ROOT_TASK)
-    @Test
-    public void testNotifyExitPipMode_setWindowingMode_flagDisabled() {
-        // Create a task and move it to pinned mode.
-        final ActivityRecord activity = new ActivityBuilder(mAtm).setCreateTask(true).build();
-        activity.setState(RESUMED, "test");
-        mAtm.mRootWindowContainer.moveActivityToPinnedRootTaskForTest(activity, "test");
-        final Task pinnedTask = activity.getTask();
-        spyOn(mRootWindowContainer);
-
-        // Exit pinned mode by setting windowing mode to fullscreen.
-        pinnedTask.setWindowingMode(WINDOWING_MODE_FULLSCREEN);
-
-        // Verify that the exit pip mode is notified. This is called from setWindowingModeInner
-        // when the flag is disabled.
         verify(mRootWindowContainer).notifyActivityPipModeChanged(eq(pinnedTask), eq(null));
     }
 
@@ -345,6 +549,7 @@ public class TaskTests extends WindowTestsBase {
     }
 
     @Test
+    @DisableFlags(Flags.FLAG_FREEFORM_DEPRECATION_ENABLED)
     public void testBounds() {
         final Task rootTask1 = createTask(mDisplayContent);
         final Task task = createTaskInRootTask(rootTask1, 0 /* userId */);
@@ -483,6 +688,23 @@ public class TaskTests extends WindowTestsBase {
     }
 
     @Test
+    public void testOnDescendantActivityAdded_updatesOverrides() {
+        if (!Flags.updateAppCompatPropertiesOnRootChangeBugfix()) return;
+        final Task task = new TaskBuilder(mSupervisor).build();
+        task.setResizeMode(RESIZE_MODE_UNRESIZEABLE);
+        final ActivityRecord activity = new ActivityBuilder(mAtm).build();
+        final AppCompatResizeOverrides resizeOverrides =
+                activity.mAppCompatController.getResizeOverrides();
+        spyOn(activity);
+        spyOn(resizeOverrides);
+        doReturn(true).when(resizeOverrides).shouldOverrideForceResizeApp();
+
+        task.addChild(activity);
+
+        assertTrue(task.getTaskInfo().isResizeable);
+    }
+
+    @Test
     public void testIsResizeable_nonResizeable_forceResize_overridesEnabled_resizeable() {
         final Task task = new TaskBuilder(mSupervisor)
                 .setCreateActivity(true)
@@ -501,6 +723,7 @@ public class TaskTests extends WindowTestsBase {
     }
 
     @Test
+    @EnableFlags(Flags.FLAG_UPDATE_APP_COMPAT_PROPERTIES_ON_ROOT_CHANGE_BUGFIX)
     public void testIsResizeable_resizeable_forceNonResize_overridesEnabled_nonResizeable() {
         final Task task = new TaskBuilder(mSupervisor)
                 .setCreateActivity(true)
@@ -513,13 +736,14 @@ public class TaskTests extends WindowTestsBase {
         spyOn(resizeOverrides);
         doReturn(true).when(resizeOverrides).shouldOverrideForceNonResizeApp();
         task.intent = null;
-        task.setIntent(activity);
+        task.onDescendantActivityAdded(false, activity.getActivityType(), activity);
 
         // Override should take effect and task should be un-resizeable.
         assertFalse(task.getTaskInfo().isResizeable);
     }
 
     @Test
+    @EnableFlags(Flags.FLAG_UPDATE_APP_COMPAT_PROPERTIES_ON_ROOT_CHANGE_BUGFIX)
     public void testIsResizeable_resizeableTask_fullscreenOverride_resizeable() {
         final Task task = new TaskBuilder(mSupervisor)
                 .setCreateActivity(true)
@@ -531,7 +755,7 @@ public class TaskTests extends WindowTestsBase {
         spyOn(aspectRatioOverrides);
         doReturn(true).when(aspectRatioOverrides).hasFullscreenOverride();
         task.intent = null;
-        task.setIntent(activity);
+        task.onDescendantActivityAdded(false, activity.getActivityType(), activity);
 
         // Override should take effect and task should be resizeable.
         assertTrue(task.getTaskInfo().isResizeable);
@@ -579,6 +803,7 @@ public class TaskTests extends WindowTestsBase {
     }
 
     @Test
+    @DisableFlags(Flags.FLAG_FREEFORM_DEPRECATION_ENABLED)
     public void testResolveNonResizableTaskWindowingMode() {
         // Test with no support non-resizable in multi window regardless the screen size.
         mAtm.mSupportsNonResizableMultiWindow = -1;
@@ -613,8 +838,42 @@ public class TaskTests extends WindowTestsBase {
     }
 
     @Test
+    @EnableFlags(Flags.FLAG_FREEFORM_DEPRECATION_ENABLED)
+    public void testResolveNonResizableTaskWindowingMode_flagEnabled() {
+        // Test with no support non-resizable in multi window regardless the screen size.
+        mAtm.mSupportsNonResizableMultiWindow = -1;
+
+        final Task task = createTask(mDisplayContent);
+        Configuration parentConfig = task.getParent().getConfiguration();
+        parentConfig.windowConfiguration.setWindowingMode(WINDOWING_MODE_MULTI_WINDOW);
+        doReturn(false).when(task).isResizeable();
+        WindowConfiguration requestedOverride =
+                task.getRequestedOverrideConfiguration().windowConfiguration;
+        WindowConfiguration resolvedOverride =
+                task.getResolvedOverrideConfiguration().windowConfiguration;
+
+        // The resolved override windowing mode of a non-resizeable task should be resolved as
+        // fullscreen even as a child of a multi-window display.
+        requestedOverride.setWindowingMode(WINDOWING_MODE_UNDEFINED);
+        task.resolveOverrideConfiguration(parentConfig);
+        assertThat(resolvedOverride.getWindowingMode()).isEqualTo(WINDOWING_MODE_FULLSCREEN);
+
+        // The resolved override windowing mode of a non-resizeable task should be resolved as
+        // fullscreen, even when requested as multi-window windowing mode
+        requestedOverride.setWindowingMode(WINDOWING_MODE_MULTI_WINDOW);
+        task.resolveOverrideConfiguration(parentConfig);
+        assertThat(resolvedOverride.getWindowingMode()).isEqualTo(WINDOWING_MODE_FULLSCREEN);
+
+        // The resolved override windowing mode of a non-resizeable task can be undefined as long
+        // as its parents is not in multi-window mode.
+        parentConfig.windowConfiguration.setWindowingMode(WINDOWING_MODE_FULLSCREEN);
+        requestedOverride.setWindowingMode(WINDOWING_MODE_UNDEFINED);
+        task.resolveOverrideConfiguration(parentConfig);
+        assertThat(resolvedOverride.getWindowingMode()).isEqualTo(WINDOWING_MODE_UNDEFINED);
+    }
+
+    @Test
     public void testHandlesOrientationChangeFromDescendant() {
-        mDisplayContent.setIgnoreOrientationRequest(false);
         final Task rootTask = createTask(mDisplayContent,
                 WINDOWING_MODE_MULTI_WINDOW, ACTIVITY_TYPE_STANDARD);
         final Task leafTask1 = createTaskInRootTask(rootTask, 0 /* userId */);
@@ -643,6 +902,26 @@ public class TaskTests extends WindowTestsBase {
 
         task.setForceHidden(FLAG_FORCE_HIDDEN_FOR_TASK_ORG, true /* set */);
         assertFalse(task.isAlwaysOnTop());
+    }
+
+    @Test
+    public void testSetAlwaysOnTopInFullscreen() {
+        final Task task = createTask(mDisplayContent);
+        task.setWindowingMode(WINDOWING_MODE_MULTI_WINDOW);
+        task.setAlwaysOnTop(true);
+        assertTrue(task.isAlwaysOnTop());
+        assertTrue(task.isAlwaysOnTopRequested());
+
+        // when moved to fullscreen mode, the resolved value of isAlwaysOnTop is false, but the
+        // requested override value is true
+        task.setWindowingMode(WINDOWING_MODE_FULLSCREEN);
+        assertFalse(task.isAlwaysOnTop());
+        assertTrue(task.isAlwaysOnTopRequested());
+
+        // clearing alwaysOnTop in fullscreen mode should update the requested override value to
+        // false
+        task.setAlwaysOnTop(false);
+        assertFalse(task.isAlwaysOnTopRequested());
     }
 
     @Test
@@ -1656,7 +1935,6 @@ public class TaskTests extends WindowTestsBase {
 
     @Test
     public void testNotSpecifyOrientationByFloatingTask() {
-        mDisplayContent.setIgnoreOrientationRequest(false);
         final Task task = new TaskBuilder(mSupervisor)
                 .setCreateActivity(true).setCreateParentTask(true).build();
         final ActivityRecord activity = task.getTopMostActivity();
@@ -1713,7 +1991,6 @@ public class TaskTests extends WindowTestsBase {
 
     @Test
     public void testTaskOrientationOnDisplayWindowingModeChange() {
-        mDisplayContent.setIgnoreOrientationRequest(false);
         // Skip unnecessary operations to speed up the test.
         mAtm.deferWindowLayout();
         final Task task = getTestTask();
@@ -1774,6 +2051,7 @@ public class TaskTests extends WindowTestsBase {
         final ActivityRecord activity = task.getTopMostActivity();
 
         final TaskFragment fragment = createTaskFragmentWithEmbeddedActivity(task, organizer);
+        doNothing().when(fragment).sendActivityRemovedFromTaskFragment(any());
         final ActivityRecord embeddedActivity = fragment.getTopMostActivity();
         doNothing().when(task).sendTaskFragmentParentInfoChangedIfNeeded();
         task.moveActivityToFront(activity);
@@ -2254,6 +2532,38 @@ public class TaskTests extends WindowTestsBase {
     }
 
     @Test
+    public void testUpdateTopOpaqueBackgroundColorWhenActivityBecomesTransparent() {
+        final Task task = createTask(mDisplayContent);
+        final ActivityRecord activity = createActivityRecord(task);
+        final ActivityManager.TaskDescription td = new ActivityManager.TaskDescription();
+        td.setBackgroundColor(Color.BLUE);
+        activity.setTaskDescription(td);
+
+        assertEquals(Color.BLUE, task.getTaskDescription().getTopOpaqueBackgroundColor());
+
+        activity.setOccludesParent(false);
+
+        assertEquals(0, task.getTaskDescription().getTopOpaqueBackgroundColor());
+    }
+
+    @Test
+    public void testUpdateTopOpaqueBackgroundColorWhenActivityBecomesOpaque() {
+        final Task task = createTask(mDisplayContent);
+        final ActivityRecord activity = createActivityRecord(task);
+        activity.setOccludesParent(false);
+
+        final ActivityManager.TaskDescription td = new ActivityManager.TaskDescription();
+        td.setBackgroundColor(Color.BLUE);
+        activity.setTaskDescription(td);
+
+        assertEquals(0, task.getTaskDescription().getTopOpaqueBackgroundColor());
+
+        activity.setOccludesParent(true);
+
+        assertEquals(Color.BLUE, task.getTaskDescription().getTopOpaqueBackgroundColor());
+    }
+
+    @Test
     public void testUpdateTopOpaqueSystemBarsAppearanceWhenActivityBecomesTransparent() {
         final Task task = createTask(mDisplayContent);
         final ActivityRecord activity = createActivityRecord(task);
@@ -2431,7 +2741,6 @@ public class TaskTests extends WindowTestsBase {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_APP_RESTART_AFTER_UPDATE)
     public void testContinuePackageUpdateHandled_handlePackageUpdateFalse_doesNothing() {
         final Task task = getTestTask();
         final ActivityRecord activity = task.getTopMostActivity();
@@ -2445,7 +2754,6 @@ public class TaskTests extends WindowTestsBase {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_APP_RESTART_AFTER_UPDATE)
     public void testContinuePackageUpdateHandled_handlePackageUpdateFalseOnRoot_doesNothing() {
         final Task rootTask = createTask(mDisplayContent);
         final Task leafTask = new TaskBuilder(mSupervisor).setCreateActivity(true).setParentTask(
@@ -2463,7 +2771,6 @@ public class TaskTests extends WindowTestsBase {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_APP_RESTART_AFTER_UPDATE)
     public void testContinuePackageUpdate_noRootActivity_doesNothing() {
         final Task task = new TaskBuilder(mSupervisor).setCreateActivity(false).build();
         task.mHandlePackageUpdate = true;
@@ -2473,7 +2780,6 @@ public class TaskTests extends WindowTestsBase {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_APP_RESTART_AFTER_UPDATE)
     public void testOnPackageUpdateHandled_callsContinueTask() {
         final Task task = getTestTask();
         final ActivityRecord activity = task.getTopMostActivity();
@@ -2486,7 +2792,6 @@ public class TaskTests extends WindowTestsBase {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_APP_RESTART_AFTER_UPDATE)
     public void testContinuePackageUpdate_resumedActivityNotPersistable_callsHandled() {
         final Task task = getTestTask();
         final ActivityRecord activity = task.getTopMostActivity();
@@ -2503,7 +2808,6 @@ public class TaskTests extends WindowTestsBase {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_APP_RESTART_AFTER_UPDATE)
     public void testContinuePackageUpdate_resumedRootPersistableActivity_callsHandled() {
         final Task task = getTestTask();
         final ActivityRecord activity = task.getTopMostActivity();
@@ -2520,7 +2824,6 @@ public class TaskTests extends WindowTestsBase {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_APP_RESTART_AFTER_UPDATE)
     public void testContinuePackageUpdate_noProcess_doesNotCallHandled() {
         final Task task = getTestTask();
         final ActivityRecord activity = task.getTopMostActivity();
@@ -2693,14 +2996,11 @@ public class TaskTests extends WindowTestsBase {
         final ActivityManager.RunningTaskInfo info = new ActivityManager.RunningTaskInfo();
         task.fillTaskInfo(info);
 
-        if (Flags.partialTranslucentActivityEmbedding()) {
-            assertFalse(info.isActivityStackTransparent);
-        } else {
-            assertTrue(info.isActivityStackTransparent);
-        }
+        assertFalse(info.isActivityStackTransparent);
     }
 
     @Test
+    @EnableFlags(Flags.FLAG_ENABLE_PER_CONTAINER_VISIBILITY_BARRIER)
     public void testIsVisibilityBarrier_failAddChild() {
         final Task visibilityBarrier = new Task.Builder(mAtm)
                 .setIsVisibilityBarrier(true)
@@ -2712,7 +3012,6 @@ public class TaskTests extends WindowTestsBase {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ALLOW_DRAG_AND_DROP_WHEN_INTERACTIVE_BUGFIX)
     public void testSetInteractive_leafTask_setsAndUnsetsAsInteractive() {
         final Task rootTask = createTask(mDisplayContent);
         final Task leafTask = createTaskInRootTask(rootTask, 0 /* userId */);
@@ -2725,7 +3024,6 @@ public class TaskTests extends WindowTestsBase {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ALLOW_DRAG_AND_DROP_WHEN_INTERACTIVE_BUGFIX)
     public void testSetInteractive_leafTask_updatesParentInteractiveState() {
         final Task rootTask = createTask(mDisplayContent);
         final Task leafTask = createTaskInRootTask(rootTask, 0 /* userId */);
@@ -2738,7 +3036,6 @@ public class TaskTests extends WindowTestsBase {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ALLOW_DRAG_AND_DROP_WHEN_INTERACTIVE_BUGFIX)
     public void testSetInteractive_multipleChildren_oneChildKeepsParentInteractive() {
         final Task rootTask = createTask(mDisplayContent);
         final Task leafTask1 = createTaskInRootTask(rootTask, 0 /* userId */);
@@ -2755,6 +3052,184 @@ public class TaskTests extends WindowTestsBase {
 
         leafTask2.setInteractive(false);
         assertFalse(rootTask.isInteractive());
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ENABLE_PER_CONTAINER_VISIBILITY_BARRIER)
+    public void testShowToCurrentUser_visibilityBarrier_returnsTrue() {
+        final Task task = new TaskBuilder(mSupervisor).setUserId(10)
+                .setIsVisibilityBarrier(true).build();
+
+        assertTrue(task.showToCurrentUser());
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_ENABLE_PER_CONTAINER_VISIBILITY_BARRIER)
+    public void testShowToCurrentUser_visibilityBarrier_flagDisabled_returnsFalse() {
+        final Task task = new TaskBuilder(mSupervisor).setUserId(10)
+                .setIsVisibilityBarrier(true).build();
+
+        assertFalse(task.showToCurrentUser());
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ENABLE_PER_CONTAINER_VISIBILITY_BARRIER)
+    public void testTopRunningActivity_stopsAtVisibilityBarrier() {
+        final Task rootTask = createTask(mDisplayContent);
+        final Task bottomTask = new TaskBuilder(mSupervisor).setParentTask(rootTask)
+                .setCreateActivity(true).build();
+        final Task barrierTask = new TaskBuilder(mSupervisor).setParentTask(rootTask)
+                .setIsVisibilityBarrier(true).build();
+        rootTask.positionChildAtTop(barrierTask);
+
+        final ActivityRecord activity = bottomTask.getTopMostActivity();
+        doReturn(true).when(activity).canBeTopRunning();
+
+        // topRunningActivity must return null at the barrier boundary.
+        ActivityRecord found = rootTask.topRunningActivity(null);
+        assertNull(found);
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_ENABLE_PER_CONTAINER_VISIBILITY_BARRIER)
+    public void testTopRunningActivity_flagDisabled_ignoresVisibilityBarrier() {
+        final Task rootTask = createTask(mDisplayContent);
+        final Task bottomTask = new TaskBuilder(mSupervisor).setParentTask(rootTask)
+                .setCreateActivity(true).build();
+        final Task barrierTask = new TaskBuilder(mSupervisor).setParentTask(rootTask)
+                .setIsVisibilityBarrier(true).build();
+        rootTask.positionChildAtTop(barrierTask);
+
+        final ActivityRecord activity = bottomTask.getTopMostActivity();
+        doReturn(true).when(activity).canBeTopRunning();
+
+        // When flag is disabled, the barrier does not occlude, so the activity below is returned.
+        ActivityRecord found = rootTask.topRunningActivity(null);
+        assertEquals(activity, found);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ENABLE_PER_CONTAINER_VISIBILITY_BARRIER)
+    public void testTopRunningActivity_scopedToTaskBranchWithVisibilityBarrier() {
+        final Task rootTask = createTask(mDisplayContent);
+        // Middle Task A (on top) with a Visibility Barrier
+        final Task middleTaskA = new TaskBuilder(mSupervisor).setParentTask(rootTask).build();
+        new TaskBuilder(mSupervisor).setParentTask(middleTaskA)
+                .setIsVisibilityBarrier(true).build();
+
+        // Middle Task B (below Middle Task A) with a Leaf Task containing Activity R
+        final Task middleTaskB = new TaskBuilder(mSupervisor).setParentTask(rootTask).build();
+        final Task leafTaskB = new TaskBuilder(mSupervisor).setParentTask(middleTaskB)
+                .setCreateActivity(true).build();
+
+        rootTask.positionChildAtTop(middleTaskA);
+
+        // Searching rootTask should find Activity R in middleTaskB since the barrier is scoped
+        // to middleTaskA.
+        ActivityRecord found = rootTask.topRunningActivity(null);
+        assertEquals(leafTaskB.getTopMostActivity(), found);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ENABLE_PER_CONTAINER_VISIBILITY_BARRIER)
+    public void testRootTaskInfo_ignoresVisibilityBarrier() {
+        final Task rootTask = createTask(mDisplayContent);
+        final Task childTask = new TaskBuilder(mSupervisor).setParentTask(rootTask).build();
+        new TaskBuilder(mSupervisor).setParentTask(rootTask).setIsVisibilityBarrier(true).build();
+
+        // Task descendant task count is consistent and still counts the barrier task
+        assertEquals(2, rootTask.getDescendantTaskCount());
+
+        final RootTaskInfo info =
+                mWm.mAtmService.mRootWindowContainer.getRootTaskInfo(rootTask.mTaskId);
+        assertNotNull(info);
+        assertEquals(1, info.childTaskIds.length);
+        assertEquals(childTask.mTaskId, info.childTaskIds[0]);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ENABLE_PER_CONTAINER_VISIBILITY_BARRIER)
+    public void testRootTaskInfo_emptyWhenOnlyContainsVisibilityBarrier() {
+        final Task rootTask = createTask(mDisplayContent);
+        new TaskBuilder(mSupervisor).setParentTask(rootTask).setIsVisibilityBarrier(true).build();
+
+        // One descendant task (the barrier task)
+        assertEquals(1, rootTask.getDescendantTaskCount());
+
+        final RootTaskInfo info =
+                mWm.mAtmService.mRootWindowContainer.getRootTaskInfo(rootTask.mTaskId);
+        assertNotNull(info);
+        assertEquals(0, info.childTaskIds.length);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ENABLE_PER_CONTAINER_VISIBILITY_BARRIER)
+    public void testGetActivity_unblockedByVisibilityBarrier() {
+        final Task rootTask = createTask(mDisplayContent);
+        final Task bottomTask = new TaskBuilder(mSupervisor).setParentTask(rootTask)
+                .setCreateActivity(true).build();
+        final Task barrierTask = new TaskBuilder(mSupervisor).setParentTask(rootTask)
+                .setIsVisibilityBarrier(true).build();
+        rootTask.positionChildAtTop(barrierTask);
+
+        // Generic getActivity remains unblocked so low-level system queries still inspect
+        // the full hierarchy.
+        ActivityRecord found = rootTask.getActivity(r -> true, true /* topToBottom */, null);
+        assertEquals(bottomTask.getTopMostActivity(), found);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ENABLE_PER_CONTAINER_VISIBILITY_BARRIER)
+    public void testResumeTopActivityUncheckedLocked_stopsAtVisibilityBarrier() {
+        final Task rootTask = createTask(mDisplayContent);
+        final Task bottomTask = new TaskBuilder(mSupervisor).setParentTask(rootTask)
+                .setCreateActivity(true).build();
+        new TaskBuilder(mSupervisor).setParentTask(rootTask)
+                .setIsVisibilityBarrier(true).setOnTop(true).build();
+
+        spyOn(bottomTask);
+        final ActivityRecord activity = bottomTask.getTopMostActivity();
+        doReturn(true).when(activity).canBeTopRunning();
+        doReturn(true).when(activity).isFocusable();
+        doReturn(TaskFragment.TASK_FRAGMENT_VISIBILITY_VISIBLE)
+                .when(bottomTask).getVisibility(any());
+
+        doReturn(false).when(bottomTask).isFocusableAndVisible();
+
+        org.mockito.Mockito.clearInvocations(bottomTask);
+        org.mockito.Mockito.clearInvocations(activity);
+
+        synchronized (rootTask.mAtmService.mGlobalLock) {
+            rootTask.resumeTopActivityUncheckedLocked();
+            verify(bottomTask, never()).isFocusableAndVisible();
+        }
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_ENABLE_PER_CONTAINER_VISIBILITY_BARRIER)
+    public void testResumeTopActivityUncheckedLocked_flagDisabled_ignoresVisibilityBarrier() {
+        final Task rootTask = createTask(mDisplayContent);
+        final Task bottomTask = new TaskBuilder(mSupervisor).setParentTask(rootTask)
+                .setCreateActivity(true).build();
+        new TaskBuilder(mSupervisor).setParentTask(rootTask)
+                .setIsVisibilityBarrier(true).setOnTop(true).build();
+
+        spyOn(bottomTask);
+        final ActivityRecord activity = bottomTask.getTopMostActivity();
+        doReturn(true).when(activity).canBeTopRunning();
+        doReturn(true).when(activity).isFocusable();
+        doReturn(TaskFragment.TASK_FRAGMENT_VISIBILITY_VISIBLE)
+                .when(bottomTask).getVisibility(any());
+
+        doReturn(false).when(bottomTask).isFocusableAndVisible();
+
+        org.mockito.Mockito.clearInvocations(bottomTask);
+        org.mockito.Mockito.clearInvocations(activity);
+
+        synchronized (rootTask.mAtmService.mGlobalLock) {
+            rootTask.resumeTopActivityUncheckedLocked();
+            verify(bottomTask).isFocusableAndVisible();
+        }
     }
 
     private Task getTestTask() {
@@ -2811,5 +3286,141 @@ public class TaskTests extends WindowTestsBase {
                 .setRealActivity(ActivityBuilder.getDefaultComponent())
                 .setEffectiveUid(10050)
                 .buildInner();
+    }
+
+    @Test
+    public void testTrimIneffectiveInfo_differentUidTopActivity_redactsSensitiveInfo() {
+        final Task task = new TaskBuilder(mSupervisor).setCreateActivity(true).build();
+        final ActivityRecord root = task.getTopMostActivity();
+        final ActivityRecord top = new ActivityBuilder(mAtm)
+                .setTask(task)
+                .setUid(root.getUid() + 100)
+                .build();
+        top.setLocusId(new LocusId("sensitive_locus"));
+        top.pictureInPictureArgs = new PictureInPictureParams.Builder()
+                .setAspectRatio(new Rational(1, 1))
+                .build();
+
+        final String testLabel = "test_label";
+        final ActivityManager.TaskDescription td = new ActivityManager.TaskDescription.Builder()
+                .setLabel(testLabel)
+                .setPrimaryColor(0xFF00FF00)
+                .build();
+        task.setTaskDescription(td);
+
+        final TaskInfo info = new ActivityManager.RecentTaskInfo();
+        task.fillTaskInfo(info);
+
+        assertNotNull(info.pictureInPictureParams);
+        assertNotNull(info.mTopActivityLocusId);
+        assertNotNull(info.taskDescription);
+        assertEquals(testLabel, info.taskDescription.getLabel());
+
+        Task.trimIneffectiveInfo(task, info);
+
+        assertNull(info.pictureInPictureParams);
+        assertNull(info.mTopActivityLocusId);
+        assertEquals("", info.topActivityInfo.packageName);
+        assertNotNull(info.taskDescription);
+        assertNull(info.taskDescription.getLabel());
+        assertEquals(0, info.taskDescription.getPrimaryColor());
+    }
+
+    @Test
+    @EnableFlags(FLAG_ENABLE_DATA_LEAK_PREVENTION)
+    public void testIsSecure_dlpScreenCaptureDisallowed() throws Exception {
+        final Task task = new TaskBuilder(mSupervisor).build();
+        final DataLeakPreventionManagerInternal dlpManager =
+                mock(DataLeakPreventionManagerInternal.class);
+        when(dlpManager.isScreenCaptureDisallowed(eq(task.effectiveUid)))
+                .thenReturn(true);
+        LocalServices.addService(DataLeakPreventionManagerInternal.class, dlpManager);
+        final Field field = WindowManagerService.class.getDeclaredField("mDlpManagerInternal");
+        field.setAccessible(true);
+        field.set(mWm, dlpManager);
+        try {
+            assertTrue(task.isSecure());
+        } finally {
+            LocalServices.removeServiceForTest(DataLeakPreventionManagerInternal.class);
+            field.set(mWm, null);
+        }
+    }
+
+    @Test
+    @EnableFlags(FLAG_ENABLE_DATA_LEAK_PREVENTION)
+    public void testIsSecure_dlpScreenCaptureAllowed() throws Exception {
+        final Task task = new TaskBuilder(mSupervisor).build();
+        final DataLeakPreventionManagerInternal dlpManager =
+                mock(DataLeakPreventionManagerInternal.class);
+        when(dlpManager.isScreenCaptureDisallowed(eq(task.effectiveUid)))
+                .thenReturn(false);
+        LocalServices.addService(DataLeakPreventionManagerInternal.class, dlpManager);
+        final Field field = WindowManagerService.class.getDeclaredField("mDlpManagerInternal");
+        field.setAccessible(true);
+        field.set(mWm, dlpManager);
+        try {
+            assertFalse(task.isSecure());
+        } finally {
+            LocalServices.removeServiceForTest(DataLeakPreventionManagerInternal.class);
+            field.set(mWm, null);
+        }
+    }
+
+    @EnableFlags(Flags.FLAG_TASK_POSITION_CHILD_AT_UPDATE_TOP_RESUMED_ACTIVITY)
+    public void testPositionChildAt_updateTopResumedActivity() {
+        final Task task = createTask(mDisplayContent);
+        final Task childTask = createTaskInRootTask(task, 0 /* userId */);
+
+        clearInvocations(task.mTaskSupervisor);
+
+        task.positionChildAt(POSITION_TOP, childTask, false /* includingParents */);
+        verify(task.mTaskSupervisor).updateTopResumedActivityIfNeeded("positionChildTaskAt");
+
+        clearInvocations(task.mTaskSupervisor);
+
+        task.positionChildAt(POSITION_TOP, childTask, true /* includingParents */);
+        verify(task.mTaskSupervisor, never())
+                .updateTopResumedActivityIfNeeded("positionChildTaskAt");
+        verify(task.mTaskSupervisor)
+                .updateTopResumedActivityIfNeeded("positionChildTaskDisplayAreaAt");
+    }
+
+    @Test
+    @RequiresFlagsDisabled(com.android.wm.shell.Flags.FLAG_ENABLE_PIP_ON_ANY_APP_SWITCH)
+    public void testUpdateTaskMovement_flagDisabled() {
+        final Task task = createTask(mDisplayContent);
+        task.inRecents = true;
+        task.setWindowingMode(WINDOWING_MODE_PINNED);
+        spyOn(mSupervisor.mRecentTasks);
+
+        task.updateTaskMovement(true /* toTop */, false /* toBottom */, 0 /* position */);
+
+        verify(mSupervisor.mRecentTasks).add(task);
+    }
+
+    @Test
+    @RequiresFlagsEnabled(com.android.wm.shell.Flags.FLAG_ENABLE_PIP_ON_ANY_APP_SWITCH)
+    public void testUpdateTaskMovement_flagEnabled_inPinnedWindowingMode() {
+        final Task task = createTask(mDisplayContent);
+        task.inRecents = true;
+        task.setWindowingMode(WINDOWING_MODE_PINNED);
+        spyOn(mSupervisor.mRecentTasks);
+
+        task.updateTaskMovement(true /* toTop */, false /* toBottom */, 0 /* position */);
+
+        verify(mSupervisor.mRecentTasks, never()).add(task);
+    }
+
+    @Test
+    @RequiresFlagsEnabled(com.android.wm.shell.Flags.FLAG_ENABLE_PIP_ON_ANY_APP_SWITCH)
+    public void testUpdateTaskMovement_flagEnabled_notPinnedWindowingMode() {
+        final Task task = createTask(mDisplayContent);
+        task.inRecents = true;
+        task.setWindowingMode(WINDOWING_MODE_FULLSCREEN);
+        spyOn(mSupervisor.mRecentTasks);
+
+        task.updateTaskMovement(true /* toTop */, false /* toBottom */, 0 /* position */);
+
+        verify(mSupervisor.mRecentTasks).add(task);
     }
 }

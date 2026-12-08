@@ -18,6 +18,8 @@ package com.android.systemui.media.remedia.data.repository
 
 import android.content.packageManager
 import android.content.pm.ApplicationInfo
+import android.graphics.Bitmap
+import android.graphics.drawable.BitmapDrawable
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSession
@@ -31,13 +33,13 @@ import com.android.internal.logging.InstanceId
 import com.android.systemui.SysuiTestCase
 import com.android.systemui.common.shared.model.Icon
 import com.android.systemui.coroutines.collectLastValue
+import com.android.systemui.keyguard.data.repository.biometricSettingsRepository
 import com.android.systemui.kosmos.testScope
 import com.android.systemui.media.controls.shared.model.MediaData
 import com.android.systemui.media.controls.util.fakeMediaControllerFactory
 import com.android.systemui.media.remedia.data.model.MediaDataModel
+import com.android.systemui.media.remedia.shared.model.MediaAppIconModel
 import com.android.systemui.res.R
-import com.android.systemui.statusbar.notification.collection.provider.mockVisualStabilityProvider
-import com.android.systemui.statusbar.notification.collection.provider.visualStabilityProvider
 import com.android.systemui.testKosmosNew
 import com.android.systemui.util.settings.fakeSettings
 import com.google.common.truth.Truth.assertThat
@@ -74,7 +76,6 @@ class MediaRepositoryTest : SysuiTestCase() {
                 .thenReturn(appInfo)
             whenever(packageManager.getApplicationIcon(any<ApplicationInfo>())).thenReturn(drawable)
             context.setMockPackageManager(packageManager)
-            visualStabilityProvider = mockVisualStabilityProvider
         }
     private val testScope = kosmos.testScope
     private lateinit var session: MediaSession
@@ -93,234 +94,238 @@ class MediaRepositoryTest : SysuiTestCase() {
     }
 
     @Test
-    fun addCurrentUserMediaEntry_activeThenInactivate() =
-        testScope.runTest {
-            val currentUserEntries by collectLastValue(underTest.currentUserEntries)
+    fun addCurrentUserMediaEntry_activeThenInactivate() = testScope.runTest {
+        val currentUserEntries by collectLastValue(underTest.currentUserEntries)
 
-            val instanceId = InstanceId.fakeInstanceId(123)
-            val userMedia =
-                MediaData()
-                    .copy(token = session.sessionToken, active = true, instanceId = instanceId)
+        val instanceId = InstanceId.fakeInstanceId(123)
+        val userMedia =
+            MediaData().copy(token = session.sessionToken, active = true, instanceId = instanceId)
 
-            addCurrentUserMediaEntry(userMedia)
+        addCurrentUserMediaEntry(userMedia)
 
-            assertThat(currentUserEntries?.get(instanceId)).isEqualTo(userMedia)
+        assertThat(currentUserEntries?.get(instanceId)).isEqualTo(userMedia)
 
-            addCurrentUserMediaEntry(userMedia.copy(active = false))
+        addCurrentUserMediaEntry(userMedia.copy(active = false))
 
-            assertThat(currentUserEntries?.get(instanceId)).isNotEqualTo(userMedia)
-            assertThat(currentUserEntries?.get(instanceId)?.active).isFalse()
-        }
+        assertThat(currentUserEntries?.get(instanceId)).isNotEqualTo(userMedia)
+        assertThat(currentUserEntries?.get(instanceId)?.active).isFalse()
+    }
 
     @Test
-    fun addCurrentUserMediaEntry_thenRemove_returnsBoolean() =
-        testScope.runTest {
-            val currentUserEntries by collectLastValue(underTest.currentUserEntries)
+    fun addCurrentUserMediaEntry_thenRemove_returnsBoolean() = testScope.runTest {
+        val currentUserEntries by collectLastValue(underTest.currentUserEntries)
 
-            val instanceId = InstanceId.fakeInstanceId(123)
-            val userMedia = MediaData().copy(token = session.sessionToken, instanceId = instanceId)
+        val instanceId = InstanceId.fakeInstanceId(123)
+        val userMedia = MediaData().copy(token = session.sessionToken, instanceId = instanceId)
 
-            addCurrentUserMediaEntry(userMedia)
+        addCurrentUserMediaEntry(userMedia)
 
-            assertThat(currentUserEntries?.get(instanceId)).isEqualTo(userMedia)
-            assertThat(underTest.removeCurrentUserMediaEntry(instanceId, userMedia)).isTrue()
-        }
-
-    @Test
-    fun addCurrentUserMediaEntry_thenRemove_returnsValue() =
-        testScope.runTest {
-            val currentUserEntries by collectLastValue(underTest.currentUserEntries)
-
-            val instanceId = InstanceId.fakeInstanceId(123)
-            val userMedia = MediaData().copy(token = session.sessionToken, instanceId = instanceId)
-
-            addCurrentUserMediaEntry(userMedia)
-
-            assertThat(currentUserEntries?.get(instanceId)).isEqualTo(userMedia)
-
-            assertThat(underTest.removeCurrentUserMediaEntry(instanceId)).isEqualTo(userMedia)
-        }
+        assertThat(currentUserEntries?.get(instanceId)).isEqualTo(userMedia)
+        assertThat(underTest.removeCurrentUserMediaEntry(instanceId, userMedia)).isTrue()
+    }
 
     @Test
-    fun addMultipleCurrentUserMediaEntries_thenRemove_returnsValues() =
-        testScope.runTest {
-            val currentUserEntries by collectLastValue(underTest.currentUserEntries)
+    fun addCurrentUserMediaEntry_thenRemove_returnsValue() = testScope.runTest {
+        val currentUserEntries by collectLastValue(underTest.currentUserEntries)
 
-            val firstInstanceId = InstanceId.fakeInstanceId(123)
-            val secondInstanceId = InstanceId.fakeInstanceId(321)
-            val firstUserMedia = createMediaData("app1", false, LOCAL, false, firstInstanceId)
-            val secondUserMedia = createMediaData("app2", true, LOCAL, false, secondInstanceId)
+        val instanceId = InstanceId.fakeInstanceId(123)
+        val userMedia = MediaData().copy(token = session.sessionToken, instanceId = instanceId)
 
-            addCurrentUserMediaEntry(firstUserMedia)
-            addCurrentUserMediaEntry(secondUserMedia)
+        addCurrentUserMediaEntry(userMedia)
 
-            assertThat(currentUserEntries?.get(firstInstanceId)).isEqualTo(firstUserMedia)
-            assertThat(currentUserEntries?.get(secondInstanceId)).isEqualTo(secondUserMedia)
+        assertThat(currentUserEntries?.get(instanceId)).isEqualTo(userMedia)
 
-            assertThat(underTest.removeCurrentUserMediaEntry(firstInstanceId))
-                .isEqualTo(firstUserMedia)
-            assertThat(underTest.removeCurrentUserMediaEntry(secondInstanceId))
-                .isEqualTo(secondUserMedia)
-        }
+        assertThat(underTest.removeCurrentUserMediaEntry(instanceId)).isEqualTo(userMedia)
+    }
 
     @Test
-    fun addMediaEntry_activeThenInactivate() =
-        testScope.runTest {
-            val allMediaEntries by collectLastValue(underTest.allMediaEntries)
+    fun addMultipleCurrentUserMediaEntries_thenRemove_returnsValues() = testScope.runTest {
+        val currentUserEntries by collectLastValue(underTest.currentUserEntries)
 
-            val userMedia = MediaData().copy(active = true)
+        val firstInstanceId = InstanceId.fakeInstanceId(123)
+        val secondInstanceId = InstanceId.fakeInstanceId(321)
+        val firstUserMedia = createMediaData("app1", false, LOCAL, false, firstInstanceId)
+        val secondUserMedia = createMediaData("app2", true, LOCAL, false, secondInstanceId)
 
-            underTest.addMediaEntry(KEY, userMedia)
+        addCurrentUserMediaEntry(firstUserMedia)
+        addCurrentUserMediaEntry(secondUserMedia)
 
-            assertThat(allMediaEntries?.get(KEY)).isEqualTo(userMedia)
+        assertThat(currentUserEntries?.get(firstInstanceId)).isEqualTo(firstUserMedia)
+        assertThat(currentUserEntries?.get(secondInstanceId)).isEqualTo(secondUserMedia)
 
-            underTest.addMediaEntry(KEY, userMedia.copy(active = false))
-
-            assertThat(allMediaEntries?.get(KEY)).isNotEqualTo(userMedia)
-            assertThat(allMediaEntries?.get(KEY)?.active).isFalse()
-        }
-
-    @Test
-    fun addMediaEntry_thenRemove_returnsValue() =
-        testScope.runTest {
-            val allMediaEntries by collectLastValue(underTest.allMediaEntries)
-
-            val userMedia = MediaData()
-
-            underTest.addMediaEntry(KEY, userMedia)
-
-            assertThat(allMediaEntries?.get(KEY)).isEqualTo(userMedia)
-
-            assertThat(underTest.removeMediaEntry(KEY)).isEqualTo(userMedia)
-        }
+        assertThat(underTest.removeCurrentUserMediaEntry(firstInstanceId)).isEqualTo(firstUserMedia)
+        assertThat(underTest.removeCurrentUserMediaEntry(secondInstanceId))
+            .isEqualTo(secondUserMedia)
+    }
 
     @Test
-    fun addMediaControlPlayingThenRemote() =
-        testScope.runTest {
-            val playingInstanceId = InstanceId.fakeInstanceId(123)
-            val remoteInstanceId = InstanceId.fakeInstanceId(321)
-            val playingData = createMediaData("app1", true, LOCAL, false, playingInstanceId)
-            val remoteData = createMediaData("app2", true, REMOTE, false, remoteInstanceId)
+    fun addMediaEntry_activeThenInactivate() = testScope.runTest {
+        val allMediaEntries by collectLastValue(underTest.allMediaEntries)
 
-            addCurrentUserMediaEntry(playingData)
-            addCurrentUserMediaEntry(remoteData)
+        val userMedia = MediaData().copy(active = true)
 
-            assertThat(underTest.currentMedia.size).isEqualTo(2)
-            assertThat(underTest.currentMedia)
-                .containsExactly(
-                    playingData.toDataModel(underTest.currentMedia[0]),
-                    remoteData.toDataModel(underTest.currentMedia[1]),
-                )
-                .inOrder()
-        }
+        underTest.addMediaEntry(KEY, userMedia)
+
+        assertThat(allMediaEntries?.get(KEY)).isEqualTo(userMedia)
+
+        underTest.addMediaEntry(KEY, userMedia.copy(active = false))
+
+        assertThat(allMediaEntries?.get(KEY)).isNotEqualTo(userMedia)
+        assertThat(allMediaEntries?.get(KEY)?.active).isFalse()
+    }
 
     @Test
-    fun switchMediaControlsPlaying() =
-        testScope.runTest {
-            val playingInstanceId1 = InstanceId.fakeInstanceId(123)
-            val playingInstanceId2 = InstanceId.fakeInstanceId(321)
-            var playingData1 = createMediaData("app1", true, LOCAL, false, playingInstanceId1)
-            var playingData2 = createMediaData("app2", false, LOCAL, false, playingInstanceId2)
+    fun addMediaEntry_thenRemove_returnsValue() = testScope.runTest {
+        val allMediaEntries by collectLastValue(underTest.allMediaEntries)
 
-            addCurrentUserMediaEntry(playingData1)
-            addCurrentUserMediaEntry(playingData2)
+        val userMedia = MediaData()
 
-            assertThat(underTest.currentMedia.size).isEqualTo(2)
-            assertThat(underTest.currentMedia)
-                .containsExactly(
-                    playingData1.toDataModel(underTest.currentMedia[0]),
-                    playingData2.toDataModel(underTest.currentMedia[1]),
-                )
-                .inOrder()
+        underTest.addMediaEntry(KEY, userMedia)
 
-            playingData1 = createMediaData("app1", false, LOCAL, false, playingInstanceId1)
-            playingData2 = createMediaData("app2", true, LOCAL, false, playingInstanceId2)
+        assertThat(allMediaEntries?.get(KEY)).isEqualTo(userMedia)
 
-            addCurrentUserMediaEntry(playingData1)
-            addCurrentUserMediaEntry(playingData2)
-
-            assertThat(underTest.currentMedia.size).isEqualTo(2)
-            assertThat(underTest.currentMedia)
-                .containsExactly(
-                    playingData1.toDataModel(underTest.currentMedia[0]),
-                    playingData2.toDataModel(underTest.currentMedia[1]),
-                )
-                .inOrder()
-
-            underTest.reorderMedia()
-            runCurrent()
-
-            assertThat(underTest.currentMedia.size).isEqualTo(2)
-            assertThat(underTest.currentMedia)
-                .containsExactly(
-                    playingData2.toDataModel(underTest.currentMedia[0]),
-                    playingData1.toDataModel(underTest.currentMedia[1]),
-                )
-                .inOrder()
-        }
+        assertThat(underTest.removeMediaEntry(KEY)).isEqualTo(userMedia)
+    }
 
     @Test
-    fun fullOrderTest() =
-        testScope.runTest {
-            val instanceId1 = InstanceId.fakeInstanceId(123)
-            val instanceId2 = InstanceId.fakeInstanceId(456)
-            val instanceId3 = InstanceId.fakeInstanceId(321)
-            val instanceId4 = InstanceId.fakeInstanceId(654)
-            val instanceId5 = InstanceId.fakeInstanceId(124)
-            val playingAndLocalData = createMediaData("app1", true, LOCAL, false, instanceId1)
-            val playingAndRemoteData = createMediaData("app2", true, REMOTE, false, instanceId2)
-            val stoppedAndLocalData = createMediaData("app3", false, LOCAL, false, instanceId3)
-            val stoppedAndRemoteData = createMediaData("app4", false, REMOTE, false, instanceId4)
-            val canResumeData = createMediaData("app5", false, LOCAL, true, instanceId5)
+    fun addMediaControlPlayingThenRemote() = testScope.runTest {
+        val playingInstanceId = InstanceId.fakeInstanceId(123)
+        val remoteInstanceId = InstanceId.fakeInstanceId(321)
+        val playingData = createMediaData("app1", true, LOCAL, false, playingInstanceId)
+        val remoteData = createMediaData("app2", true, REMOTE, false, remoteInstanceId)
 
-            addCurrentUserMediaEntry(stoppedAndLocalData)
+        addCurrentUserMediaEntry(playingData)
+        addCurrentUserMediaEntry(remoteData)
 
-            addCurrentUserMediaEntry(stoppedAndRemoteData)
-
-            addCurrentUserMediaEntry(canResumeData)
-
-            addCurrentUserMediaEntry(playingAndLocalData)
-
-            addCurrentUserMediaEntry(playingAndRemoteData)
-
-            underTest.reorderMedia()
-            runCurrent()
-
-            assertThat(underTest.currentMedia.size).isEqualTo(5)
-            assertThat(underTest.currentMedia)
-                .containsExactly(
-                    playingAndLocalData.toDataModel(underTest.currentMedia[0]),
-                    playingAndRemoteData.toDataModel(underTest.currentMedia[1]),
-                    stoppedAndRemoteData.toDataModel(underTest.currentMedia[2]),
-                    stoppedAndLocalData.toDataModel(underTest.currentMedia[3]),
-                    canResumeData.toDataModel(underTest.currentMedia[4]),
-                )
-                .inOrder()
-        }
-
-    @Test
-    fun toggleMediaControlsOnLockscreen() =
-        testScope.runTest {
-            val allowMediaOnLockscreen by collectLastValue(underTest.allowMediaPlayerOnLockscreen)
-
-            assertThat(allowMediaOnLockscreen).isTrue()
-
-            kosmos.fakeSettings.putBoolForUser(
-                Settings.Secure.MEDIA_CONTROLS_LOCK_SCREEN,
-                value = false,
-                UserHandle.USER_CURRENT,
+        assertThat(underTest.currentMedia.size).isEqualTo(2)
+        assertThat(underTest.currentMedia)
+            .containsExactly(
+                playingData.toDataModel(underTest.currentMedia[0]),
+                remoteData.toDataModel(underTest.currentMedia[1]),
             )
+            .inOrder()
+    }
 
-            assertThat(allowMediaOnLockscreen).isFalse()
+    @Test
+    fun switchMediaControlsPlaying() = testScope.runTest {
+        val playingInstanceId1 = InstanceId.fakeInstanceId(123)
+        val playingInstanceId2 = InstanceId.fakeInstanceId(321)
+        var playingData1 = createMediaData("app1", true, LOCAL, false, playingInstanceId1)
+        var playingData2 = createMediaData("app2", false, LOCAL, false, playingInstanceId2)
 
-            kosmos.fakeSettings.putBoolForUser(
-                Settings.Secure.MEDIA_CONTROLS_LOCK_SCREEN,
-                value = true,
-                UserHandle.USER_CURRENT,
+        // Media is on the screen, disable reordering.
+        underTest.setReorderingAllowed(false)
+
+        addCurrentUserMediaEntry(playingData1)
+        addCurrentUserMediaEntry(playingData2)
+
+        assertThat(underTest.currentMedia.size).isEqualTo(2)
+        assertThat(underTest.currentMedia)
+            .containsExactly(
+                playingData1.toDataModel(underTest.currentMedia[0]),
+                playingData2.toDataModel(underTest.currentMedia[1]),
             )
+            .inOrder()
 
-            assertThat(allowMediaOnLockscreen).isTrue()
-        }
+        playingData1 = createMediaData("app1", false, LOCAL, false, playingInstanceId1)
+        playingData2 = createMediaData("app2", true, LOCAL, false, playingInstanceId2)
+
+        addCurrentUserMediaEntry(playingData1)
+        addCurrentUserMediaEntry(playingData2)
+
+        assertThat(underTest.currentMedia.size).isEqualTo(2)
+        assertThat(underTest.currentMedia)
+            .containsExactly(
+                playingData1.toDataModel(underTest.currentMedia[0]),
+                playingData2.toDataModel(underTest.currentMedia[1]),
+            )
+            .inOrder()
+
+        underTest.reorderMedia()
+        runCurrent()
+
+        assertThat(underTest.currentMedia.size).isEqualTo(2)
+        assertThat(underTest.currentMedia)
+            .containsExactly(
+                playingData2.toDataModel(underTest.currentMedia[0]),
+                playingData1.toDataModel(underTest.currentMedia[1]),
+            )
+            .inOrder()
+    }
+
+    @Test
+    fun fullOrderTest() = testScope.runTest {
+        val instanceId1 = InstanceId.fakeInstanceId(123)
+        val instanceId2 = InstanceId.fakeInstanceId(456)
+        val instanceId3 = InstanceId.fakeInstanceId(321)
+        val instanceId4 = InstanceId.fakeInstanceId(654)
+        val instanceId5 = InstanceId.fakeInstanceId(124)
+        val playingAndLocalData = createMediaData("app1", true, LOCAL, false, instanceId1)
+        val playingAndRemoteData = createMediaData("app2", true, REMOTE, false, instanceId2)
+        val stoppedAndLocalData = createMediaData("app3", false, LOCAL, false, instanceId3)
+        val stoppedAndRemoteData = createMediaData("app4", false, REMOTE, false, instanceId4)
+        val canResumeData = createMediaData("app5", false, LOCAL, true, instanceId5)
+
+        addCurrentUserMediaEntry(stoppedAndLocalData)
+
+        addCurrentUserMediaEntry(stoppedAndRemoteData)
+
+        addCurrentUserMediaEntry(canResumeData)
+
+        addCurrentUserMediaEntry(playingAndLocalData)
+
+        addCurrentUserMediaEntry(playingAndRemoteData)
+
+        underTest.reorderMedia()
+        runCurrent()
+
+        assertThat(underTest.currentMedia.size).isEqualTo(5)
+        assertThat(underTest.currentMedia)
+            .containsExactly(
+                playingAndLocalData.toDataModel(underTest.currentMedia[0]),
+                playingAndRemoteData.toDataModel(underTest.currentMedia[1]),
+                stoppedAndRemoteData.toDataModel(underTest.currentMedia[2]),
+                stoppedAndLocalData.toDataModel(underTest.currentMedia[3]),
+                canResumeData.toDataModel(underTest.currentMedia[4]),
+            )
+            .inOrder()
+    }
+
+    @Test
+    fun toggleMediaControlsOnLockscreen() = testScope.runTest {
+        val allowMediaOnLockscreen by collectLastValue(underTest.allowMediaPlayerOnLockscreen)
+
+        assertThat(allowMediaOnLockscreen).isTrue()
+
+        kosmos.fakeSettings.putBoolForUser(
+            Settings.Secure.MEDIA_CONTROLS_LOCK_SCREEN,
+            value = false,
+            UserHandle.USER_CURRENT,
+        )
+
+        assertThat(allowMediaOnLockscreen).isFalse()
+
+        kosmos.fakeSettings.putBoolForUser(
+            Settings.Secure.MEDIA_CONTROLS_LOCK_SCREEN,
+            value = true,
+            UserHandle.USER_CURRENT,
+        )
+
+        assertThat(allowMediaOnLockscreen).isTrue()
+    }
+
+    @Test
+    fun carouselNotAllowedInLockdown() = testScope.runTest {
+        val allowMediaOnLockscreen by collectLastValue(underTest.allowMediaPlayerOnLockscreen)
+
+        assertThat(allowMediaOnLockscreen).isTrue()
+
+        kosmos.biometricSettingsRepository.setIsUserInLockdown(true)
+        assertThat(allowMediaOnLockscreen).isFalse()
+
+        kosmos.biometricSettingsRepository.setIsUserInLockdown(false)
+        assertThat(allowMediaOnLockscreen).isTrue()
+    }
 
     @Test
     fun loadMediaFromSecondaryProfile() {
@@ -340,204 +345,352 @@ class MediaRepositoryTest : SysuiTestCase() {
 
             val entry = underTest.currentMedia.find { it.instanceId == instanceId }!!
             val expectedIcon = Icon.Loaded(secondUserIcon, null)
-            assertThat(entry.appIcon).isEqualTo(expectedIcon)
+            assertThat(entry.appIconModel.appIcon).isEqualTo(expectedIcon)
         }
     }
 
     @Test
-    fun metadataAndStateSupportSeeking() =
+    fun loadMediaFromSecondaryProfile_largeIcon_scaledDown() {
         testScope.runTest {
-            val state =
-                PlaybackState.Builder().run {
-                    setState(PlaybackState.STATE_PAUSED, 200L, 1f)
-                    setActions(PlaybackState.ACTION_SEEK_TO)
-                    build()
-                }
-            val metadata =
-                MediaMetadata.Builder().run {
-                    putLong(MediaMetadata.METADATA_KEY_DURATION, 400L)
-                    build()
-                }
-
-            val mockController = mock<MediaController>()
-            whenever(mockController.metadata).thenReturn(metadata)
-            whenever(mockController.playbackState).thenReturn(state)
-            kosmos.fakeMediaControllerFactory.setControllerForToken(
-                session.sessionToken,
-                mockController,
-            )
-
             val instanceId = InstanceId.fakeInstanceId(123)
-            val userMedia =
-                createMediaData(
-                        app = "TEST_APP",
-                        playing = false,
-                        playbackLocation = LOCAL,
-                        isResume = false,
-                        instanceId = instanceId,
-                    )
-                    .copy(token = session.sessionToken)
-            addCurrentUserMediaEntry(userMedia)
+            val secondUserAppInfo = mock<ApplicationInfo>()
+            val largeBmp = Bitmap.createBitmap(500, 500, Bitmap.Config.ARGB_8888)
+            val largeDrawable = BitmapDrawable(context.resources, largeBmp)
 
-            val callbackCaptor = argumentCaptor<MediaController.Callback>()
-            verify(mockController).registerCallback(callbackCaptor.capture())
+            whenever(kosmos.packageManager.getApplicationInfoAsUser(anyString(), anyInt(), eq(2)))
+                .thenReturn(secondUserAppInfo)
+            whenever(kosmos.packageManager.getApplicationIcon(secondUserAppInfo))
+                .thenReturn(largeDrawable)
 
-            val entry = underTest.currentMedia.find { it.instanceId == instanceId }
-            assertThat(entry).isNotNull()
-            assertThat(entry!!.canShowSeekbar).isTrue()
-            assertThat(entry.canBeScrubbed).isTrue()
+            val secondUserMedia =
+                MediaData().copy(instanceId = instanceId, userId = 2, resumption = true)
+            addCurrentUserMediaEntry(secondUserMedia)
+
+            val entry = underTest.currentMedia.find { it.instanceId == instanceId }!!
+            val appIcon = entry.appIconModel.appIcon
+            assertThat(appIcon).isInstanceOf(Icon.Loaded::class.java)
+
+            val loadedIcon = appIcon as Icon.Loaded
+            val maxPx = context.resources.getDimensionPixelSize(R.dimen.qs_media_app_icon_size)
+
+            assertThat(loadedIcon.drawable.intrinsicWidth).isAtMost(maxPx)
+            assertThat(loadedIcon.drawable.intrinsicHeight).isAtMost(maxPx)
         }
+    }
 
     @Test
-    fun addNewMedia_registerCallback_updateMedia_callbackIsNotRegistered() =
-        testScope.runTest {
-            val state =
-                PlaybackState.Builder().run {
-                    setState(PlaybackState.STATE_PAUSED, 200L, 1f)
-                    setActions(PlaybackState.ACTION_SEEK_TO)
-                    build()
-                }
-            val metadata =
-                MediaMetadata.Builder().run {
-                    putLong(MediaMetadata.METADATA_KEY_DURATION, 400L)
-                    build()
-                }
+    fun metadataAndStateSupportSeeking() = testScope.runTest {
+        val state =
+            PlaybackState.Builder().run {
+                setState(PlaybackState.STATE_PAUSED, 200L, 1f)
+                setActions(PlaybackState.ACTION_SEEK_TO)
+                build()
+            }
+        val metadata =
+            MediaMetadata.Builder().run {
+                putLong(MediaMetadata.METADATA_KEY_DURATION, 400L)
+                build()
+            }
 
-            val mockController = mock<MediaController>()
-            whenever(mockController.metadata).thenReturn(metadata)
-            whenever(mockController.playbackState).thenReturn(state)
-            kosmos.fakeMediaControllerFactory.setControllerForToken(
-                session.sessionToken,
-                mockController,
-            )
+        val mockController = mock<MediaController>()
+        whenever(mockController.metadata).thenReturn(metadata)
+        whenever(mockController.playbackState).thenReturn(state)
+        kosmos.fakeMediaControllerFactory.setControllerForToken(
+            session.sessionToken,
+            mockController,
+        )
 
-            val instanceId = InstanceId.fakeInstanceId(123)
-            val userMedia =
-                createMediaData(
-                        app = "TEST_APP",
-                        playing = false,
-                        playbackLocation = LOCAL,
-                        isResume = false,
-                        instanceId = instanceId,
-                    )
-                    .copy(token = session.sessionToken)
-            addCurrentUserMediaEntry(userMedia)
+        val instanceId = InstanceId.fakeInstanceId(123)
+        val userMedia =
+            createMediaData(
+                    app = "TEST_APP",
+                    playing = false,
+                    playbackLocation = LOCAL,
+                    isResume = false,
+                    instanceId = instanceId,
+                )
+                .copy(token = session.sessionToken)
+        addCurrentUserMediaEntry(userMedia)
 
-            val callbackCaptor = argumentCaptor<MediaController.Callback>()
-            verify(mockController).registerCallback(callbackCaptor.capture())
-            reset(mockController)
+        val callbackCaptor = argumentCaptor<MediaController.Callback>()
+        verify(mockController).registerCallback(callbackCaptor.capture())
 
-            addCurrentUserMediaEntry(userMedia.copy(isPlaying = true))
-            verify(mockController, never()).registerCallback(callbackCaptor.capture())
-        }
+        val entry = underTest.currentMedia.find { it.instanceId == instanceId }
+        assertThat(entry).isNotNull()
+        assertThat(entry!!.canShowSeekbar).isTrue()
+        assertThat(entry.canBeScrubbed).isTrue()
+    }
 
     @Test
-    fun metadataCannotShowSeekbar() =
-        testScope.runTest {
-            val state =
-                PlaybackState.Builder().run {
-                    setState(PlaybackState.STATE_PAUSED, 200L, 1f)
-                    setActions(PlaybackState.ACTION_SEEK_TO)
-                    build()
-                }
-            val metadata =
-                MediaMetadata.Builder().run {
-                    putLong(MediaMetadata.METADATA_KEY_DURATION, 400L)
-                    build()
-                }
+    fun addNewMedia_registerCallback_updateMedia_callbackIsNotRegistered() = testScope.runTest {
+        val state =
+            PlaybackState.Builder().run {
+                setState(PlaybackState.STATE_PAUSED, 200L, 1f)
+                setActions(PlaybackState.ACTION_SEEK_TO)
+                build()
+            }
+        val metadata =
+            MediaMetadata.Builder().run {
+                putLong(MediaMetadata.METADATA_KEY_DURATION, 400L)
+                build()
+            }
 
-            val mockController = mock<MediaController>()
-            whenever(mockController.metadata).thenReturn(metadata)
-            whenever(mockController.playbackState).thenReturn(state)
-            kosmos.fakeMediaControllerFactory.setControllerForToken(
-                session.sessionToken,
-                mockController,
-            )
+        val mockController = mock<MediaController>()
+        whenever(mockController.metadata).thenReturn(metadata)
+        whenever(mockController.playbackState).thenReturn(state)
+        kosmos.fakeMediaControllerFactory.setControllerForToken(
+            session.sessionToken,
+            mockController,
+        )
 
-            val instanceId = InstanceId.fakeInstanceId(123)
-            val userMedia =
-                createMediaData(
-                        app = "TEST_APP",
-                        playing = false,
-                        playbackLocation = LOCAL,
-                        isResume = false,
-                        instanceId = instanceId,
-                    )
-                    .copy(token = session.sessionToken)
-            addCurrentUserMediaEntry(userMedia)
+        val instanceId = InstanceId.fakeInstanceId(123)
+        val userMedia =
+            createMediaData(
+                    app = "TEST_APP",
+                    playing = false,
+                    playbackLocation = LOCAL,
+                    isResume = false,
+                    instanceId = instanceId,
+                )
+                .copy(token = session.sessionToken)
+        addCurrentUserMediaEntry(userMedia)
 
-            val callbackCaptor = argumentCaptor<MediaController.Callback>()
-            verify(mockController).registerCallback(callbackCaptor.capture())
+        val callbackCaptor = argumentCaptor<MediaController.Callback>()
+        verify(mockController).registerCallback(callbackCaptor.capture())
+        reset(mockController)
 
-            val entry = underTest.currentMedia.find { it.instanceId == instanceId }
-            assertThat(entry!!.canShowSeekbar).isTrue()
+        addCurrentUserMediaEntry(userMedia.copy(isPlaying = true))
+        verify(mockController, never()).registerCallback(callbackCaptor.capture())
+    }
 
-            val noSeekbarMetadata =
-                MediaMetadata.Builder().run {
-                    putLong(MediaMetadata.METADATA_KEY_DURATION, 0L)
-                    build()
-                }
-            callbackCaptor.lastValue.onMetadataChanged(noSeekbarMetadata)
-            runCurrent()
+    @Test
+    fun metadataCannotShowSeekbar() = testScope.runTest {
+        val state =
+            PlaybackState.Builder().run {
+                setState(PlaybackState.STATE_PLAYING, 200L, 1f)
+                setActions(PlaybackState.ACTION_SEEK_TO)
+                build()
+            }
+        val metadata =
+            MediaMetadata.Builder().run {
+                putLong(MediaMetadata.METADATA_KEY_DURATION, 400L)
+                build()
+            }
 
-            val updatedEntry = underTest.currentMedia.find { it.instanceId == instanceId }
-            assertThat(updatedEntry).isNotNull()
-            assertThat(updatedEntry!!.canShowSeekbar).isFalse()
-        }
+        val mockController = mock<MediaController>()
+        whenever(mockController.metadata).thenReturn(metadata)
+        whenever(mockController.playbackState).thenReturn(state)
+        kosmos.fakeMediaControllerFactory.setControllerForToken(
+            session.sessionToken,
+            mockController,
+        )
 
-    fun playbackStateCannotSeek() =
-        testScope.runTest {
-            val state =
-                PlaybackState.Builder().run {
-                    setState(PlaybackState.STATE_PAUSED, 200L, 1f)
-                    setActions(PlaybackState.ACTION_SEEK_TO)
-                    build()
-                }
-            val metadata =
-                MediaMetadata.Builder().run {
-                    putLong(MediaMetadata.METADATA_KEY_DURATION, 400L)
-                    build()
-                }
+        val instanceId = InstanceId.fakeInstanceId(123)
+        val userMedia =
+            createMediaData(
+                    app = "TEST_APP",
+                    playing = true,
+                    playbackLocation = LOCAL,
+                    isResume = false,
+                    instanceId = instanceId,
+                )
+                .copy(token = session.sessionToken)
+        addCurrentUserMediaEntry(userMedia)
 
-            val mockController = mock<MediaController>()
-            whenever(mockController.metadata).thenReturn(metadata)
-            whenever(mockController.playbackState).thenReturn(state)
-            kosmos.fakeMediaControllerFactory.setControllerForToken(
-                session.sessionToken,
-                mockController,
-            )
+        val callbackCaptor = argumentCaptor<MediaController.Callback>()
+        verify(mockController).registerCallback(callbackCaptor.capture())
 
-            val instanceId = InstanceId.fakeInstanceId(123)
-            val userMedia =
-                createMediaData(
-                        app = "TEST_APP",
-                        playing = false,
-                        playbackLocation = LOCAL,
-                        isResume = false,
-                        instanceId = instanceId,
-                    )
-                    .copy(token = session.sessionToken)
-            addCurrentUserMediaEntry(userMedia)
+        val entry = underTest.currentMedia.find { it.instanceId == instanceId }
+        assertThat(entry!!.canShowSeekbar).isTrue()
 
-            val callbackCaptor = argumentCaptor<MediaController.Callback>()
-            verify(mockController).registerCallback(callbackCaptor.capture())
+        val noSeekbarMetadata =
+            MediaMetadata.Builder().run {
+                putLong(MediaMetadata.METADATA_KEY_DURATION, 0L)
+                build()
+            }
+        whenever(mockController.metadata).thenReturn(noSeekbarMetadata)
+        callbackCaptor.lastValue.onMetadataChanged(noSeekbarMetadata)
+        runCurrent()
 
-            val entry = underTest.currentMedia.find { it.instanceId == instanceId }
-            assertThat(entry!!.canBeScrubbed).isTrue()
+        val updatedEntry = underTest.currentMedia.find { it.instanceId == instanceId }
+        assertThat(updatedEntry).isNotNull()
+        assertThat(updatedEntry?.canShowSeekbar).isTrue()
 
-            // Update the state so it can't seek
-            val noSeekState =
-                PlaybackState.Builder().run {
-                    setState(PlaybackState.STATE_PAUSED, 200L, 1f)
-                    build()
-                }
-            callbackCaptor.lastValue.onPlaybackStateChanged(noSeekState)
-            runCurrent()
+        testScheduler.advanceTimeBy(500L)
+        runCurrent()
 
-            val updatedEntry = underTest.currentMedia.find { it.instanceId == instanceId }
-            assertThat(updatedEntry).isNotNull()
-            assertThat(updatedEntry!!.canBeScrubbed).isFalse()
-        }
+        val debouncedEntry = underTest.currentMedia.find { it.instanceId == instanceId }
+        assertThat(debouncedEntry).isNotNull()
+        assertThat(debouncedEntry?.canShowSeekbar).isFalse()
+    }
+
+    @Test
+    fun mediaWithNoDurationAdded_thenMetadataChanged() = testScope.runTest {
+        val state =
+            PlaybackState.Builder().run {
+                setState(PlaybackState.STATE_PLAYING, 200L, 1f)
+                setActions(PlaybackState.ACTION_SEEK_TO)
+                build()
+            }
+        val metadata =
+            MediaMetadata.Builder().run {
+                putLong(MediaMetadata.METADATA_KEY_DURATION, 0L)
+                build()
+            }
+
+        val mockController = mock<MediaController>()
+        whenever(mockController.metadata).thenReturn(metadata)
+        whenever(mockController.playbackState).thenReturn(state)
+        kosmos.fakeMediaControllerFactory.setControllerForToken(
+            session.sessionToken,
+            mockController,
+        )
+
+        val instanceId = InstanceId.fakeInstanceId(123)
+        val userMedia =
+            createMediaData(
+                    app = "TEST_APP",
+                    playing = true,
+                    playbackLocation = LOCAL,
+                    isResume = false,
+                    instanceId = instanceId,
+                )
+                .copy(token = session.sessionToken)
+        addCurrentUserMediaEntry(userMedia)
+
+        val callbackCaptor = argumentCaptor<MediaController.Callback>()
+        verify(mockController).registerCallback(callbackCaptor.capture())
+
+        val entry = underTest.currentMedia.find { it.instanceId == instanceId }
+        assertThat(entry!!.canShowSeekbar).isFalse()
+
+        val updatedMetadata =
+            MediaMetadata.Builder().run {
+                putLong(MediaMetadata.METADATA_KEY_DURATION, 200L)
+                build()
+            }
+        whenever(mockController.metadata).thenReturn(updatedMetadata)
+        callbackCaptor.lastValue.onMetadataChanged(updatedMetadata)
+        runCurrent()
+
+        val updatedEntry = underTest.currentMedia.find { it.instanceId == instanceId }
+        assertThat(updatedEntry).isNotNull()
+        assertThat(updatedEntry?.canShowSeekbar).isTrue()
+    }
+
+    @Test
+    fun mediaAddedWithNoDuration() = testScope.runTest {
+        val state =
+            PlaybackState.Builder().run {
+                setState(PlaybackState.STATE_PLAYING, 200L, 1f)
+                setActions(PlaybackState.ACTION_SEEK_TO)
+                build()
+            }
+        val metadata =
+            MediaMetadata.Builder().run {
+                putLong(MediaMetadata.METADATA_KEY_DURATION, 200L)
+                build()
+            }
+
+        val mockController = mock<MediaController>()
+        whenever(mockController.metadata).thenReturn(metadata)
+        whenever(mockController.playbackState).thenReturn(state)
+        kosmos.fakeMediaControllerFactory.setControllerForToken(
+            session.sessionToken,
+            mockController,
+        )
+
+        val instanceId = InstanceId.fakeInstanceId(123)
+        val userMedia =
+            createMediaData(
+                    app = "TEST_APP",
+                    playing = true,
+                    playbackLocation = LOCAL,
+                    isResume = false,
+                    instanceId = instanceId,
+                )
+                .copy(token = session.sessionToken)
+        addCurrentUserMediaEntry(userMedia)
+
+        val callbackCaptor = argumentCaptor<MediaController.Callback>()
+        verify(mockController).registerCallback(callbackCaptor.capture())
+
+        val entry = underTest.currentMedia.find { it.instanceId == instanceId }
+        assertThat(entry!!.canShowSeekbar).isTrue()
+
+        val updatedMetadata =
+            MediaMetadata.Builder().run {
+                putLong(MediaMetadata.METADATA_KEY_DURATION, 0L)
+                build()
+            }
+        whenever(mockController.metadata).thenReturn(updatedMetadata)
+        addCurrentUserMediaEntry(userMedia)
+        runCurrent()
+
+        val updatedEntry = underTest.currentMedia.find { it.instanceId == instanceId }
+        assertThat(updatedEntry).isNotNull()
+        assertThat(updatedEntry?.canShowSeekbar).isTrue()
+
+        testScheduler.advanceTimeBy(500L)
+        runCurrent()
+
+        val debouncedEntry = underTest.currentMedia.find { it.instanceId == instanceId }
+        assertThat(debouncedEntry).isNotNull()
+        assertThat(debouncedEntry?.canShowSeekbar).isFalse()
+    }
+
+    fun playbackStateCannotSeek() = testScope.runTest {
+        val state =
+            PlaybackState.Builder().run {
+                setState(PlaybackState.STATE_PAUSED, 200L, 1f)
+                setActions(PlaybackState.ACTION_SEEK_TO)
+                build()
+            }
+        val metadata =
+            MediaMetadata.Builder().run {
+                putLong(MediaMetadata.METADATA_KEY_DURATION, 400L)
+                build()
+            }
+
+        val mockController = mock<MediaController>()
+        whenever(mockController.metadata).thenReturn(metadata)
+        whenever(mockController.playbackState).thenReturn(state)
+        kosmos.fakeMediaControllerFactory.setControllerForToken(
+            session.sessionToken,
+            mockController,
+        )
+
+        val instanceId = InstanceId.fakeInstanceId(123)
+        val userMedia =
+            createMediaData(
+                    app = "TEST_APP",
+                    playing = false,
+                    playbackLocation = LOCAL,
+                    isResume = false,
+                    instanceId = instanceId,
+                )
+                .copy(token = session.sessionToken)
+        addCurrentUserMediaEntry(userMedia)
+
+        val callbackCaptor = argumentCaptor<MediaController.Callback>()
+        verify(mockController).registerCallback(callbackCaptor.capture())
+
+        val entry = underTest.currentMedia.find { it.instanceId == instanceId }
+        assertThat(entry!!.canBeScrubbed).isTrue()
+
+        // Update the state so it can't seek
+        val noSeekState =
+            PlaybackState.Builder().run {
+                setState(PlaybackState.STATE_PAUSED, 200L, 1f)
+                build()
+            }
+        callbackCaptor.lastValue.onPlaybackStateChanged(noSeekState)
+        runCurrent()
+
+        val updatedEntry = underTest.currentMedia.find { it.instanceId == instanceId }
+        assertThat(updatedEntry).isNotNull()
+        assertThat(updatedEntry!!.canBeScrubbed).isFalse()
+    }
 
     @Test
     fun swipeToDismiss_pausedAndResumeOff_userInitiated() {
@@ -549,7 +702,7 @@ class MediaRepositoryTest : SysuiTestCase() {
 
             addCurrentUserMediaEntry(mediaData)
 
-            whenever(kosmos.visualStabilityProvider.isReorderingAllowed).thenReturn(false)
+            underTest.setReorderingAllowed(false)
             // Swipe away the media entry
             val inactiveMedia = mediaData.copy(active = false)
             underTest.setSwipedAwayState()
@@ -570,7 +723,7 @@ class MediaRepositoryTest : SysuiTestCase() {
 
             addCurrentUserMediaEntry(mediaData)
 
-            whenever(kosmos.visualStabilityProvider.isReorderingAllowed).thenReturn(false)
+            underTest.setReorderingAllowed(false)
             // Media becomes inactive
             val inactiveMedia = mediaData.copy(active = false)
             addCurrentUserMediaEntry(inactiveMedia)
@@ -590,7 +743,7 @@ class MediaRepositoryTest : SysuiTestCase() {
 
             addCurrentUserMediaEntry(mediaData)
 
-            whenever(kosmos.visualStabilityProvider.isReorderingAllowed).thenReturn(true)
+            underTest.setReorderingAllowed(true)
             // Media becomes inactive
             val inactiveMedia = mediaData.copy(active = false)
             addCurrentUserMediaEntry(inactiveMedia)
@@ -607,10 +760,10 @@ class MediaRepositoryTest : SysuiTestCase() {
     @Test
     fun pausedAndResumeOff_active_orderingAllowed_noImmediateRemoval() {
         testScope.runTest {
-            whenever(kosmos.visualStabilityProvider.isReorderingAllowed).thenReturn(false)
             val instanceId = InstanceId.fakeInstanceId(123)
             val mediaData = createMediaData("app1", false, LOCAL, false, instanceId)
             kosmos.fakeSettings.putInt(Settings.Secure.MEDIA_CONTROLS_RESUME, 0)
+            underTest.setReorderingAllowed(false)
 
             addCurrentUserMediaEntry(mediaData)
 
@@ -621,7 +774,7 @@ class MediaRepositoryTest : SysuiTestCase() {
                 )
                 .isFalse()
 
-            whenever(kosmos.visualStabilityProvider.isReorderingAllowed).thenReturn(true)
+            underTest.setReorderingAllowed(true)
 
             addCurrentUserMediaEntry(mediaData)
 
@@ -637,10 +790,10 @@ class MediaRepositoryTest : SysuiTestCase() {
     @Test
     fun isPlayingNullAndResumeOff_active_orderingAllowed_noImmediateRemoval() {
         testScope.runTest {
-            whenever(kosmos.visualStabilityProvider.isReorderingAllowed).thenReturn(false)
             val instanceId = InstanceId.fakeInstanceId(123)
             val mediaData = createMediaData("app1", null, LOCAL, false, instanceId)
             kosmos.fakeSettings.putInt(Settings.Secure.MEDIA_CONTROLS_RESUME, 0)
+            underTest.setReorderingAllowed(false)
 
             addCurrentUserMediaEntry(mediaData)
 
@@ -651,7 +804,7 @@ class MediaRepositoryTest : SysuiTestCase() {
                 )
                 .isFalse()
 
-            whenever(kosmos.visualStabilityProvider.isReorderingAllowed).thenReturn(true)
+            underTest.setReorderingAllowed(true)
 
             addCurrentUserMediaEntry(mediaData)
 
@@ -662,6 +815,43 @@ class MediaRepositoryTest : SysuiTestCase() {
                 )
                 .isFalse()
         }
+    }
+
+    @Test
+    fun accessibilityManagerDisabled_seekbarDescriptionsEmpty() = testScope.runTest {
+        whenever(kosmos.accessibilityManager.isEnabled).thenReturn(false)
+        val instanceId = InstanceId.fakeInstanceId(123)
+        val mediaData = createMediaData("app1", true, LOCAL, false, instanceId)
+
+        addCurrentUserMediaEntry(mediaData)
+
+        val model = underTest.currentMedia.find { it.instanceId == instanceId }
+        assertThat(model?.seekbarContentDescription).isEmpty()
+        assertThat(model?.cachedDurationDescription).isEmpty()
+    }
+
+    @Test
+    fun accessibilityManagerEnabled_seekbarDescriptionsPopulated() = testScope.runTest {
+        whenever(kosmos.accessibilityManager.isEnabled).thenReturn(true)
+        val instanceId = InstanceId.fakeInstanceId(123)
+        val mediaData = createMediaData("app1", true, LOCAL, false, instanceId)
+
+        addCurrentUserMediaEntry(mediaData)
+
+        val model = underTest.currentMedia.find { it.instanceId == instanceId }
+        assertThat(model?.seekbarContentDescription).isNotEmpty()
+        assertThat(model?.cachedDurationDescription).isNotEmpty()
+    }
+
+    @Test
+    fun addMediaNoArtist() = testScope.runTest {
+        val instanceId = InstanceId.fakeInstanceId(123)
+        val noArtistData = kosmos.fakeActiveMediaData.copy(instanceId = instanceId, artist = null)
+
+        addCurrentUserMediaEntry(noArtistData)
+
+        val model = underTest.currentMedia.find { it.instanceId == instanceId }
+        assertThat(model?.subtitle).isNull()
     }
 
     private fun TestScope.addCurrentUserMediaEntry(data: MediaData) {
@@ -693,10 +883,12 @@ class MediaRepositoryTest : SysuiTestCase() {
             appUid = appUid,
             packageName = packageName,
             appName = app.toString(),
-            appIcon = Icon.Loaded(drawable, null),
+            appIconModel =
+                MediaAppIconModel(Icon.Loaded(drawable, null), mediaModel.appIconModel.type),
             background = null,
             title = song.toString(),
-            subtitle = artist.toString(),
+            subtitle = artist?.toString(),
+            contentDescription = mediaModel.contentDescription,
             colorScheme = mediaModel.colorScheme,
             notificationActions = actions,
             notificationActionsCompressed = mutableListOf(),
@@ -706,6 +898,8 @@ class MediaRepositoryTest : SysuiTestCase() {
             state = mediaModel.state,
             durationMs = mediaModel.durationMs,
             positionMs = mediaModel.positionMs,
+            seekbarContentDescription = mediaModel.seekbarContentDescription,
+            cachedDurationDescription = mediaModel.cachedDurationDescription,
             canShowSeekbar = mediaModel.canShowSeekbar,
             canBeScrubbed = mediaModel.canBeScrubbed,
             canBeDismissed = isClearable,

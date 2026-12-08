@@ -17,6 +17,7 @@
 package android.aiseal;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.RequiresFeature;
 import android.annotation.RequiresPermission;
@@ -26,10 +27,12 @@ import android.annotation.WorkerThread;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.os.IBinder;
+import android.os.RemoteException;
 import android.os.ServiceManager;
 import android.os.SystemProperties;
 import android.system.virtualmachine.VirtualMachine;
 import android.util.Log;
+import java.util.Objects;
 
 /**
  * Manages AiSeal service that hosts AI applications processing personal data inside protected
@@ -67,8 +70,6 @@ import android.util.Log;
  * support Android profile separation. Tenants have to route secondary users requests through the
  * primary user (with {@link android.Manifest.permission#INTERACT_ACROSS_USERS} permission) and
  * manage profile separation inside the AiSeal VM themselves.
- *
- * @hide
  */
 @FlaggedApi(Flags.FLAG_AISEAL_HOST_APIS)
 @SystemApi
@@ -82,7 +83,7 @@ public final class AiSealManager {
 
     private final Context mContext;
 
-    /** @hide */
+    @Hide
     public AiSealManager(Context context) {
         mContext = context;
     }
@@ -108,7 +109,6 @@ public final class AiSealManager {
      *     configuration file and belong to the calling application.
      * @return The binder of the connected service.
      * @throws AiSealException if the AiSeal is not running or the connection failed.
-     * @hide
      */
     @FlaggedApi(Flags.FLAG_AISEAL_HOST_APIS)
     @WorkerThread
@@ -133,6 +133,96 @@ public final class AiSealManager {
         } catch (Exception e) {
             Log.e(TAG, "binderFromPreconnectedClient failed", e);
             throw new AiSealException("Failed to connect to sealed service", e);
+        }
+    }
+
+    /**
+     * Checks if memory donation is supported by the hypervisor.
+     *
+     * <p><b>Warning: </b> This method may block and should not be called on the main thread.
+     *
+     * @return true if AiSeal is available and memory donation is supported, false otherwise.
+     */
+    @FlaggedApi(Flags.FLAG_AISEAL_MEMORY_SHARING_API)
+    @WorkerThread
+    @SystemApi
+    @RequiresPermission("android.permission.MANAGE_AISEAL_VIRTUAL_MACHINE")
+    public boolean isMemoryDonationSupported() {
+        if (!isEnabled()) {
+            return false;
+        }
+        try {
+            return connectToHostService().isMemoryDonationSupported();
+        } catch (RemoteException e) {
+            Log.e(TAG, "Failed to check if memory donation is supported", e);
+            return false;
+        }
+    }
+
+    /**
+     * Donates a memory buffer represented by the given {@link DonateMemoryBufferRequest} to the
+     * AiSeal VM.
+     *
+     * <p>On success returns a {@link DonatedMemoryBuffer} object that can be used to reclaim the
+     * memory buffer. After the memory buffer is donated, the host can't access it until {@link
+     * #relinquishMemoryBuffer(DonatedMemoryBuffer)} is called.
+     *
+     * @param request The {@link DonateMemoryBufferRequest} containing the buffer and unique key to
+     *     donate.
+     * @return A {@link DonatedMemoryBuffer} object that can be used to reclaim the memory buffer.
+     * @throws IllegalArgumentException if the key specified in the request is already donated and
+     *     not reclaimed yet.
+     * @throws AiSealException if the AiSeal is not enabled or the donation fails.
+     */
+    @FlaggedApi(Flags.FLAG_AISEAL_MEMORY_SHARING_API)
+    @WorkerThread
+    @SystemApi
+    @NonNull
+    @RequiresPermission("android.permission.MANAGE_AISEAL_VIRTUAL_MACHINE")
+    public DonatedMemoryBuffer donateMemoryBuffer(@NonNull DonateMemoryBufferRequest request)
+            throws AiSealException {
+        Objects.requireNonNull(request, "request cannot be null");
+        if (request.getBufferFileDescriptor() == null) {
+            throw new IllegalArgumentException("Buffer file descriptor must be set in the request");
+        }
+        if (!isEnabled()) {
+            throw new AiSealException("AiSeal is not enabled on this device");
+        }
+        try {
+            connectToHostService()
+                    .donateMemoryBuffer(request.getKey(), request.getBufferFileDescriptor());
+            return new DonatedMemoryBuffer(request.getKey());
+        } catch (IllegalArgumentException e) {
+            throw e;
+        } catch (Exception e) {
+            Log.e(TAG, "Failed to donate memory buffer", e);
+            throw new AiSealException("Failed to donate memory buffer", e);
+        }
+    }
+
+    /**
+     * Releases the donated memory buffer from the AiSeal VM.
+     *
+     * <p>Asks the AiSeal VM to relinquish the donated memory buffer and make it accessible to the
+     * host again.
+     *
+     * @param memory The {@link DonatedMemoryBuffer} object representing the donated memory buffer.
+     * @throws AiSealException if the AiSeal is not enabled or the release fails.
+     */
+    @FlaggedApi(Flags.FLAG_AISEAL_MEMORY_SHARING_API)
+    @WorkerThread
+    @SystemApi
+    @RequiresPermission("android.permission.MANAGE_AISEAL_VIRTUAL_MACHINE")
+    public void relinquishMemoryBuffer(@NonNull DonatedMemoryBuffer memory) throws AiSealException {
+        Objects.requireNonNull(memory, "memory cannot be null");
+        if (!isEnabled()) {
+            throw new AiSealException("AiSeal is not enabled on this device");
+        }
+        try {
+            connectToHostService().relinquishMemoryBuffer(memory.getKey());
+        } catch (Exception e) {
+            Log.e(TAG, "Failed to relinquish memory buffer", e);
+            throw new AiSealException("Failed to relinquish memory buffer", e);
         }
     }
 

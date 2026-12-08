@@ -20,6 +20,7 @@ import static android.media.tv.flags.Flags.tifExtensionStandardization;
 
 import android.annotation.FlaggedApi;
 import android.annotation.FloatRange;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.MainThread;
 import android.annotation.NonNull;
@@ -113,9 +114,8 @@ public abstract class TvInputService extends Service {
 
     /**
      * Priority hint from use case types.
-     *
-     * @hide
      */
+    @Hide
     @IntDef(prefix = "PRIORITY_HINT_USE_CASE_TYPE_",
             value = {PRIORITY_HINT_USE_CASE_TYPE_BACKGROUND, PRIORITY_HINT_USE_CASE_TYPE_SCAN,
                     PRIORITY_HINT_USE_CASE_TYPE_PLAYBACK, PRIORITY_HINT_USE_CASE_TYPE_LIVE,
@@ -158,62 +158,62 @@ public abstract class TvInputService extends Service {
      * when session is created.
      * This key must be included in {@link Session#notifySessionEvent(String, Bundle)}'s bundle key
      * if event type is {@link #EVENT_SESSION_ID_SYNC}.
-     *
-     * @hide
      */
+    @Hide
     public static final String EXTRA_SESSION_ID = "session_id";
+
     /**
      * Session event to sync session id between TV input service and application through TvView.
-     *
-     * @hide
      */
+    @Hide
     public static final String EVENT_SESSION_ID_SYNC = "session_id_sync";
+
     /**
      * Session event to notify EAS start between TV input service and application through TvView.
-     *
-     * @hide
      */
+    @Hide
     public static final String EVENT_EAS_START = "eas_start";
+
     /**
      * Session event to notify EAS stop between TV input service and application through TvView.
-     *
-     * @hide
      */
+    @Hide
     public static final String EVENT_EAS_STOP = "eas_stop";
+
     /**
      * Optional extra bundle key to include when session event is {@link #EVENT_EAS_START}.
      * <p>This extra key should have a string value that represents the EAS message to be shown
      * on the screen.</p>
-     *
-     * @hide
      */
+    @Hide
     public static final String EXTRA_EAS_MESSAGE = "eas_message";
+
     /**
      * Bundle extra key that must be included in {@link Session#notifySessionEvent(String, Bundle)}
      * if event type is {@link #EVENT_EAS_START}.
      * <p>This extra key should have a boolean value to indicate if there is a channel change.</p>
-     *
-     * @hide
      */
+    @Hide
     public static final String EXTRA_EAS_IS_CHANNEL_CHANGE = "eas_is_channel_change";
+
     /**
      * Optional extra bundle key to include when session event is {@link #EVENT_EAS_START}.
      * <p>This extra key should have a string value that represents the URI of the channel that
      * to be switched to when {@link #EXTRA_EAS_IS_CHANNEL_CHANGE} is true.</p>
-     *
-     * @hide
      */
+    @Hide
     public static final String EXTRA_EAS_CHANNEL_CHANGE_URI = "eas_channel_change_uri";
+
     /**
      * Session event to signal that the initial tuning sequence is complete.
      * * <p><b>Usage for HbbTV:</b> This event acts as a synchronization barrier. It must be fired
      * only after the hardware tuner has locked, the first frame is ready for display, and
      * SI tables (specifically AIT and PMT) are available in the demux buffer. This prevents race
      * conditions where HbbTV attempts to start before the broadcast data stream is stable</p>
-     *
-     * @hide
      */
+    @Hide
     public static final String EVENT_FIRST_TUNE = "first_tune";
+
     /**
      * Session event that needs to be sent when media playback is blocked or fails due to a
      * Conditional Access System (CAS) or CI+ module restriction.
@@ -221,20 +221,52 @@ public abstract class TvInputService extends Service {
      * updates its internal state, this event must be paired with a standard framework call to
      * {@link android.media.tv.TvInputService.Session#notifyVideoUnavailable(int)} with a reason
      * as {@link android.media.tv.TvInputManager#VIDEO_UNAVAILABLE_REASON_CAS_CARD_INVALID}.</p>
-     *
-     * @hide
      */
+    @Hide
     public static final String EVENT_CAS_PLAYBACK_ERROR = "cam_playback_error";
+
     /**
      * Bundle extra key that must be included in {@link Session#notifySessionEvent(String, Bundle)}
      * bundle if event type is {@link #EVENT_CAS_PLAYBACK_ERROR}.
      * <p>The value associated with this key should be one of the {@link CasCcUriStatus}
      * constants, representing the current CI+ Copy Control (CC) state of the stream.</p>
-     *
-     * @hide
      */
+    @Hide
     public static final String EXTRA_CAS_CC_URI_STATUS = "extra_cas_cc_uri_status";
-    /** @hide */
+
+    /*
+     * Session event to notify there is a network service change when a stream switch occurs.
+     *
+     */
+    @Hide
+    public static final String EVENT_NETWORK_CHANGE = "network_change";
+
+    /**
+     * Session event sent from TV input service to {@link TvView} to notify that
+     * content is blocked by channel lock.
+     * <p>When the TV input service detects that
+     * {@link TvContract.Channels#COLUMN_LOCKED} is set for the channel, it blocks
+     * audio/video (AV) playback and sends this event to notify the Live TV app to
+     * display a PIN lock overlay.</p>
+     */
+    @Hide
+    public static final String EVENT_BLOCK_CONTENT_BY_CHANNEL_LOCK =
+            "block_content_by_channel_lock";
+
+    /**
+     * Session event sent from TV input service to {@link TvView} to notify that
+     * content previously blocked by channel lock is now unblocked.
+     * <p>When the user enters the correct PIN, the Live TV app informs the TV input
+     * service to lift the temporary lock. The TV input service unblocks audio/video
+     * (AV) playback and sends this event. This unlock is temporary and session-only,
+     * and does not modify the persistent {@link TvContract.Channels#COLUMN_LOCKED}
+     * database column.</p>
+     */
+    @Hide
+    public static final String EVENT_UNBLOCK_CONTENT_BY_CHANNEL_LOCK =
+            "unblock_content_by_channel_lock";
+
+    @Hide
     @IntDef({
             CAS_CC_URI_UNKNOWN,
             CAS_CC_URI_COPY_FREELY,
@@ -244,49 +276,53 @@ public abstract class TvInputService extends Service {
     })
     @Retention(RetentionPolicy.SOURCE)
     public @interface CasCcUriStatus {}
+
     /**
      * CI+ Copy Control State: Unknown or Uninitialized.
      * <p>Uses -1 as it falls outside the standard 2-bit (0-3) specification.</p>
-     *
-     * @hide
      */
+    @Hide
     public static final int CAS_CC_URI_UNKNOWN = -1;
+
     /**
      * CI+ Copy Control State: Copy Freely.
      * <p>Indicates there are no DRM restrictions on the current content.</p>
-     *
-     * @hide
      */
+    @Hide
     public static final int CAS_CC_URI_COPY_FREELY = 0x00;
+
     /**
      * CI+ Copy Control State: Copy No More.
      * <p>Indicates that the content was originally marked as "Copy Once", but the single
      * permitted recording has already occurred. Further recording is strictly prohibited.</p>
-     *
-     * @hide
      */
+    @Hide
     public static final int CAS_CC_URI_COPY_NO_MORE = 0x01;
+
     /**
      * CI+ Copy Control State: Copy Once.
      * <p>Indicates the content may be recorded to the PVR storage exactly once.</p>
-     *
-     * @hide
      */
+    @Hide
     public static final int CAS_CC_URI_COPY_ONCE = 0x02;
+
     /**
      * CI+ Copy Control State: Copy Never.
      * <p>Indicates that recording and timeshifting are strictly prohibited by the broadcaster.</p>
-     *
-     * @hide
      */
+    @Hide
     public static final int CAS_CC_URI_COPY_NEVER = 0x03;
-    /** @hide */
+
+    @Hide
     @StringDef({
             EVENT_SESSION_ID_SYNC,
             EVENT_EAS_START,
             EVENT_EAS_STOP,
             EVENT_FIRST_TUNE,
-            EVENT_CAS_PLAYBACK_ERROR
+            EVENT_CAS_PLAYBACK_ERROR,
+            EVENT_NETWORK_CHANGE,
+            EVENT_BLOCK_CONTENT_BY_CHANNEL_LOCK,
+            EVENT_UNBLOCK_CONTENT_BY_CHANNEL_LOCK
     })
     @Retention(RetentionPolicy.SOURCE)
     public @interface SessionEventType {}
@@ -429,7 +465,6 @@ public abstract class TvInputService extends Service {
      * return {@code null}. Override to provide extended interface.
      *
      * @see android.os.Binder#setExtension(IBinder)
-     * @hide
      */
     @Nullable
     @SystemApi
@@ -448,7 +483,6 @@ public abstract class TvInputService extends Service {
      *         indicates the TV input doesn't support any extension interfaces.
      * @see #getExtensionInterface
      * @see #getExtensionInterfacePermission
-     * @hide
      */
     @NonNull
     @SystemApi
@@ -468,7 +502,6 @@ public abstract class TvInputService extends Service {
      *         doesn't support the given extension interface.
      * @see #getAvailableExtensionInterfaceNames
      * @see #getExtensionInterfacePermission
-     * @hide
      */
     @Nullable
     @SystemApi
@@ -490,7 +523,6 @@ public abstract class TvInputService extends Service {
      *         support the given extension interface.
      * @see #getAvailableExtensionInterfaceNames
      * @see #getExtensionInterface
-     * @hide
      */
     @Nullable
     @SystemApi
@@ -578,7 +610,6 @@ public abstract class TvInputService extends Service {
      * ignoring all hardware input.
      *
      * @param hardwareInfo {@link TvInputHardwareInfo} object just added.
-     * @hide
      */
     @Nullable
     @SystemApi
@@ -592,7 +623,6 @@ public abstract class TvInputService extends Service {
      * input.
      *
      * @param hardwareInfo {@link TvInputHardwareInfo} object just removed.
-     * @hide
      */
     @Nullable
     @SystemApi
@@ -606,7 +636,6 @@ public abstract class TvInputService extends Service {
      * ignoring all HDMI logical input device.
      *
      * @param deviceInfo {@link HdmiDeviceInfo} object just added.
-     * @hide
      */
     @Nullable
     @SystemApi
@@ -620,7 +649,6 @@ public abstract class TvInputService extends Service {
      * device.
      *
      * @param deviceInfo {@link HdmiDeviceInfo} object just removed.
-     * @hide
      */
     @Nullable
     @SystemApi
@@ -640,7 +668,6 @@ public abstract class TvInputService extends Service {
      * device OSD name).
      *
      * @param deviceInfo the updated {@link HdmiDeviceInfo} object.
-     * @hide
      */
     @SystemApi
     public void onHdmiDeviceUpdated(@NonNull HdmiDeviceInfo deviceInfo) {
@@ -733,7 +760,6 @@ public abstract class TvInputService extends Service {
          *
          * @param eventType The type of the event, see {@link SessionEventType} as reference.
          * @param eventArgs Optional arguments of the event.
-         * @hide
          */
         @SystemApi
         public void notifySessionEvent(@NonNull final String eventType, final Bundle eventArgs) {
@@ -789,9 +815,8 @@ public abstract class TvInputService extends Service {
          *
          * @param channelUri The URI of the new channel.
          * @param args Optional arguments of the event.
-         *
-         * @hide
          */
+        @Hide
         public void notifyChannelRetuned(final Uri channelUri, final Bundle args) {
             executeOrPostRunnableOnMainThread(new Runnable() {
                 @MainThread
@@ -1539,7 +1564,6 @@ public abstract class TvInputService extends Service {
          *
          * @param isMain If true, session should become main.
          * @see TvView#setMain
-         * @hide
          */
         @SystemApi
         public void onSetMain(boolean isMain) {
@@ -1829,9 +1853,19 @@ public abstract class TvInputService extends Service {
          *
          * <p> This should freeze the video to the last frame when the state is set to {@code true}.
          * @param isFrozen whether or not the video should be frozen.
-         * @hide
          */
+        @Hide
         public void onSetVideoFrozen(boolean isFrozen) {
+        }
+
+        /**
+         * Called when a request to set the video bounds is received from the TV app.
+         *
+         * @param sourceBound the source bound of the video.
+         * @param displayBound the display bound of the video.
+         */
+        @Hide
+        public void onSetVideoBounds(@NonNull Rect sourceBound, @NonNull Rect displayBound) {
         }
 
         /**
@@ -1918,6 +1952,16 @@ public abstract class TvInputService extends Service {
          * {@link TvInputManager#TIME_SHIFT_MODE_AUTO}.
          */
         public void onTimeShiftSetMode(@android.media.tv.TvInputManager.TimeShiftMode int mode) {
+        }
+
+        /**
+         * Called when the application requests to stop time shifting and return to the live stream.
+         * This is served as a user/app command to stop timeshift. Resource management (conflict
+         * resolution, etc.) should be handled by the TvInputService and should not rely on this
+         * API.
+         */
+        @Hide
+        public void onTimeShiftStop() {
         }
 
         /**
@@ -2318,6 +2362,13 @@ public abstract class TvInputService extends Service {
         }
 
         /**
+         * Calls {@link #onSetVideoBounds(Rect, Rect)}.
+         */
+        void setVideoBounds(Rect sourceBound, Rect displayBound) {
+            onSetVideoBounds(sourceBound, displayBound);
+        }
+
+        /**
          * Calls {@link #onTimeShiftPlay(Uri)}.
          */
         void timeShiftPlay(Uri recordedProgramUri) {
@@ -2358,6 +2409,13 @@ public abstract class TvInputService extends Service {
          */
         void timeShiftSetMode(int mode) {
             onTimeShiftSetMode(mode);
+        }
+
+        /**
+         * Calls {@link #onTimeShiftStop}.
+         */
+        void timeShiftStop() {
+            onTimeShiftStop();
         }
 
         /**
@@ -2454,7 +2512,7 @@ public abstract class TvInputService extends Service {
             }
             if (!mOverlayViewContainer.hasWindowFocus()) {
                 ViewRootImpl viewRoot = mOverlayViewContainer.getViewRootImpl();
-                viewRoot.windowFocusChanged(true);
+                viewRoot.windowFocusChanged(true, View.FOCUS_UNDEFINED);
             }
             if (isNavigationKey && mOverlayViewContainer.hasFocusable()) {
                 // If mOverlayView has focusable views, navigation key events should be always
@@ -2668,7 +2726,6 @@ public abstract class TvInputService extends Service {
          *
          * @param eventType The type of the event.
          * @param eventArgs Optional arguments of the event.
-         * @hide
          */
         @SystemApi
         public void notifySessionEvent(@NonNull final String eventType, final Bundle eventArgs) {
@@ -3027,7 +3084,7 @@ public abstract class TvInputService extends Service {
         }
     }
 
-    /** @hide */
+    @Hide
     public static boolean isNavigationKey(int keyCode) {
         switch (keyCode) {
             case KeyEvent.KEYCODE_DPAD_LEFT:

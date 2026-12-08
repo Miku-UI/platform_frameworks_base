@@ -15,6 +15,7 @@
  */
 package android.media;
 
+import android.annotation.Hide;
 import android.annotation.IntRange;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -23,6 +24,7 @@ import android.annotation.StringDef;
 import android.compat.annotation.UnsupportedAppUsage;
 import android.content.ContentResolver;
 import android.graphics.Bitmap;
+import android.graphics.BitmapCache;
 import android.graphics.BitmapFactory;
 import android.media.browse.MediaBrowser;
 import android.media.session.MediaController;
@@ -49,9 +51,7 @@ import java.util.Set;
 public final class MediaMetadata implements Parcelable {
     private static final String TAG = "MediaMetadata";
 
-    /**
-     * @hide
-     */
+    @Hide
     @StringDef(prefix = { "METADATA_KEY_" }, value = {
             METADATA_KEY_TITLE,
             METADATA_KEY_ARTIST,
@@ -75,9 +75,7 @@ public final class MediaMetadata implements Parcelable {
     @Retention(RetentionPolicy.SOURCE)
     public @interface TextKey {}
 
-    /**
-     * @hide
-     */
+    @Hide
     @StringDef(prefix = { "METADATA_KEY_" }, value = {
             METADATA_KEY_DURATION,
             METADATA_KEY_YEAR,
@@ -89,9 +87,7 @@ public final class MediaMetadata implements Parcelable {
     @Retention(RetentionPolicy.SOURCE)
     public @interface LongKey {}
 
-    /**
-     * @hide
-     */
+    @Hide
     @StringDef(prefix = { "METADATA_KEY_" }, value = {
             METADATA_KEY_ART,
             METADATA_KEY_ALBUM_ART,
@@ -100,9 +96,7 @@ public final class MediaMetadata implements Parcelable {
     @Retention(RetentionPolicy.SOURCE)
     public @interface BitmapKey {}
 
-    /**
-     * @hide
-     */
+    @Hide
     @StringDef(prefix = { "METADATA_KEY_" }, value = {
             METADATA_KEY_USER_RATING,
             METADATA_KEY_RATING,
@@ -643,9 +637,8 @@ public final class MediaMetadata implements Parcelable {
      *
      * Note: this is for MediaSession.setMetadata() to get the description of the
      * metadata, and it matches the previous beahvior as MediaDescription#toString()
-     *
-     * @hide
      */
+    @Hide
     public String getDescriptionString() {
         CharSequence[] text = getTitleSubtitleAndDescription();
         return text[0] + ", " + text[1] + ", " + text[2];
@@ -657,8 +650,8 @@ public final class MediaMetadata implements Parcelable {
      *
      * @param editorKey The key used by the editor
      * @return The key used by this class or null if no mapping exists
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     @Nullable
     public static String getKeyFromMetadataEditorKey(int editorKey) {
@@ -987,12 +980,16 @@ public final class MediaMetadata implements Parcelable {
         }
 
         /**
-         * Creates a {@link MediaMetadata} instance with the specified fields.
+         * Creates a {@link MediaMetadata} instance with the specified fields,
+         * optionally skipping bitmap scaling.
          *
+         * @param scaleBitmaps Whether to scale bitmaps that exceed the dimension limit.
          * @return The new MediaMetadata instance
          */
-        public MediaMetadata build() {
-            if (mBitmapDimensionLimit != Integer.MAX_VALUE) {
+        @Hide
+        @NonNull
+        public MediaMetadata build(boolean scaleBitmaps) {
+            if (scaleBitmaps && mBitmapDimensionLimit != Integer.MAX_VALUE) {
                 for (String key : mBundle.keySet()) {
                     Object value = mBundle.get(key);
                     if (value instanceof Bitmap) {
@@ -1007,6 +1004,15 @@ public final class MediaMetadata implements Parcelable {
             return new MediaMetadata(mBundle, mBitmapDimensionLimit);
         }
 
+        /**
+         * Creates a {@link MediaMetadata} instance with the specified fields.
+         *
+         * @return The new MediaMetadata instance
+         */
+        public MediaMetadata build() {
+            return build(true);
+        }
+
         private Bitmap scaleBitmap(Bitmap bmp, int maxDimension) {
             float maxDimensionF = maxDimension;
             float widthScale = maxDimensionF / bmp.getWidth();
@@ -1016,7 +1022,7 @@ public final class MediaMetadata implements Parcelable {
             int width = (int) (bmp.getWidth() * scale);
             StrictMode.noteSlowCall("Downscaling oversized MediaMetadata Bitmap");
             // Downscale directly to ashmem in anticipation of parceling.
-            return Bitmap.createScaledAshmemBitmap(bmp, width, height, true);
+            return BitmapCache.getShared(bmp, width, height);
         }
     }
 }

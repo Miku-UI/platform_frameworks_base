@@ -33,6 +33,7 @@ from family_builder import parse_families_from_json
 @dataclasses.dataclass
 class CommandlineArgs:
   outfile: str
+  output_legacy_xml: bool
   fallback: [FallbackEntry]
   aliases: [Alias]
   families: [Family]
@@ -42,8 +43,10 @@ def _create_argument_parser() -> argparse.ArgumentParser:
   """Create argument parser."""
   parser = argparse.ArgumentParser()
   parser.add_argument('-o', '--output')
-  parser.add_argument('--alias')
+  parser.add_argument('--output-legacy-xml', action='store_true')
+  parser.add_argument('--alias', action='append')
   parser.add_argument('--fallback')
+  parser.add_argument('--enable-flag', action='append')
   return parser
 
 
@@ -59,13 +62,27 @@ def parse_commandline(
   parser = _create_argument_parser()
   args, inputs = parser.parse_known_args(args)
 
+  enabled_flags = set(args.enable_flag) if args.enable_flag else set()
+
   families = []
   for i in inputs:
     families = families + parse_families_from_json(fileread(i))
 
+  aliases_dict = {}
+  if args.alias:
+    for alias_file in args.alias:
+      for alias in parse_aliases_from_json(fileread(alias_file)):
+        if (
+            alias.if_flag_enabled is None
+            or alias.if_flag_enabled in enabled_flags
+        ):
+          aliases_dict[alias.name] = alias
+  aliases = list(aliases_dict.values())
+
   return CommandlineArgs(
       outfile=args.output,
+      output_legacy_xml=args.output_legacy_xml,
       fallback=parse_fallback_from_json(fileread(args.fallback)),
-      aliases=parse_aliases_from_json(fileread(args.alias)),
+      aliases=aliases,
       families=families,
   )

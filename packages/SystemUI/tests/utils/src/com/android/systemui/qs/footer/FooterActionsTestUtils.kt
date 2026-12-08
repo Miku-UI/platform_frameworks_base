@@ -71,8 +71,10 @@ import com.android.systemui.user.domain.interactor.UserSwitcherInteractor
 import com.android.systemui.util.settings.FakeGlobalSettings
 import com.android.systemui.util.settings.GlobalSettings
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
+import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
 
 /**
@@ -103,7 +105,9 @@ class FooterActionsTestUtils(
         falsingManager: FalsingManager = FalsingManagerFake(),
         globalActionsDialogLite: GlobalActionsDialogLite = mock(),
         showPowerButton: Boolean = true,
-        selectedUserInteractor: SelectedUserInteractor = mock(),
+        selectedUserInteractor: SelectedUserInteractor = mock {
+            on { isCurrentUserHeadlessSystemUser } doReturn MutableStateFlow(false)
+        },
     ): FooterActionsViewModel {
         return createFooterActionsViewModel(
             context,
@@ -174,7 +178,7 @@ class FooterActionsTestUtils(
         bgDispatcher: CoroutineDispatcher = StandardTestDispatcher(scheduler),
         userManager: UserManager = mock(),
         userRepository: UserRepository =
-            FakeUserRepository(UserIconProvider(context, userManager, bgDispatcher)),
+            FakeUserRepository(context, UserIconProvider(context, userManager, bgDispatcher)),
         userSwitcherController: UserSwitcherController = mock(),
         userInfoController: UserInfoController = FakeUserInfoController(),
         settings: GlobalSettings = FakeGlobalSettings(),
@@ -198,16 +202,17 @@ class FooterActionsTestUtils(
         devicePolicyManager: DevicePolicyManager = mock(),
         userRepository: UserRepository =
             FakeUserRepository(
+                this.context.applicationContext,
                 UserIconProvider(
                     this.context.applicationContext,
                     userManager = mock(),
                     StandardTestDispatcher(scheduler),
-                )
+                ),
             ),
         @Application context: Context = this.context.applicationContext,
         bgDispatcher: CoroutineDispatcher = StandardTestDispatcher(scheduler),
-    ): SupervisionRepository =
-        SupervisionRepositoryImpl(
+    ): SupervisionRepository {
+        return SupervisionRepositoryImpl(
             { supervisionManager },
             userRepository,
             roleManager,
@@ -215,6 +220,7 @@ class FooterActionsTestUtils(
             context,
             bgDispatcher,
         )
+    }
 
     private fun toggleTextFeedbackRepository(): ToggleTextFeedbackRepository {
         return ToggleTextFeedbackRepository()

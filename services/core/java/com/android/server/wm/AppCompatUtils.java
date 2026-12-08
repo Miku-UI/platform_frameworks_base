@@ -17,6 +17,7 @@
 package com.android.server.wm;
 
 import static android.app.WindowConfiguration.WINDOWING_MODE_FREEFORM;
+import static android.content.res.Configuration.UI_MODE_TYPE_DESK;
 import static android.content.res.Configuration.UI_MODE_TYPE_MASK;
 import static android.content.res.Configuration.UI_MODE_TYPE_VR_HEADSET;
 
@@ -29,6 +30,7 @@ import android.app.AppCompatTaskInfo;
 import android.app.TaskInfo;
 import android.app.WindowConfiguration.WindowingMode;
 import android.content.Context;
+import android.content.pm.ActivityInfo;
 import android.content.res.Configuration;
 import android.graphics.Rect;
 import android.view.InsetsSource;
@@ -36,6 +38,7 @@ import android.view.InsetsState;
 import android.view.WindowInsets;
 import android.window.AppCompatTransitionInfo;
 
+import com.android.internal.R;
 import com.android.window.flags.Flags;
 
 import java.util.function.BooleanSupplier;
@@ -90,9 +93,17 @@ final class AppCompatUtils {
     }
 
     /**
+     * @param config The current {@link Configuration}
+     * @return {@code true} if in desk UI mode.
+     */
+    static boolean isInDeskUiMode(Configuration config) {
+        return (config.uiMode & UI_MODE_TYPE_MASK) == UI_MODE_TYPE_DESK;
+    }
+
+    /**
      * @param activityRecord The {@link ActivityRecord} for the app package.
      * @param overrideChangeId The per-app override identifier.
-     * @return {@code true} if the per-app override is enable for the given activity and the
+     * @return {@code true} if the per-app override is enabled for the given activity and the
      * display does not ignore fixed orientation, aspect ratio and resizability of activity.
      */
     static boolean isChangeEnabled(@NonNull ActivityRecord activityRecord, long overrideChangeId) {
@@ -106,8 +117,7 @@ final class AppCompatUtils {
     static boolean isDisplayIgnoreActivitySizeRestrictions(
             @NonNull ActivityRecord activityRecord) {
         final DisplayContent dc = activityRecord.mDisplayContent;
-        return Flags.vdmForceAppUniversalResizableApi() && dc != null
-                && dc.isDisplayIgnoreActivitySizeRestrictions();
+        return dc != null && dc.isDisplayIgnoreActivitySizeRestrictions();
     }
 
     /**
@@ -122,15 +132,15 @@ final class AppCompatUtils {
         if (appBounds == null) {
             return activityRecord.getBounds();
         }
-        return activityRecord.mAppCompatController.getTransparentPolicy()
-                .findOpaqueNotFinishingActivityBelow()
-                .map(AppCompatUtils::getAppBounds)
-                .orElseGet(() -> {
-                    if (activityRecord.hasSizeCompatBounds()) {
-                        return activityRecord.getScreenResolvedBounds();
-                    }
-                    return appBounds;
-                });
+        final ActivityRecord opaqueActivity = activityRecord.mAppCompatController
+                .getTransparentPolicy().getOpaqueNotFinishingActivityBelow();
+        if (opaqueActivity != null) {
+            return getAppBounds(opaqueActivity);
+        }
+        if (activityRecord.hasSizeCompatBounds()) {
+            return activityRecord.getScreenResolvedBounds();
+        }
+        return appBounds;
     }
 
     static void fillAppCompatTaskInfo(@NonNull Task task, @NonNull TaskInfo info,
@@ -165,6 +175,8 @@ final class AppCompatUtils {
         appCompatTaskInfo.setRestartMenuEnabledForDisplayMove(top.mAppCompatController
                 .getDisplayCompatPolicy().isRestartMenuEnabledForDisplayMove());
 
+        appCompatTaskInfo.setIsUniversalResizeable(top.isUniversalResizeable());
+
         // Whether the activity is using safe region letterboxing bounds. This happens when the
         // activity is in compat mode and is being sandboxed within the safe region bounds or if
         // the safe region bounds are applied directly on the activity.
@@ -185,6 +197,7 @@ final class AppCompatUtils {
         final float aspectRatio = task.getCompatAspectRatio();
         appCompatTaskInfo.topNonResizableActivityAspectRatio = aspectRatio >= 0
                 ? aspectRatio : TaskInfo.PROPERTY_VALUE_UNSET;
+        appCompatTaskInfo.idealTaskOrientation = computeIdealTaskOrientation(task);
         final AppCompatLetterboxPolicy letterboxPolicy =
                 top.mAppCompatController.getLetterboxPolicy();
         final boolean isLetterboxRunning = letterboxPolicy.isRunning();
@@ -362,6 +375,67 @@ final class AppCompatUtils {
         info.topActivityAppBounds.setEmpty();
         info.topActivityLetterboxBounds = null;
         info.topNonResizableActivityAspectRatio = TaskInfo.PROPERTY_VALUE_UNSET;
+        info.idealTaskOrientation =
+                android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
         info.clearTopActivityFlags();
+    }
+
+    /**
+     * Calculates the aspect ratio of the available display area when an app enters split-screen on
+     * a given device, taking into account any dividers and insets.
+     */
+    static float computeSplitScreenAspectRatio(@NonNull DisplayArea displayArea,
+            @NonNull Context context) {
+        final int dividerWindowWidth =
+                context.getResources().getDimensionPixelSize(
+                        R.dimen.docked_stack_divider_thickness);
+        final int dividerInsets =
+                context.getResources().getDimensionPixelSize(
+                        R.dimen.docked_stack_divider_insets);
+        final int dividerSize = dividerWindowWidth - dividerInsets * 2;
+        final Rect bounds = new Rect(displayArea.getWindowConfiguration().getAppBounds());
+        if (Flags.fixSplitScreenAspectRatioDivider()) {
+            // Calculate exact primary pane dimensions directly rather than using independent
+            // left/right insets. This avoids geometric off-by-one rounding errors when the
+            // scaled divider thickness evaluates to an odd pixel integer.
+            if (bounds.width() >= bounds.height()) {
+                final int splitWidth = (bounds.width() - dividerSize) / 2;
+                bounds.right = bounds.left + splitWidth;
+            } else {
+                final int splitHeight = (bounds.height() - dividerSize) / 2;
+                bounds.bottom = bounds.top + splitHeight;
+            }
+        } else {
+            if (bounds.width() >= bounds.height()) {
+                bounds.inset(/* dx */ dividerSize / 2, /* dy */ 0);
+                bounds.right = bounds.centerX();
+            } else {
+                bounds.inset(/* dx */ 0, /* dy */ dividerSize / 2);
+                bounds.bottom = bounds.centerY();
+            }
+        }
+        return computeAspectRatio(bounds);
+    }
+
+    /**
+     * Computes the ideal orientation for the task by finding the top-most activity with a valid
+     * requested orientation, bypassing visibility checks.
+     */
+    @ActivityInfo.ScreenOrientation
+    private static int computeIdealTaskOrientation(@NonNull Task task) {
+        final ActivityRecord activityWithOrientation = task.getActivity(ar -> {
+            if (ar.finishing || ar.shouldIgnoreOrientationRequests()) {
+                return false;
+            }
+            final int overrideOrientation = ar.getOverrideOrientation();
+            return overrideOrientation != ActivityInfo.SCREEN_ORIENTATION_UNSET
+                    && overrideOrientation != ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                    && overrideOrientation != ActivityInfo.SCREEN_ORIENTATION_BEHIND;
+        });
+
+        if (activityWithOrientation != null) {
+            return activityWithOrientation.getOverrideOrientation();
+        }
+        return ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
     }
 }

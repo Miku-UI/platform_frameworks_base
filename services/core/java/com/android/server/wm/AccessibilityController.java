@@ -24,8 +24,10 @@ import static android.view.WindowManager.LayoutParams.PRIVATE_FLAG_IS_ROUNDED_CO
 import static android.view.WindowManager.LayoutParams.TYPE_ACCESSIBILITY_MAGNIFICATION_OVERLAY;
 import static android.view.WindowManager.LayoutParams.TYPE_INPUT_METHOD;
 import static android.view.WindowManager.LayoutParams.TYPE_MAGNIFICATION_OVERLAY;
+import static android.view.WindowManager.LayoutParams.TYPE_NAVIGATION_BAR_PANEL;
 import static android.view.WindowManager.TRANSIT_FLAG_IS_RECENTS;
 
+import static com.android.internal.accessibility.common.ShortcutConstants.CHOOSER_PACKAGE_NAME;
 import static com.android.internal.util.DumpUtils.dumpSparseArrayValues;
 import static com.android.server.accessibility.AccessibilityTraceFileProto.ENTRY;
 import static com.android.server.accessibility.AccessibilityTraceFileProto.MAGIC_NUMBER;
@@ -50,7 +52,9 @@ import static com.android.server.wm.WindowManagerDebugConfig.TAG_WM;
 import android.accessibilityservice.AccessibilityTrace;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.app.ActivityManager;
 import android.app.Application;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.pm.PackageManagerInternal;
 import android.graphics.Insets;
@@ -81,7 +85,9 @@ import android.view.ViewConfiguration;
 import android.view.WindowManager;
 import android.view.WindowManager.TransitionFlags;
 import android.view.WindowManager.TransitionType;
+import android.window.TransitionInfo;
 
+import com.android.internal.accessibility.dialog.AccessibilityShortcutChooserActivity;
 import com.android.internal.annotations.GuardedBy;
 import com.android.internal.os.SomeArgs;
 import com.android.internal.util.TraceBuffer;
@@ -297,15 +303,17 @@ final class AccessibilityController {
         }
     }
 
-    void onWMTransition(int displayId, @TransitionType int type, @TransitionFlags int flags) {
+    void onWMTransition(int displayId, @TransitionType int type, @TransitionFlags int flags,
+            List<TransitionInfo.Change> changes) {
         if (mAccessibilityTracing.isTracingEnabled(FLAGS_MAGNIFICATION_CALLBACK)) {
             mAccessibilityTracing.logTrace(TAG + ".onWMTransition",
                     FLAGS_MAGNIFICATION_CALLBACK,
-                    "displayId=" + displayId + "; type=" + type + "; flags=" + flags);
+                    "displayId=" + displayId + "; type=" + type
+                            + "; flags=" + flags + ", changes=" + changes);
         }
         final DisplayMagnifier displayMagnifier = mDisplayMagnifiers.get(displayId);
         if (displayMagnifier != null) {
-            displayMagnifier.onWMTransition(displayId, type, flags);
+            displayMagnifier.onWMTransition(displayId, type, flags, changes);
         }
         // Not relevant for the window observer.
     }
@@ -535,6 +543,10 @@ final class AccessibilityController {
         return mFocusedWindow.get(mFocusedDisplay);
     }
 
+    @Nullable IBinder getFocusedWindowToken(int displayId) {
+        return mFocusedWindow.get(displayId);
+    }
+
     /**
      * This class encapsulates the functionality related to display magnification.
      */
@@ -568,6 +580,8 @@ final class AccessibilityController {
         private final Region mOldMagnificationRegion = new Region();
         private final Region mImeRegion = new Region();
         private final Region mOldImeRegion = new Region();
+        private final Region mNavigationBarPanelRegion = new Region();
+        private final Region mOldNavigationBarPanelRegion = new Region();
 
         private final MagnificationSpec mMagnificationSpec = new MagnificationSpec();
 
@@ -662,11 +676,13 @@ final class AccessibilityController {
             mHandler.sendEmptyMessage(MyHandler.MESSAGE_NOTIFY_DISPLAY_SIZE_CHANGED);
         }
 
-        void onWMTransition(int displayId, @TransitionType int type, @TransitionFlags int flags) {
+        void onWMTransition(int displayId, @TransitionType int type, @TransitionFlags int flags,
+                List<TransitionInfo.Change> changes) {
             if (mAccessibilityTracing.isTracingEnabled(FLAGS_MAGNIFICATION_CALLBACK)) {
                 mAccessibilityTracing.logTrace(LOG_TAG + ".onWMTransition",
                         FLAGS_MAGNIFICATION_CALLBACK,
-                        "displayId=" + displayId + "; type=" + type + "; flags=" + flags);
+                        "displayId=" + displayId + "; type=" + type
+                                + "; flags=" + flags + "; changes=" + changes);
             }
             if (DEBUG_WINDOW_TRANSITIONS) {
                 Slog.i(LOG_TAG, "Window transition: " + WindowManager.transitTypeToString(type)
@@ -686,7 +702,7 @@ final class AccessibilityController {
                     notify = true;
             }
             if (notify) {
-                mUserContextChangedNotifier.onWMTransition(type, flags);
+                mUserContextChangedNotifier.onWMTransition(type, flags, changes);
             }
         }
 
@@ -819,6 +835,7 @@ final class AccessibilityController {
 
             mMagnificationRegion.setEmpty();
             mImeRegion.setEmpty();
+            mNavigationBarPanelRegion.setEmpty();
             final Region availableBounds = mTempRegion1;
             availableBounds.set(0, 0, screenWidth, screenHeight);
 
@@ -876,6 +893,13 @@ final class AccessibilityController {
                     // mMagnificationRegion (these regions may overlap if the user chooses to
                     // magnify their keyboard) so this does not affect other calculations.
                     mImeRegion.op(windowBounds, Region.Op.UNION);
+                }
+                if (windowType == TYPE_NAVIGATION_BAR_PANEL) {
+                    // Track the bounds of Navigation Bar Panel windows separately. This region
+                    // is unrelated to mMagnificationRegion (these regions may overlap if the
+                    // magnification window covers the navigation area) so this does not
+                    // affect other calculations.
+                    mNavigationBarPanelRegion.op(windowBounds, Region.Op.UNION);
                 }
 
                 // Only update new regions
@@ -941,6 +965,13 @@ final class AccessibilityController {
                 args.arg1 = Region.obtain(mImeRegion);
                 mHandler.obtainMessage(MyHandler.MESSAGE_NOTIFY_IME_REGION_CHANGED, args)
                         .sendToTarget();
+            }
+            if (!mOldNavigationBarPanelRegion.equals(mNavigationBarPanelRegion)) {
+                mOldNavigationBarPanelRegion.set(mNavigationBarPanelRegion);
+                final SomeArgs args = SomeArgs.obtain();
+                args.arg1 = Region.obtain(mNavigationBarPanelRegion);
+                mHandler.obtainMessage(MyHandler.MESSAGE_NOTIFY_NAVIGATION_BAR_PANEL_REGION_CHANGED,
+                                args).sendToTarget();
             }
         }
 
@@ -1020,6 +1051,7 @@ final class AccessibilityController {
             public static final int MESSAGE_NOTIFY_DISPLAY_SIZE_CHANGED = 4;
             public static final int MESSAGE_NOTIFY_IME_WINDOW_VISIBILITY_CHANGED = 5;
             public static final int MESSAGE_NOTIFY_IME_REGION_CHANGED = 6;
+            public static final int MESSAGE_NOTIFY_NAVIGATION_BAR_PANEL_REGION_CHANGED = 7;
 
             MyHandler(Looper looper) {
                 super(looper);
@@ -1054,11 +1086,31 @@ final class AccessibilityController {
                         mCallbacks.onImeRegionChanged(imeRegion);
                         imeRegion.recycle();
                     } break;
+
+                    case MESSAGE_NOTIFY_NAVIGATION_BAR_PANEL_REGION_CHANGED: {
+                        final SomeArgs args = (SomeArgs) message.obj;
+                        final Region region = (Region) args.arg1;
+                        mCallbacks.onNavigationBarPanelRegionChanged(region);
+                        region.recycle();
+                    } break;
                 }
             }
         }
 
         private class UserContextChangedNotifier {
+
+            /**
+             * Components that should ignore the magnification context changed notification.
+             * This is to fix b/470521450.
+             */
+            static final List<ComponentName> MAGNIFICATION_IGNORE_CONTEXT_CHANGE_COMPONENTS =
+                    List.of(
+                            // Only apply to AccessibilityShortcutChooserActivity but not
+                            // AccessibilityButtonChooserActivity, which is only used for selecting
+                            // the default action and does not toggle magnification at that time.
+                            new ComponentName(CHOOSER_PACKAGE_NAME,
+                                    AccessibilityShortcutChooserActivity.class.getName())
+                    );
 
             private final Handler mHandler;
 
@@ -1078,8 +1130,11 @@ final class AccessibilityController {
             // callback triggered. Before the onFocusChanged, if there are some other transitions
             // causing the notifying, or the recents/home window is removed, then we won't need the
             // delayed notification anymore.
-            void onWMTransition(@TransitionType int type, @TransitionFlags int flags) {
-                if ((flags & TRANSIT_FLAG_IS_RECENTS) != 0) {
+            void onWMTransition(@TransitionType int type, @TransitionFlags int flags,
+                    List<TransitionInfo.Change> changes) {
+                if (shouldIgnoreNotification(changes)) {
+                    return;
+                } else if ((flags & TRANSIT_FLAG_IS_RECENTS) != 0) {
                     // Delay the recents to front transition notification then send after if needed.
                     mHasDelayedNotificationForRecentsToFrontTransition = true;
                 } else {
@@ -1112,6 +1167,38 @@ final class AccessibilityController {
                 // not needed anymore.
                 mHasDelayedNotificationForRecentsToFrontTransition = false;
                 mHandler.sendEmptyMessage(MyHandler.MESSAGE_NOTIFY_USER_CONTEXT_CHANGED);
+            }
+
+            /**
+             * Checks whether the transition with specific changes should ignore the
+             * magnification user context changed notification.
+             */
+            boolean shouldIgnoreNotification(List<TransitionInfo.Change> changes) {
+                if (!Flags.ignoreUserContextChangesForSpecificTransitions()) {
+                    return false;
+                }
+                // Limit by changes size because we only want to ignore the single specific activity
+                // closing and/or focus change, not when combined with other transitions from other
+                // activities.
+                if (!changes.isEmpty() && changes.size() <= 2) {
+                    ComponentName component = null;
+                    final TransitionInfo.Change change = changes.getFirst();
+                    // Transitions may be reported at the activity or task level, so we check both
+                    // to reliably identify the component involved in the transition.
+                    // For example, if a translucent activity is launched in the same task, it
+                    // reports 1 change for the activity open. If it is launched in a new task,
+                    // it reports 2 changes: a task open and a focus change of the previous task.
+                    if (change.getActivityComponent() != null) {
+                        component = change.getActivityComponent();
+                    } else if (change.getTaskInfo() != null) {
+                        final ActivityManager.RunningTaskInfo taskInfo = change.getTaskInfo();
+                        component = taskInfo.topActivity != null
+                                ? taskInfo.topActivity : taskInfo.realActivity;
+                    }
+                    return component != null
+                            && MAGNIFICATION_IGNORE_CONTEXT_CHANGE_COMPONENTS.contains(component);
+                }
+                return false;
             }
         }
     }
@@ -1323,11 +1410,13 @@ final class AccessibilityController {
         private volatile long mEnabledTracingFlags;
         private UiChangesForAccessibilityCallbacksDispatcher mCallbacksDispatcher;
         private final Looper mLooper;
+        private final WindowManagerService mService;
 
         private AccessibilityControllerInternalImpl(WindowManagerService service) {
             mLooper = service.mH.getLooper();
             mTracing = AccessibilityTracing.getInstance(service);
             mEnabledTracingFlags = 0L;
+            mService = service;
         }
 
         @Override
@@ -1403,6 +1492,20 @@ final class AccessibilityController {
                             + "cleared!");
                 }
                 mCallbacksDispatcher = null;
+            }
+        }
+
+        @Override
+        public void setAccessibilityDragWindowToken(IBinder windowToken) {
+            synchronized (mService.mGlobalLock) {
+                mService.mDragDropController.setAccessibilityDragWindowToken(windowToken);
+            }
+        }
+
+        @Override
+        public void setAccessibilityDropWindowToken(IBinder windowToken) {
+            synchronized (mService.mGlobalLock) {
+                mService.mDragDropController.setAccessibilityDropWindowToken(windowToken);
             }
         }
 

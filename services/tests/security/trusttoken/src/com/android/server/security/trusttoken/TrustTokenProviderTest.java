@@ -62,6 +62,7 @@ public final class TrustTokenProviderTest {
     ExecutorService mExecutor;
     TrustTokenProvider mProvider;
     TrustTokenService mService;
+    TrustTokenBatchAttestation mAttestation;
 
     abstract static class MockCallback
             implements OutcomeReceiver<Pair<TrustConfiguration, List<byte[]>>, Throwable> {
@@ -100,7 +101,7 @@ public final class TrustTokenProviderTest {
     }
 
     @Before
-    public void setUp() {
+    public void setUp() throws Exception {
         Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
         mContext = instrumentation.getTargetContext();
         mExecutor = Executors.newSingleThreadExecutor();
@@ -110,6 +111,11 @@ public final class TrustTokenProviderTest {
                         mExecutor,
                         new ComponentName(mContext, MockTrustTokenService.class));
         mService = MockTrustTokenService.MOCK;
+        var cert = mock(Certificate.class);
+        when(cert.getEncoded()).thenReturn("some-attestation".getBytes());
+        mAttestation =
+                new TrustTokenBatchAttestation(
+                        "some-batch-hash".getBytes(), "some-signature".getBytes(), List.of(cert));
         // mService is a singleton, so we need to reset the mock.
         reset();
     }
@@ -117,14 +123,15 @@ public final class TrustTokenProviderTest {
     @Test(timeout = 5000)
     public void requestVerifiedDeviceTokens_success() throws Exception {
         var key1 =
-                new TrustTokenKey("some-public-key-1".getBytes(), "some-private-key-1".getBytes());
+                new TrustTokenKey(
+                        "some-public-key-1".getBytes(),
+                        "some-wrapping-key".getBytes(),
+                        "some-private-key-1".getBytes());
         var key2 =
-                new TrustTokenKey("some-public-key-2".getBytes(), "some-private-key-2".getBytes());
-        var cert = mock(Certificate.class);
-        when(cert.getEncoded()).thenReturn("some-attestation".getBytes());
-        var attestation =
-                new TrustTokenBatchAttestation(
-                        "some-batch-hash".getBytes(), "some-signature".getBytes(), List.of(cert));
+                new TrustTokenKey(
+                        "some-public-key-2".getBytes(),
+                        "some-wrapping-key".getBytes(),
+                        "some-private-key-2".getBytes());
         doAnswer(
                         invocation -> {
                             var callback = invocation.getArgument(2, OutcomeReceiver.class);
@@ -144,7 +151,7 @@ public final class TrustTokenProviderTest {
                 .onRequestTrustTokens(any(), any(), any());
 
         var callback = createMockCallback();
-        mProvider.requestVerifiedDeviceTokens(List.of(key1, key2), attestation, callback);
+        mProvider.requestVerifiedDeviceTokens(List.of(key1, key2), mAttestation, callback);
         callback.await();
 
         var request = ArgumentCaptor.forClass(TrustTokenRequest.class);
@@ -174,17 +181,16 @@ public final class TrustTokenProviderTest {
 
     @Test(timeout = 5000)
     public void requestVerifiedDeviceTokens_bindError() throws Exception {
-        var key = new TrustTokenKey("some-public-key".getBytes(), "some-private-key".getBytes());
-        var cert = mock(Certificate.class);
-        when(cert.getEncoded()).thenReturn("some-attestation".getBytes());
-        var attestation =
-                new TrustTokenBatchAttestation(
-                        "some-batch-hash".getBytes(), "some-signature".getBytes(), List.of(cert));
+        var key =
+                new TrustTokenKey(
+                        "some-public-key".getBytes(),
+                        "some-wrapping-key".getBytes(),
+                        "some-private-key".getBytes());
         var provider =
                 new TrustTokenProvider(
                         mContext, mExecutor, new ComponentName(mContext, "nonexist.class"));
         var callback = createMockCallback();
-        provider.requestVerifiedDeviceTokens(List.of(key), attestation, callback);
+        provider.requestVerifiedDeviceTokens(List.of(key), mAttestation, callback);
         callback.await();
 
         verify(callback).onError(any(IllegalStateException.class));
@@ -192,18 +198,17 @@ public final class TrustTokenProviderTest {
 
     @Test(timeout = 5000)
     public void requestVerifiedDeviceTokens_serviceError() throws Exception {
-        var key = new TrustTokenKey("some-public-key".getBytes(), "some-private-key".getBytes());
-        var cert = mock(Certificate.class);
-        when(cert.getEncoded()).thenReturn("some-attestation".getBytes());
-        var attestation =
-                new TrustTokenBatchAttestation(
-                        "some-batch-hash".getBytes(), "some-signature".getBytes(), List.of(cert));
+        var key =
+                new TrustTokenKey(
+                        "some-public-key".getBytes(),
+                        "some-wrapping-key".getBytes(),
+                        "some-private-key".getBytes());
         doThrow(new IllegalArgumentException(""))
                 .when(mService)
                 .onRequestTrustTokens(any(), any(), any());
 
         var callback = createMockCallback();
-        mProvider.requestVerifiedDeviceTokens(List.of(key), attestation, callback);
+        mProvider.requestVerifiedDeviceTokens(List.of(key), mAttestation, callback);
         callback.await();
 
         verify(callback).onError(any(IllegalArgumentException.class));
@@ -211,12 +216,11 @@ public final class TrustTokenProviderTest {
 
     @Test(timeout = 5000)
     public void requestVerifiedDeviceTokens_serverError() throws Exception {
-        var key = new TrustTokenKey("some-public-key".getBytes(), "some-private-key".getBytes());
-        var cert = mock(Certificate.class);
-        when(cert.getEncoded()).thenReturn("some-attestation".getBytes());
-        var attestation =
-                new TrustTokenBatchAttestation(
-                        "some-batch-hash".getBytes(), "some-signature".getBytes(), List.of(cert));
+        var key =
+                new TrustTokenKey(
+                        "some-public-key".getBytes(),
+                        "some-wrapping-key".getBytes(),
+                        "some-private-key".getBytes());
         doAnswer(
                         invocation -> {
                             var callback = invocation.getArgument(2, OutcomeReceiver.class);
@@ -229,9 +233,27 @@ public final class TrustTokenProviderTest {
                 .onRequestTrustTokens(any(), any(), any());
 
         var callback = createMockCallback();
-        mProvider.requestVerifiedDeviceTokens(List.of(key), attestation, callback);
+        mProvider.requestVerifiedDeviceTokens(List.of(key), mAttestation, callback);
         callback.await();
 
         verify(callback).onError(any(TrustTokenProvider.ProviderError.class));
+    }
+
+    @Test(timeout = 5000)
+    public void requestVerifiedDeviceTokens_nullBinding() {
+        var key =
+                new TrustTokenKey(
+                        "some-public-key".getBytes(),
+                        "some-wrapping-key".getBytes(),
+                        "some-private-key".getBytes());
+        var callback = createMockCallback();
+        var provider =
+                new TrustTokenProvider(
+                        mContext,
+                        mExecutor,
+                        new ComponentName(mContext, NullTrustTokenService.class));
+        provider.requestVerifiedDeviceTokens(List.of(key), mAttestation, callback);
+        callback.await();
+        verify(callback).onError(any(UnsupportedOperationException.class));
     }
 }

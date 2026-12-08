@@ -23,15 +23,19 @@ import android.graphics.PixelFormat
 import android.os.IBinder
 import android.util.Log
 import android.view.Display
+import android.view.SurfaceControl.Transaction
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewRootImpl
+import android.view.ViewTreeObserver
 import android.view.ViewTreeObserver.OnWindowAttachListener
 import android.view.Window
 import android.view.WindowInsets
 import android.view.WindowManager
+import android.window.ScreenCapture.ScreenCaptureParams.FLAG_SCREENSHOT_UI
 import android.window.WindowContext
 import com.android.internal.policy.PhoneWindow
+import com.android.systemui.res.R
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
@@ -69,6 +73,7 @@ constructor(context: Context, @Assisted private val display: Display) {
                 privateFlags =
                     privateFlags or WindowManager.LayoutParams.PRIVATE_FLAG_TRUSTED_OVERLAY
                 title = "ScreenshotUI"
+                accessibilityTitle = context.getString(R.string.screenshot_window_title)
             }
 
     val window: PhoneWindow = PhoneWindow(windowContext)
@@ -102,6 +107,20 @@ constructor(context: Context, @Assisted private val display: Display) {
             // ignore system bar insets for the purpose of window layout
             setOnApplyWindowInsetsListener { _, _ -> WindowInsets.CONSUMED }
         }
+
+        decorView
+            .getViewTreeObserver()
+            .addOnPreDrawListener(
+                object : ViewTreeObserver.OnPreDrawListener {
+                    override fun onPreDraw(): Boolean {
+                        decorView.getViewTreeObserver().removeOnPreDrawListener(this)
+                        decorView.viewRootImpl?.surfaceControl?.let {
+                            Transaction().setCompositionFilterFlag(it, FLAG_SCREENSHOT_UI).apply()
+                        }
+                        return true
+                    }
+                }
+            )
     }
 
     fun whenWindowAttached(action: Runnable) {

@@ -18,6 +18,7 @@ package com.android.systemui.statusbar.chips.ui.model
 
 import android.annotation.CurrentTimeMillisLong
 import android.annotation.StringRes
+import android.graphics.drawable.Drawable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
 import com.android.internal.logging.InstanceId
@@ -25,6 +26,7 @@ import com.android.systemui.animation.ComposableControllerFactory
 import com.android.systemui.animation.Expandable
 import com.android.systemui.common.shared.model.ContentDescription
 import com.android.systemui.common.shared.model.Icon
+import com.android.systemui.headline.shared.StatusBarHeadline
 import com.android.systemui.res.R
 import com.android.systemui.util.time.SystemClock
 
@@ -81,12 +83,16 @@ sealed class OngoingActivityChipModel {
         val colors: ColorsModel,
         /** Data class that determines how clicks on the chip should be handled. */
         val clickBehavior: ClickBehavior,
+        /** The cross-container animation coordinator for this chip. */
+        val expandable: Expandable? = null,
         override val transitionManager: TransitionManager? = null,
         /**
          * Whether this chip should be hidden. This can be the case depending on system states (like
          * which apps are in the foreground and whether there is an ongoing transition.
          */
         val isHidden: Boolean = false,
+        /** Whether the heads up notification associated with the chip is being shown. */
+        val isShowingHeadsUp: Boolean = false,
         /** Whether the transition from hidden to shown should be animated. */
         val shouldAnimate: Boolean = true,
         /** A decorative icon to show on the end side of the chip. */
@@ -102,7 +108,10 @@ sealed class OngoingActivityChipModel {
                 throw IllegalArgumentException("Cannot use Content.IconOnly with a null icon")
             }
             if (content is Content.Countdown) {
-                require(icon == null)
+                // Headline shows the icon on countdown
+                if (!StatusBarHeadline.isEnabled) {
+                    require(icon == null)
+                }
                 require(clickBehavior is ClickBehavior.None)
             }
         }
@@ -220,6 +229,10 @@ sealed class OngoingActivityChipModel {
          * UI created internally.
          */
         data class SingleColorIcon(val impl: Icon) : ChipIcon(hasEmbeddedPadding = false)
+
+        /** The icon is the launcher icon of the app which posted the notification. */
+        data class AppIcon(val drawable: Drawable, val contentDescription: ContentDescription) :
+            ChipIcon(hasEmbeddedPadding = false)
     }
 
     /** Defines the behavior of the chip when it is clicked. */
@@ -235,18 +248,18 @@ sealed class OngoingActivityChipModel {
         }
 
         /** The chip expands into a dialog or activity on click. */
-        data class ExpandAction(val onClick: (Expandable) -> Unit) : ClickBehavior {
+        data class ExpandAction(val onClick: (Expandable?) -> Unit) : ClickBehavior {
             override val customOnClickLabel = null
         }
 
         /** Clicking the chip will show the heads up notification associated with the chip. */
-        data class ShowHeadsUpNotification(val onClick: () -> Unit) : ClickBehavior {
+        data class ShowHeadsUpNotification(val onClick: (Expandable?) -> Unit) : ClickBehavior {
             override val customOnClickLabel =
                 R.string.status_bar_chip_custom_a11y_action_expand_notification
         }
 
         /** Clicking the chip will hide the heads up notification associated with the chip. */
-        data class HideHeadsUpNotification(val onClick: () -> Unit) : ClickBehavior {
+        data class HideHeadsUpNotification(val onClick: (Expandable?) -> Unit) : ClickBehavior {
             override val customOnClickLabel =
                 R.string.status_bar_chip_custom_a11y_action_collapse_notification
         }

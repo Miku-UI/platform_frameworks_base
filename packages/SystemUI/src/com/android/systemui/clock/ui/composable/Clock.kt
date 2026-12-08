@@ -22,8 +22,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import com.android.systemui.clock.ui.viewmodel.ClockViewModel
 
@@ -37,9 +35,11 @@ fun Clock(
     textStyle: TextStyle = MaterialTheme.typography.bodyMediumEmphasized,
 ) {
     Text(
-        text = clockViewModel.clockText,
+        text = clockViewModel.clockTexts.clockText,
         color = textColor,
         style = textStyle,
-        modifier = modifier.semantics { contentDescription = clockViewModel.contentDescriptionText },
+        maxLines = 1,
+        softWrap = false,
+        modifier = modifier,
     )
 }

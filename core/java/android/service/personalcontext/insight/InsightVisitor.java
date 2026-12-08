@@ -16,6 +16,7 @@
 
 package android.service.personalcontext.insight;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 
 /**
@@ -27,9 +28,8 @@ import android.annotation.NonNull;
  *
  * <p>The index argument is the order in which the insight was traversed during a pre-order
  * traversal.
- *
- * @hide
  */
+@Hide
 public interface InsightVisitor {
     /** Visits an {@link InsightCollection}. */
     default void visit(@NonNull InsightCollection collection, int index) {}
@@ -45,6 +45,15 @@ public interface InsightVisitor {
 
     /** Visits a {@link HintInvalidationInsight}. */
     default void visit(@NonNull HintInvalidationInsight insight, int index) {}
+
+    /** Visits a {@link ListInsight}. */
+    default void visit(@NonNull ListInsight insight, int index) {}
+
+    /** Visits a {@link MapInsight}. */
+    default void visit(@NonNull MapInsight insight, int index) {}
+
+    /** Visits a {@link NoResultInsight}. */
+    default void visit(@NonNull NoResultInsight insight, int index) {}
 
     /** Visits an unknown {@link ContextInsight}. */
     default void visitUnknown(@NonNull ContextInsight insight, int index) {}

@@ -30,6 +30,7 @@ import static com.android.server.display.TestUtilsKt.createSensorEvent;
 import static com.android.server.display.config.DisplayDeviceConfigTestUtilsKt.createSensorData;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -51,13 +52,13 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
-import android.app.ActivityManager;
 import android.content.Context;
+import android.content.ContextWrapper;
+import android.content.Intent;
 import android.content.res.Resources;
 import android.hardware.Sensor;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
-import android.hardware.display.BrightnessInfo;
 import android.hardware.display.DisplayManagerInternal;
 import android.hardware.display.DisplayManagerInternal.DisplayPowerCallbacks;
 import android.hardware.display.DisplayManagerInternal.DisplayPowerRequest;
@@ -68,9 +69,8 @@ import android.os.PowerManager;
 import android.os.SystemProperties;
 import android.os.UserHandle;
 import android.os.test.TestLooper;
+import android.platform.test.annotations.DisableFlags;
 import android.platform.test.annotations.EnableFlags;
-import android.platform.test.flag.junit.CheckFlagsRule;
-import android.platform.test.flag.junit.DeviceFlagsValueProvider;
 import android.platform.test.flag.junit.SetFlagsRule;
 import android.provider.Settings;
 import android.testing.TestableContext;
@@ -90,6 +90,8 @@ import com.android.server.LocalServices;
 import com.android.server.am.BatteryStatsService;
 import com.android.server.display.RampAnimator.DualRampAnimator;
 import com.android.server.display.brightness.BrightnessEvent;
+import com.android.server.display.brightness.BrightnessOverride;
+import com.android.server.display.brightness.BrightnessRangeOverride;
 import com.android.server.display.brightness.BrightnessReason;
 import com.android.server.display.brightness.clamper.BrightnessClamperController;
 import com.android.server.display.brightness.clamper.BrightnessClamperController.DisplayDeviceData;
@@ -97,11 +99,15 @@ import com.android.server.display.brightness.strategy.AutoBrightnessFallbackStra
 import com.android.server.display.brightness.strategy.AutomaticBrightnessStrategy;
 import com.android.server.display.brightness.strategy.DozeBrightnessStrategy;
 import com.android.server.display.brightness.strategy.FallbackBrightnessStrategy;
+import com.android.server.display.brightness.strategy.OverrideBrightnessStrategy;
 import com.android.server.display.brightness.strategy.ScreenOffBrightnessStrategy;
+import com.android.server.display.brightness.strategy.TemporaryBrightnessStrategy;
 import com.android.server.display.color.ColorDisplayService;
+import com.android.server.display.config.AutoBrightnessConfigData;
+import com.android.server.display.config.BrightnessAnimationConfigData;
+import com.android.server.display.config.DisplayConfigSourceReason;
 import com.android.server.display.config.HighBrightnessModeData;
 import com.android.server.display.config.HysteresisLevels;
-import com.android.server.display.feature.DisplayManagerFlags;
 import com.android.server.display.feature.flags.Flags;
 import com.android.server.display.layout.Layout;
 import com.android.server.display.plugin.PluginManager;
@@ -175,8 +181,6 @@ public final class DisplayPowerControllerTest {
     @Mock
     private DisplayWhiteBalanceController mDisplayWhiteBalanceControllerMock;
     @Mock
-    private DisplayManagerFlags mDisplayManagerFlagsMock;
-    @Mock
     private PluginManager mMockPluginManager;
     @Mock
     private DisplayManagerInternal.DisplayOffloadSession mDisplayOffloadSession;
@@ -199,11 +203,7 @@ public final class DisplayPowerControllerTest {
                     .setStrictness(Strictness.LENIENT)
                     .spyStatic(SystemProperties.class)
                     .spyStatic(BatteryStatsService.class)
-                    .spyStatic(ActivityManager.class)
                     .build();
-
-    @Rule
-    public final CheckFlagsRule mCheckFlagsRule = DeviceFlagsValueProvider.createCheckFlagsRule();
 
     @Rule
     public final SetFlagsRule setFlagsRule = new SetFlagsRule();
@@ -233,13 +233,13 @@ public final class DisplayPowerControllerTest {
         mContext.getOrCreateTestableResources().addOverride(
                 com.android.internal.R.fraction.config_screenAutoBrightnessDozeScaleFactor,
                 DOZE_SCALE_FACTOR);
+        mContext.getOrCreateTestableResources().addOverride(
+                com.android.internal.R.integer.config_temporaryBrightnessTimeout, 5000);
 
         doAnswer((Answer<Void>) invocationOnMock -> null).when(() ->
                 SystemProperties.set(anyString(), any()));
         doAnswer((Answer<IBatteryStats>) invocationOnMock -> mMockBatteryStats)
                 .when(BatteryStatsService::getService);
-        doAnswer((Answer<Boolean>) invocationOnMock -> false)
-                .when(ActivityManager::isLowRamDeviceStatic);
 
         setUpSensors();
         mHolder = createDisplayPowerController(DISPLAY_ID, UNIQUE_ID);
@@ -784,7 +784,6 @@ public final class DisplayPowerControllerTest {
 
     @Test
     public void testDisplayBrightnessHdr_SkipAnimationOnHdrAppearance() {
-        when(mDisplayManagerFlagsMock.isFastHdrTransitionsEnabled()).thenReturn(true);
         Settings.System.putInt(mContext.getContentResolver(),
                 Settings.System.SCREEN_BRIGHTNESS_MODE,
                 Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC);
@@ -805,9 +804,11 @@ public final class DisplayPowerControllerTest {
         when(mHolder.displayPowerState.getScreenBrightness()).thenReturn(sdrBrightness);
         when(mHolder.displayPowerState.getSdrScreenBrightness()).thenReturn(sdrBrightness);
 
-        when(mHolder.hbmController.getHighBrightnessMode()).thenReturn(
-                BrightnessInfo.HIGH_BRIGHTNESS_MODE_HDR);
-        when(mHolder.hbmController.getHdrBrightnessValue()).thenReturn(hdrBrightness);
+        when(mHolder.clamperController.clamp(any(), any(), anyFloat(), anyBoolean(), anyInt()))
+                .thenReturn(new DisplayBrightnessState.Builder()
+                        .setBrightness(sdrBrightness)
+                        .setHdrBrightness(hdrBrightness)
+                        .build());
         clearInvocations(mHolder.animator);
 
         mHolder.dpc.updateBrightness();
@@ -819,7 +820,6 @@ public final class DisplayPowerControllerTest {
 
     @Test
     public void testDisplayBrightnessHdr_SkipAnimationOnHdrRemoval() {
-        when(mDisplayManagerFlagsMock.isFastHdrTransitionsEnabled()).thenReturn(true);
         Settings.System.putInt(mContext.getContentResolver(),
                 Settings.System.SCREEN_BRIGHTNESS_MODE,
                 Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC);
@@ -831,9 +831,11 @@ public final class DisplayPowerControllerTest {
         when(mHolder.automaticBrightnessController.getAutomaticScreenBrightness(
                 any(BrightnessEvent.class))).thenReturn(sdrBrightness);
 
-        when(mHolder.hbmController.getHighBrightnessMode()).thenReturn(
-                BrightnessInfo.HIGH_BRIGHTNESS_MODE_HDR);
-        when(mHolder.hbmController.getHdrBrightnessValue()).thenReturn(hdrBrightness);
+        when(mHolder.clamperController.clamp(any(), any(), anyFloat(), anyBoolean(), anyInt()))
+                .thenReturn(new DisplayBrightnessState.Builder()
+                        .setBrightness(sdrBrightness)
+                        .setHdrBrightness(hdrBrightness)
+                        .build());
 
         DisplayPowerRequest dpr = new DisplayPowerRequest();
         mHolder.dpc.requestPowerState(dpr, /* waitForNegativeProximity= */ false);
@@ -844,8 +846,10 @@ public final class DisplayPowerControllerTest {
 
         when(mHolder.displayPowerState.getScreenBrightness()).thenReturn(hdrBrightness);
         when(mHolder.displayPowerState.getSdrScreenBrightness()).thenReturn(sdrBrightness);
-        when(mHolder.hbmController.getHighBrightnessMode()).thenReturn(
-                BrightnessInfo.HIGH_BRIGHTNESS_MODE_OFF);
+        when(mHolder.clamperController.clamp(any(), any(), anyFloat(), anyBoolean(), anyInt()))
+                .thenReturn(new DisplayBrightnessState.Builder()
+                        .setBrightness(sdrBrightness)
+                        .build());
 
         clearInvocations(mHolder.animator);
 
@@ -1344,6 +1348,59 @@ public final class DisplayPowerControllerTest {
     }
 
     @Test
+    public void testLightSensorChangedBeforeSetupAutoBrightness() throws Exception {
+        // Initialize mPowerState
+        DisplayPowerRequest dpr = new DisplayPowerRequest();
+        mHolder.dpc.requestPowerState(dpr, /* waitForNegativeProximity= */ false);
+        advanceTime(1);
+
+        clearInvocations(mHolder.injector);
+
+        // Now simulate a display change with a different light sensor
+        Sensor newLightSensor = createSensor(Sensor.TYPE_LIGHT, Sensor.STRING_TYPE_LIGHT,
+                "new_light_sensor_name", 10000);
+        when(mSensorManagerMock.getSensorList(eq(Sensor.TYPE_ALL)))
+                .thenReturn(List.of(mProxSensor, newLightSensor));
+
+        DisplayDeviceConfig configMock = mock(DisplayDeviceConfig.class);
+        setUpDisplay(DISPLAY_ID, "new_unique_id", mHolder.display, mock(DisplayDevice.class),
+                configMock, /* isEnabled= */ true);
+        when(configMock.getAmbientLightSensor()).thenReturn(
+                createSensorData(Sensor.STRING_TYPE_LIGHT, "new_light_sensor_name"));
+
+        mHolder.dpc.onDisplayChanged(mHolder.hbmMetadata, Layout.NO_LEAD_DISPLAY);
+        advanceTime(1); // Process the display change
+
+        // Verify getAutomaticBrightnessController was called with the new light sensor
+        verify(mHolder.injector).getAutomaticBrightnessController(
+                any(AutomaticBrightnessController.Callbacks.class),
+                any(Looper.class),
+                eq(mSensorManagerMock),
+                /* lightSensor= */ eq(newLightSensor),
+                /* brightnessMappingStrategyMap= */ any(SparseArray.class),
+                /* lightSensorWarmUpTime= */ anyInt(),
+                /* brightnessMin= */ anyFloat(),
+                /* brightnessMax= */ anyFloat(),
+                /* dozeScaleFactor */ anyFloat(),
+                /* lightSensorRate= */ anyInt(),
+                /* initialLightSensorRate= */ anyInt(),
+                any(AutoBrightnessConfigData.class),
+                /* resetAmbientLuxAfterWarmUpConfig= */ anyBoolean(),
+                any(HysteresisLevels.class),
+                any(HysteresisLevels.class),
+                any(HysteresisLevels.class),
+                any(HysteresisLevels.class),
+                any(Context.class),
+                any(HighBrightnessModeController.class),
+                any(BrightnessClamperController.class),
+                /* ambientLightHorizonShort= */ anyInt(),
+                /* ambientLightHorizonLong= */ anyInt(),
+                anyFloat(),
+                anyFloat()
+        );
+    }
+
+    @Test
     public void testShortTermModelPersistsWhenDisplayDeviceChanges() {
         float lux = 2000;
         float nits = 500;
@@ -1372,23 +1429,19 @@ public final class DisplayPowerControllerTest {
                 /* dozeScaleFactor */ anyFloat(),
                 /* lightSensorRate= */ anyInt(),
                 /* initialLightSensorRate= */ anyInt(),
-                /* brighteningLightDebounceConfig */ anyLong(),
-                /* darkeningLightDebounceConfig */ anyLong(),
-                /* brighteningLightDebounceConfigIdle= */ anyLong(),
-                /* darkeningLightDebounceConfigIdle= */ anyLong(),
+                any(AutoBrightnessConfigData.class),
                 /* resetAmbientLuxAfterWarmUpConfig= */ anyBoolean(),
                 any(HysteresisLevels.class),
                 any(HysteresisLevels.class),
                 any(HysteresisLevels.class),
                 any(HysteresisLevels.class),
-                eq(mContext),
-                any(BrightnessRangeController.class),
+                any(Context.class),
+                any(HighBrightnessModeController.class),
                 any(BrightnessClamperController.class),
                 /* ambientLightHorizonShort= */ anyInt(),
                 /* ambientLightHorizonLong= */ anyInt(),
                 eq(lux),
-                eq(nits),
-                any(DisplayManagerFlags.class)
+                eq(nits)
         );
     }
 
@@ -2218,8 +2271,8 @@ public final class DisplayPowerControllerTest {
 
     @Test
     public void testManualBrightness_stateOnPolicyDozeUseNormalBrightnessForDozeFalse_brightnessDoze() {
-        when(mDisplayManagerFlagsMock.isNormalBrightnessForDozeParameterEnabled(
-                mContext)).thenReturn(true);
+        mContext.getOrCreateTestableResources().addOverride(
+                com.android.internal.R.bool.config_allowNormalBrightnessForDozePolicy, true);
         mHolder.dpc.setDisplayOffloadSession(mDisplayOffloadSession);
         Settings.System.putInt(mContext.getContentResolver(),
                 Settings.System.SCREEN_BRIGHTNESS_MODE,
@@ -2253,8 +2306,8 @@ public final class DisplayPowerControllerTest {
 
     @Test
     public void testManualBrightness_stateOnPolicyDozeUseNormalBrightnessForDozeTrue_brightnessNormal() {
-        when(mDisplayManagerFlagsMock.isNormalBrightnessForDozeParameterEnabled(
-                mContext)).thenReturn(true);
+        mContext.getOrCreateTestableResources().addOverride(
+                com.android.internal.R.bool.config_allowNormalBrightnessForDozePolicy, true);
         mHolder.dpc.setDisplayOffloadSession(mDisplayOffloadSession);
         Settings.System.putInt(mContext.getContentResolver(),
                 Settings.System.SCREEN_BRIGHTNESS_MODE,
@@ -2445,8 +2498,6 @@ public final class DisplayPowerControllerTest {
 
     @Test
     public void stylusUsageStarted_disablesAutomaticBrightnessStrategy() {
-        when(mDisplayManagerFlagsMock.isBlockAutobrightnessChangesOnStylusUsage())
-                .thenReturn(true);
         mHolder = createDisplayPowerController(DISPLAY_ID, UNIQUE_ID);
         mHolder.dpc.setDisplayOffloadSession(mDisplayOffloadSession);
         Settings.System.putInt(mContext.getContentResolver(),
@@ -2497,13 +2548,33 @@ public final class DisplayPowerControllerTest {
         mHolder.dpc.requestPowerState(dpr, /* waitForNegativeProximity= */ false);
         advanceTime(1);  // Run updatePowerState
 
-        var dbor = new DisplayManagerInternal.DisplayBrightnessOverrideRequest();
-        dbor.brightness = OVERRIDE_BRIGHTNESS;
+        var dbor = new BrightnessOverride(OVERRIDE_BRIGHTNESS, "test");
         mHolder.dpc.setBrightnessOverrideRequest(dbor);
         advanceTime(1);  // Process the WM brightness override request
 
         verify(mHolder.animator).animateTo(eq(OVERRIDE_BRIGHTNESS), anyFloat(), anyFloat(),
                 eq(false), anyFloat());
+        assertTrue(mHolder.dpc.getLastSelectedStrategy() instanceof OverrideBrightnessStrategy);
+
+        when(mHolder.displayPowerState.getScreenBrightness()).thenReturn(OVERRIDE_BRIGHTNESS);
+        when(mHolder.displayPowerState.getSdrScreenBrightness()).thenReturn(OVERRIDE_BRIGHTNESS);
+
+        // Clear the request
+        mHolder.dpc.setBrightnessOverrideRequest(null);
+        advanceTime(1);  // Process the WM brightness override request
+
+        verify(mHolder.animator).animateTo(eq(0f), anyFloat(), anyFloat(), eq(false), anyFloat());
+        assertFalse(mHolder.dpc.getLastSelectedStrategy() instanceof OverrideBrightnessStrategy);
+    }
+
+    @Test
+    public void brightnessRangeOverrideRequest_forwardsToClamperController() {
+        BrightnessRangeOverride override =
+                new BrightnessRangeOverride(
+                        /* minBrightness= */ 0.1f, /* maxBrightness= */ 0.8f, /* reason= */ 1,
+                        /* animationDurationMillis= */ 500L, /* token= */ mock(IBinder.class));
+        mHolder.dpc.setBrightnessRangeOverrideRequest(override);
+        verify(mHolder.clamperController).setBrightnessRangeOverride(eq(override));
     }
 
     @Test
@@ -2527,11 +2598,10 @@ public final class DisplayPowerControllerTest {
     }
 
     @Test
+    @EnableFlags(Flags.FLAG_ENSURE_COLOR_FADE_WHEN_TURNING_ON)
     public void testScreenOff_thenTurnOn_ensureColorFade() {
         mHolder = createDisplayPowerController(DISPLAY_ID, UNIQUE_ID);
 
-        // Ensure the feature flag is enabled.
-        when(mDisplayManagerFlagsMock.isEnsureColorFadeWhenTurningOnEnabled()).thenReturn(true);
         // Ensure the initial screen state is OFF.
         when(mHolder.displayPowerState.getScreenState()).thenReturn(Display.STATE_OFF);
 
@@ -2543,6 +2613,206 @@ public final class DisplayPowerControllerTest {
 
         // The conditions are met, so prepareColorFade() is invoked.
         verify(mHolder.displayPowerState).prepareColorFade(any(), anyInt());
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_TEMPORARY_BRIGHTNESS_TIMEOUT)
+    public void testTemporaryBrightness_timesOut() {
+        mHolder = createDisplayPowerController(DISPLAY_ID, UNIQUE_ID);
+        when(mHolder.displayPowerState.getScreenState()).thenReturn(Display.STATE_ON);
+
+        DisplayPowerRequest dpr = new DisplayPowerRequest();
+        dpr.policy = DisplayPowerRequest.POLICY_BRIGHT;
+        mHolder.dpc.requestPowerState(dpr, /* waitForNegativeProximity= */ false);
+        advanceTime(1);
+
+        float tempBrightness = 0.35f;
+        mHolder.dpc.setTemporaryBrightness(tempBrightness);
+        advanceTime(1);
+
+        verify(mHolder.animator).animateTo(eq(tempBrightness), anyFloat(), anyFloat(),
+                eq(false), anyFloat());
+        assertTrue(mHolder.dpc.getLastSelectedStrategy() instanceof TemporaryBrightnessStrategy);
+
+        // Advance time past the timeout
+        advanceTime(DisplayPowerController.TEMPORARY_BRIGHTNESS_TIMEOUT_MILLIS);
+
+        assertFalse(mHolder.dpc.getLastSelectedStrategy() instanceof TemporaryBrightnessStrategy);
+    }
+
+    @Test
+    public void testTemporaryBrightness_resetsOnScreenOff() {
+        mHolder = createDisplayPowerController(DISPLAY_ID, UNIQUE_ID);
+        when(mHolder.displayPowerState.getScreenState()).thenReturn(Display.STATE_ON);
+
+        DisplayPowerRequest dpr = new DisplayPowerRequest();
+        dpr.policy = DisplayPowerRequest.POLICY_BRIGHT;
+        mHolder.dpc.requestPowerState(dpr, /* waitForNegativeProximity= */ false);
+        advanceTime(1);
+
+        float tempBrightness = 0.35f;
+        mHolder.dpc.setTemporaryBrightness(tempBrightness);
+        advanceTime(1);
+
+        assertTrue(mHolder.dpc.getLastSelectedStrategy() instanceof TemporaryBrightnessStrategy);
+
+        // Turn screen off
+        when(mHolder.displayPowerState.getScreenState()).thenReturn(Display.STATE_OFF);
+        DisplayPowerRequest offDpr = new DisplayPowerRequest();
+        offDpr.policy = DisplayPowerRequest.POLICY_OFF;
+        mHolder.dpc.requestPowerState(offDpr, /* waitForNegativeProximity= */ false);
+        advanceTime(1);
+
+        // Turn screen back on
+        when(mHolder.displayPowerState.getScreenState()).thenReturn(Display.STATE_ON);
+        mHolder.dpc.requestPowerState(dpr, /* waitForNegativeProximity= */ false);
+        advanceTime(1);
+
+        assertFalse(mHolder.dpc.getLastSelectedStrategy() instanceof TemporaryBrightnessStrategy);
+    }
+
+    @Test
+    public void testTemporaryBrightness_resetsOnDoze() {
+        mHolder = createDisplayPowerController(DISPLAY_ID, UNIQUE_ID);
+        when(mHolder.displayPowerState.getScreenState()).thenReturn(Display.STATE_ON);
+
+        DisplayPowerRequest dpr = new DisplayPowerRequest();
+        dpr.policy = DisplayPowerRequest.POLICY_BRIGHT;
+        mHolder.dpc.requestPowerState(dpr, /* waitForNegativeProximity= */ false);
+        advanceTime(1);
+
+        float tempBrightness = 0.35f;
+        mHolder.dpc.setTemporaryBrightness(tempBrightness);
+        advanceTime(1);
+
+        assertTrue(mHolder.dpc.getLastSelectedStrategy() instanceof TemporaryBrightnessStrategy);
+
+        // Turn screen to DOZE
+        when(mHolder.displayPowerState.getScreenState()).thenReturn(Display.STATE_DOZE);
+        DisplayPowerRequest dozeDpr = new DisplayPowerRequest();
+        dozeDpr.policy = DisplayPowerRequest.POLICY_DOZE;
+        mHolder.dpc.requestPowerState(dozeDpr, /* waitForNegativeProximity= */ false);
+        advanceTime(1);
+
+        // Turn screen back on
+        when(mHolder.displayPowerState.getScreenState()).thenReturn(Display.STATE_ON);
+        mHolder.dpc.requestPowerState(dpr, /* waitForNegativeProximity= */ false);
+        advanceTime(1);
+
+        assertFalse(mHolder.dpc.getLastSelectedStrategy() instanceof TemporaryBrightnessStrategy);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_TEMPORARY_BRIGHTNESS_TIMEOUT)
+    public void testTemporaryAutoBrightnessAdjustment_timesOut() {
+        mHolder = createDisplayPowerController(DISPLAY_ID, UNIQUE_ID);
+        when(mHolder.displayPowerState.getScreenState()).thenReturn(Display.STATE_ON);
+
+        DisplayPowerRequest dpr = new DisplayPowerRequest();
+        dpr.policy = DisplayPowerRequest.POLICY_BRIGHT;
+        mHolder.dpc.requestPowerState(dpr, /* waitForNegativeProximity= */ false);
+        advanceTime(1);
+
+        float tempAdj = 0.5f;
+        mHolder.dpc.setTemporaryAutoBrightnessAdjustment(tempAdj);
+        advanceTime(1);
+
+        assertTrue(mHolder.dpc.mDisplayBrightnessController.getAutomaticBrightnessStrategy()
+                .isTemporaryAutoBrightnessAdjustmentApplied());
+
+        // Advance time past the timeout
+        advanceTime(DisplayPowerController.TEMPORARY_BRIGHTNESS_TIMEOUT_MILLIS);
+
+        assertFalse(mHolder.dpc.mDisplayBrightnessController.getAutomaticBrightnessStrategy()
+                .isTemporaryAutoBrightnessAdjustmentApplied());
+    }
+
+    @Test
+    public void testTemporaryAutoBrightnessAdjustment_resetsOnScreenOff() {
+        mHolder = createDisplayPowerController(DISPLAY_ID, UNIQUE_ID);
+        when(mHolder.displayPowerState.getScreenState()).thenReturn(Display.STATE_ON);
+
+        DisplayPowerRequest dpr = new DisplayPowerRequest();
+        dpr.policy = DisplayPowerRequest.POLICY_BRIGHT;
+        mHolder.dpc.requestPowerState(dpr, /* waitForNegativeProximity= */ false);
+        advanceTime(1);
+
+        float tempAdj = 0.5f;
+        mHolder.dpc.setTemporaryAutoBrightnessAdjustment(tempAdj);
+        advanceTime(1);
+
+        assertTrue(mHolder.dpc.mDisplayBrightnessController.getAutomaticBrightnessStrategy()
+                .isTemporaryAutoBrightnessAdjustmentApplied());
+
+        // Turn screen off
+        when(mHolder.displayPowerState.getScreenState()).thenReturn(Display.STATE_OFF);
+        DisplayPowerRequest offDpr = new DisplayPowerRequest();
+        offDpr.policy = DisplayPowerRequest.POLICY_OFF;
+        mHolder.dpc.requestPowerState(offDpr, /* waitForNegativeProximity= */ false);
+        advanceTime(1);
+
+        // Turn screen back on
+        when(mHolder.displayPowerState.getScreenState()).thenReturn(Display.STATE_ON);
+        mHolder.dpc.requestPowerState(dpr, /* waitForNegativeProximity= */ false);
+        advanceTime(1);
+
+        assertFalse(mHolder.dpc.mDisplayBrightnessController.getAutomaticBrightnessStrategy()
+                .isTemporaryAutoBrightnessAdjustmentApplied());
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_TEMPORARY_BRIGHTNESS_TIMEOUT)
+    public void testTemporaryBrightness_usesConfigurableTimeout() {
+        int customTimeout = 3000;
+        mContext.getOrCreateTestableResources().addOverride(
+                com.android.internal.R.integer.config_temporaryBrightnessTimeout, customTimeout);
+        mHolder = createDisplayPowerController(DISPLAY_ID, UNIQUE_ID);
+        assertEquals(customTimeout, mHolder.dpc.getTemporaryBrightnessTimeoutMillis());
+
+        when(mHolder.displayPowerState.getScreenState()).thenReturn(Display.STATE_ON);
+
+        DisplayPowerRequest dpr = new DisplayPowerRequest();
+        dpr.policy = DisplayPowerRequest.POLICY_BRIGHT;
+        mHolder.dpc.requestPowerState(dpr, /* waitForNegativeProximity= */ false);
+        advanceTime(1);
+
+        float tempBrightness = 0.35f;
+        mHolder.dpc.setTemporaryBrightness(tempBrightness);
+        advanceTime(1);
+
+        assertTrue(mHolder.dpc.getLastSelectedStrategy() instanceof TemporaryBrightnessStrategy);
+
+        // Advance time before custom timeout expires
+        advanceTime(customTimeout - 100);
+        assertTrue(mHolder.dpc.getLastSelectedStrategy() instanceof TemporaryBrightnessStrategy);
+
+        // Advance time past custom timeout
+        advanceTime(200);
+        assertFalse(mHolder.dpc.getLastSelectedStrategy() instanceof TemporaryBrightnessStrategy);
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_TEMPORARY_BRIGHTNESS_TIMEOUT)
+    public void testTemporaryBrightness_flagDisabled_doesNotTimeout() {
+        mHolder = createDisplayPowerController(DISPLAY_ID, UNIQUE_ID);
+        when(mHolder.displayPowerState.getScreenState()).thenReturn(Display.STATE_ON);
+
+        DisplayPowerRequest dpr = new DisplayPowerRequest();
+        dpr.policy = DisplayPowerRequest.POLICY_BRIGHT;
+        mHolder.dpc.requestPowerState(dpr, /* waitForNegativeProximity= */ false);
+        advanceTime(1);
+
+        float tempBrightness = 0.35f;
+        mHolder.dpc.setTemporaryBrightness(tempBrightness);
+        advanceTime(1);
+
+        assertTrue(mHolder.dpc.getLastSelectedStrategy() instanceof TemporaryBrightnessStrategy);
+
+        // Advance time past the default timeout
+        advanceTime(DisplayPowerController.TEMPORARY_BRIGHTNESS_TIMEOUT_MILLIS);
+
+        // Without the flag enabled, temporary brightness should not time out
+        assertTrue(mHolder.dpc.getLastSelectedStrategy() instanceof TemporaryBrightnessStrategy);
     }
 
     /**
@@ -2611,36 +2881,52 @@ public final class DisplayPowerControllerTest {
         when(displayDeviceConfigMock.getDefaultDozeBrightness())
                 .thenReturn(DEFAULT_DOZE_BRIGHTNESS);
         when(displayDeviceConfigMock.getIdleStylusTimeoutMillis()).thenReturn(5);
-
-        when(displayDeviceConfigMock.getBrightnessRampFastDecrease())
-                .thenReturn(BRIGHTNESS_RAMP_RATE_FAST_DECREASE);
-        when(displayDeviceConfigMock.getBrightnessRampFastIncrease())
-                .thenReturn(BRIGHTNESS_RAMP_RATE_FAST_INCREASE);
-        when(displayDeviceConfigMock.getBrightnessRampSlowDecrease())
-                .thenReturn(BRIGHTNESS_RAMP_RATE_SLOW_DECREASE);
-        when(displayDeviceConfigMock.getBrightnessRampSlowIncrease())
-                .thenReturn(BRIGHTNESS_RAMP_RATE_SLOW_INCREASE);
-        when(displayDeviceConfigMock.getBrightnessRampSlowIncreaseIdle())
-                .thenReturn(BRIGHTNESS_RAMP_RATE_SLOW_INCREASE_IDLE);
-        when(displayDeviceConfigMock.getBrightnessRampSlowDecreaseIdle())
-                .thenReturn(BRIGHTNESS_RAMP_RATE_SLOW_DECREASE_IDLE);
-
-        when(displayDeviceConfigMock.getBrightnessRampIncreaseMaxMillis())
-                .thenReturn(BRIGHTNESS_RAMP_INCREASE_MAX);
-        when(displayDeviceConfigMock.getBrightnessRampDecreaseMaxMillis())
-                .thenReturn(BRIGHTNESS_RAMP_DECREASE_MAX);
-        when(displayDeviceConfigMock.getBrightnessRampIncreaseMaxIdleMillis())
-                .thenReturn(BRIGHTNESS_RAMP_INCREASE_MAX_IDLE);
-        when(displayDeviceConfigMock.getBrightnessRampDecreaseMaxIdleMillis())
-                .thenReturn(BRIGHTNESS_RAMP_DECREASE_MAX_IDLE);
         when(displayDeviceConfigMock.getLuxDeltaToRampIncreaseMaxMillis()).thenReturn(
                 mLuxDeltaToRampIncreaseMaxMillis);
         when(displayDeviceConfigMock.getLuxDeltaToRampDecreaseMaxMillis()).thenReturn(
                 mLuxDeltaToRampDecreaseMaxMillis);
-        when(displayDeviceConfigMock.getAutoBrightnessBrighteningRampGamma()).thenReturn(
-                BRIGHTENING_RAMP_GAMMA);
-        when(displayDeviceConfigMock.getAutoBrightnessDarkeningRampGamma()).thenReturn(
-                DARKENING_RAMP_GAMMA);
+
+        DisplayConfigSourceReason defaultReason = new DisplayConfigSourceReason(
+                DisplayConfigSourceReason.SOURCE_UNKNOWN, DisplayConfigSourceReason.REASON_NONE);
+        AutoBrightnessConfigData autoBrightnessConfig = new AutoBrightnessConfigData(
+                new AutoBrightnessConfigData.LightDebounces(
+                        0L, defaultReason, 0L, defaultReason,
+                        0L, defaultReason, 0L, defaultReason
+                ),
+                new AutoBrightnessConfigData.RampGammas(
+                        BRIGHTENING_RAMP_GAMMA, defaultReason,
+                        DARKENING_RAMP_GAMMA, defaultReason
+                )
+        );
+        when(displayDeviceConfigMock.getAutoBrightnessConfigData())
+                    .thenReturn(autoBrightnessConfig);
+
+        DisplayConfigSourceReason unspecifiedReason = new DisplayConfigSourceReason(
+                DisplayConfigSourceReason.SOURCE_UNKNOWN, 0);
+
+        BrightnessAnimationConfigData.RampRates rates = new BrightnessAnimationConfigData
+                .RampRates(
+                BRIGHTNESS_RAMP_RATE_FAST_DECREASE, unspecifiedReason,
+                BRIGHTNESS_RAMP_RATE_FAST_INCREASE, unspecifiedReason,
+                BRIGHTNESS_RAMP_RATE_SLOW_DECREASE, unspecifiedReason,
+                BRIGHTNESS_RAMP_RATE_SLOW_INCREASE, unspecifiedReason,
+                BRIGHTNESS_RAMP_RATE_SLOW_DECREASE_IDLE, unspecifiedReason,
+                BRIGHTNESS_RAMP_RATE_SLOW_INCREASE_IDLE, unspecifiedReason
+        );
+
+        BrightnessAnimationConfigData.RampDurations durations = new BrightnessAnimationConfigData
+                .RampDurations(
+                BRIGHTNESS_RAMP_DECREASE_MAX, unspecifiedReason,
+                BRIGHTNESS_RAMP_INCREASE_MAX, unspecifiedReason,
+                BRIGHTNESS_RAMP_DECREASE_MAX_IDLE, unspecifiedReason,
+                BRIGHTNESS_RAMP_INCREASE_MAX_IDLE, unspecifiedReason
+        );
+
+        BrightnessAnimationConfigData animationConfigData =
+                new BrightnessAnimationConfigData(rates, durations);
+
+        when(displayDeviceConfigMock.getBrightnessAnimationConfigData())
+                .thenReturn(animationConfigData);
 
         final HysteresisLevels hysteresisLevels = mock(HysteresisLevels.class);
         when(displayDeviceConfigMock.getAmbientBrightnessHysteresis()).thenReturn(hysteresisLevels);
@@ -2696,8 +2982,6 @@ public final class DisplayPowerControllerTest {
                 mock(BrightnessMappingStrategy.class);
         final HysteresisLevels hysteresisLevels = mock(HysteresisLevels.class);
         final HighBrightnessModeController hbmController = mock(HighBrightnessModeController.class);
-        final NormalBrightnessModeController normalBrightnessModeController =
-                new NormalBrightnessModeController();
         BrightnessClamperController clamperController = mock(BrightnessClamperController.class);
 
         when(hbmController.getCurrentBrightnessMax()).thenReturn(PowerManager.BRIGHTNESS_MAX);
@@ -2711,8 +2995,7 @@ public final class DisplayPowerControllerTest {
 
         TestInjector injector = spy(new TestInjector(displayPowerState, animator,
                 automaticBrightnessController, wakelockController, brightnessMappingStrategy,
-                hbmController, normalBrightnessModeController,
-                clamperController));
+                hbmController, clamperController));
 
         final LogicalDisplay display = mock(LogicalDisplay.class);
         final DisplayDevice device = mock(DisplayDevice.class);
@@ -2728,12 +3011,19 @@ public final class DisplayPowerControllerTest {
         setUpDisplay(displayId, deviceInfo, display, device, config, isEnabled, "display_name");
         when(config.isAutoBrightnessAvailable()).thenReturn(isAutoBrightnessAvailable);
 
+        final Context contextWrapper = new ContextWrapper(mContext) {
+            @Override
+            public void sendBroadcast(Intent intent, String receiverPermission) {
+                // Do nothing to avoid SecurityException for protected broadcast in tests
+            }
+        };
+
         final DisplayPowerController dpc = new DisplayPowerController(
-                mContext, injector, mDisplayPowerCallbacksMock, mHandler,
+                contextWrapper, injector, mDisplayPowerCallbacksMock, mHandler,
                 mSensorManagerMock, mDisplayBlankerMock, display,
                 mBrightnessTrackerMock, brightnessSetting, () -> {
         },
-                hbmMetadata, /* bootCompleted= */ false, mDisplayManagerFlagsMock,
+                hbmMetadata, /* bootCompleted= */ false,
                 mMockPluginManager);
 
         mTestLooper.dispatchAll();
@@ -2742,6 +3032,212 @@ public final class DisplayPowerControllerTest {
                 clamperController, hbmMetadata, brightnessMappingStrategy, injector, config);
     }
 
+    @Test
+    public void testGetBrightnessEvents_filtersAllowedCallingPackage() {
+        final String allowedPackage = "com.allowed.capping.package";
+        mContext.getOrCreateTestableResources().addOverride(
+                com.android.internal.R.string.config_brightnessCappingAccessPackage,
+                allowedPackage);
+
+        mHolder = createDisplayPowerController(DISPLAY_ID, UNIQUE_ID);
+
+        // Allowed calling package
+        mHolder.dpc.getBrightnessEvents(0, true, allowedPackage);
+        verify(mBrightnessTrackerMock).getEvents(0, true, true);
+
+        // Disallowed calling package
+        mHolder.dpc.getBrightnessEvents(0, true, "com.disallowed.package");
+        verify(mBrightnessTrackerMock).getEvents(0, true, false);
+
+        // Null calling package
+        mHolder.dpc.getBrightnessEvents(0, true, null);
+        verify(mBrightnessTrackerMock, times(2)).getEvents(0, true, false);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_MIN_BRIGHTNESS_OVERRIDE_ENABLED)
+    public void testRampRateForCustomDuration_useRampAnimatorToCalculateRate() {
+        long transitionDuration = 5000L;
+        float startBrightness = 0.2f;
+        float targetBrightness = 0.8f;
+        float calculatedRampRate = 0.15f;
+        mHolder = createDisplayPowerController(DISPLAY_ID, UNIQUE_ID);
+        when(mHolder.animator.calculateAnimationRate(eq(targetBrightness), eq(targetBrightness),
+                eq(transitionDuration))).thenReturn(calculatedRampRate);
+        when(mHolder.displayPowerState.getColorFadeLevel()).thenReturn(1.0f);
+        when(mHolder.displayPowerState.getScreenBrightness()).thenReturn(startBrightness);
+        when(mHolder.clamperController.clamp(any(), any(), anyFloat(), anyBoolean(), anyInt()))
+                .thenAnswer(
+                        invocation -> DisplayBrightnessState.Builder.from(mDisplayBrightnessState)
+                                .setIsSlowChange(invocation.getArgument(3))
+                                .setBrightness(targetBrightness)
+                                .setCustomAnimationDurationMillis(transitionDuration)
+                                .build());
+        DisplayPowerRequest dpr = new DisplayPowerRequest();
+        mHolder.dpc.requestPowerState(dpr, /* waitForNegativeProximity= */ false);
+        advanceTime(1); // Run updatePowerState
+        verify(mHolder.animator, atLeastOnce()).animateTo(eq(targetBrightness),
+                eq(targetBrightness), eq(calculatedRampRate), anyBoolean(), anyFloat());
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_MIN_BRIGHTNESS_OVERRIDE_ENABLED)
+    public void testRampRateForCustomDurationAndRate_durationRateFaster() {
+        float transitionRate = 0.1f;
+        long transitionDuration = 5000L;
+        float startBrightness = 0.2f;
+        float targetBrightness = 0.8f;
+        float calculatedRampRate = 0.15f; // faster than transitionRate
+        mHolder = createDisplayPowerController(DISPLAY_ID, UNIQUE_ID);
+        when(mHolder.animator.calculateAnimationRate(eq(targetBrightness), eq(targetBrightness),
+                eq(transitionDuration))).thenReturn(calculatedRampRate);
+        when(mHolder.displayPowerState.getColorFadeLevel()).thenReturn(1.0f);
+        when(mHolder.displayPowerState.getScreenBrightness()).thenReturn(startBrightness);
+        when(mHolder.clamperController.clamp(any(), any(), anyFloat(), anyBoolean(), anyInt()))
+                .thenAnswer(
+                        invocation -> DisplayBrightnessState.Builder.from(mDisplayBrightnessState)
+                                .setIsSlowChange(invocation.getArgument(3))
+                                .setBrightness(targetBrightness)
+                                .setCustomAnimationRate(transitionRate)
+                                .setCustomAnimationDurationMillis(transitionDuration)
+                                .build());
+        DisplayPowerRequest dpr = new DisplayPowerRequest();
+        mHolder.dpc.requestPowerState(dpr, /* waitForNegativeProximity= */ false);
+        advanceTime(1); // Run updatePowerState
+        verify(mHolder.animator, atLeastOnce()).animateTo(eq(targetBrightness),
+                eq(targetBrightness), eq(calculatedRampRate), anyBoolean(), anyFloat());
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_MIN_BRIGHTNESS_OVERRIDE_ENABLED)
+    public void testRampRateForCustomDurationAndRate_customRateFaster() {
+        float transitionRate = 0.1f;
+        long transitionDuration = 5000L;
+        float startBrightness = 0.2f;
+        float targetBrightness = 0.8f;
+        float calculatedRampRate = 0.05f; // slower than transitionRate
+        mHolder = createDisplayPowerController(DISPLAY_ID, UNIQUE_ID);
+        when(mHolder.animator.calculateAnimationRate(eq(targetBrightness), eq(targetBrightness),
+                eq(transitionDuration))).thenReturn(calculatedRampRate);
+        when(mHolder.displayPowerState.getColorFadeLevel()).thenReturn(1.0f);
+        when(mHolder.displayPowerState.getScreenBrightness()).thenReturn(startBrightness);
+        when(mHolder.clamperController.clamp(any(), any(), anyFloat(), anyBoolean(), anyInt()))
+                .thenAnswer(
+                        invocation -> DisplayBrightnessState.Builder.from(mDisplayBrightnessState)
+                                .setIsSlowChange(invocation.getArgument(3))
+                                .setBrightness(targetBrightness)
+                                .setCustomAnimationRate(transitionRate)
+                                .setCustomAnimationDurationMillis(transitionDuration)
+                                .build());
+        DisplayPowerRequest dpr = new DisplayPowerRequest();
+        mHolder.dpc.requestPowerState(dpr, /* waitForNegativeProximity= */ false);
+        advanceTime(1); // Run updatePowerState
+        verify(mHolder.animator, atLeastOnce()).animateTo(eq(targetBrightness),
+                eq(targetBrightness), eq(transitionRate), anyBoolean(), anyFloat());
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_MIN_BRIGHTNESS_OVERRIDE_ENABLED)
+    public void testRampRateForCustomDuration_durationZeroIsIgnored() {
+        float transitionRate = 0.1f;
+        long transitionDuration = 0L;
+        float startBrightness = 0.2f;
+        float targetBrightness = 0.8f;
+        mHolder = createDisplayPowerController(DISPLAY_ID, UNIQUE_ID);
+        when(mHolder.displayPowerState.getColorFadeLevel()).thenReturn(1.0f);
+        when(mHolder.displayPowerState.getScreenBrightness()).thenReturn(startBrightness);
+        when(mHolder.clamperController.clamp(any(), any(), anyFloat(), anyBoolean(), anyInt()))
+                .thenAnswer(
+                        invocation -> DisplayBrightnessState.Builder.from(mDisplayBrightnessState)
+                                .setIsSlowChange(invocation.getArgument(3))
+                                .setBrightness(targetBrightness)
+                                .setCustomAnimationRate(transitionRate)
+                                .setCustomAnimationDurationMillis(transitionDuration)
+                                .build());
+        DisplayPowerRequest dpr = new DisplayPowerRequest();
+        mHolder.dpc.requestPowerState(dpr, /* waitForNegativeProximity= */ false);
+        advanceTime(1); // Run updatePowerState
+        verify(mHolder.animator, never()).calculateAnimationRate(eq(targetBrightness),
+                eq(targetBrightness), eq(transitionDuration));
+        verify(mHolder.animator, atLeastOnce()).animateTo(eq(targetBrightness),
+                eq(targetBrightness), eq(transitionRate), anyBoolean(), anyFloat());
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_MIN_BRIGHTNESS_OVERRIDE_ENABLED)
+    public void testRampRateForCustomDuration_unsetValueIsIgnored() {
+        float transitionRate = 0.1f;
+        float startBrightness = 0.2f;
+        float targetBrightness = 0.8f;
+        mHolder = createDisplayPowerController(DISPLAY_ID, UNIQUE_ID);
+        when(mHolder.displayPowerState.getColorFadeLevel()).thenReturn(1.0f);
+        when(mHolder.displayPowerState.getScreenBrightness()).thenReturn(startBrightness);
+        when(mHolder.clamperController.clamp(any(), any(), anyFloat(), anyBoolean(), anyInt()))
+                .thenAnswer(
+                        invocation -> DisplayBrightnessState.Builder.from(mDisplayBrightnessState)
+                                .setIsSlowChange(invocation.getArgument(3))
+                                .setBrightness(targetBrightness)
+                                .setCustomAnimationRate(transitionRate)
+                                .setCustomAnimationDurationMillis(
+                                        DisplayBrightnessState.CUSTOM_ANIMATION_DURATION_NOT_SET)
+                                .build());
+        DisplayPowerRequest dpr = new DisplayPowerRequest();
+        mHolder.dpc.requestPowerState(dpr, /* waitForNegativeProximity= */ false);
+        advanceTime(1); // Run updatePowerState
+        verify(mHolder.animator, never()).calculateAnimationRate(eq(targetBrightness),
+                eq(targetBrightness), anyLong());
+        verify(mHolder.animator, atLeastOnce()).animateTo(eq(targetBrightness),
+                eq(targetBrightness), eq(transitionRate), anyBoolean(), anyFloat());
+    }
+
+    @Test
+    public void testThermalCapReleased_resetsShortTermModel() {
+        mHolder = createDisplayPowerController(DISPLAY_ID, UNIQUE_ID);
+        when(mHolder.clamperController.isThermalCapReleased()).thenReturn(true);
+        ((TestInjector) mHolder.injector).mCapturedClamperChangeListener.onChanged();
+        verify(mHolder.automaticBrightnessController).resetShortTermModel();
+        verify(mHolder.automaticBrightnessController).update();
+    }
+
+    @Test
+    public void testThermalCapNotReleased_doesNotResetShortTermModel() {
+        mHolder = createDisplayPowerController(DISPLAY_ID, UNIQUE_ID);
+        when(mHolder.clamperController.isThermalCapReleased()).thenReturn(false);
+        ((TestInjector) mHolder.injector).mCapturedClamperChangeListener.onChanged();
+        verify(mHolder.automaticBrightnessController, never()).resetShortTermModel();
+    }
+
+    @Test
+    public void testThermalCapReleased_autoBrightnessNotAvailable_doesNotCrash() {
+        mHolder = createDisplayPowerController(DISPLAY_ID, UNIQUE_ID,
+                /* isEnabled= */ true, /* isAutoBrightnessAvailable= */ false);
+        when(mHolder.clamperController.isThermalCapReleased()).thenReturn(true);
+        ((TestInjector) mHolder.injector).mCapturedClamperChangeListener.onChanged();
+    }
+
+
+    @Test
+    public void testHdrBoostApplied() {
+        float hdrBrightness = 0.85f;
+        mHolder = createDisplayPowerController(DISPLAY_ID, UNIQUE_ID);
+        when(mHolder.displayPowerState.getColorFadeLevel()).thenReturn(1.0f);
+        when(mHolder.displayPowerState.getScreenState()).thenReturn(Display.STATE_ON);
+
+        when(mHolder.clamperController.clamp(any(), any(), anyFloat(), anyBoolean(), anyInt()))
+                .thenAnswer(
+                        invocation -> DisplayBrightnessState.Builder.from(mDisplayBrightnessState)
+                                .setIsSlowChange(invocation.getArgument(3))
+                                .setBrightness(0.5f)
+                                .setHdrBrightness(hdrBrightness)
+                                .build());
+
+        DisplayPowerRequest dpr = new DisplayPowerRequest();
+        dpr.policy = DisplayPowerRequest.POLICY_BRIGHT;
+        mHolder.dpc.requestPowerState(dpr, /* waitForNegativeProximity= */ false);
+        advanceTime(1); // Run updatePowerState
+
+        verify(mHolder.hbmController).onHdrBoostApplied(true);
+    }
     /**
      * A class for holding a DisplayPowerController under test and all the mocks specifically
      * related to it.
@@ -2796,9 +3292,6 @@ public final class DisplayPowerControllerTest {
         private final WakelockController mWakelockController;
         private final BrightnessMappingStrategy mBrightnessMappingStrategy;
         private final HighBrightnessModeController mHighBrightnessModeController;
-
-        private final NormalBrightnessModeController mNormalBrightnessModeController;
-
         private final BrightnessClamperController mClamperController;
 
         TestInjector(DisplayPowerState dps, DualRampAnimator<DisplayPowerState> animator,
@@ -2806,7 +3299,6 @@ public final class DisplayPowerControllerTest {
                 WakelockController wakelockController,
                 BrightnessMappingStrategy brightnessMappingStrategy,
                 HighBrightnessModeController highBrightnessModeController,
-                NormalBrightnessModeController normalBrightnessModeController,
                 BrightnessClamperController clamperController) {
             mDisplayPowerState = dps;
             mAnimator = animator;
@@ -2814,7 +3306,6 @@ public final class DisplayPowerControllerTest {
             mWakelockController = wakelockController;
             mBrightnessMappingStrategy = brightnessMappingStrategy;
             mHighBrightnessModeController = highBrightnessModeController;
-            mNormalBrightnessModeController = normalBrightnessModeController;
             mClamperController = clamperController;
         }
 
@@ -2865,17 +3356,15 @@ public final class DisplayPowerControllerTest {
                 SparseArray<BrightnessMappingStrategy> brightnessMappingStrategyMap,
                 int lightSensorWarmUpTime, float brightnessMin, float brightnessMax,
                 float dozeScaleFactor, int lightSensorRate, int initialLightSensorRate,
-                long brighteningLightDebounceConfig, long darkeningLightDebounceConfig,
-                long brighteningLightDebounceConfigIdle, long darkeningLightDebounceConfigIdle,
+                AutoBrightnessConfigData autoBrightnessConfigData,
                 boolean resetAmbientLuxAfterWarmUpConfig,
                 HysteresisLevels ambientBrightnessThresholds,
                 HysteresisLevels screenBrightnessThresholds,
                 HysteresisLevels ambientBrightnessThresholdsIdle,
                 HysteresisLevels screenBrightnessThresholdsIdle, Context context,
-                BrightnessRangeController brightnessRangeController,
+                HighBrightnessModeController hbmController,
                 BrightnessClamperController clamperController, int ambientLightHorizonShort,
-                int ambientLightHorizonLong, float userLux, float userNits,
-                DisplayManagerFlags displayManagerFlags) {
+                int ambientLightHorizonLong, float userLux, float userNits) {
             return mAutomaticBrightnessController;
         }
 
@@ -2887,30 +3376,28 @@ public final class DisplayPowerControllerTest {
         }
 
 
+        Runnable mCapturedHbmChangeCallback;
+
         @Override
         HighBrightnessModeController getHighBrightnessModeController(Handler handler, int width,
-                int height, IBinder displayToken, String displayUniqueId, float brightnessMin,
+                int height, String displayUniqueId, float brightnessMin,
                 float brightnessMax, HighBrightnessModeData hbmData,
-                HighBrightnessModeController.HdrBrightnessDeviceConfig hdrBrightnessCfg,
                 Runnable hbmChangeCallback, HighBrightnessModeMetadata hbmMetadata,
                 Context context) {
+            mCapturedHbmChangeCallback = hbmChangeCallback;
             return mHighBrightnessModeController;
         }
 
-        @Override
-        BrightnessRangeController getBrightnessRangeController(
-                HighBrightnessModeController hbmController, Runnable modeChangeCallback,
-                DisplayDeviceConfig displayDeviceConfig) {
-            return new BrightnessRangeController(hbmController, modeChangeCallback,
-                    displayDeviceConfig, mNormalBrightnessModeController);
-        }
+
+        BrightnessClamperController.ClamperChangeListener mCapturedClamperChangeListener;
 
         @Override
         BrightnessClamperController getBrightnessClamperController(Handler handler,
                 BrightnessClamperController.ClamperChangeListener clamperChangeListener,
                 DisplayDeviceData data, Context context,
-                DisplayManagerFlags flags, SensorManager sensorManager,
+                SensorManager sensorManager,
                 PluginManager pluginManager, float currentBrightness) {
+            mCapturedClamperChangeListener = clamperChangeListener;
             return mClamperController;
         }
 
@@ -2919,6 +3406,11 @@ public final class DisplayPowerControllerTest {
                 SensorManager sensorManager, Resources resources,
                 DisplayDeviceConfig displayDeviceConfig) {
             return mDisplayWhiteBalanceControllerMock;
+        }
+
+        @Override
+        boolean isColorFadeEnabled(Context context) {
+            return true;
         }
 
         @Override

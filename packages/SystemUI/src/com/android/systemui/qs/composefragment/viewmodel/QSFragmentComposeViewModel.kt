@@ -26,7 +26,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.lifecycle.LifecycleCoroutineScope
 import com.android.app.tracing.coroutines.launchTraced as launch
 import com.android.internal.logging.UiEventLogger
 import com.android.keyguard.BouncerPanelExpansionCalculator
@@ -36,6 +35,9 @@ import com.android.systemui.classifier.Classifier
 import com.android.systemui.classifier.domain.interactor.FalsingInteractor
 import com.android.systemui.common.ui.domain.interactor.ConfigurationInteractor
 import com.android.systemui.deviceentry.domain.interactor.DeviceEntryBypassInteractor
+import com.android.systemui.dump.util.asIndenting
+import com.android.systemui.dump.util.printSection
+import com.android.systemui.dump.util.println
 import com.android.systemui.keyguard.domain.interactor.KeyguardTransitionInteractor
 import com.android.systemui.keyguard.shared.model.Edge
 import com.android.systemui.keyguard.shared.model.KeyguardState
@@ -73,16 +75,14 @@ import com.android.systemui.statusbar.StatusBarState
 import com.android.systemui.statusbar.SysuiStatusBarStateController
 import com.android.systemui.statusbar.disableflags.data.repository.DisableFlagsRepository
 import com.android.systemui.util.LargeScreenUtils
-import com.android.systemui.util.asIndenting
 import com.android.systemui.util.kotlin.emitOnStart
-import com.android.systemui.util.printSection
-import com.android.systemui.util.println
 import com.android.systemui.utils.coroutines.flow.conflatedCallbackFlow
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
 import java.io.PrintWriter
 import javax.inject.Named
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -115,7 +115,7 @@ constructor(
     @Named(MediaModule.QS_PANEL) val qsMediaHost: MediaHost,
     @Named(QSFragmentComposeModule.QS_USING_MEDIA_PLAYER) private val usingMedia: Boolean,
     private val uiEventLogger: UiEventLogger,
-    @Assisted private val lifecycleScope: LifecycleCoroutineScope,
+    @Assisted private val sysuiLifecycleScope: CoroutineScope,
     private val mediaCarouselInteractor: MediaCarouselInteractor,
     val mediaViewModelFactory: MediaViewModel.Factory,
     shadeStatusBarComponentsInteractor: ShadeStatusBarComponentsInteractor,
@@ -144,8 +144,8 @@ constructor(
     private val hydrator = Hydrator("QSFragmentComposeViewModel.hydrator", tableLogBuffer)
 
     val footerActionsViewModel =
-        footerActionsViewModelFactory.create(lifecycleScope).also {
-            lifecycleScope.launch { footerActionsController.init() }
+        footerActionsViewModelFactory.create(sysuiLifecycleScope).also {
+            sysuiLifecycleScope.launch { footerActionsController.init() }
         }
 
     var isQsExpanded by mutableStateOf(false)
@@ -238,8 +238,9 @@ constructor(
             QSExpansionState(1f)
         } else {
             QSExpansionState(
-                if (isStackScrollerOverscrolling) 0f
-                else
+                if (isStackScrollerOverscrolling) {
+                    0f
+                } else {
                     qsExpansion.coerceIn(
                         // Only apply early expansion if we are not collapsing QQS, measured by
                         // panelExpansionFraction and squishinessFraction
@@ -255,6 +256,7 @@ constructor(
                             },
                         maximumValue = 1f,
                     )
+                }
             )
         }
     }
@@ -340,11 +342,8 @@ constructor(
     val animateTilesExpansion: Boolean
         get() = inFirstPage && !mediaSuddenlyAppearingInLandscape
 
-    val isEditing by
-        hydrator.hydratedStateOf(
-            traceName = "isEditing",
-            source = containerViewModel.editModeViewModel.isEditing,
-        )
+    val isEditing: Boolean
+        get() = containerViewModel.editModeViewModel.isEditing
 
     /** True if we are not in an expansion (from Gone to QQS/QS) animation. */
     val isNotTransitioning by derivedStateOf {
@@ -564,7 +563,7 @@ constructor(
                 println("isPanelExpanded", isPanelExpanded)
                 println("isQSVisibleAndAnyShadeExpanded", isQsVisibleAndAnyShadeExpanded)
                 println("isQSEnabled", isQsEnabled)
-                println("isCustomizing", containerViewModel.editModeViewModel.isEditing.value)
+                println("isCustomizing", isEditing)
                 println("inFirstPage", inFirstPage)
                 println("isBrightnessSliderVisible", containerViewModel.isBrightnessSliderVisible)
             }
@@ -612,7 +611,7 @@ constructor(
 
     @AssistedFactory
     interface Factory {
-        fun create(lifecycleScope: LifecycleCoroutineScope): QSFragmentComposeViewModel
+        fun create(sysuiLifecycleScope: CoroutineScope): QSFragmentComposeViewModel
     }
 
     // In the future, this may have other relevant elements.

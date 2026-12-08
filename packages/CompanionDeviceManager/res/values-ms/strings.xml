@@ -18,24 +18,28 @@
     xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
     <string name="app_label" msgid="4470785958457506021">"Pengurus Peranti Rakan"</string>
     <string name="confirmation_title" msgid="2244241995958340998">"Benarkan apl &lt;strong&gt;<xliff:g id="APP_NAME">%1$s</xliff:g>&lt;/strong&gt; mengakses &lt;strong&gt;<xliff:g id="DEVICE_NAME">%2$s</xliff:g>&lt;/strong&gt;?"</string>
-    <string name="message_discovery_soft_timeout" msgid="473346859407859161">"Pastikan <xliff:g id="DISCOVERY_METHOD">%2$s</xliff:g> telah dihidupkan pada <xliff:g id="DEVICE_TYPE">%1$s</xliff:g> ini dan pastikan <xliff:g id="PROFILE_NAME">%3$s</xliff:g> berada berdekatan."</string>
+    <string name="message_discovery_soft_timeout" msgid="6412923886025453755">"Pastikan <xliff:g id="DISCOVERY_METHOD">%2$s</xliff:g> telah dihidupkan pada <xliff:g id="DEVICE_TYPE">%1$s</xliff:g> ini dan pastikan <xliff:g id="PROFILE_NAME_POSSESSIVE">%3$s</xliff:g> berada berdekatan."</string>
     <string name="message_discovery_hard_timeout" msgid="677514663495711424">"Tiada peranti ditemukan. Sila cuba sebentar lagi."</string>
-    <string name="discovery_bluetooth" msgid="5693557668470016164">"Bluetooth"</string>
-    <string name="discovery_wifi" msgid="1551782459721758773">"Wi-Fi"</string>
-    <string name="discovery_mixed" msgid="7071466134150760127">"Bluetooth dan Wi-Fi"</string>
-    <string name="profile_name_watch" msgid="576290739483672360">"jam tangan"</string>
+    <string name="discovery_bluetooth" msgid="6829463461977970286">"Bluetooth dan Lokasi"</string>
+    <string name="discovery_wifi" msgid="203079717036368373">"Wi-Fi dan Lokasi"</string>
+    <string name="discovery_mixed" msgid="5090043863840050277">"Bluetooth, Wi-Fi dan Lokasi"</string>
+    <string name="profile_name_watch" msgid="8908790865722968970">"jam tangan"</string>
+    <string name="profile_name_watch_possessive" msgid="9098859583374977853">"jam tangan anda"</string>
     <string name="chooser_title_non_profile" msgid="6035023914517087400">"Pilih peranti untuk diurus oleh &lt;strong&gt;<xliff:g id="APP_NAME">%1$s</xliff:g>&lt;/strong&gt;"</string>
-    <string name="chooser_title" msgid="2235819929238267637">"Pilih <xliff:g id="PROFILE_NAME">%1$s</xliff:g> untuk disediakan"</string>
-    <string name="single_device_title" msgid="4199861437545438606">"Mencari <xliff:g id="PROFILE_NAME">%1$s</xliff:g>"</string>
+    <string name="chooser_title" msgid="7103215193250597865">"Pilih <xliff:g id="PROFILE_NAME">%1$s</xliff:g> untuk disediakan"</string>
+    <string name="single_device_title" msgid="8323880259368823570">"Mencari <xliff:g id="PROFILE_NAME">%1$s</xliff:g>"</string>
     <string name="summary_watch" msgid="8134580124808507407">"Apl ini akan dibenarkan untuk menyegerakkan maklumat, seperti nama individu yang membuat panggilan dan mengakses kebenaran ini pada <xliff:g id="DEVICE_TYPE">%1$s</xliff:g> anda"</string>
-    <string name="profile_name_fitness_tracker" msgid="3107192493390199691">"penjejak kecergasan"</string>
+    <string name="profile_name_fitness_tracker" msgid="7142684543012588220">"penjejak kecergasan"</string>
+    <string name="profile_name_fitness_tracker_possessive" msgid="2585639986464863858">"penjejak kecergasan anda"</string>
     <string name="confirmation_title_glasses" msgid="8288346850537727333">"Benarkan &lt;strong&gt;<xliff:g id="APP_NAME">%1$s</xliff:g>&lt;/strong&gt; mengurus &lt;strong&gt;<xliff:g id="DEVICE_NAME">%2$s</xliff:g>&lt;/strong&gt;?"</string>
-    <string name="profile_name_glasses" msgid="3506504967216601277">"peranti"</string>
+    <string name="profile_name_glasses" msgid="8488394059007275998">"cermin mata"</string>
+    <string name="profile_name_glasses_possessive" msgid="893948226442469725">"cermin mata anda"</string>
     <string name="summary_glasses" msgid="5469208629679579157">"Apl ini akan dibenarkan untuk mengakses kebenaran yang berikut pada <xliff:g id="DEVICE_TYPE">%1$s</xliff:g> anda"</string>
-    <string name="profile_name_medical" msgid="5617160509499466400">"peranti perubatan"</string>
+    <string name="profile_name_medical" msgid="2430189417021222794">"peranti perubatan"</string>
+    <string name="profile_name_medical_possessive" msgid="5938871981810330748">"peranti perubatan anda"</string>
     <string name="title_app_streaming" msgid="237666000400427614">"Benarkan &lt;strong&gt;<xliff:g id="APP_NAME">%1$s</xliff:g>&lt;/strong&gt; menstrim apl dan ciri sistem antara <xliff:g id="DEVICE_TYPE">%2$s</xliff:g> anda dengan &lt;strong&gt;<xliff:g id="DEVICE_NAME">%3$s</xliff:g>&lt;/strong&gt;?"</string>
     <string name="summary_app_streaming" msgid="8346968726357732862">"<xliff:g id="APP_NAME">%1$s</xliff:g> akan diberi kebenaran yang berikut:"</string>
-    <string name="helper_summary_app_streaming" msgid="160149899100957545">"<xliff:g id="APP_NAME">%1$s</xliff:g> meminta kebenaran bagi pihak <xliff:g id="DEVICE_NAME">%2$s</xliff:g> untuk menstrim apl dan ciri sistem antara peranti anda"</string>
+    <string name="helper_summary_app_streaming" msgid="160149899100957545">"<xliff:g id="APP_NAME">%1$s</xliff:g> meminta kebenaran bagi pihak <xliff:g id="DEVICE_NAME">%2$s</xliff:g> untuk menstrim apl dan ciri sistem di antara peranti anda"</string>
     <string name="title_automotive_projection" msgid="3296005598978412847"></string>
     <string name="summary_automotive_projection" msgid="8683801274662496164"></string>
     <string name="title_computer" msgid="5040395223341777259">"Benarkan &lt;strong&gt;<xliff:g id="DISPLAY_NAME">%3$s</xliff:g>&lt;/strong&gt; untuk mengakses maklumat ini daripada <xliff:g id="DEVICE_TYPE">%2$s</xliff:g> anda"</string>
@@ -43,13 +47,15 @@
     <string name="title_nearby_device_streaming" msgid="5342768208699657581">"Benarkan &lt;strong&gt;<xliff:g id="APP_NAME">%1$s</xliff:g>&lt;/strong&gt; menstrim apl dan ciri sistem antara <xliff:g id="DEVICE_TYPE">%2$s</xliff:g> anda dengan &lt;strong&gt;<xliff:g id="DEVICE_NAME">%3$s</xliff:g>&lt;/strong&gt;?"</string>
     <string name="summary_nearby_device_streaming" msgid="7940640272770197219">"<xliff:g id="APP_NAME">%1$s</xliff:g> akan diberi kebenaran yang berikut:"</string>
     <string name="helper_summary_nearby_device_streaming" msgid="4712712177819370967">"<xliff:g id="APP_NAME">%1$s</xliff:g> meminta kebenaran bagi pihak <xliff:g id="DEVICE_NAME">%2$s</xliff:g> untuk menstrim apl daripada <xliff:g id="DEVICE_TYPE">%3$s</xliff:g> anda"</string>
-    <string name="title_virtual_device" msgid="6556338763070329395">"Benarkan &lt;strong&gt;<xliff:g id="APP_NAME">%1$s</xliff:g>&lt;/strong&gt; menstrim audio dan ciri sistem antara <xliff:g id="DEVICE_TYPE">%3$s</xliff:g> anda dengan &lt;strong&gt;<xliff:g id="DEVICE_NAME">%2$s</xliff:g>&lt;/strong&gt;?"</string>
+    <string name="title_virtual_device" msgid="6556338763070329395">"Benarkan &lt;strong&gt;<xliff:g id="APP_NAME">%1$s</xliff:g>&lt;/strong&gt; menstrim audio dan ciri sistem di antara <xliff:g id="DEVICE_TYPE">%3$s</xliff:g> dengan &lt;strong&gt;<xliff:g id="DEVICE_NAME">%2$s</xliff:g>&lt;/strong&gt;?"</string>
     <string name="summary_virtual_device" msgid="1062189396947962635">"<xliff:g id="APP_NAME">%2$s</xliff:g> akan diberi kebenaran yang berikut:"</string>
-    <string name="profile_name_generic" msgid="6851028682723034988">"peranti"</string>
+    <string name="profile_name_generic" msgid="9037971213437655561">"peranti"</string>
+    <string name="profile_name_generic_possessive" msgid="2842026347988759159">"peranti anda"</string>
     <string name="summary_generic" msgid="1761976003668044801">"Apl ini akan dapat menyegerakkan maklumat seperti nama individu yang memanggil, antara telefon anda dengan peranti yang dipilih"</string>
     <string name="summary_generic_with_remote_ai_capability" msgid="5053633566439056634">"Benarkan &lt;strong&gt;<xliff:g id="COMPANION_DEVICE_NAME">%1$s</xliff:g>&lt;/strong&gt; menyegerakkan maklumat seperti maklumat pemanggil dan menjalankan tindakan pintar daripada <xliff:g id="DEVICE_TYPE">%2$s</xliff:g> anda"</string>
     <string name="summary_with_permissions_and_remote_ai_capability" msgid="5240771314596527096">"Berikan kebenaran kepada &lt;strong&gt;<xliff:g id="COMPANION_DEVICE_NAME">%1$s</xliff:g>&lt;/strong&gt; untuk menyegerakkan maklumat seperti maklumat pemanggil dan menjalankan tindakan pintar daripada <xliff:g id="DEVICE_TYPE">%2$s</xliff:g> anda"</string>
     <string name="consent_yes" msgid="8344487259618762872">"Benarkan"</string>
+    <string name="consent_confirm" msgid="6864700274115125956">"Sahkan"</string>
     <string name="consent_no" msgid="2640796915611404382">"Jangan benarkan"</string>
     <string name="consent_cancel" msgid="5655005528379285841">"Batal"</string>
     <string name="consent_back" msgid="2560683030046918882">"Kembali"</string>
@@ -87,7 +93,7 @@
     <string name="permission_notifications_summary" msgid="7491920318334824691">"• Membaca semua pemberitahuan, termasuk maklumat seperti kenalan, mesej dan foto&lt;br/&gt;• Menghantar pemberitahuan kepada anda&lt;br/&gt;&lt;br/&gt;Anda boleh mengurus keupayaan apl ini untuk membaca dan menghantar pemberitahuan pada bila-bila masa dalam Tetapan › Pemberitahuan."</string>
     <string name="permission_storage_summary" msgid="3779040306012319942">"Kongsi foto dan media telefon anda dengan peranti anda yang lain."</string>
     <string name="permission_post_notifications_summary" msgid="1099188848900200165">"Hantar pemberitahuan kepada anda"</string>
-    <string name="permission_app_streaming_summary" msgid="4114223538437344105">"Kongsi skrin telefon anda, termasuk apl, kepada peranti anda. Peranti anda akan mendapat akses kepada semua perkara yang kelihatan pada telefon anda, termasuk audio, foto, maklumat pembayaran, kata laluan dan mesej, walaupun semasa telefon anda dikunci.&lt;br/&gt;&lt;br/&gt;Berikan data mikrofon, kamera dan penderia lain daripada peranti anda kembali kepada telefon anda, termasuk interaksi seperti gerak isyarat sentuh dan klik tetikus."</string>
+    <string name="permission_app_streaming_summary" msgid="4114223538437344105">"Berkongsi skrin telefon anda, termasuk apl, kepada peranti anda. Peranti anda akan mendapat akses kepada semua perkara yang kelihatan pada telefon anda, termasuk audio, foto, maklumat pembayaran, kata laluan dan mesej, walaupun semasa telefon anda dikunci.&lt;br/&gt;&lt;br/&gt;Memberikan data mikrofon, kamera dan penderia lain daripada peranti anda kembali kepada telefon anda, termasuk interaksi seperti gerak isyarat sentuh dan klik tetikus."</string>
     <string name="permission_create_virtual_device_summary" msgid="3570256456647725172">"Strim mikrofon, kamera dan data penderia lain daripada &lt;strong&gt;<xliff:g id="DEVICE_NAME">%3$s</xliff:g>&lt;/strong&gt; kepada <xliff:g id="DEVICE_TYPE">%2$s</xliff:g> anda."</string>
     <string name="permission_add_mirror_display_summary" msgid="1385423940454941534">"Rakam, hantar atau kongsi skrin <xliff:g id="DEVICE_TYPE_0">%2$s</xliff:g> dengan &lt;strong&gt;<xliff:g id="DEVICE_NAME">%3$s</xliff:g>&lt;/strong&gt;.&lt;br/&gt;&lt;br/&gt;<xliff:g id="APP_NAME">%1$s</xliff:g> akan mendapat akses kepada semua kandungan yang dipaparkan atau dimainkan pada <xliff:g id="DEVICE_TYPE_1">%2$s</xliff:g> anda, termasuk audio, foto, maklumat pembayaran, kata laluan dan mesej."</string>
     <string name="permission_add_trusted_display_summary" msgid="7399955172055281447">"Penstriman apl <xliff:g id="DEVICE_TYPE_0">%2$s</xliff:g> anda kepada &lt;strong&gt;<xliff:g id="DEVICE_NAME_1">%3$s</xliff:g>&lt;/strong&gt;.&lt;br/&gt;&lt;br/&gt;<xliff:g id="APP_NAME">%1$s</xliff:g> akan mendapat akses kepada semua kandungan yang dipaparkan atau dimainkan pada <xliff:g id="DEVICE_NAME_2">%3$s</xliff:g>, termasuk audio, foto, maklumat pembayaran, kata laluan dan mesej, walaupun semasa <xliff:g id="DEVICE_TYPE_3">%2$s</xliff:g> anda dikunci."</string>
@@ -98,4 +104,13 @@
     <string name="device_type" product="tablet" msgid="5038791954983067774">"tablet"</string>
     <string name="device_type" product="tv" msgid="5355611506659405636">"tv"</string>
     <string name="device_type" product="device" msgid="1526125965802507189">"peranti"</string>
+    <string name="trust_pairing_initiator_title" msgid="6995785610024053334">"Sahkan PIN pada kedua-dua peranti untuk mewujudkan sambungan yang dipercayai"</string>
+    <string name="trust_pairing_initiator_summary" msgid="5693485865983447589">"Tindakan ini mewujudkan sambungan yang dipercayai antara apl &lt;strong&gt;<xliff:g id="APP_NAME">%1$s</xliff:g>&lt;/strong&gt; pada peranti ini dengan &lt;strong&gt;<xliff:g id="COMPANION_DEVICE_NAME_0">%2$s</xliff:g>&lt;/strong&gt; anda.&lt;br/&gt;&lt;br/&gt;Pengesahan juga akan membolehkan anda menggunakan jenis ciri yang berikut merentas &lt;strong&gt;<xliff:g id="COMPANION_DEVICE_NAME_1">%2$s</xliff:g>&lt;/strong&gt; dan &lt;strong&gt;<xliff:g id="LOCAL_DEVICE_NAME_2">%3$s</xliff:g>&lt;/strong&gt; anda, walaupun semasa &lt;strong&gt;<xliff:g id="LOCAL_DEVICE_NAME_3">%3$s</xliff:g>&lt;/strong&gt; dikunci."</string>
+    <string name="trust_pairing_responder_title" msgid="947071751976257015">"Sahkan PIN untuk mewujudkan sambungan yang dipercayai dengan &lt;strong&gt;<xliff:g id="DEVICE_NAME">%1$s</xliff:g>&lt;/strong&gt; anda"</string>
+    <string name="trust_type_screen_automation_title" msgid="3162987013628863592">"Automasi skrin"</string>
+    <string name="trust_type_screen_automation_summary" msgid="948382378574250478">"Pembantu AI anda membantu anda melengkapkan tugasan pada telefon anda walaupun semasa telefon dikunci."</string>
+    <string name="trust_type_proactive_assistance_title" msgid="8411930040857806225">"Bantuan proaktif"</string>
+    <string name="trust_type_proactive_assistance_summary" msgid="5398871081350575110">"Pembantu AI anda menggunakan perkara yang dipaparkan pada skrin anda, pemberitahuan anda dan maklumat daripada apl yang anda pilih supaya anda boleh mendapatkan cadangan."</string>
+    <string name="trust_type_cross_device_authentication_title" msgid="115725098586224919">"Pengesahan silang peranti"</string>
+    <string name="trust_type_cross_device_authentication_summary" msgid="19004228929414973">"Benarkan peranti yang dipercayai untuk mengesahkan dan membuka kunci peranti ini."</string>
 </resources>

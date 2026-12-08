@@ -57,6 +57,11 @@
     <string name="ColpMmi" msgid="4736462893284419302">"連接線識別功能"</string>
     <string name="ColrMmi" msgid="5889782479745764278">"連接線識別限制"</string>
     <string name="CfMmi" msgid="8390012691099787178">"來電轉駁"</string>
+    <string name="CfMmiAlwaysForward" msgid="1250972039439876758">"來電轉駁\n一律轉駁"</string>
+    <string name="CfMmiBusy" msgid="8543644098718124193">"來電轉駁\n繁忙時"</string>
+    <string name="CfMmiNoReply" msgid="6501880217471427075">"來電轉駁\n無人接聽時"</string>
+    <string name="CfMmiNotReachable" msgid="4433114743506186607">"來電轉駁\n無法接通時"</string>
+    <string name="CfMmiConditional" msgid="2114292476826966972">"來電轉駁\n有條件來電轉駁"</string>
     <string name="CwMmi" msgid="3164609577675404761">"來電等候"</string>
     <string name="BaMmi" msgid="7205614070543372167">"通話限制"</string>
     <string name="PwdMmi" msgid="3360991257288638281">"密碼更改"</string>
@@ -71,17 +76,32 @@
     <string name="CLIRDefaultOnNextCallOff" msgid="5036749051007098105">"預設不顯示來電號碼，但下一通電話則顯示。"</string>
     <string name="CLIRDefaultOffNextCallOn" msgid="1022781126694885017">"預設顯示來電號碼，但下一通電話不顯示。"</string>
     <string name="CLIRDefaultOffNextCallOff" msgid="2491576172356463443">"預設顯示來電號碼，下一通電話也繼續顯示。"</string>
-    <string name="page_size_compat_apk_warning" msgid="2297836366674721648">"此應用程式不兼容 16KB。未能通過 APK 對齊檢查。此應用程式將使用頁面大小兼容模式運行。為達至最佳的兼容性，請將應用程式重新編譯為支援 16KB。詳情請瀏覽 &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt; &lt;br&gt;&lt;br&gt; 以下資料庫並不與 16KB 對齊：&lt;br&gt;&lt;br&gt;"</string>
-    <string name="page_size_compat_elf_warning" msgid="8613720928493005883">"此應用程式不兼容 16KB。未能通過電子商務記錄格式對齊檢查。此應用程式將使用頁面大小兼容模式運行。為達至最佳的兼容性，請將應用程式重新編譯為支援 16KB。詳情請瀏覽 &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt; &lt;br&gt;&lt;br&gt; 以下資料庫並不與 16KB 對齊：&lt;br&gt;&lt;br&gt;"</string>
-    <string name="page_size_compat_apk_and_elf_warning" msgid="9034695801295605229">"此應用程式不兼容 16KB。未能通過 APK 和電子商務記錄格式對齊檢查。此應用程式將使用頁面大小兼容模式運行。為達至最佳的兼容性，請將應用程式重新編譯為支援 16KB。詳情請瀏覽 &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt; &lt;br&gt;&lt;br&gt; 以下資料庫並不與 16KB 對齊：&lt;br&gt;&lt;br&gt;"</string>
-    <string name="page_size_compat_apk_warning_4kb" msgid="5676451039424864495">"由於目前測試的是可偵錯應用程式，因此系統發出此警示。如你不是相關的開發人員，請向相關的開發人員報告此情況，並要求使用非可偵錯應用程式。&lt;br&gt;&lt;br&gt;此應用程式不兼容 16KB，未能通過 APK 對齊檢查。請按照 &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt; 的步驟操作&lt;br&gt;&lt;br&gt; 以下資料庫並不與 16KB 對齊：&lt;br&gt;&lt;br&gt;"</string>
-    <string name="page_size_compat_elf_warning_4kb" msgid="5005239480522831311">"由於目前測試的是可偵錯應用程式，因此系統發出此警示。如你不是相關的開發人員，請向相關的開發人員報告此情況，並要求使用非可偵錯應用程式。&lt;br&gt;&lt;br&gt;此應用程式不兼容 16KB，未能通過電子商務記錄格式對齊檢查。請按照 &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt; 的步驟操作&lt;br&gt;&lt;br&gt; 以下資料庫並不與 16KB 對齊：&lt;br&gt;&lt;br&gt;"</string>
-    <string name="page_size_compat_apk_and_elf_warning_4kb" msgid="997926487776340721">"由於目前測試的是可偵錯應用程式，因此系統發出此警示。如你不是相關的開發人員，請向相關的開發人員報告此情況，並要求使用非可偵錯應用程式。&lt;br&gt;&lt;br&gt;此應用程式不兼容 16KB，未能通過 APK 和電子商務記錄格式對齊檢查。請按照 &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt; 的步驟操作。&lt;br&gt;&lt;br&gt; 以下資料庫並不與 16KB 對齊：&lt;br&gt;&lt;br&gt;"</string>
+    <string name="page_size_compat_prefix" msgid="1999553663223109323">"此應用程式不兼容 16KB。\n"</string>
+    <string name="page_size_compat_common_explanation" msgid="6274547928180676246">"此應用程式將使用頁面大小兼容模式運行。為達至最佳的兼容性，請將應用程式重新編譯為支援 16KB。詳情請瀏覽 &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt; &lt;br&gt;&lt;br&gt; 以下資料庫並不與 16KB 一致：&lt;br&gt;&lt;br&gt;"</string>
+    <string name="page_size_compat_common_explanation_4kb" msgid="8911939503501387192">"由於目前測試的是可偵錯應用程式，因此系統發出此警示。如你不是相關的開發人員，請向相關的開發人員報告此情況，並要求使用非可偵錯應用程式。&lt;br&gt;&lt;br&gt;此應用程式不兼容 16KB，請按照 &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt; 的步驟操作。&lt;br&gt;&lt;br&gt; 以下資料庫並不與 16KB 一致：&lt;br&gt;&lt;br&gt;"</string>
+    <string name="page_size_compat_apk_warning" msgid="6862669603583208412">"未能通過 APK 一致性檢查。\n\n"</string>
+    <string name="page_size_compat_load_warning" msgid="1235582717794947281">"未能通過 LOAD 區段一致性檢查。\n\n"</string>
+    <string name="page_size_compat_apk_and_load_warning" msgid="3355363890086372207">"未能通過 APK 和 LOAD 區段一致性檢查。\n\n"</string>
+    <string name="page_size_compat_relro_warning" msgid="1261545497373235163">"未能通過 RELRO 一致性檢查。\n\n"</string>
+    <string name="page_size_compat_apk_and_relro_warning" msgid="2999273389278262911">"未能通過 APK 和 RELRO 一致性檢查。\n\n"</string>
+    <string name="page_size_compat_load_and_relro_warning" msgid="8071900174833663065">"未能通過 LOAD 區段和 RELRO 區段一致性檢查。\n\n"</string>
+    <string name="page_size_compat_apk_load_and_relro_warning" msgid="2325651063951300698">"未能通過 APK、LOAD 段和 RELRO 段一致性檢查。\n\n"</string>
+    <string name="page_size_compat_apk_warning_4kb" msgid="8924255751741476697">"未能通過 APK 一致性檢查。\n\n"</string>
+    <string name="page_size_compat_load_warning_4kb" msgid="7757065007089022281">"未能通過 LOAD 區段一致性檢查。\n\n"</string>
+    <string name="page_size_compat_apk_and_load_warning_4kb" msgid="2511747738703103456">"未能通過 APK 和 LOAD 區段一致性檢查。\n\n"</string>
+    <string name="page_size_compat_relro_warning_4kb" msgid="7152736009664506501">"未能通過 RELRO 一致性檢查。\n\n"</string>
+    <string name="page_size_compat_apk_and_relro_warning_4kb" msgid="2463178229347300472">"未能通過 APK 和 RELRO 一致性檢查。\n\n"</string>
+    <string name="page_size_compat_load_and_relro_warning_4kb" msgid="2085430022537823228">"未能通過 LOAD 區段和 RELRO 區段一致性檢查。\n\n"</string>
+    <string name="page_size_compat_apk_load_and_relro_warning_4kb" msgid="4316987855378851972">"未能通過 APK、LOAD 段和 RELRO 段一致性檢查。\n\n"</string>
     <string name="page_size_compat_never_show" msgid="3391282612422783097">"不要再顯示"</string>
     <string name="page_size_compat_title" msgid="6497719153872572204">"Android 應用程式兼容性"</string>
-    <string name="page_size_compat_elf_not_aligned" msgid="4404128993555194313">"&amp;#8226; %1$s：載入區段不一致&lt;br&gt;"</string>
+    <string name="page_size_compat_load_not_aligned" msgid="4813359134489756641">"&amp;#8226; %1$s：LOAD 區段不一致&lt;br&gt;"</string>
     <string name="page_size_compat_apk_not_aligned" msgid="1434875607880657092">"&amp;#8226; %1$s：未壓縮資料庫不一致&lt;br&gt;"</string>
-    <string name="page_size_compat_apk_and_elf_not_aligned" msgid="7140216083697701972">"&amp;#8226; %1$s：載入區段與未壓縮資料庫不一致&lt;br&gt;"</string>
+    <string name="page_size_compat_relro_not_aligned" msgid="1660018249706443534">"&amp;#8226; %1$s：RELRO 區段不一致&lt;br&gt;"</string>
+    <string name="page_size_compat_apk_and_load_not_aligned" msgid="5537823891248452057">"&amp;#8226; %1$s：LOAD 區段與未壓縮資料庫不一致&lt;br&gt;"</string>
+    <string name="page_size_compat_apk_and_relro_not_aligned" msgid="4058715443494230011">"&amp;#8226; %1$s：RELRO 區段與未壓縮資料庫不一致&lt;br&gt;"</string>
+    <string name="page_size_compat_load_and_relro_not_aligned" msgid="8699826364780345787">"&amp;#8226; %1$s：LOAD 區段與 RELRO 區段不一致&lt;br&gt;"</string>
+    <string name="page_size_compat_apk_load_and_relro_not_aligned" msgid="7365638393631290287">"&amp;#8226; %1$s：LOAD 區段、RELRO 區段與未壓縮資料庫不一致&lt;br&gt;"</string>
     <string name="page_size_compat_unknown" msgid="5183026525148169891">"&amp;#8226; %1$s：不明錯誤&lt;br&gt;"</string>
     <string name="serviceNotProvisioned" msgid="8289333510236766193">"未提供此服務。"</string>
     <string name="CLIRPermanent" msgid="166443681876381118">"你無法更改來電顯示設定。"</string>
@@ -106,6 +126,8 @@
     <string name="notification_channel_voice_mail" msgid="8457433203106654172">"留言訊息"</string>
     <string name="notification_channel_wfc" msgid="9048240466765169038">"Wi-Fi 通話"</string>
     <string name="notification_channel_sim" msgid="5098802350325677490">"SIM 卡狀態"</string>
+    <string name="notification_channel_sim_desc" msgid="6372496391263317063">"此頻道用於 SIM 卡狀態變更通知。"</string>
+    <string name="sim_notifications_substitute_app_name" msgid="5157017916100785498">"安全性與私隱權"</string>
     <string name="notification_channel_sim_high_prio" msgid="642361929452850928">"重要 SIM 卡狀態"</string>
     <string name="peerTtyModeFull" msgid="337553730440832160">"對方曾要求 TTY 完整模式"</string>
     <string name="peerTtyModeHco" msgid="5626377160840915617">"對方曾要求 TTY 模式 (HCO)"</string>
@@ -210,6 +232,7 @@
     <string name="low_memory" product="tablet" msgid="5557552311566179924">"平板電腦的儲存空間已滿。請刪除一些檔案，以騰出可用空間。"</string>
     <string name="low_memory" product="watch" msgid="3479447988234030194">"手錶的儲存空間已滿。請刪除一些檔案，以騰出可用空間。"</string>
     <string name="low_memory" product="tv" msgid="6663680413790323318">"Android TV 裝置儲存空間已滿。請刪除一些檔案，以騰出空間。"</string>
+    <string name="low_memory" product="desktop" msgid="461904490546137284">"裝置儲存空間已滿。請刪除部分檔案，以騰出空間。"</string>
     <string name="low_memory" product="default" msgid="2539532364144025569">"手機的儲存空間已滿。請刪除一些檔案，以騰出可用空間。"</string>
     <string name="ssl_ca_cert_warning" msgid="7233573909730048571">"{count,plural, =1{已安裝憑證機構}other{已安裝憑證機構}}"</string>
     <string name="ssl_ca_cert_noti_by_unknown" msgid="4961102218216815242">"由不明的第三方監管"</string>
@@ -226,6 +249,8 @@
     <string name="network_logging_notification_text" msgid="1327373071132562512">"你的機構會管理此裝置，並可能會監控網絡流量。輕按即可瞭解詳情。"</string>
     <string name="location_changed_notification_title" msgid="3620158742816699316">"應用程式可存取你的位置"</string>
     <string name="location_changed_notification_text" msgid="7158423339982706912">"請聯絡你的 IT 管理員以瞭解詳情"</string>
+    <string name="wifi_tethering_minimum_security_level_changed_title" msgid="370633363481145980">"Wi-Fi 熱點安全性設定已更新"</string>
+    <string name="wifi_tethering_minimum_security_level_changed_text" msgid="6433733317151938652">"IT 管理員已更新 Wi-Fi 熱點安全規定。"</string>
     <string name="geofencing_service" msgid="3826902410740315456">"地理圍欄服務"</string>
     <string name="country_detector" msgid="7023275114706088854">"國家/地區偵測器"</string>
     <string name="location_service" msgid="2439187616018455546">"定位服務"</string>
@@ -267,6 +292,7 @@
     <string name="shutdown_confirm" product="tablet" msgid="2872769463279602432">"你的平板電腦將會關機。"</string>
     <string name="shutdown_confirm" product="tv" msgid="7975942887313518330">"Android TV 裝置將會關機。"</string>
     <string name="shutdown_confirm" product="watch" msgid="2977299851200240146">"你的手錶即將關機。"</string>
+    <string name="shutdown_confirm" product="desktop" msgid="5371770487023111130">"你的裝置將會關機。"</string>
     <string name="shutdown_confirm" product="default" msgid="136816458966692315">"你的手機即將關機。"</string>
     <string name="shutdown_confirm_question" msgid="796151167261608447">"你要關機嗎？"</string>
     <string name="reboot_safemode_title" msgid="5853949122655346734">"重新啟動進入安全模式"</string>
@@ -284,6 +310,7 @@
     <string name="global_action_bug_report" msgid="5127867163044170003">"錯誤報告"</string>
     <string name="global_action_feedback" msgid="3480836834202300036">"意見反映"</string>
     <string name="global_action_logout" msgid="6093581310002476511">"結束工作階段"</string>
+    <string name="global_action_exit_guest" msgid="1245754306782828426">"結束訪客模式"</string>
     <string name="global_action_screenshot" msgid="2610053466156478564">"螢幕截圖"</string>
     <string name="global_action_standby" msgid="6786920589970257642">"待機"</string>
     <string name="bugreport_title" msgid="8549990811777373050">"錯誤報告"</string>
@@ -394,6 +421,8 @@
     <string name="capability_desc_canTakeScreenshot" msgid="7762297374317934052">"可以擷取螢幕截圖。"</string>
     <string name="dream_preview_title" msgid="5570751491996100804">"預覽，<xliff:g id="DREAM_NAME">%1$s</xliff:g>"</string>
     <string name="dream_accessibility_action_click" msgid="7392398629967797805">"關閉"</string>
+    <string name="permlab_startActivitiesOnLoginScreen" msgid="6582886820903958481">"在登入畫面啟動活動"</string>
+    <string name="permdesc_startActivitiesOnLoginScreen" msgid="597018434377314126">"允許應用程式在登入畫面啟動活動 (登入畫面是提供專用登入選單的中立空間，與上鎖畫面或使用者切換器不同)。"</string>
     <string name="permlab_statusBar" msgid="8798267849526214017">"停用或修改狀態列"</string>
     <string name="permdesc_statusBar" msgid="5809162768651019642">"允許應用程式停用狀態列，並可新增或移除系統圖示。"</string>
     <string name="permlab_statusBarService" msgid="2523421018081437981">"成為狀態列"</string>
@@ -657,6 +686,10 @@
     <string name="permdesc_ranging" msgid="6703905535621521710">"允許應用程式判斷附近裝置之間的相對位置"</string>
     <string name="permlab_preferredPaymentInfo" msgid="5274423844767445054">"由用戶允許授權的 NFC 付款服務資訊"</string>
     <string name="permdesc_preferredPaymentInfo" msgid="8583552469807294967">"允許應用程式取得由用戶允許授權的 NFC 付款服務資訊 (如已註冊的付款輔助功能和最終付款對象)。"</string>
+    <string name="permlab_nfcPaymentAidCE" msgid="5958691119762675031">"NFC 付款卡模擬"</string>
+    <string name="permdesc_nfcPaymentAidCE" msgid="2795659963268074056">"允許應用程式註冊「付款卡模擬」服務。如果任何已註冊的 AID 屬於受保護的付款 AID，除非應用程式具備此權限，否則整個註冊要求將會被拒。"</string>
+    <string name="permlab_nfcPaymentAidReader" msgid="7198223649424474259">"NFC 付款卡讀取"</string>
+    <string name="permdesc_nfcPaymentAidReader" msgid="8755321263842707354">"允許應用程式讀取外部 NFC 卡。系統會封鎖與受保護付款 AID 相符的 SELECT 指令，並擲出 SecurityException。"</string>
     <string name="permlab_nfc" msgid="1904455246837674977">"控制近距離無線通訊"</string>
     <string name="permdesc_nfc" msgid="8352737680695296741">"允許應用程式使用近距離無線通訊 (NFC) 標記、卡片及讀取程式進行通訊。"</string>
     <string name="permlab_nfcTransactionEvent" msgid="5868209446710407679">"安全元件交易活動"</string>
@@ -671,6 +704,8 @@
     <string name="permdesc_turnScreenOn" msgid="4394606875897601559">"允許應用程式開啟螢幕。"</string>
     <string name="permlab_useBiometric" msgid="6314741124749633786">"使用生物識別硬件"</string>
     <string name="permdesc_useBiometric" msgid="7502858732677143410">"允許應用程式使用生物識別硬件驗證"</string>
+    <string name="permlab_useNpu" msgid="1723737211459148266">"使用神經處理單元硬件"</string>
+    <string name="permdesc_useNpu" msgid="1052940579188453079">"允許應用程式使用神經處理單元硬件"</string>
     <string name="permlab_manageFingerprint" msgid="7432667156322821178">"管理指紋硬件"</string>
     <string name="permdesc_manageFingerprint" msgid="2025616816437339865">"允許應用程式調用加入和刪除指紋模板的方法以供使用。"</string>
     <string name="permlab_useFingerprint" msgid="1001421069766751922">"使用指紋硬件"</string>
@@ -701,6 +736,8 @@
     <string name="permdesc_xr_tracking_in_background" msgid="3151744132692357005">"允許應用程式在背景存取 XR 資料。"</string>
     <string name="permlab_capture_keyboard" msgid="4076894823382693032">"擷取密鑰"</string>
     <string name="permdesc_capture_keyboard" msgid="4192269470684407219">"允許應用程式在系統處理系統捷徑和操作前擷取密鑰。"</string>
+    <string name="permlab_readHomeTimeZone" msgid="3237629359936018181">"讀取住宅時區"</string>
+    <string name="permdesc_readHomeTimeZone" msgid="1617639728302246672">"允許應用程式讀取住宅時區。"</string>
     <string name="biometric_app_setting_name" msgid="3339209978734534457">"使用生物識別"</string>
     <string name="biometric_or_screen_lock_app_setting_name" msgid="5348462421758257752">"使用生物識別或螢幕鎖定"</string>
     <string name="biometric_dialog_default_title" msgid="55026799173208210">"驗證是你本人"</string>
@@ -781,16 +818,16 @@
     <string name="face_acquired_too_far" product="default" msgid="2922278214231064859">"請將手機移近一點"</string>
     <string name="face_acquired_too_far" product="desktop" msgid="6590730829823321223">"請移近裝置"</string>
     <string name="face_acquired_too_high" product="default" msgid="8278815780046368576">"請將手機向上移"</string>
-    <string name="face_acquired_too_high" product="desktop" msgid="717393614154504299">"請將裝置向上移動"</string>
+    <string name="face_acquired_too_high" product="desktop" msgid="7189212263592102228">"將面部向下移"</string>
     <string name="face_acquired_too_low" product="default" msgid="4075391872960840081">"請將手機向下移"</string>
-    <string name="face_acquired_too_low" product="desktop" msgid="7695733281069538045">"請將裝置向下移"</string>
+    <string name="face_acquired_too_low" product="desktop" msgid="1607383169899152946">"將面部向上移"</string>
     <string name="face_acquired_too_right" product="default" msgid="6245286514593540859">"請將手機向左移"</string>
     <string name="face_acquired_too_right" product="desktop" msgid="4058756237538843740">"請將裝置向左移"</string>
     <string name="face_acquired_too_left" product="default" msgid="9201762240918405486">"請將手機向右移"</string>
     <string name="face_acquired_too_left" product="desktop" msgid="5804819007366973778">"請將裝置向右移"</string>
     <string name="face_acquired_poor_gaze" msgid="6746437451436776485">"請正面望相機鏡頭"</string>
     <string name="face_acquired_not_detected" product="default" msgid="1057966913397548150">"看不到面孔，請將手機放在視線水平。"</string>
-    <string name="face_acquired_not_detected" product="desktop" msgid="1047701586390904260">"系統偵測不到你的面孔，請將裝置舉到視線水平。"</string>
+    <string name="face_acquired_not_detected" product="desktop" msgid="7610347433522934361">"無法偵測面孔。請檢查相機私隱開關。"</string>
     <string name="face_acquired_too_much_motion" product="default" msgid="8199691445085189528">"裝置不夠穩定。請拿穩手機。"</string>
     <string name="face_acquired_too_much_motion" product="desktop" msgid="7135563968992659161">"裝置不夠穩定。請拿穩裝置。"</string>
     <string name="face_acquired_recalibrate" msgid="8724013080976469746">"請重新註冊面孔。"</string>
@@ -1089,7 +1126,7 @@
     <string name="lockscreen_pattern_correct" msgid="8050630103651508582">"正確！"</string>
     <string name="lockscreen_pattern_wrong" msgid="2940138714468358458">"再試一次"</string>
     <string name="lockscreen_password_wrong" msgid="8605355913868947490">"再試一次"</string>
-    <string name="lockscreen_click_to_unlock_hint" msgid="6056691847669178119">"按一下即可解鎖"</string>
+    <string name="lockscreen_click_to_unlock_hint" msgid="5512503138583163339">"按一下或滑動即可解鎖"</string>
     <string name="lockscreen_enter_to_unlock_hint" msgid="4248057180339112937">"按 Enter 鍵即可解鎖"</string>
     <string name="lockscreen_key_to_unlock_hint" msgid="9042402393653798264">"按任何鍵即可解鎖"</string>
     <string name="lockscreen_storage_locked" msgid="634993789186443380">"解鎖即可使用所有功能和資料"</string>
@@ -1281,6 +1318,7 @@
     <string name="undo" msgid="3175318090002654673">"復原"</string>
     <string name="redo" msgid="7231448494008532233">"取消復原"</string>
     <string name="autofill" msgid="511224882647795296">"自動填入"</string>
+    <string name="lookUp" msgid="2415826305167260229">"查一查"</string>
     <string name="textSelectionCABTitle" msgid="5151441579532476940">"選取文字"</string>
     <string name="addToDictionary" msgid="8041821113480950096">"加入字典"</string>
     <string name="deleteText" msgid="4200807474529938112">"刪除"</string>
@@ -1291,9 +1329,8 @@
     <string name="input_method_nav_back_button_desc" msgid="3655838793765691787">"返回"</string>
     <string name="input_method_ime_switch_button_desc" msgid="2736542240252198501">"切換輸入方法"</string>
     <string name="input_method_ime_switch_long_click_action_desc" msgid="3161942124116646998">"打開輸入方法點選器"</string>
-    <string name="input_method_switcher_settings_button" msgid="5609835654697108485">"設定"</string>
-    <string name="low_internal_storage_view_title" msgid="9024241779284783414">"儲存空間即將用盡"</string>
-    <string name="low_internal_storage_view_text" msgid="8172166728369697835">"部分系統功能可能無法運作"</string>
+    <string name="low_internal_storage_view_title" msgid="7505905627564357615">"儲存空間將滿"</string>
+    <string name="low_internal_storage_view_text" msgid="7103471019175367818">"輕按以管理儲存空間並刪除未使用的應用程式或檔案"</string>
     <string name="low_internal_storage_view_text_no_boot" msgid="7368968163411251788">"系統儲存空間不足。請確認裝置有 250 MB 的可用空間，然後重新啟動。"</string>
     <string name="app_running_notification_title" msgid="8985999749231486569">"「<xliff:g id="APP_NAME">%1$s</xliff:g>」執行中"</string>
     <string name="app_running_notification_text" msgid="5120815883400228566">"輕按即可瞭解詳情或停止應用程式。"</string>
@@ -1341,6 +1378,7 @@
     <string name="alwaysUse" msgid="3153558199076112903">"設定用於執行這項操作。"</string>
     <string name="use_a_different_app" msgid="4987790276170972776">"使用不同的應用程式"</string>
     <string name="clearDefaultHintMsg" msgid="1325866337702524936">"前往 [系統設定] &gt; [應用程式] &gt; [已下載] 清除預設值。"</string>
+    <string name="clearDefaultHintMsg_accessibility" msgid="8076003088615543746">"去「系統設定」㩒 [應用程式]，再㩒 [已下載]，就可以清除預設值。"</string>
     <string name="chooseActivity" msgid="8563390197659779956">"選擇操作"</string>
     <string name="chooseUsbActivity" msgid="2096269989990986612">"選取要以 USB 裝置存取的應用程式"</string>
     <string name="noApplications" msgid="1186909265235544019">"沒有應用程式可執行這項操作。"</string>
@@ -1471,6 +1509,10 @@
     <string name="sms_short_code_confirm_never_allow" msgid="2688828813521652079">"絕不允許"</string>
     <string name="sim_removed_title" msgid="1349026474932481037">"已移除 SIM 卡"</string>
     <string name="sim_removed_message" msgid="8469588437451533845">"你必須重新啟動並新增有效的 SIM 卡，才能使用流動網絡。"</string>
+    <string name="sim_protection_title" msgid="1157118234001018076">"<xliff:g id="CARRIER">%1$s</xliff:g> SIM 卡已鎖定"</string>
+    <string name="sim_protection_title_no_carrier" msgid="6363386608119013784">"SIM 卡已鎖定"</string>
+    <string name="sim_protection_notification_text" msgid="2869735217400160800">"SIM 卡已鎖定。如要在另一部裝置上使用，你需要輸入 SIM 卡 PIN。"</string>
+    <string name="sim_protection_view_pin" msgid="7225702397892970166">"查看 PIN"</string>
     <string name="sim_done_button" msgid="6464250841528410598">"完成"</string>
     <string name="sim_added_title" msgid="2976783426741012468">"已新增 SIM 卡"</string>
     <string name="sim_added_message" msgid="6602906609509958680">"重新啟動裝置，才能使用流動網絡。"</string>
@@ -1483,9 +1525,18 @@
     <string name="carrier_app_notification_text" msgid="6567057546341958637">"輕按即可設定"</string>
     <string name="time_zone_change_notification_title" msgid="5232503069219193218">"你的時區已變更"</string>
     <string name="time_zone_change_notification_body" msgid="6135793674904665585">"目前所在時區為<xliff:g id="TIME_ZONE_DISPLAY_NAME">%1$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET">%2$s</xliff:g>)"</string>
+    <string name="time_zone_change_notification_body_htz_ahead" msgid="1214396672676464908">"你目前身處<xliff:g id="TIME_ZONE_DISPLAY_NAME">%1$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET">%2$s</xliff:g>)，比你的居住地時區快 <xliff:g id="HOME_TIME_ZONE_DIFFERENCE">%3$s</xliff:g>。"</string>
+    <string name="time_zone_change_notification_body_htz_behind" msgid="5135809327764818348">"你目前身處<xliff:g id="TIME_ZONE_DISPLAY_NAME">%1$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET">%2$s</xliff:g>)，比你的居住地時區慢 <xliff:g id="HOME_TIME_ZONE_DIFFERENCE">%3$s</xliff:g>。"</string>
+    <string name="time_zone_change_notification_body_htz_same" msgid="6424001289927214386">"你目前身處<xliff:g id="TIME_ZONE_DISPLAY_NAME">%1$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET">%2$s</xliff:g>)，與你的居住地時區的時間一樣。"</string>
     <string name="time_zone_offset_change_notification_title" msgid="8232305835199459588">"時鐘變更"</string>
     <string name="time_zone_offset_change_notification_body_forward" msgid="1299493962341887576">"時鐘撥快了 <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g>。目前所在時區為<xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>)。"</string>
+    <string name="time_zone_offset_change_notification_body_forward_htz_ahead" msgid="3034962734997775542">"時鐘撥快了 <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g>。你目前身處<xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>)，比你的居住地時區快 <xliff:g id="HOME_TIME_ZONE_DIFFERENCE">%4$s</xliff:g>。"</string>
+    <string name="time_zone_offset_change_notification_body_forward_htz_behind" msgid="7272996230798608154">"時鐘撥快了 <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g>。你目前身處<xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>)，比你的居住地時區慢 <xliff:g id="HOME_TIME_ZONE_DIFFERENCE">%4$s</xliff:g>。"</string>
+    <string name="time_zone_offset_change_notification_body_forward_htz_same" msgid="1421082512973096156">"時鐘撥快了 <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g>。你目前身處<xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>)，與你的居住地時區的時間一樣。"</string>
     <string name="time_zone_offset_change_notification_body_backward" msgid="6643532078142642118">"時鐘撥慢了 <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g>。目前所在時區為<xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>)。"</string>
+    <string name="time_zone_offset_change_notification_body_backward_htz_ahead" msgid="6061882476270879824">"時鐘撥慢了 <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g>。你目前身處<xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>)，比你的居住地時區快 <xliff:g id="HOME_TIME_ZONE_DIFFERENCE">%4$s</xliff:g>。"</string>
+    <string name="time_zone_offset_change_notification_body_backward_htz_behind" msgid="6088026766836598451">"時鐘撥慢了 <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g>。你目前身處<xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>)，比你的居住地時區慢 <xliff:g id="HOME_TIME_ZONE_DIFFERENCE">%4$s</xliff:g>。"</string>
+    <string name="time_zone_offset_change_notification_body_backward_htz_same" msgid="5509755376590231799">"時鐘撥慢了 <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g>。你目前身處<xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>)，與你的居住地時區的時間一樣。"</string>
     <string name="time_picker_dialog_title" msgid="9053376764985220821">"設定時間"</string>
     <string name="date_picker_dialog_title" msgid="5030520449243071926">"日期設定"</string>
     <string name="date_time_set" msgid="4603445265164486816">"設定"</string>
@@ -1539,8 +1590,6 @@
     <string name="share_remote_bugreport_notification_message_finished" msgid="7325635795739260135">"你的管理員要求你提供錯誤報告，以協助解決此裝置的問題。報告可能包含應用程式和相關資料。"</string>
     <string name="share_remote_bugreport_action" msgid="7630880678785123682">"分享"</string>
     <string name="decline_remote_bugreport_action" msgid="4040894777519784346">"拒絕"</string>
-    <string name="select_input_method" msgid="3971267998568587025">"選擇輸入法"</string>
-    <string name="input_method_language_settings" msgid="8069089418056819437">"語言設定"</string>
     <string name="select_keyboard_layout_notification_title" msgid="5823199895322205589">"設定「<xliff:g id="DEVICE_NAME">%s</xliff:g>」"</string>
     <string name="select_multiple_keyboards_layout_notification_title" msgid="6999491025126641938">"設定實體鍵盤"</string>
     <string name="select_keyboard_layout_notification_message" msgid="8835158247369158154">"輕按即可選取語言和鍵盤配置"</string>
@@ -1786,6 +1835,7 @@
     <string name="media_route_chooser_title" msgid="6646594924991269208">"連接裝置"</string>
     <string name="media_route_chooser_title_for_remote_display" msgid="3105906508794326446">"投放螢幕到裝置"</string>
     <string name="media_route_chooser_searching" msgid="6119673534251329535">"正在搜尋裝置…"</string>
+    <string name="media_route_chooser_consent_description" android:featureFlag="android.companion.virtualdevice.flags.support_single_app_mirroring" msgid="7672920648733818495">"投放時，系統會分享你的螢幕和裝置音訊，但敏感通知除外。請注意，切勿顯示個人資料。"</string>
     <string name="media_route_chooser_extended_settings" msgid="2506352159381327741">"設定"</string>
     <string name="media_route_controller_disconnect" msgid="7362617572732576959">"中斷連線"</string>
     <string name="media_route_status_scanning" msgid="8045156315309594482">"正在掃瞄…"</string>
@@ -1798,6 +1848,7 @@
     <string name="display_manager_overlay_display_name" msgid="5306088205181005861">"重疊效果 #<xliff:g id="ID">%1$d</xliff:g>"</string>
     <string name="display_manager_overlay_display_title" msgid="1480158037150469170">"<xliff:g id="NAME">%1$s</xliff:g>：<xliff:g id="WIDTH">%2$d</xliff:g>x<xliff:g id="HEIGHT">%3$d</xliff:g>，<xliff:g id="DPI">%4$d</xliff:g> dpi"</string>
     <string name="display_manager_overlay_display_secure_suffix" msgid="2810034719482834679">"(安全)"</string>
+    <string name="secure_content_cannot_be_displayed" msgid="855155065511248571">"部分安全內容無法在你的顯示屏上顯示"</string>
     <string name="kg_forgot_pattern_button_text" msgid="406145459223122537">"忘記了圖案"</string>
     <string name="kg_wrong_pattern" msgid="1342812634464179931">"圖案錯誤"</string>
     <string name="kg_wrong_password" msgid="2384677900494439426">"密碼錯誤"</string>
@@ -1807,8 +1858,8 @@
     <string name="kg_pin_instructions" msgid="7355933174673539021">"輸入 PIN 碼"</string>
     <string name="kg_password_instructions" msgid="7179782578809398050">"輸入密碼"</string>
     <string name="kg_puk_enter_puk_hint" msgid="6696187482616360994">"SIM 卡現已停用，請輸入 PUK 碼以繼續。詳情請與流動網絡供應商聯絡。"</string>
-    <string name="kg_puk_enter_pin_hint" msgid="8190982314659429770">"輸入所需的 PIN 碼"</string>
-    <string name="kg_enter_confirm_pin_hint" msgid="6372557107414074580">"確認所需的 PIN 碼"</string>
+    <string name="kg_puk_enter_pin_hint" msgid="8190982314659429770">"輸入想使用的 PIN 碼"</string>
+    <string name="kg_enter_confirm_pin_hint" msgid="6372557107414074580">"確認想使用的 PIN 碼"</string>
     <string name="kg_sim_unlock_progress_dialog_message" msgid="5743634657721110967">"正在解鎖 SIM 卡…"</string>
     <string name="kg_password_wrong_pin_code" msgid="9013856346870572451">"PIN 碼不正確。"</string>
     <string name="kg_invalid_sim_pin_hint" msgid="4821601451222564077">"請輸入一個 4 至 8 位數的 PIN 碼。"</string>
@@ -1851,17 +1902,17 @@
     <string name="accessibility_shortcut_off" msgid="3651336255403648739">"不要開啟"</string>
     <string name="accessibility_shortcut_menu_item_status_on" msgid="6162756705754654002">"開啟"</string>
     <string name="accessibility_shortcut_menu_item_status_off" msgid="6274512913017713543">"關閉"</string>
-    <string name="accessibility_enable_service_title" msgid="3931558336268541484">"要授予「<xliff:g id="SERVICE">%1$s</xliff:g>」裝置的完整控制權嗎？"</string>
-    <string name="accessibility_service_warning_description" msgid="291674995220940133">"對於為你提供無障礙功能的應用程式，你可授予完整控制權，但大部分應用程式都不應獲授予此權限。"</string>
+    <string name="accessibility_enable_service_title" msgid="3931558336268541484">"要將裝置的完整控制權授予「<xliff:g id="SERVICE">%1$s</xliff:g>」嗎？"</string>
+    <string name="accessibility_service_warning_description" msgid="291674995220940133">"如你需使用無障礙服務，可將完整控制權授予具有相關功能的應用程式，但大多數應用程式都不應獲授予此權限。"</string>
     <string name="accessibility_service_screen_control_title" msgid="190017412626919776">"查看和控制螢幕"</string>
-    <string name="accessibility_service_screen_control_description" msgid="6946315917771791525">"這項功能可以讀出螢幕上的所有內容，並透過其他應用程式顯示內容。"</string>
+    <string name="accessibility_service_screen_control_description" msgid="6946315917771791525">"這項功能可讀出螢幕上的所有內容，並在其他應用程式上面顯示內容。"</string>
     <string name="accessibility_service_action_perform_title" msgid="779670378951658160">"查看和執行動作"</string>
     <string name="accessibility_service_action_perform_description" msgid="2718852014003170558">"這項功能會追蹤你與應用程式或硬件感應器的互動，並代表你直接與應用程式互動。"</string>
     <string name="accessibility_dialog_button_allow" msgid="2092558122987144530">"允許"</string>
     <string name="accessibility_dialog_button_deny" msgid="4129575637812472671">"拒絕"</string>
     <string name="accessibility_dialog_button_uninstall" msgid="2952465517671708108">"解除安裝"</string>
     <string name="accessibility_dialog_touch_filtered_warning" msgid="3741940116597822451">"有應用程式阻擋權限要求，因此系統無法驗證你的回應。"</string>
-    <string name="accessibility_select_shortcut_menu_title" msgid="6002726538854613272">"輕按即可開始使用所需功能："</string>
+    <string name="accessibility_select_shortcut_menu_title" msgid="4586794159698060268">"選擇功能以開始使用："</string>
     <string name="accessibility_edit_shortcut_menu_button_title" msgid="239446795930436325">"選擇要配搭無障礙功能按鈕使用的功能"</string>
     <string name="accessibility_edit_shortcut_menu_volume_title" msgid="2245540598834891500">"選擇要用音量鍵捷徑的功能"</string>
     <string name="accessibility_shortcut_label_button" msgid="6473341300585254821">"無障礙功能按鈕"</string>
@@ -1881,7 +1932,10 @@
     <string name="reduce_bright_colors_feature_name" msgid="3222994553174604132">"超暗"</string>
     <string name="hearing_aids_feature_name" msgid="1125892105105852542">"助聽器"</string>
     <string name="autoclick_feature_name" msgid="4056260617171267864">"自動點擊 (停留時間)"</string>
+    <string name="bounce_keys_feature_name" msgid="3046311724915540868">"彈跳鍵"</string>
     <string name="mouse_keys_feature_name" msgid="3362643216513384542">"滑鼠鍵"</string>
+    <string name="sticky_keys_feature_name" msgid="323974774323834008">"相黏鍵"</string>
+    <string name="slow_keys_feature_name" msgid="6745468238017597743">"緩慢鍵"</string>
     <string name="hearing_device_status_disconnected" msgid="497547752953543832">"已中斷連線"</string>
     <string name="hearing_device_status_connected" msgid="2149385149669918764">"已連線"</string>
     <string name="hearing_device_status_active" msgid="4770378695482566032">"運作中"</string>
@@ -1903,6 +1957,8 @@
     <string name="hearing_device_notification_switch_button" msgid="3619524619430941300">"切換"</string>
     <string name="hearing_device_notification_settings_button" msgid="6673651052880279178">"設定"</string>
     <string name="user_switching_message" msgid="1912993630661332336">"正在切換至<xliff:g id="NAME">%1$s</xliff:g>…"</string>
+    <string name="user_switching_message_new_user" msgid="4618393752161559104">"正在切換至新使用者…"</string>
+    <string name="user_switching_message_guest_user" msgid="8365344503261246007">"正在切換至訪客工作階段…"</string>
     <string name="user_logging_out_message" msgid="2968888364742643174">"正在登出…"</string>
     <string name="owner_name" msgid="8713560351570795743">"擁有者"</string>
     <string name="guest_name" msgid="8502103277839834324">"訪客"</string>
@@ -2150,38 +2206,48 @@
     <string name="app_suspended_default_message" msgid="6451215678552004172">"目前無法使用 <xliff:g id="APP_NAME_0">%1$s</xliff:g>。此應用程式是由「<xliff:g id="APP_NAME_1">%2$s</xliff:g>」管理。"</string>
     <string name="app_suspended_more_details" msgid="211260942831587014">"瞭解詳情"</string>
     <string name="app_suspended_unsuspend_message" msgid="1665438589450555459">"取消暫停應用程式"</string>
+    <string name="app_lock_feature_label" msgid="5968670905558721666">"應用程式鎖定"</string>
     <string name="app_lock_add_screen_lock_button_text" msgid="9209013414563206600">"新增螢幕鎖定方式"</string>
     <string name="app_lock_add_screen_lock_message" msgid="6107009360675769892">"螢幕鎖定方式可以是 PIN、圖案或密碼。你將使用此螢幕鎖定方式解鎖裝置和存取已鎖定的應用程式。"</string>
     <string name="app_lock_add_screen_lock_title" msgid="6905612843620128689">"請先新增螢幕鎖定方式"</string>
     <string name="enable_app_lock_success_toast_message" msgid="3339622779190529987">"「<xliff:g id="APP_NAME">%1$s</xliff:g>」已鎖定"</string>
-    <string name="enable_app_lock_failure_toast_message" msgid="1055838896510445566">"無法鎖定「<xliff:g id="APP_NAME">%1$s</xliff:g>」"</string>
-    <string name="disable_app_lock_success_toast_message" msgid="360172251656799346">"已移除「應用程式鎖定」"</string>
+    <string name="enable_app_lock_failure_toast_message" msgid="1345949774115256643">"無法鎖定「<xliff:g id="APP_NAME">%1$s</xliff:g>」"</string>
+    <string name="disable_app_lock_success_toast_message" msgid="2311589241958773549">"已移除應用程式鎖定"</string>
     <string name="enable_app_lock_biometric_prompt_subtitle" msgid="8215241065630017088">"系統會將「應用程式鎖定」新增至「<xliff:g id="APP_NAME">%1$s</xliff:g>」"</string>
     <string name="disable_app_lock_biometric_prompt_subtitle" msgid="3963064765974508170">"系統會從「<xliff:g id="APP_NAME">%1$s</xliff:g>」移除「應用程式鎖定」"</string>
-    <string name="locked_app_biometric_prompt_description" msgid="5892653396104581919">"此應用程式已受應用程式鎖定功能保護"</string>
+    <string name="locked_app_biometric_prompt_desc_one_app" msgid="8866403918321403469">"此應用程式已受應用程式鎖定功能保護"</string>
+    <string name="locked_app_biometric_prompt_desc_two_apps" msgid="7882184246013717905">"<xliff:g id="APP1">%1$s</xliff:g> 和「<xliff:g id="APP2">%2$s</xliff:g>」已受應用程式鎖定功能保護"</string>
+    <string name="locked_app_biometric_prompt_desc_three_apps" msgid="3590677738674355237">"<xliff:g id="APP1">%1$s</xliff:g>、<xliff:g id="APP2">%2$s</xliff:g>和<xliff:g id="APP3">%3$s</xliff:g>已受應用程式鎖定功能保護"</string>
+    <string name="locked_app_biometric_prompt_desc_four_or_more_apps" msgid="4843581760325558789">"{count,plural, =1{{app1}、{app2}、{app3}和另外 # 個應用程式已受應用程式鎖定功能保護}other{{app1}、{app2}、{app3}和另外 # 個應用程式已受應用程式鎖定功能保護}}"</string>
     <string name="locked_app_external_display_message" msgid="5483884799685545338">"如要在此顯示屏上存取應用程式，請先在另一部裝置上驗證你的身分"</string>
     <string name="app_lock_edu_dialog_enable_app_lock_title" msgid="283314042336592322">"要為「<xliff:g id="APP_NAME">%1$s</xliff:g>」新增應用程式鎖定功能嗎？"</string>
-    <string name="app_lock_edu_dialog_description_template" msgid="8563718120753342530">"為安全起見，只有你可透過 %1$s 或 %2$s 存取此應用程式"</string>
-    <string name="app_lock_edu_dialog_description_template_no_biometrics" msgid="7122017109150633691">"為安全起見，只有你可透過 %1$s 存取此應用程式"</string>
+    <string name="app_lock_edu_dialog_description_pin" msgid="6561261301540234148">"為安全起見，只有你可透過 PIN 存取此應用程式"</string>
+    <string name="app_lock_edu_dialog_description_pattern" msgid="1813379457398697107">"為安全起見，只有你可透過圖案存取此應用程式"</string>
+    <string name="app_lock_edu_dialog_description_password" msgid="8776011963037122426">"為安全起見，只有你可透過密碼存取此應用程式"</string>
+    <string name="app_lock_edu_dialog_description_fp_pin" msgid="3128610132062211915">"為安全起見，只有你可透過「指紋解鎖」或 PIN 存取此應用程式"</string>
+    <string name="app_lock_edu_dialog_description_fp_pattern" msgid="2684581392130952175">"為安全起見，只有你可透過「指紋解鎖」或圖案存取此應用程式"</string>
+    <string name="app_lock_edu_dialog_description_fp_password" msgid="9154097862396581891">"為安全起見，只有你可透過「指紋解鎖」或密碼存取此應用程式"</string>
+    <string name="app_lock_edu_dialog_description_face_pin" msgid="7723225023988178848">"為安全起見，只有你可透過「面孔解鎖」或 PIN 存取此應用程式"</string>
+    <string name="app_lock_edu_dialog_description_face_pattern" msgid="991945997847600388">"為安全起見，只有你可透過「面孔解鎖」或圖案存取此應用程式"</string>
+    <string name="app_lock_edu_dialog_description_face_password" msgid="2434099066579499816">"為安全起見，只有你可透過「面孔解鎖」或密碼存取此應用程式"</string>
+    <string name="app_lock_edu_dialog_description_fp_face_pin" msgid="3624186809422457314">"為安全起見，只有你可透過「指紋解鎖」、「面孔解鎖」或 PIN 存取此應用程式"</string>
+    <string name="app_lock_edu_dialog_description_fp_face_pattern" msgid="6237245460440371430">"為安全起見，只有你可透過「指紋解鎖」、「面孔解鎖」或圖案存取此應用程式"</string>
+    <string name="app_lock_edu_dialog_description_fp_face_password" msgid="7583567753308871471">"為安全起見，只有你可透過「指紋解鎖」、「面孔解鎖」或密碼存取此應用程式"</string>
     <string name="app_lock_edu_dialog_info_header" msgid="5876120209204270990">"使用應用程式鎖定功能"</string>
     <string name="app_lock_edu_dialog_info_notifications" msgid="1124438392204873305">"通知內容將會隱藏"</string>
     <string name="app_lock_edu_dialog_info_widgets" msgid="8809009414650740872">"小工具和捷徑將會移除"</string>
     <string name="app_lock_edu_dialog_info_ai_disclaimer" msgid="5623615653703542050">"你允許存取 %1$s 的 AI 代理應用程式和服務仍可存取其資料"</string>
     <string name="app_lock_edu_dialog_button_lock" msgid="3914687128135704801">"新增應用程式鎖定功能"</string>
-    <string name="app_lock_edu_dialog_biometric_description_has_face" product="default" msgid="1348151645996748654">"面孔解鎖"</string>
-    <string name="app_lock_edu_dialog_biometric_description_has_face" product="desktop" msgid="380233309639495358">"使用面孔解鎖功能"</string>
-    <string name="app_lock_edu_dialog_biometric_description_has_fingerprint" msgid="5206107469561561455">"指紋解鎖"</string>
-    <string name="app_lock_edu_dialog_biometric_description_has_fingerprint_and_face" product="default" msgid="6551410616110497401">"指紋解鎖、面孔解鎖"</string>
-    <string name="app_lock_edu_dialog_biometric_description_has_fingerprint_and_face" product="desktop" msgid="4797005135507921547">"指紋解鎖、面孔解鎖"</string>
-    <string name="app_lock_edu_dialog_lockscreen_password_name" msgid="6019284267033007445">"密碼"</string>
-    <string name="app_lock_edu_dialog_lockscreen_pattern_name" msgid="2370939002644936965">"圖案"</string>
-    <string name="app_lock_edu_dialog_lockscreen_pin_name" msgid="6458607126966304795">"PIN"</string>
     <string name="app_lock_permission_review_dialog_title_photos" msgid="6193222920123912729">"你的相片可能仍會在其他應用程式中顯示"</string>
     <string name="app_lock_permission_review_dialog_subtitle_photos" msgid="1854948251386976703">"可存取你相片的應用程式"</string>
     <string name="app_lock_permission_review_dialog_title_files" msgid="8820759644609198515">"你的檔案可能仍會在其他應用程式中顯示"</string>
     <string name="app_lock_permission_review_dialog_subtitle_files" msgid="2999447193189851364">"可存取你檔案的應用程式"</string>
+    <string name="app_lock_permission_review_dialog_title_messages" msgid="4581796875253576995">"你的訊息可能仍會在其他應用程式中顯示"</string>
+    <string name="app_lock_permission_review_dialog_subtitle_messages" msgid="199947617572335069">"可存取你訊息的應用程式"</string>
     <string name="app_lock_permission_review_expand_app_list_button" msgid="3214809707125223273">"查看全部"</string>
     <string name="app_lock_permission_review_continue_button" msgid="4045066724173414043">"繼續"</string>
+    <string name="app_lock_settings_promo_dialog_title" msgid="1734484532709325836">"你現可一次過為多個應用程式設定應用程式鎖定功能"</string>
+    <string name="app_lock_settings_promo_dialog_description" msgid="5765163155407037532">"「<xliff:g id="APP_NAME">%1$s</xliff:g>」已鎖定。你可隨時在「設定」中快速管理應用程式鎖定功能。為加強安全保障，你亦可設定為只允許使用生物識別資料，以限制應用程式的存取權。"</string>
     <string name="work_mode_off_title" msgid="6367463960165135829">"要取消暫停工作應用程式嗎？"</string>
     <string name="work_mode_turn_on" msgid="5316648862401307800">"取消暫停"</string>
     <string name="work_mode_emergency_call_button" msgid="6818855962881612322">"撥打緊急電話"</string>
@@ -2191,6 +2257,8 @@
     <string name="private_space_set_up_screen_lock_for_reset" msgid="7817091386408432097">"如要刪除私人空間，請在此裝置上設定螢幕鎖定功能"</string>
     <string name="app_blocked_title" msgid="7353262160455028160">"無法使用應用程式"</string>
     <string name="app_blocked_message" msgid="542972921087873023">"目前無法使用「<xliff:g id="APP_NAME">%1$s</xliff:g>」。"</string>
+    <string name="content_safety_dialog_message" msgid="8029972338303936392">"「<xliff:g id="APP_NAME">%1$s</xliff:g>」已根據政策封鎖此內容"</string>
+    <string name="content_safety_dialog_message_generic" msgid="7010863965077427850">"系統已根據政策封鎖此內容"</string>
     <string name="app_streaming_blocked_title" msgid="6090945835898766139">"無法使用「<xliff:g id="ACTIVITY">%1$s</xliff:g>」"</string>
     <string name="app_streaming_blocked_title_for_permission_dialog" msgid="3805704317624448487">"已抑制權限要求"</string>
     <string name="app_streaming_blocked_title_for_camera_dialog" msgid="3935701653713853065">"無法使用相機"</string>
@@ -2255,6 +2323,7 @@
     <string name="time_picker_text_input_mode_description" msgid="4761160667516611576">"切換至文字輸入模式即可輸入時間。"</string>
     <string name="time_picker_radial_mode_description" msgid="1222342577115016953">"切換至時鐘模式即可輸入時間。"</string>
     <string name="autofill_picker_accessibility_title" msgid="4425806874792196599">"自動填入選項"</string>
+    <string name="autofill_inline_suggestion_accessibility_title" msgid="3171291379447577972">"自動填入建議"</string>
     <string name="autofill_save_accessibility_title" msgid="1523225776218450005">"儲存資料，方便你自動填入"</string>
     <string name="autofill_error_cannot_autofill" msgid="6528827648643138596">"無法自動填入內容"</string>
     <string name="autofill_picker_no_suggestions" msgid="1076022650427481509">"冇任何自動填入建議"</string>
@@ -2678,6 +2747,7 @@
     <string name="bg_user_sound_notification_button_switch_user" msgid="3091969648572788946">"切換使用者"</string>
     <string name="bg_user_sound_notification_button_mute" msgid="4942158515665615243">"靜音"</string>
     <string name="bg_user_sound_notification_message" msgid="8613881975316976673">"輕按即可靜音"</string>
+    <string name="notification_channel_background_user_sound" msgid="3501021969604982424">"來自其他使用者的聲音"</string>
     <string name="keyboard_shortcut_group_applications_browser" msgid="6535007304687100909">"瀏覽器"</string>
     <string name="keyboard_shortcut_group_applications_contacts" msgid="2750702518068326356">"通訊錄"</string>
     <string name="keyboard_shortcut_group_applications_email" msgid="4229037666415353683">"電郵"</string>
@@ -2705,12 +2775,21 @@
     <string name="fingerprint_frr_notification_msg" msgid="2162966846624639252">"輕按即可查看關於改善解鎖體驗的貼士"</string>
     <string name="no_blink_accessibility_text_cursor_blink_label" msgid="223072797385428874">"不要閃動"</string>
     <string name="long_press_power_to_turn_off_tv_toast" msgid="2231397748028498986">"長按開關按鈕即可關閉電視"</string>
-    <string name="supervision_blocked_app_title" msgid="5546803865875383588">"你的家長已更新設定"</string>
+    <string name="supervision_policy_update_title" msgid="2830968628290430982">"你的家長已更新設定"</string>
     <string name="supervision_blocked_app_content" msgid="4125452996088641559">"<xliff:g id="APP_NAME">%1$s</xliff:g> 目前已被移除"</string>
     <string name="supervision_unblocked_app_content" msgid="8282985265957852278">"現可使用 <xliff:g id="APP_NAME">%1$s</xliff:g>"</string>
-    <string name="media_route_chooser_share_cast_others" msgid="8797886650999355673">"投放到其他裝置"</string>
+    <string name="supervision_suspended_app_dialog_title" msgid="1681184677123826389">"已暫停應用程式"</string>
+    <string name="supervision_suspended_app_time_limits_dialog_message" msgid="6447609892556201965">"今天在此裝置上使用「<xliff:g id="APP_NAME">%1$s</xliff:g>」的時限已達上限。此限制由家長設定，並會在明天重設。"</string>
+    <string name="supervision_suspended_app_time_limits_dialog_button" msgid="5302357979362417185">"查看應用程式時限"</string>
+    <string name="supervision_app_time_limit_set_content_v2" msgid="7964822132050978964">"「<xliff:g id="APP_NAME">%2$s</xliff:g>」的使用時間上限已設定為 <xliff:g id="TIME_LIMIT">%1$s</xliff:g> 分鐘"</string>
+    <string name="supervision_app_time_limit_warning_title" msgid="5671402052323218939">"「<xliff:g id="APP_NAME">%1$s</xliff:g>」即將暫停"</string>
+    <string name="supervision_app_time_limit_warning_content" msgid="6291401493077231670">"尚餘 <xliff:g id="TIME_LEFT">%1$d</xliff:g> 分鐘"</string>
+    <string name="media_route_chooser_share_cast_others" android:featureFlag="com.android.media.flags.enable_share_cast_in_media_chooser_dialog" msgid="8797886650999355673">"投放到其他裝置"</string>
+    <string name="usb_rndis_unsupported_title" msgid="5667647503209349403">"USB 網絡共享裝置將無法運作"</string>
+    <string name="usb_rndis_unsupported_message" msgid="6094658236970352062">"已連接裝置使用不支援的 USB 網絡共享標準。請考慮改用 Wi-Fi。"</string>
     <string name="activity_embedding_divider_drag_handle_description" msgid="4922243158119077780">"可拖曳的分隔線"</string>
     <string name="brightness_unable_adjust_msg" msgid="739363986705194491">"無法調整亮度，因為目前是由上層應用程式控制亮度"</string>
+    <string name="brightness_unsupported_for_connected_display" msgid="6649035893449926822">"無法調整此顯示屏的亮度"</string>
     <string name="airplane_mode_sync_notification_channel_name" msgid="474278137226432576">"飛行模式同步"</string>
     <string name="airplane_mode_sync_notification_title" msgid="1093374489486832486">"飛行模式"</string>
     <string name="airplane_mode_sync_notification_content" msgid="300807352375759726">"手機和手錶現在會同步啟用「飛行模式」。\n\n你可以在手錶和手機設定中管理模式同步偏好設定。"</string>
@@ -2718,4 +2797,27 @@
     <string name="do_not_disturb_sync_notification_channel_name" msgid="8652220979613037381">"同步請勿騷擾"</string>
     <string name="do_not_disturb_sync_notification_title" msgid="6732475150089465528">"請勿騷擾"</string>
     <string name="do_not_disturb_sync_notification_content" msgid="2755604717509797896">"已從附近的裝置同步"</string>
+    <string name="computer_control_text_disconnected" msgid="1387340843566753727">"與「<xliff:g id="DEVICE_NAME">%1$s</xliff:g>」的連線已中斷。任務仍在處理中。"</string>
+    <string name="universal_clipboard_transferred_to_nearby_devices" msgid="4726662646979595769">"已複製至同步的裝置"</string>
+    <string name="universal_clipboard_clip_accessed_by_user_from_remote_devices" msgid="7183775322380893469">"已貼上「<xliff:g id="DEVICE_NAME">%1$s</xliff:g>」的剪貼簿內容"</string>
+    <string name="universal_clipboard_clip_accessed_by_app_from_remote_devices" msgid="2599148200087721234">"「<xliff:g id="APP_NAME">%1$s</xliff:g>」已貼上「<xliff:g id="DEVICE_NAME">%2$s</xliff:g>」的剪貼簿內容"</string>
+    <string name="ras_lost_dialog_title" msgid="5056602887283291569">"商店狀態已變更"</string>
+    <string name="ras_lost_dialog_message" msgid="4483047268411285105">"此應用程式商店已不再是 Android 的註冊商店。&lt;a href=%1$s&gt;瞭解詳情&lt;/a&gt;"</string>
+    <string name="ras_lost_dialog_message_generic" msgid="2741853490425317804">"此應用程式商店已不再是 Android 的註冊商店。"</string>
+    <string name="ras_dialog_keep_in_mind_header" msgid="4955714328807260858">"注意事項"</string>
+    <string name="ras_lost_detail_permission" msgid="4647153747796911344">"此應用程式擁有在你的裝置上安裝和管理應用程式的權限。你可前往"<annotation id="settings_link">"設定"</annotation>"更新偏好設定"</string>
+    <string name="ras_dialog_button_close" msgid="6580479460250255405">"關閉"</string>
+    <string name="ras_gained_dialog_title" msgid="9073994846175809375">"此應用程式現已成為註冊應用程式商店"</string>
+    <string name="ras_gained_detail_registered" msgid="2103955040136686714">"此應用程式商店已成為 Android 註冊商店，並可在你的裝置上安裝和管理應用程式"</string>
+    <string name="ras_gained_detail_developer" msgid="7091704935206399760">"任何應用程式評論、下載和更新均由開發人員 %1$s 管理。"</string>
+    <string name="ras_gained_detail_developer_generic" msgid="118057759583989699">"任何應用程式評論、下載和更新均由開發人員管理。"</string>
+    <string name="ras_gained_detail_learn_more" msgid="5915291346809102775">"&lt;a href=%1$s&gt;進一步瞭解&lt;/a&gt;已註冊的應用程式商店"</string>
+    <string name="ras_gained_detail_terms" msgid="295051606305630418">"商店條款、政策和支援"</string>
+    <string name="ras_dialog_button_got_it" msgid="6416230444775430621">"知道了"</string>
+    <string name="pcc_egress_reminder_substitute_app_name" msgid="8799975020136166683">"安全性和私隱權"</string>
+    <string name="pcc_egress_reminder_title" msgid="8547233548180520254">"「主動協助」已開啟"</string>
+    <string name="pcc_egress_reminder_text" msgid="4155170086972454448">"系統會根據螢幕內容、通知和位置等「主動協助」可以使用的資訊，為你提供個人化建議"</string>
+    <string name="pcc_egress_reminder_action_do_not_show_again" msgid="1855877441764827510">"不要再顯示"</string>
+    <string name="cross_device_trust_title" msgid="1529536332528805913">"跨裝置信任設定"</string>
+    <string name="cross_device_trust_summary" msgid="1056357265098044705">"跨裝置信任代理程式"</string>
 </resources>

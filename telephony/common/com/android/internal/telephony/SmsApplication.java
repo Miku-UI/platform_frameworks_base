@@ -19,6 +19,7 @@ package com.android.internal.telephony;
 import android.Manifest.permission;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.annotation.RequiresPermission;
 import android.app.AppOpsManager;
 import android.app.role.OnRoleHoldersChangedListener;
 import android.app.role.RoleManager;
@@ -549,9 +550,7 @@ public final class SmsApplication {
         return roleManager.getSmsRoleHolder(userId);
     }
 
-    /**
-     * Grants various permissions and appops, e.g. on sms app change
-     */
+    /** Grants various permissions and appops, e.g. on sms app change */
     public static void grantPermissionsToSystemApps(Context context) {
         PackageManager packageManager = context.getPackageManager();
         AppOpsManager appOps = context.getSystemService(AppOpsManager.class);
@@ -567,9 +566,12 @@ public final class SmsApplication {
                 MMS_SERVICE_PACKAGE_NAME, true);
         assignExclusiveSmsPermissionsToSystemApp(context, packageManager, appOps,
                 TELEPHONY_PROVIDER_PACKAGE_NAME, true);
+        final String cbrPackageName =
+                CellBroadcastUtils.getDefaultCellBroadcastReceiverPackageName(context);
         // CellbroadcastReceiver is a mainline module thus skip signature match.
         assignExclusiveSmsPermissionsToSystemApp(context, packageManager, appOps,
-                CellBroadcastUtils.getDefaultCellBroadcastReceiverPackageName(context), false);
+                cbrPackageName, false);
+        assignReadRestrictedAppOpToSystemApp(packageManager, appOps, cbrPackageName);
 
         // Give AppOps permission to UID 1001 which contains multiple
         // apps, all of them should be able to write to telephony provider.
@@ -765,6 +767,89 @@ public final class SmsApplication {
     }
 
     /**
+     * Assign READ_RESTRICTED_MESSAGES app op to a system package.
+     *
+     * @param context The context
+     * @param packageManager The package manager instance
+     * @param appOps The AppOps manager instance
+     * @param packageName The package name of the system app
+     */
+    private static void assignReadRestrictedAppOpToSystemApp(PackageManager packageManager,
+            AppOpsManager appOps, String packageName) {
+        if (Flags.secureAccessToRestrictedRcsMessages() && packageName != null) {
+            try {
+                PackageInfo info = packageManager.getPackageInfo(packageName, 0);
+                appOps.setUidMode(AppOpsManager.OPSTR_READ_RESTRICTED_MESSAGES,
+                        info.applicationInfo.uid, AppOpsManager.MODE_ALLOWED);
+            } catch (PackageManager.NameNotFoundException e) {
+                Log.e(LOG_TAG, "Package not found: " + packageName);
+            }
+        }
+    }
+
+    /**
+     * Helper to check if the context has the necessary permissions to perform cross-user package
+     * lookups and user iteration.
+     */
+    private static boolean hasUserPermissions(Context context) {
+        return context.checkSelfPermission(android.Manifest.permission.INTERACT_ACROSS_USERS)
+                        == PackageManager.PERMISSION_GRANTED
+                && (context.checkSelfPermission(android.Manifest.permission.MANAGE_USERS)
+                                == PackageManager.PERMISSION_GRANTED
+                        || context.checkSelfPermission(android.Manifest.permission.CREATE_USERS)
+                                == PackageManager.PERMISSION_GRANTED);
+    }
+
+    /**
+     * Iterate over all users to ensure every instance of the system app gets the necessary
+     * AppOps.Assign WRITE_SMS AppOps permission.
+     *
+     * @param context The context
+     * @param packageManager The package manager instance
+     * @param appOps The AppOps manager instance
+     * @param packageName The package name of the system app
+     */
+    @RequiresPermission(allOf = {permission.INTERACT_ACROSS_USERS},
+            anyOf = {permission.MANAGE_USERS, permission.CREATE_USERS})
+    private static void assignExclusiveSmsPermissionsToSystemAppForAllUsers(
+            Context context,
+            PackageManager packageManager,
+            AppOpsManager appOps,
+            String packageName) {
+        List<UserHandle> users = context.getSystemService(UserManager.class).getUserHandles(true);
+
+        for (UserHandle user : users) {
+            try {
+                PackageInfo info =
+                        packageManager.getPackageInfoAsUser(packageName, 0, user.getIdentifier());
+
+                if (info != null && info.applicationInfo != null) {
+                    int uid = info.applicationInfo.uid;
+                    int mode =
+                            appOps.unsafeCheckOp(
+                                    AppOpsManager.OPSTR_WRITE_SMS,
+                                    info.applicationInfo.uid,
+                                    packageName);
+                    if (mode != AppOpsManager.MODE_ALLOWED) {
+                        Log.w(
+                                LOG_TAG,
+                                packageName
+                                        + " for user "
+                                        + user.getIdentifier()
+                                        + " (UID "
+                                        + uid
+                                        + ") does not have OP_WRITE_SMS:  (fixing)");
+                        setExclusiveAppops(packageName, appOps, uid, AppOpsManager.MODE_ALLOWED);
+                    }
+                }
+            } catch (NameNotFoundException e) {
+                // No allowlisted system app on this device
+                Log.e(LOG_TAG, "Package not found: " + packageName);
+            }
+        }
+    }
+
+    /**
      * Assign WRITE_SMS AppOps permission to some special system apps.
      *
      * @param context The context
@@ -773,24 +858,31 @@ public final class SmsApplication {
      * @param packageName The package name of the system app
      * @param sigatureMatch whether to check signature match
      */
-    private static void assignExclusiveSmsPermissionsToSystemApp(Context context,
-            PackageManager packageManager, AppOpsManager appOps, String packageName,
+    private static void assignExclusiveSmsPermissionsToSystemApp(
+            Context context,
+            PackageManager packageManager,
+            AppOpsManager appOps,
+            String packageName,
             boolean sigatureMatch) {
         if (packageName == null) return;
         // First check package signature matches the caller's package signature.
         // Since this class is only used internally by the system, this check makes sure
         // the package signature matches system signature.
         if (sigatureMatch) {
-            final int result = packageManager.checkSignatures(context.getPackageName(),
-                    packageName);
+            final int result =
+                    packageManager.checkSignatures(context.getPackageName(), packageName);
             if (result != PackageManager.SIGNATURE_MATCH) {
                 Log.e(LOG_TAG, packageName + " does not have system signature");
                 return;
             }
         }
 
-        try {
-            PackageInfo info = packageManager.getPackageInfo(packageName, 0);
+        if (hasUserPermissions(context)) {
+            assignExclusiveSmsPermissionsToSystemAppForAllUsers(
+                    context, packageManager, appOps, packageName);
+        } else {
+            try {
+                PackageInfo info = packageManager.getPackageInfo(packageName, 0);
             int mode = appOps.unsafeCheckOp(AppOpsManager.OPSTR_WRITE_SMS, info.applicationInfo.uid,
                     packageName);
             if (mode != AppOpsManager.MODE_ALLOWED) {
@@ -798,9 +890,10 @@ public final class SmsApplication {
                 setExclusiveAppops(packageName, appOps, info.applicationInfo.uid,
                         AppOpsManager.MODE_ALLOWED);
             }
-        } catch (NameNotFoundException e) {
-            // No allowlisted system app on this device
-            Log.e(LOG_TAG, "Package not found: " + packageName);
+            } catch (NameNotFoundException e) {
+                // No allowlisted system app on this device
+                Log.e(LOG_TAG, "Package not found: " + packageName);
+            }
         }
 
     }

@@ -78,10 +78,10 @@ genrule {
 
 genrule {
     name: "remote-color-resources-arsc",
+    tools: ["zipsync"],
     srcs: [":remote-color-resources-apk"],
     out: ["res/raw/remote_views_color_resources.arsc"],
-    cmd: "mkdir -p $(genDir)/remote-color-resources-arsc && " +
-        "unzip -x $(in) resources.arsc -d $(genDir)/remote-color-resources-arsc && " +
+    cmd: "$(location zipsync) -d $(genDir)/remote-color-resources-arsc -f resources.arsc $(in) && " +
         "mkdir -p $$(dirname $(out)) && " +
         "mv $(genDir)/remote-color-resources-arsc/resources.arsc $(out) && " +
         "echo 'Created $(out)'",
@@ -100,6 +100,20 @@ genrule {
         "mkdir -p $$RES_DIR/values && " +
         "cp $${INPUTS[1]} $$RES_DIR/values && " +
         "$(location soong_zip) -o $(out) -C $$RES_DIR -D $$RES_DIR",
+}
+
+genrule {
+    name: "framework-res-dynamiccolors-zip",
+    tools: [
+        "monet_dynamiccolors_generator",
+        "soong_zip",
+    ],
+    out: ["framework-res-dynamiccolors.zip"],
+    cmd: "mkdir -p $(genDir)/res/values && " +
+        "mkdir -p $(genDir)/res/values-night && " +
+        "$(location monet_dynamiccolors_generator) core light > $(genDir)/res/values/colors_dynamic.xml && " +
+        "$(location monet_dynamiccolors_generator) core dark > $(genDir)/res/values-night/colors_dynamic.xml && " +
+        "$(location soong_zip) -o $(out) -C $(genDir)/res -D $(genDir)/res",
 }
 
 android_app {
@@ -141,6 +155,7 @@ android_app {
 
     resource_zips: [
         ":remote-color-resources-arsc-zip",
+        ":framework-res-dynamiccolors-zip",
     ],
 
     // Create package-export.apk, which other packages can use to get
@@ -156,16 +171,18 @@ android_app {
     generate_product_characteristics_rro: true,
 
     flags_packages: [
+        "com_android_launcher3_flags",
         "am_flags",
         "android.aiseal.flags-aconfig",
         "backup_flags",
         "android.systemserver.flags-aconfig",
         "android.app.appfunctions.flags-aconfig",
         "android.app.supervision.flags-aconfig",
-        "android.app.contentrestriction.flags-aconfig",
         "android.app.contentsafety-aconfig",
         "android.app.contextualsearch.flags-aconfig",
+        "android.app.dataleakprevention.flags-aconfig",
         "android.app.flags-aconfig",
+        "android.app.ondeviceintelligence-aconfig",
         "android.app.privatecompute.flags-aconfig",
         "android.appwidget.flags-aconfig",
         "android.bluetooth.platform.flags-aconfig",
@@ -201,8 +218,8 @@ android_app {
         "telephony_flags",
         "update_engine_aconfig_declarations",
         "appsearch_aconfig_flags",
-        "aconfig_trade_in_mode_flags",
         "com.android.media.flags.projection-aconfig",
+        "android.service.autofill.flags-aconfig",
         "android.service.notification.flags-aconfig",
         "android.service.personalcontext.flags-aconfig",
         "surfaceflinger_flags",
@@ -213,11 +230,14 @@ android_app {
         "npumanager_aconfig_flags",
         "com.android.input.flags-aconfig",
         "telecom_flags",
+        "timezone_flags",
         "android.multiuser.flags-aconfig",
         "com.android.nfc.module.flags-aconfig",
         "android.service.chooser.flags-aconfig",
         "com.android.server.flags.services-aconfig",
         "uilatencystats_flags",
+        "android.view.contentcapture.flags-aconfig",
+        "com.android.media.flags.bettertogether-aconfig",
     ],
 }
 

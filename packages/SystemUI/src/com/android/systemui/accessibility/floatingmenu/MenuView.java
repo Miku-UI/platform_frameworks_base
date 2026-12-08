@@ -38,6 +38,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.android.internal.accessibility.dialog.AccessibilityTarget;
 import com.android.modules.expresslog.Counter;
 import com.android.settingslib.bluetooth.HearingAidDeviceManager;
+import com.android.systemui.Flags;
 import com.android.systemui.accessibility.Magnification;
 import com.android.systemui.util.settings.SecureSettings;
 
@@ -86,7 +87,14 @@ public class MenuView extends FrameLayout implements
         mMenuViewAppearance = menuViewAppearance;
         mSecureSettings = secureSettings;
         mMenuAnimationController = new MenuAnimationController(this, menuViewAppearance);
-        mAdapter = new AccessibilityTargetAdapter(mTargetFeatures, mContext, magnification);
+
+        if (Flags.floatingMenuMagnificationStatusLeakFix()) {
+            mAdapter = new AccessibilityTargetAdapter(mTargetFeatures, mContext,
+                    displayId -> magnification != null
+                            && magnification.isAnyMagnificationActivated(displayId));
+        } else {
+            mAdapter = new AccessibilityTargetAdapter(mTargetFeatures, mContext, magnification);
+        }
         mTargetFeaturesView = new RecyclerView(context);
         mTargetFeaturesView.setAdapter(mAdapter);
         mTargetFeaturesView.setLayoutManager(new LinearLayoutManager(context));
@@ -193,6 +201,8 @@ public class MenuView extends FrameLayout implements
         final int[] insets = mMenuViewAppearance.getMenuInsets();
         getContainerViewInsetLayer().setLayerInset(INDEX_MENU_ITEM, insets[0], insets[1], insets[2],
                 insets[3]);
+        // Applying insets can displace the menu's position. Make sure bounds are up to date.
+        onBoundsInParentChanged();
 
         final GradientDrawable gradientDrawable = getContainerViewGradient();
         gradientDrawable.setStroke(mMenuViewAppearance.getMenuStrokeWidth(),
@@ -240,8 +250,7 @@ public class MenuView extends FrameLayout implements
     }
 
     void onArrivalAtPosition(boolean moveToEdgeIfTucked) {
-        final PointF position = getMenuPosition();
-        onBoundsInParentChanged((int) position.x, (int) position.y);
+        onBoundsInParentChanged();
 
         if (isMoveToTucked() && moveToEdgeIfTucked) {
             mMenuAnimationController.moveToEdgeAndHide();
@@ -404,7 +413,9 @@ public class MenuView extends FrameLayout implements
         mMenuViewModel.registerObserversAndCallbacks();
         getViewTreeObserver().addOnComputeInternalInsetsListener(this);
         getViewTreeObserver().addOnDrawListener(mSystemGestureExcludeUpdater);
-        mAdapter.show();
+        if (!Flags.floatingMenuMagnificationStatusLeakFix()) {
+            mAdapter.show();
+        }
     }
 
     void hide() {
@@ -421,7 +432,9 @@ public class MenuView extends FrameLayout implements
         mMenuViewModel.unregisterObserversAndCallbacks();
         getViewTreeObserver().removeOnComputeInternalInsetsListener(this);
         getViewTreeObserver().removeOnDrawListener(mSystemGestureExcludeUpdater);
-        mAdapter.hide();
+        if (!Flags.floatingMenuMagnificationStatusLeakFix()) {
+            mAdapter.hide();
+        }
     }
 
     void onDraggingStart() {
@@ -433,14 +446,22 @@ public class MenuView extends FrameLayout implements
                 mMenuViewAppearance.getMenuMovingStateRadii());
     }
 
-    void onBoundsInParentChanged(int newLeft, int newTop) {
-        mBoundsInParent.offsetTo(newLeft, newTop);
+    void onBoundsInParentChanged() {
+        final PointF position;
+        if (isMoveToTucked()) {
+            position = mMenuAnimationController.getTuckedMenuPosition();
+        } else {
+            position = getMenuPosition();
+        }
+        mBoundsInParent.offsetTo((int) position.x, (int) position.y);
+    }
+
+    Rect getBoundsInParent() {
+        return new Rect(mBoundsInParent);
     }
 
     void loadLayoutResources() {
         mMenuViewAppearance.update();
-
-        mTargetFeaturesView.setContentDescription(mMenuViewAppearance.getContentDescription());
         setBackground(mMenuViewAppearance.getMenuBackground());
         setElevation(mMenuViewAppearance.getMenuElevation());
         onItemSizeChanged();

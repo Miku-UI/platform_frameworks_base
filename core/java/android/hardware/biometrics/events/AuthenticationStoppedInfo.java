@@ -16,6 +16,7 @@
 
 package android.hardware.biometrics.events;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.hardware.biometrics.BiometricRequestConstants;
@@ -27,8 +28,8 @@ import com.android.internal.util.DataClass;
 
 /**
  * Information about a request to stop biometric authentication
- * @hide
  */
+@Hide
 @DataClass(
         genParcelable = true,
         genAidl = true,
@@ -66,11 +67,8 @@ public final class AuthenticationStoppedInfo implements Parcelable {
             @NonNull BiometricSourceType biometricSourceType,
             @BiometricRequestConstants.RequestReason int requestReason) {
         this.mBiometricSourceType = biometricSourceType;
-        com.android.internal.util.AnnotationValidations.validate(
-                NonNull.class, null, mBiometricSourceType);
+        java.util.Objects.requireNonNull(mBiometricSourceType);
         this.mRequestReason = requestReason;
-        com.android.internal.util.AnnotationValidations.validate(
-                BiometricRequestConstants.RequestReason.class, null, mRequestReason);
 
         // onConstructed(); // You can define this method to get a callback
     }
@@ -100,12 +98,12 @@ public final class AuthenticationStoppedInfo implements Parcelable {
         // boolean fieldNameEquals(FieldType otherValue) { ... }
 
         if (this == o) return true;
-        if (o == null || getClass() != o.getClass()) return false;
+        if (!(o instanceof AuthenticationStoppedInfo)) return false;
         @SuppressWarnings("unchecked")
         AuthenticationStoppedInfo that = (AuthenticationStoppedInfo) o;
         //noinspection PointlessBooleanExpression
         return true
-                && java.util.Objects.equals(mBiometricSourceType, that.mBiometricSourceType)
+                && mBiometricSourceType.equals(that.mBiometricSourceType)
                 && mRequestReason == that.mRequestReason;
     }
 
@@ -116,7 +114,7 @@ public final class AuthenticationStoppedInfo implements Parcelable {
         // int fieldNameHashCode() { ... }
 
         int _hash = 1;
-        _hash = 31 * _hash + java.util.Objects.hashCode(mBiometricSourceType);
+        _hash = 31 * _hash + mBiometricSourceType.hashCode();
         _hash = 31 * _hash + mRequestReason;
         return _hash;
     }
@@ -135,7 +133,7 @@ public final class AuthenticationStoppedInfo implements Parcelable {
     @DataClass.Generated.Member
     public int describeContents() { return 0; }
 
-    /** @hide */
+    @Hide
     @SuppressWarnings({"unchecked", "RedundantCast"})
     @DataClass.Generated.Member
     /* package-private */ AuthenticationStoppedInfo(@NonNull Parcel in) {
@@ -146,11 +144,8 @@ public final class AuthenticationStoppedInfo implements Parcelable {
         int requestReason = in.readInt();
 
         this.mBiometricSourceType = biometricSourceType;
-        com.android.internal.util.AnnotationValidations.validate(
-                NonNull.class, null, mBiometricSourceType);
+        java.util.Objects.requireNonNull(mBiometricSourceType);
         this.mRequestReason = requestReason;
-        com.android.internal.util.AnnotationValidations.validate(
-                BiometricRequestConstants.RequestReason.class, null, mRequestReason);
 
         // onConstructed(); // You can define this method to get a callback
     }
@@ -194,11 +189,8 @@ public final class AuthenticationStoppedInfo implements Parcelable {
                 @NonNull BiometricSourceType biometricSourceType,
                 @BiometricRequestConstants.RequestReason int requestReason) {
             mBiometricSourceType = biometricSourceType;
-            com.android.internal.util.AnnotationValidations.validate(
-                    NonNull.class, null, mBiometricSourceType);
+            java.util.Objects.requireNonNull(mBiometricSourceType);
             mRequestReason = requestReason;
-            com.android.internal.util.AnnotationValidations.validate(
-                    BiometricRequestConstants.RequestReason.class, null, mRequestReason);
         }
 
         /**
@@ -244,7 +236,7 @@ public final class AuthenticationStoppedInfo implements Parcelable {
     }
 
     @DataClass.Generated(
-            time = 1713305502581L,
+            time = 1783571599926L,
             codegenVersion = "1.0.23",
             sourceFile = "frameworks/base/core/java/android/hardware/biometrics/events/AuthenticationStoppedInfo.java",
             inputSignatures = "private final @android.annotation.NonNull android.hardware.biometrics.BiometricSourceType mBiometricSourceType\nprivate final @android.hardware.biometrics.BiometricRequestConstants.RequestReason int mRequestReason\nclass AuthenticationStoppedInfo extends java.lang.Object implements [android.os.Parcelable]\n@com.android.internal.util.DataClass(genParcelable=true, genAidl=true, genBuilder=true, genSetters=true, genEqualsHashCode=true)")

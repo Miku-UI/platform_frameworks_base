@@ -25,6 +25,8 @@ import android.view.Display.DEFAULT_DISPLAY
 import android.view.SurfaceControl
 import android.view.View
 import android.view.WindowManager
+import android.view.WindowlessWindowManager
+import android.window.WindowContainerToken
 import androidx.test.filters.SmallTest
 import com.android.testing.wm.util.StubTransaction
 import com.android.wm.shell.ShellTestCase
@@ -245,18 +247,21 @@ class PooledWindowDecorViewHostSupplierTest : ShellTestCase() {
             get() = dispId
 
         override fun updateView(
+            taskToken: WindowContainerToken,
             view: View,
             attrs: WindowManager.LayoutParams,
             configuration: Configuration,
             touchableRegion: Region?,
             onDrawTransaction: SurfaceControl.Transaction?,
+            onDrawCallback: WindowlessWindowManager.ResizeCompleteCallback?,
         ) {}
 
         override fun updateViewAsync(
+            taskToken: WindowContainerToken,
             view: View,
             attrs: WindowManager.LayoutParams,
             configuration: Configuration,
-            touchableRegion: Region?,
+            touchableRegion: Region?
         ) {}
 
         override fun release(t: SurfaceControl.Transaction) {

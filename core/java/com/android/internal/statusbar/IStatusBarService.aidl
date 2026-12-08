@@ -16,14 +16,16 @@
 
 package com.android.internal.statusbar;
 
+import android.agenticon.AgentTaskUpdate;
+import com.android.internal.statusbar.IAgentStateScreenLocationCallback;
+import com.android.internal.statusbar.IAgentTaskCallback;
 import android.app.motioncues.MotionCuesSettings;
 import android.app.Notification;
 import android.content.ComponentName;
 import android.graphics.drawable.Icon;
 import android.graphics.Rect;
+import android.os.Bundle;
 import android.hardware.biometrics.IBiometricContextListener;
-import android.hardware.biometrics.IBiometricSysuiReceiver;
-import android.hardware.biometrics.PromptInfo;
 import android.hardware.fingerprint.IUdfpsRefreshRateRequestCallback;
 import android.media.INearbyMediaDevicesProvider;
 import android.media.MediaRoute2Info;
@@ -31,6 +33,7 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.os.UserHandle;
 import android.view.KeyEvent;
+import android.view.SurfaceControlViewHost.SurfacePackage;
 import android.service.notification.StatusBarNotification;
 
 import com.android.internal.infra.AndroidFuture;
@@ -106,7 +109,8 @@ interface IStatusBarService
     void onNotificationExpansionChanged(in String key, in boolean userAction, in boolean expanded, in int notificationLocation);
     void onNotificationDirectReplied(String key);
     void onNotificationSmartSuggestionsAdded(String key, int smartReplyCount, int smartActionCount,
-            boolean generatedByAsssistant, boolean editBeforeSending);
+            int animatedReplyCount, int animatedActionCount, boolean generatedByAssistant,
+            boolean editBeforeSending);
     void onNotificationSmartReplySent(in String key, in int replyIndex, in CharSequence reply,
             in int notificationLocation, boolean modifiedBeforeSending);
     void onNotificationSettingsViewed(String key);
@@ -144,19 +148,6 @@ interface IStatusBarService
     void showPinningEnterExitToast(boolean entering);
     void showPinningEscapeToast();
 
-    // Used to show the authentication dialog (Biometrics, Device Credential)
-    void showAuthenticationDialog(in PromptInfo promptInfo, IBiometricSysuiReceiver sysuiReceiver,
-            in int[] sensorIds, boolean credentialAllowed, boolean requireConfirmation,
-            int userId, long operationId, String opPackageName, long requestId);
-
-    // Used to notify the authentication dialog that a biometric has been authenticated
-    void onBiometricAuthenticated(int modality);
-    // Used to set a temporary message, e.g. fingerprint not recognized, finger moved too fast, etc
-    void onBiometricHelp(int modality, String message);
-    // Used to show an error - the dialog will dismiss after a certain amount of time
-    void onBiometricError(int modality, int error, int vendorCode);
-    // Used to hide the authentication dialog, e.g. when the application cancels authentication
-    void hideAuthenticationDialog(long requestId);
     // Used to notify the biometric service of events that occur outside of an operation.
     void setBiometicContextListener(in IBiometricContextListener listener);
 
@@ -264,4 +255,19 @@ interface IStatusBarService
 
     /** Terminates the started motion cues session */
     void endMotionCuesSession();
+
+    /** Sets the next agent task state and/or event to show */
+    void setAgentTask(String packageName, in AgentTaskUpdate request, in IAgentTaskCallback callback, int userId);
+
+    /** Returns whether the calling app can show in agent task space for the specified user */
+    boolean canSetAgentTask(String packageName, int userId);
+
+    /** Returns whether the agent task status icon feature is supported by this device configuration */
+    boolean isAgentTaskFeatureSupported();
+
+    /** Returns whether the agent task feature supports clicks on it by users to launch activities */
+    boolean doesAgentTaskSupportLaunching();
+
+    /** Requests the current on-screen bounds of the agent state icon for the given display via callback. */
+    void getAgentStateScreenLocation(String packageName, int userId, int displayId, in AndroidFuture future /* T=Rect */);
 }

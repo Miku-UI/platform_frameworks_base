@@ -64,6 +64,7 @@ import androidx.annotation.Nullable;
 
 import com.android.internal.protolog.ProtoLog;
 import com.android.internal.util.Preconditions;
+import com.android.wm.shell.Flags;
 import com.android.wm.shell.ShellTaskOrganizer;
 import com.android.wm.shell.common.ComponentUtils;
 import com.android.wm.shell.common.DisplayController;
@@ -85,6 +86,7 @@ import com.android.wm.shell.pip2.phone.transition.PipExpandHandler;
 import com.android.wm.shell.pip2.phone.transition.PipRemoveHandler;
 import com.android.wm.shell.pip2.phone.transition.PipTransitionUtils;
 import com.android.wm.shell.shared.TransitionUtil;
+import com.android.wm.shell.shared.pip.OptimizedPipAppIconOverlay;
 import com.android.wm.shell.shared.pip.PipFlags;
 import com.android.wm.shell.splitscreen.SplitScreenController;
 import com.android.wm.shell.sysui.ShellInit;
@@ -102,12 +104,13 @@ public class PipTransition extends PipTransitionController implements
 
     // Used when for ENTERING_PIP state update.
     private static final String PIP_TASK_LEASH = "pip_task_leash";
-    private static final String PIP_TASK_INFO = "pip_task_info";
+    static final String PIP_TASK_INFO = "pip_task_info";
 
     // Used for PiP CHANGING_BOUNDS state update.
     static final String PIP_START_TX = "pip_start_tx";
     static final String PIP_FINISH_TX = "pip_finish_tx";
     static final String PIP_DESTINATION_BOUNDS = "pip_dest_bounds";
+    public static final String PIP_IS_DISPLAY_CHANGE = "pip_is_display_change";
     static final String ANIMATING_BOUNDS_CHANGE_DURATION =
             "animating_bounds_change_duration";
     static final int BOUNDS_CHANGE_JUMPCUT_DURATION = 0;
@@ -200,9 +203,10 @@ public class PipTransition extends PipTransitionController implements
         mExpandHandler = new PipExpandHandler(mContext, mPipSurfaceTransactionHelper,
                 pipBoundsState, pipBoundsAlgorithm,
                 pipTransitionState, pipDisplayLayoutState, pipDesktopState, pipInteractionHandler,
-                pipScheduler, splitScreenControllerOptional, displayController);
+                pipScheduler, splitScreenControllerOptional, displayController,
+                desktopTasksTransitionHandler);
         mRemoveHandler = new PipRemoveHandler(mContext, mPipSurfaceTransactionHelper,
-                pipBoundsState, pipTransitionState, pipInteractionHandler);
+                pipBoundsState, pipTransitionState, pipScheduler, pipInteractionHandler);
         mContentPipHandler = new ContentPipHandler(mContext, mPipSurfaceTransactionHelper,
                 pipTransitionState);
         mPipDisplayChangeObserver = new PipDisplayChangeObserver(pipTransitionState,
@@ -259,8 +263,13 @@ public class PipTransition extends PipTransitionController implements
         if (wct == null) {
             return;
         }
-        mBoundsChangeTransition = mTransitions.startTransition(TRANSIT_PIP_BOUNDS_CHANGE, wct,
-                this);
+        // For transitions involving a bubble or mixed changes, pass mMixedHandler to ensure
+        // deterministic priority routing and correct abortion delivery.
+        Transitions.TransitionHandler handler =
+                com.android.wm.shell.Flags.fixPipWithBubbleTransition()
+                        ? mMixedHandler : this;
+        mBoundsChangeTransition =
+                mTransitions.startTransition(TRANSIT_PIP_BOUNDS_CHANGE, wct, handler);
         mBoundsChangeDuration = duration;
     }
 
@@ -272,7 +281,9 @@ public class PipTransition extends PipTransitionController implements
             // An enter PiP transition has already been scheduled and is waiting to be played.
             return null;
         }
-        if (isAutoEnterInButtonNavigation(request) || isEnterPictureInPictureModeRequest(request)) {
+        if (isAutoEnterInButtonNavigation(request)
+                || isAutoEnterFromAppSwitch(request)
+                || isEnterPictureInPictureModeRequest(request)) {
             mEnterTransition = transition;
             mPipTransitionState.setState(PipTransitionState.SCHEDULED_ENTER_PIP);
             final WindowContainerTransaction wct = getEnterPipTransaction(transition,
@@ -299,7 +310,9 @@ public class PipTransition extends PipTransitionController implements
     @Override
     public void augmentRequest(@NonNull IBinder transition, @NonNull TransitionRequestInfo request,
             @NonNull WindowContainerTransaction outWct) {
-        if (isAutoEnterInButtonNavigation(request) || isEnterPictureInPictureModeRequest(request)) {
+        if (isAutoEnterInButtonNavigation(request)
+                || isAutoEnterFromAppSwitch(request)
+                || isEnterPictureInPictureModeRequest(request)) {
             outWct.merge(getEnterPipTransaction(transition, request.getPipChange()),
                     true /* transfer */);
             mEnterTransition = transition;
@@ -333,6 +346,12 @@ public class PipTransition extends PipTransitionController implements
     @Override
     public void onTransitionConsumed(@NonNull IBinder transition, boolean aborted,
             @Nullable SurfaceControl.Transaction finishT) {
+        // Transition claimed by this handler has been merged into another animation, i.e.
+        // not aborted.
+        if (Flags.enablePipOnAnyAppSwitch()
+                && mExpandHandler.isExitViaExpandTransition(transition)) {
+            mExpandHandler.onTransitionConsumed(transition, aborted, finishT);
+        }
         if (!aborted) return;
 
         if (mRemoveHandler.isRemoveTransition(transition)) {
@@ -341,6 +360,11 @@ public class PipTransition extends PipTransitionController implements
                 || mPipTransitionState.getState() == PipTransitionState.SCHEDULED_ENTER_PIP) {
             onTransitionAborted();
         }
+    }
+
+    @Override
+    public boolean isBoundsChangeTransition(@NonNull IBinder transition) {
+        return mBoundsChangeTransition == transition;
     }
 
     @Override
@@ -626,8 +650,11 @@ public class PipTransition extends PipTransitionController implements
         final Rect destinationBounds = pipChange.getEndAbsBounds();
         final SurfaceControl swipePipToHomeOverlay = mPipTransitionState.getSwipePipToHomeOverlay();
         if (swipePipToHomeOverlay != null) {
-            final int overlaySize = PipAppIconOverlay.getOverlaySize(
-                    mPipTransitionState.getSwipePipToHomeAppBounds(), destinationBounds);
+            final int overlaySize = Flags.optimizePipAppIconOverlay()
+                    ? OptimizedPipAppIconOverlay.getOverlaySize(
+                            mPipTransitionState.getSwipePipToHomeAppBounds(), destinationBounds)
+                    : PipAppIconOverlay.getOverlaySize(
+                            mPipTransitionState.getSwipePipToHomeAppBounds(), destinationBounds);
             // It is possible we reparent the PIP activity to a new PIP task (in multi-activity
             // apps), so we should also reparent the overlay to the final PIP task.
             startTransaction.reparent(swipePipToHomeOverlay, pipLeash)
@@ -657,12 +684,12 @@ public class PipTransition extends PipTransitionController implements
                     pipActivityChange);
         }
 
-        startTransaction.merge(finishTransaction);
         PipEnterAnimator animator = new PipEnterAnimator(mContext, mPipSurfaceTransactionHelper,
                 pipLeash,
                 startTransaction, finishTransaction, destinationBounds, delta);
         animator.setEnterStartState(pipChange);
         animator.onEnterAnimationUpdate(1.0f /* fraction */, startTransaction);
+        animator.onEnterAnimationUpdate(1.0f /* fraction */, finishTransaction);
         startTransaction.apply();
 
         if (swipePipToHomeOverlay != null) {
@@ -969,10 +996,7 @@ public class PipTransition extends PipTransitionController implements
     private boolean isAutoEnterInButtonNavigation(@NonNull TransitionRequestInfo requestInfo) {
         final ActivityManager.RunningTaskInfo pipTask = requestInfo.getPipChange() != null
                 ? requestInfo.getPipChange().getTaskInfo() : null;
-        if (pipTask == null) {
-            return false;
-        }
-        if (pipTask.pictureInPictureParams == null) {
+        if (pipTask == null || pipTask.pictureInPictureParams == null) {
             return false;
         }
 
@@ -980,6 +1004,22 @@ public class PipTransition extends PipTransitionController implements
         // implies that we are entering PiP in button navigation mode. This is guaranteed by
         // TaskFragment#startPausing()` in Core which wouldn't get called in gesture nav.
         return requestInfo.getType() == TRANSIT_OPEN
+                && pipTask.pictureInPictureParams.isAutoEnterEnabled();
+    }
+
+    private boolean isAutoEnterFromAppSwitch(@NonNull TransitionRequestInfo requestInfo) {
+        if (!Flags.enablePipOnAnyAppSwitch()) {
+            return false;
+        }
+        final ActivityManager.RunningTaskInfo pipTask = requestInfo.getPipChange() != null
+                ? requestInfo.getPipChange().getTaskInfo() : null;
+        if (pipTask == null || pipTask.pictureInPictureParams == null) {
+            return false;
+        }
+
+        // Assuming auto-enter is enabled and pipTask is non-null, the TRANSIT_TO_FRONT request type
+        // implies that we are entering PiP upon app switch.
+        return requestInfo.getType() == TRANSIT_TO_FRONT
                 && pipTask.pictureInPictureParams.isAutoEnterEnabled();
     }
 
@@ -1197,7 +1237,9 @@ public class PipTransition extends PipTransitionController implements
                 break;
 
             case PipTransitionState.EXITED_PIP:
-                mPipTransitionState.setPinnedTaskLeash(null);
+                if (!mPipDisplayTransferHandler.isWaitingForDisplayTransfer()) {
+                    mPipTransitionState.setPinnedTaskLeash(null);
+                }
                 mPipTransitionState.setPipTaskInfo(null);
                 mPipTransitionState.setPipCandidateTaskInfo(null);
                 break;

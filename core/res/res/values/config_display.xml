@@ -31,6 +31,8 @@
     <bool name="config_evenDimmerEnabled">false</bool>
     <!-- Jar file path to look for PluginProvider -->
     <string name="config_pluginsProviderJarPath"/>
+    <!-- Whether apps can request a refresh rate base mode change on external displays.  -->
+    <bool name="config_appExternalDisplayBaseModeRefreshRateVoteEnabled">true</bool>
     <!-- Controls whether the 'vote size' is disabled for the app resolution switching logic -->
     <bool name="config_appResolutionSwitchVoteDisabled">false</bool>
     <!-- Indicate available EM_VALUE options -->
@@ -41,5 +43,19 @@
     <bool name="config_highBrightnessModeControllerOverridden">false</bool>
     <!-- Whether async sensor readings are enabled for DisplayBrightnessReporter -->
     <bool name="config_displayBrightnessAsyncSensorReadingEnabled">false</bool>
+
+    <!-- Global default late work duration in nanoseconds. -1 means unset. -->
+    <integer name="config_globalDefaultLateWorkDuration">-1</integer>
+    <!-- Global default early work duration in nanoseconds. -1 means unset. -->
+    <integer name="config_globalDefaultEarlyWorkDuration">-1</integer>
+    <!-- Global default app work duration in nanoseconds. -1 means unset. -->
+    <integer name="config_globalDefaultAppWorkDuration">-1</integer>
+
+    <!-- The number of frames to pre-draw when preparing the color fade animation in cool down mode
+         so that GL drivers initialize state and allocate graphics buffers without jank. -->
+    <integer name="config_colorFadeDejankFrames">3</integer>
+
+    <!-- TODO(b/542488220): Remove this temporary hack once proper API is available. -->
+    <string name="config_brightnessCappingAccessPackage" translatable="false"/>
 
 </resources>

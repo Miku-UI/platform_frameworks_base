@@ -29,6 +29,7 @@ import static android.os.VibrationAttributes.USAGE_RINGTONE;
 import static android.os.VibrationAttributes.USAGE_TOUCH;
 import static android.os.VibrationAttributes.USAGE_UNKNOWN;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.content.res.Resources;
@@ -46,9 +47,8 @@ import java.util.Arrays;
  * <p>This should not be public, but some individual values are exposed by {@link Vibrator} by
  * hidden methods, made available to Settings, SysUI and other platform client code. They can also
  * be individually exposed with the necessary permissions by the {@link Vibrator} service.
- *
- * @hide
  */
+@Hide
 @android.ravenwood.annotation.RavenwoodKeepWholeClass
 public class VibrationConfig {
 
@@ -67,6 +67,7 @@ public class VibrationConfig {
 
     private final float mHapticChannelMaxVibrationAmplitude;
     private final int mDefaultVibrationAmplitude;
+    private final int mPrimaryVibratorId;
     private final int mRampDownDurationMs;
     private final int mRequestVibrationParamsTimeoutMs;
     private final int[] mRequestVibrationParamsForUsages;
@@ -77,6 +78,7 @@ public class VibrationConfig {
     private final boolean mIgnoreVibrationsOnWirelessCharger;
     private final boolean mKeyboardVibrationSettingsSupported;
     private final boolean mKeyboardVibrationSettingsIntensitySupported;
+    private final boolean mHapticsFallbackToOnOffDirectly;
     private final int mVibrationPipelineMaxDurationMs;
 
     @VibrationIntensity
@@ -92,14 +94,15 @@ public class VibrationConfig {
     @VibrationIntensity
     private final int mDefaultKeyboardVibrationIntensity;
 
-    /** @hide */
+    @Hide
     public VibrationConfig(@Nullable Resources resources) {
         this(new Builder(resources));
     }
 
-    /** @hide */
+    @Hide
     public VibrationConfig(@NonNull Builder builder) {
         mDefaultVibrationAmplitude = builder.mDefaultVibrationAmplitude;
+        mPrimaryVibratorId = builder.mPrimaryVibratorId;
         mHapticChannelMaxVibrationAmplitude = builder.mHapticChannelMaxVibrationAmplitude;
         mRampDownDurationMs = builder.mRampDownDurationMs;
         mRequestVibrationParamsTimeoutMs = builder.mRequestVibrationParamsTimeoutMs;
@@ -108,6 +111,7 @@ public class VibrationConfig {
         mKeyboardVibrationSettingsSupported = builder.mKeyboardVibrationSettingsSupported;
         mKeyboardVibrationSettingsIntensitySupported =
                 builder.mKeyboardVibrationSettingsIntensitySupported;
+        mHapticsFallbackToOnOffDirectly = builder.mHapticsFallbackToOnOffDirectly;
         mVibrationPipelineMaxDurationMs = builder.mVibrationPipelineMaxDurationMs;
         mDefaultVibrationScaleLevelGain = builder.mDefaultVibrationScaleLevelGain;
         mVibrationScaleFactors = builder.mVibrationScaleFactors;
@@ -205,6 +209,11 @@ public class VibrationConfig {
             return DEFAULT_AMPLITUDE;
         }
         return mDefaultVibrationAmplitude;
+    }
+
+    /** Return the device primary vibrator ID. */
+    public int getPrimaryVibratorId() {
+        return mPrimaryVibratorId;
     }
 
     /**
@@ -324,19 +333,27 @@ public class VibrationConfig {
 
     /**
      * Whether the device support keyboard vibration settings.
-     * @hide
      */
+    @Hide
     public boolean isKeyboardVibrationSettingsSupported() {
         return mKeyboardVibrationSettingsSupported;
     }
 
     /**
      * Whether the device supports keyboard vibration intensity settings.
-     * @hide
      */
+    @Hide
     public boolean isKeyboardVibrationSettingsIntensitySupported() {
         return mKeyboardVibrationSettingsIntensitySupported
                 && Flags.keyboardIntensitySliderEnabled();
+    }
+
+    /**
+     * Whether BasicPWLE effects should fallback directly to On/Off vibration on devices without
+     * envelope support, even if amplitude control is supported.
+     */
+    public boolean shouldFallbackToOnOffDirectly() {
+        return mHapticsFallbackToOnOffDirectly;
     }
 
     /** Get the default vibration intensity for given usage. */
@@ -372,6 +389,7 @@ public class VibrationConfig {
         return "VibrationConfig{"
                 + "mIgnoreVibrationsOnWirelessCharger=" + mIgnoreVibrationsOnWirelessCharger
                 + ", mDefaultVibrationAmplitude=" + mDefaultVibrationAmplitude
+                + ", mPrimaryVibratorId=" + mPrimaryVibratorId
                 + ", mHapticChannelMaxVibrationAmplitude=" + mHapticChannelMaxVibrationAmplitude
                 + ", mRampDownDurationMs=" + mRampDownDurationMs
                 + ", mRequestVibrationParamsForUsages="
@@ -386,6 +404,7 @@ public class VibrationConfig {
                 + ", mKeyboardVibrationSettingsSupported=" + mKeyboardVibrationSettingsSupported
                 + ", mKeyboardVibrationSettingsIntensitySupported="
                 + mKeyboardVibrationSettingsIntensitySupported
+                + ", mHapticsFallbackToOnOffDirectly=" + mHapticsFallbackToOnOffDirectly
                 + ", mVibrationScaleFactors=" + Arrays.toString(mVibrationScaleFactors)
                 + ", mExternalVibrationScaleFactors="
                 + Arrays.toString(mExternalVibrationScaleFactors)
@@ -394,13 +413,13 @@ public class VibrationConfig {
 
     /**
      * Write current settings into given {@link PrintWriter}, skipping the default settings.
-     *
-     * @hide
      */
+    @Hide
     public void dumpWithoutDefaultSettings(IndentingPrintWriter pw) {
         pw.println("VibrationConfig:");
         pw.increaseIndent();
         pw.println("ignoreVibrationsOnWirelessCharger = " + mIgnoreVibrationsOnWirelessCharger);
+        pw.println("hapticsFallbackToOnOffDirectly = " + mHapticsFallbackToOnOffDirectly);
         pw.println("defaultVibrationAmplitude = " + mDefaultVibrationAmplitude);
         pw.println("hapticChannelMaxAmplitude = " + mHapticChannelMaxVibrationAmplitude);
         pw.println("vibrationScaleFactors = " + Arrays.toString(mVibrationScaleFactors));
@@ -425,12 +444,12 @@ public class VibrationConfig {
 
     /**
      * Builder for {@link VibrationConfig}.
-     *
-     * @hide
      */
+    @Hide
     public static final class Builder {
         private float mHapticChannelMaxVibrationAmplitude;
         private int mDefaultVibrationAmplitude;
+        private int mPrimaryVibratorId;
         private int mRampDownDurationMs;
         private int mRequestVibrationParamsTimeoutMs;
         private int[] mRequestVibrationParamsForUsages;
@@ -441,6 +460,7 @@ public class VibrationConfig {
         private boolean mIgnoreVibrationsOnWirelessCharger;
         private boolean mKeyboardVibrationSettingsSupported;
         private boolean mKeyboardVibrationSettingsIntensitySupported;
+        private boolean mHapticsFallbackToOnOffDirectly;
         private int mVibrationPipelineMaxDurationMs;
 
         @VibrationIntensity
@@ -460,6 +480,8 @@ public class VibrationConfig {
             mDefaultVibrationAmplitude = loadInteger(resources,
                     com.android.internal.R.integer.config_defaultVibrationAmplitude,
                     DEFAULT_AMPLITUDE);
+            mPrimaryVibratorId = loadInteger(resources,
+                    com.android.internal.R.integer.config_primaryVibratorId, -1);
             mHapticChannelMaxVibrationAmplitude = loadFloat(resources,
                     com.android.internal.R.dimen.config_hapticChannelMaxVibrationAmplitude);
             mRampDownDurationMs = loadInteger(resources,
@@ -475,6 +497,8 @@ public class VibrationConfig {
             mKeyboardVibrationSettingsIntensitySupported = loadBoolean(resources,
                     com.android.internal.R.bool
                             .config_keyboardVibrationSettingsIntensitySupported);
+            mHapticsFallbackToOnOffDirectly = loadBoolean(resources,
+                    com.android.internal.R.bool.config_hapticsFallbackToOnOffDirectly);
             mVibrationPipelineMaxDurationMs = loadInteger(resources,
                     com.android.internal.R.integer.config_vibrationPipelineMaxDuration);
             mVibrationScaleFactors = loadIntensityScaleFactors(resources,
@@ -502,6 +526,10 @@ public class VibrationConfig {
             mDefaultVibrationAmplitude = amplitude;
         }
 
+        public void setPrimaryVibratorId(int primaryVibratorId) {
+            mPrimaryVibratorId = primaryVibratorId;
+        }
+
         public void setHapticChannelMaxVibrationAmplitude(float amplitude) {
             mHapticChannelMaxVibrationAmplitude = amplitude;
         }
@@ -520,6 +548,10 @@ public class VibrationConfig {
 
         public void setIgnoreVibrationsOnWirelessCharger(boolean shouldIgnore) {
             mIgnoreVibrationsOnWirelessCharger = shouldIgnore;
+        }
+
+        public void setHapticsFallbackToOnOffDirectly(boolean fallbackToOnOffDirectly) {
+            mHapticsFallbackToOnOffDirectly = fallbackToOnOffDirectly;
         }
 
         public void setKeyboardVibrationSettingsSupported(boolean isSupported) {

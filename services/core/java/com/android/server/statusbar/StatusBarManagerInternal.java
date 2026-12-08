@@ -16,7 +16,9 @@
 
 package com.android.server.statusbar;
 
+import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.annotation.UserIdInt;
 import android.app.ITransientNotificationCallback;
 import android.content.ComponentName;
 import android.hardware.fingerprint.IUdfpsRefreshRateRequestCallback;
@@ -301,4 +303,16 @@ public interface StatusBarManagerInternal {
      * Called when the configuration has been changed.
      */
     void onConfigurationChanged();
+
+    /**
+     * Returns whether a given package and user id can currently set the agent task.
+     * @return {@code true} if the package is the current authorized app to set agent task for that
+     *         user
+     */
+    boolean canSetAgentTask(String packageName, @UserIdInt int userId);
+
+    /**
+     * Notify system UI that a package is egressing data from PCC to an outside process
+     */
+    void notePccAppEgress(@NonNull String packageName, @UserIdInt int userId);
 }

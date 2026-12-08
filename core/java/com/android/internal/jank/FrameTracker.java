@@ -111,6 +111,9 @@ public class FrameTracker implements SurfaceControl.OnJankDataListener {
     @VisibleForTesting
     public final boolean mSurfaceOnly;
 
+    private static boolean sCopySurfaceControlEnabled;
+    private boolean mIsSurfaceControlCopied;
+
     private SurfaceControl mSurfaceControl;
     private SurfaceControl.OnJankDataListenerRegistration mJankDataListenerRegistration;
     private long mBeginVsyncId = INVALID_ID;
@@ -120,13 +123,23 @@ public class FrameTracker implements SurfaceControl.OnJankDataListener {
     private boolean mTracingStarted = false;
     private Runnable mWaitForFinishTimedOut;
 
+    /**
+     * Sets whether to copy the monitored {@link SurfaceControl} to prevent crashes if the owner
+     * releases the original surface before monitoring completes. This only takes effect when the
+     * tracker is initialized in surface-only mode.
+     */
+    public static void setCopySurfaceControlEnabled(boolean enabled) {
+        sCopySurfaceControlEnabled = enabled;
+    }
+
     private static class JankInfo {
         final long frameVsyncId;
         long totalDurationNanos;
         @JankType int jankTypeLegacy;
-        @JankType int jankTypeExperimental;
+        @JankType int jankType;
         long frameInterval;
         long presentDelay;
+        long actualPresentDelta;
         double jankScore;
         @RefreshRate int refreshRate = UNKNOWN_REFRESH_RATE;
 
@@ -137,7 +150,7 @@ public class FrameTracker implements SurfaceControl.OnJankDataListener {
 
         JankInfo update(SurfaceControl.JankData jankStat) {
             this.jankTypeLegacy = jankStat.getJankTypeLegacy();
-            this.jankTypeExperimental = jankStat.getJankTypeExperimental();
+            this.jankType = jankStat.getJankType();
             this.frameInterval = jankStat.getFrameIntervalNanos();
             if (this.frameInterval <= 0) {
                 Trace.instant(
@@ -149,6 +162,7 @@ public class FrameTracker implements SurfaceControl.OnJankDataListener {
             }
             this.totalDurationNanos = jankStat.getActualAppFrameTimeNanos();
             this.presentDelay = jankStat.getPresentDelayNanos();
+            this.actualPresentDelta = jankStat.getActualPresentDeltaNanos();
             this.jankScore = jankStat.getJankScore();
             return this;
         }
@@ -175,8 +189,8 @@ public class FrameTracker implements SurfaceControl.OnJankDataListener {
             StringBuilder str = new StringBuilder();
             str.append("jankTypeLegacy: ");
             appendJankType(str, jankTypeLegacy);
-            str.append(", jankTypeExperimental: ");
-            appendJankType(str, jankTypeExperimental);
+            str.append(", jankType: ");
+            appendJankType(str, jankType);
             str.append(", vsyncId: ").append(frameVsyncId);
             str.append(", totalDuration: ").append(totalDurationNanos);
             return str.toString();
@@ -207,7 +221,12 @@ public class FrameTracker implements SurfaceControl.OnJankDataListener {
         mDisplayId = config.getDisplayId();
 
         if (mSurfaceOnly) {
-            mSurfaceControl = config.getSurfaceControl();
+            if (sCopySurfaceControlEnabled) {
+                mSurfaceControl = new SurfaceControl(config.getSurfaceControl(), "FrameTracker");
+                mIsSurfaceControlCopied = true;
+            } else {
+                mSurfaceControl = config.getSurfaceControl();
+            }
             mSurfaceChangedCallback = null;
         } else {
             // HWUI instrumentation init.
@@ -559,13 +578,13 @@ public class FrameTracker implements SurfaceControl.OnJankDataListener {
                 missedFramesCountLegacy++;
             }
 
-            // Count missed frames using the experimental classification for trace data.
+            // Count missed frames using standard classification for trace data.
             missedFrame = false;
-            if ((info.jankTypeExperimental & JANK_APPLICATION) != 0) {
+            if ((info.jankType & JANK_APPLICATION) != 0) {
                 missedAppFramesCount++;
                 missedFrame = true;
             }
-            if ((info.jankTypeExperimental & JANK_COMPOSER) != 0) {
+            if ((info.jankType & JANK_COMPOSER) != 0) {
                 missedSfFramesCount++;
                 missedFrame = true;
             }
@@ -581,9 +600,9 @@ public class FrameTracker implements SurfaceControl.OnJankDataListener {
 
             // Weighted jank metric see go/refined-jank-metric.
             int jankType = Flags.useNewJankClassificationForJps()
-                    ? info.jankTypeExperimental : info.jankTypeLegacy;
+                    ? info.jankType : info.jankTypeLegacy;
             if ((jankType & (JANK_APPLICATION | JANK_COMPOSER)) != 0) {
-                totalAnimationTime += info.frameInterval + Math.max(info.presentDelay, 0);
+                totalAnimationTime += info.actualPresentDelta;
                 totalWeightedJank += info.jankScore;
                 if ((jankType & JANK_APPLICATION) != 0) {
                     appWeightedJank += info.jankScore;
@@ -621,6 +640,8 @@ public class FrameTracker implements SurfaceControl.OnJankDataListener {
                     maxSuccessiveMissedFramesCount);
             Trace.traceCounter(TRACE_TAG_APP, name + "#totalAnimTime",
                     (int) totalAnimationTime / NANOS_IN_MILLISECOND);
+            Trace.traceCounter(TRACE_TAG_APP, name + "#weightedJank",
+                    (int) (totalWeightedJank / totalAnimationTime * NANOS_IN_SECOND * 1000));
             Trace.traceCounter(TRACE_TAG_APP, name + "#weightedSfJank",
                     (int) (sfWeightedJank / totalAnimationTime * NANOS_IN_SECOND * 1000));
             Trace.traceCounter(TRACE_TAG_APP, name + "#weightedAppJank",
@@ -674,6 +695,10 @@ public class FrameTracker implements SurfaceControl.OnJankDataListener {
             if (mSurfaceChangedCallback != null) {
                 mViewRoot.removeSurfaceChangedCallback(mSurfaceChangedCallback);
             }
+        }
+        if (mIsSurfaceControlCopied) {
+            mSurfaceControl.release();
+            mIsSurfaceControlCopied = false;
         }
     }
 

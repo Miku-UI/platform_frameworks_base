@@ -17,7 +17,9 @@
 package com.android.server.privatecompute;
 
 import android.util.Log;
+
 import com.android.internal.annotations.VisibleForTesting;
+
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
 import java.io.DataInputStream;
@@ -36,7 +38,7 @@ import java.util.List;
  * overwritten. {@link #writeEntries} is synchronous and meant to be executed in a background
  * thread. Prepends the version number to the file, to allow for format changes in the future.
  */
-@VisibleForTesting(visibility = VisibleForTesting.Visibility.PRIVATE)
+@VisibleForTesting(visibility = VisibleForTesting.Visibility.PACKAGE)
 class AuditLogFileWriter {
     private static final String TAG = "PccSandboxManagerServiceAuditMode.AuditLogFileWriter";
 
@@ -48,7 +50,7 @@ class AuditLogFileWriter {
                 StandardOpenOption.TRUNCATE_EXISTING
             };
 
-    @VisibleForTesting(visibility = VisibleForTesting.Visibility.PRIVATE)
+    @VisibleForTesting(visibility = VisibleForTesting.Visibility.PACKAGE)
     static final int AUDIT_FILE_FORMAT_VERSION = 0;
 
     private final File mFile;
@@ -68,13 +70,6 @@ class AuditLogFileWriter {
      *     to the file.
      */
     void writeEntries(List<byte[]> entries) throws IOException {
-        File parent = mFile.getParentFile();
-        if (parent != null && !parent.exists()) {
-            if (!parent.mkdirs()) {
-                throw new IOException("Unable to create directory for audit file: " + parent);
-            }
-        }
-
         try (DataOutputStream outputStream =
                 new DataOutputStream(
                         new BufferedOutputStream(

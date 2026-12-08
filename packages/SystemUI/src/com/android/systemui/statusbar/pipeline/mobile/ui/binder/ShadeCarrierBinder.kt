@@ -19,13 +19,14 @@ package com.android.systemui.statusbar.pipeline.mobile.ui.binder
 import android.annotation.StyleRes
 import androidx.core.view.isVisible
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.repeatOnLifecycle
 import com.android.app.tracing.coroutines.launchTraced as launch
 import com.android.systemui.lifecycle.repeatWhenAttached
 import com.android.systemui.statusbar.pipeline.mobile.ui.viewmodel.ShadeCarrierGroupMobileIconViewModel
 import com.android.systemui.util.AutoMarqueeTextView
+import com.android.systemui.utils.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.DisposableHandle
 
-interface ShadeCarrierBinding {
+interface ShadeCarrierBinding : DisposableHandle {
     fun setTextAppearance(@StyleRes resId: Int)
 }
 
@@ -47,6 +48,10 @@ object ShadeCarrierBinder {
         return object : ShadeCarrierBinding {
             override fun setTextAppearance(resId: Int) {
                 carrierTextView.setTextAppearance(resId)
+            }
+
+            override fun dispose() {
+                carrierTextView.isSelected = false
             }
         }
     }

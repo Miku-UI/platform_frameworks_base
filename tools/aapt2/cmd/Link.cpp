@@ -58,6 +58,7 @@
 #include "java/ProguardRules.h"
 #include "link/FeatureFlagsFilter.h"
 #include "link/FlagNotEnabledResourceRemover.h"
+#include "link/FlaggedBagVersioner.h"
 #include "link/FlaggedXmlVersioner.h"
 #include "link/Linkers.h"
 #include "link/ManifestFixer.h"
@@ -247,7 +248,7 @@ class FeatureSplitSymbolTableDelegate : public DefaultSymbolTableDelegate {
 
 static bool FlattenXml(IAaptContext* context, const xml::XmlResource& xml_res, StringPiece path,
                        bool keep_raw_values, bool utf16, OutputFormat format,
-                       IArchiveWriter* writer) {
+                       IArchiveWriter* writer, uint32_t compression_flags) {
   TRACE_CALL();
   if (context->IsVerbose()) {
     context->GetDiagnostics()->Note(android::DiagMessage(path)
@@ -267,8 +268,7 @@ static bool FlattenXml(IAaptContext* context, const xml::XmlResource& xml_res, S
       }
 
       android::BigBufferInputStream input_stream(&buffer);
-      return io::CopyInputStreamToArchive(context, &input_stream, path, ArchiveEntry::kCompress,
-                                          writer);
+      return io::CopyInputStreamToArchive(context, &input_stream, path, compression_flags, writer);
     } break;
 
     case OutputFormat::kProto: {
@@ -277,7 +277,7 @@ static bool FlattenXml(IAaptContext* context, const xml::XmlResource& xml_res, S
       SerializeXmlOptions options;
       options.remove_empty_text_nodes = (path == kAndroidManifestPath);
       SerializeXmlResourceToPb(xml_res, &pb_node);
-      return io::CopyProtoToArchive(context, &pb_node, path, ArchiveEntry::kCompress, writer);
+      return io::CopyProtoToArchive(context, &pb_node, path, compression_flags, writer);
     } break;
   }
   return false;
@@ -302,6 +302,7 @@ struct ResourceFileFlattenerOptions {
   bool no_xml_namespaces = false;
   bool keep_raw_values = false;
   bool do_not_compress_anything = false;
+  bool throughput_compression = false;
   bool update_proguard_spec = false;
   bool do_not_fail_on_missing_resources = false;
   OutputFormat output_format = OutputFormat::kApk;
@@ -334,7 +335,7 @@ struct R {
 };
 
 template <typename T>
-uint32_t GetCompressionFlags(StringPiece str, T options) {
+uint32_t GetCompressionFlags(StringPiece str, const T& options) {
   if (options.do_not_compress_anything) {
     return 0;
   }
@@ -348,6 +349,9 @@ uint32_t GetCompressionFlags(StringPiece str, T options) {
     if (util::EndsWith(str, extension)) {
       return 0;
     }
+  }
+  if (options.throughput_compression) {
+    return ArchiveEntry::kCompressOThroughput;
   }
   return ArchiveEntry::kCompress;
 }
@@ -696,7 +700,8 @@ bool ResourceFileFlattener::Flatten(ResourceTable* table, IArchiveWriter* archiv
             }
 
             error |= !FlattenXml(context_, *doc, dst_path, options_.keep_raw_values,
-                                 false /*utf16*/, options_.output_format, archive_writer);
+                                 false /*utf16*/, options_.output_format, archive_writer,
+                                 GetCompressionFlags(dst_path, options_));
           }
         } else {
           error |= !io::CopyFileToArchive(context_, file_op.file_to_copy, file_op.dst_path,
@@ -1232,7 +1237,8 @@ class Linker {
         SerializeTableToPb(*table, &pb_table, context_->GetDiagnostics(),
                            options_.proto_table_flattener_options);
         return io::CopyProtoToArchive(context_, &pb_table, kProtoResourceTablePath,
-                                      ArchiveEntry::kCompress, writer);
+                                      GetCompressionFlags(kProtoResourceTablePath, options_),
+                                      writer);
       } break;
     }
     return false;
@@ -1625,8 +1631,8 @@ class Linker {
     } else if (!util::EndsWith(src.path, ".apc") && !util::EndsWith(src.path, ".flat")) {
       if (context_->IsVerbose()) {
         context_->GetDiagnostics()->Warn(android::DiagMessage(src) << "ignoring unrecognized file");
-        return true;
       }
+      return true;
     }
 
     std::unique_ptr<android::InputStream> input_stream = file->OpenInputStream();
@@ -1702,7 +1708,13 @@ class Linker {
 
   bool CopyAssetsDirsToApk(IArchiveWriter* writer) {
     std::map<std::string, std::unique_ptr<io::RegularFile>> merged_assets;
+    std::unordered_set<std::string_view> visited_assets_dirs;
     for (const std::string& assets_dir : options_.assets_dirs) {
+      // Avoid expensive processing the same asset dir if it was inadvertently
+      // passed in multiple times.
+      if (!visited_assets_dirs.insert(assets_dir).second) {
+        continue;
+      }
       std::optional<std::vector<std::string>> files =
           file::FindFiles(assets_dir, context_->GetDiagnostics(), nullptr);
       if (!files) {
@@ -1897,6 +1909,10 @@ class Linker {
   bool WriteApk(IArchiveWriter* writer, proguard::KeepSet* keep_set, xml::XmlResource* manifest,
                 ResourceTable* table) {
     TRACE_CALL();
+    FlaggedBagVersioner versioner(options_.feature_flag_values);
+    if (!versioner.Process(context_, table)) {
+      return false;
+    }
 
     FlagDisabledStringVisitor visitor(table->string_pool);
 
@@ -1906,6 +1922,37 @@ class Linker {
           for (auto& config_value : entry->values) {
             if (config_value->value->GetFlagStatus() == FlagStatus::Disabled) {
               config_value->value->Accept(&visitor);
+            }
+            if (config_value->value->HasFlaggedElements()) {
+              // The feature requires the resource config to be at least X.Y (where X is
+              // MIN_FLAGGED_BAG_ELEMENTS_SDK and Y is MIN_FLAGGED_BAG_ELEMENTS_MINOR_VERSION).
+              // For the app's minSdkVersion, since it only supports major versions:
+              // - If the required minor version Y is 0, then minSdkVersion >= X is sufficient.
+              // - If the required minor version Y > 0, then minSdkVersion >= X + 1 is required,
+              //   because an app with minSdkVersion = X can run on X.0 which does not
+              //   support the feature.
+              const bool min_sdk_sufficient =
+                  IsSufficientForFlaggedBagElements(context_->GetMinSdkVersion());
+              const bool config_sufficient = IsSufficientForFlaggedBagElements(
+                  config_value->config.sdkVersion, config_value->config.minorVersion);
+
+              if (!min_sdk_sufficient && !config_sufficient) {
+                auto diag_message = android::DiagMessage(config_value->value->GetSource());
+                diag_message << to_string(type->named_type.type) << " resource '"
+                             << ResourceName(package->name, type->named_type, entry->name)
+                             << "' contains flagged elements, which requires minSdkVersion "
+                             << "or resource config version >= "
+                             << MIN_FLAGGED_BAG_ELEMENTS_SDK;
+                if (MIN_FLAGGED_BAG_ELEMENTS_MINOR_VERSION > 0) {
+                  diag_message << "." << MIN_FLAGGED_BAG_ELEMENTS_MINOR_VERSION;
+                }
+                diag_message << " (current minSdkVersion is " << context_->GetMinSdkVersion()
+                             << " and resource config version is "
+                             << config_value->config.sdkVersion << "."
+                             << config_value->config.minorVersion << ")";
+                context_->GetDiagnostics()->Error(diag_message);
+                return false;
+              }
             }
           }
         }
@@ -1921,7 +1968,8 @@ class Linker {
     const bool keep_raw_values = (context_->GetPackageType() == PackageType::kStaticLib)
                                  || options_.keep_raw_values;
     bool result = FlattenXml(context_, *manifest, kAndroidManifestPath, keep_raw_values,
-                             true /*utf16*/, options_.output_format, writer);
+                             true /*utf16*/, options_.output_format, writer,
+                             GetCompressionFlags(kAndroidManifestPath, options_));
     if (!result) {
       return false;
     }
@@ -1942,6 +1990,7 @@ class Linker {
     ResourceFileFlattenerOptions file_flattener_options;
     file_flattener_options.keep_raw_values = keep_raw_values;
     file_flattener_options.do_not_compress_anything = options_.do_not_compress_anything;
+    file_flattener_options.throughput_compression = options_.throughput_compression;
     file_flattener_options.extensions_to_not_compress = options_.extensions_to_not_compress;
     file_flattener_options.regex_to_not_compress = options_.regex_to_not_compress;
     file_flattener_options.no_auto_version = options_.no_auto_version;
@@ -2125,6 +2174,33 @@ class Linker {
 
     if (!VerifyNoExternalPackages()) {
       return 1;
+    }
+
+    if (included_feature_base_) {
+      const std::string& base_package = *included_feature_base_;
+      for (const auto& package : final_table_.packages) {
+        for (const auto& type : package->types) {
+          if (type->named_type.type == ResourceType::kAttr) {
+            for (const auto& entry : type->entries) {
+              ResourceName base_attr_name(base_package, ResourceType::kAttr, entry->name);
+              const SymbolTable::Symbol* symbol =
+                  context_->GetExternalSymbols()->FindByName(base_attr_name);
+              if (symbol != nullptr) {
+                android::Source source;
+                if (!entry->values.empty()) {
+                  source = entry->values[0]->value->GetSource();
+                }
+                context_->GetDiagnostics()->Warn(
+                    android::DiagMessage(source)
+                    << "attribute '" << entry->name << "' already defined in base package '"
+                    << base_package << "'. Did you mean to reference '"
+                    << base_package << ":" << entry->name
+                    << "' instead of declaring a new attribute?");
+              }
+            }
+          }
+        }
+      }
     }
 
     if (context_->GetPackageType() != PackageType::kStaticLib) {

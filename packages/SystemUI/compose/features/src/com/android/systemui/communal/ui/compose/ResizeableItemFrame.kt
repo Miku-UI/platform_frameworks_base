@@ -37,7 +37,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -47,7 +46,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Remove
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -85,14 +83,13 @@ import androidx.compose.ui.util.fastIsFinite
 import androidx.compose.ui.zIndex
 import com.android.compose.modifiers.thenIf
 import com.android.internal.R.dimen.system_app_widget_background_radius
-import com.android.systemui.Flags.communalAccessibilityResize
-import com.android.systemui.communal.ui.compose.extensions.observeTaps
+import com.android.systemui.common.ui.compose.gestures.observeTaps
 import com.android.systemui.communal.ui.model.AccessibilityResizeAction
 import com.android.systemui.communal.ui.viewmodel.ResizeHandle
 import com.android.systemui.communal.ui.viewmodel.ResizeInfo
 import com.android.systemui.communal.ui.viewmodel.ResizeableItemFrameViewModel
 import com.android.systemui.res.R
-import kotlinx.coroutines.flow.collectLatest
+import com.android.systemui.util.kotlin.collectDirect
 import kotlinx.coroutines.flow.combine
 
 private const val IconAnimationDelayThreshold = 0.5f
@@ -186,7 +183,7 @@ private fun UpdateGridLayoutInfo(
                 },
                 ::Triple,
             )
-            .collectLatest { (maxItemSpan, viewportHeightPx, itemInfo) ->
+            .collectDirect { (maxItemSpan, viewportHeightPx, itemInfo) ->
                 viewModel.setGridLayoutInfo(
                     verticalItemSpacingPx = verticalItemSpacingPx,
                     currentRow = itemInfo?.row,
@@ -389,7 +386,6 @@ private data class ResizeHandleUiState(
     val canShrink: Boolean,
 )
 
-@Composable
 private fun Modifier.accessibilityResizeClickable(label: String, onClick: () -> Unit): Modifier {
     return this.pointerInput(Unit) { observeTaps(shouldConsume = true) { onClick() } }
         .semantics {
@@ -449,92 +445,81 @@ private fun BoxScope.UnifiedResizeHandle(
                 }
                 .anchoredDraggable(state = draggableState, orientation = Orientation.Vertical)
     ) {
-        if (communalAccessibilityResize()) {
-            if (!state.canExpand && !state.canShrink) return@Box
+        if (!state.canExpand && !state.canShrink) return@Box
 
-            val transition =
-                updateTransition(
-                    targetState = state.isAccessibilityControlsVisible,
-                    label = "ResizeHandleMode",
-                )
+        val transition =
+            updateTransition(
+                targetState = state.isAccessibilityControlsVisible,
+                label = "ResizeHandleMode",
+            )
 
-            val transformOriginY = if (state.orientation == ResizeHandle.TOP) 1f else 0f
-            val dragHandleTransformOrigin = TransformOrigin(0.5f, transformOriginY)
+        val transformOriginY = if (state.orientation == ResizeHandle.TOP) 1f else 0f
+        val dragHandleTransformOrigin = TransformOrigin(0.5f, transformOriginY)
 
-            val dragHandleAlpha by
-                transition.animateFloat(
-                    transitionSpec = { if (targetState) HighStiffnessSpring else HandleFadeSpring },
-                    label = "dragHandleAlpha",
-                ) { isVisible ->
-                    if (isVisible) 0f else 1f
-                }
+        val dragHandleAlpha by
+            transition.animateFloat(
+                transitionSpec = { if (targetState) HighStiffnessSpring else HandleFadeSpring },
+                label = "dragHandleAlpha",
+            ) { isVisible ->
+                if (isVisible) 0f else 1f
+            }
 
-            val dragHandleScale by
-                transition.animateFloat(
-                    transitionSpec = { if (targetState) NoBounceFastSpring else HandleScaleSpring },
-                    label = "dragHandleScale",
-                ) { isVisible ->
-                    if (isVisible) 0.33f else 1f
-                }
+        val dragHandleScale by
+            transition.animateFloat(
+                transitionSpec = { if (targetState) NoBounceFastSpring else HandleScaleSpring },
+                label = "dragHandleScale",
+            ) { isVisible ->
+                if (isVisible) 0.33f else 1f
+            }
 
-            val accessibilityButtonsAlpha by
-                transition.animateFloat(
-                    transitionSpec = { if (targetState) HandleFadeSpring else HighStiffnessSpring },
-                    label = "accessibilityButtonsAlpha",
-                ) { isVisible ->
-                    if (isVisible) 1f else 0f
-                }
+        val accessibilityButtonsAlpha by
+            transition.animateFloat(
+                transitionSpec = { if (targetState) HandleFadeSpring else HighStiffnessSpring },
+                label = "accessibilityButtonsAlpha",
+            ) { isVisible ->
+                if (isVisible) 1f else 0f
+            }
 
-            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxWidth()) {
-                if (!state.isAccessibilityControlsVisible || !transition.currentState) {
-                    Box(
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxWidth()) {
+            if (!state.isAccessibilityControlsVisible || !transition.currentState) {
+                Box(
+                    modifier =
+                        Modifier.graphicsLayer {
+                            alpha = dragHandleAlpha
+                            scaleX = dragHandleScale
+                            scaleY = dragHandleScale
+                            transformOrigin = dragHandleTransformOrigin
+                        }
+                ) {
+                    DragHandle(
+                        radius = dragHandleRadius,
+                        alpha = { dragHandleAlpha * contentAlpha() },
                         modifier =
-                            Modifier.graphicsLayer {
-                                alpha = dragHandleAlpha
-                                scaleX = dragHandleScale
-                                scaleY = dragHandleScale
-                                transformOrigin = dragHandleTransformOrigin
-                            }
-                    ) {
-                        DragHandle(
-                            radius = dragHandleRadius,
-                            alpha = { dragHandleAlpha * contentAlpha() },
-                            modifier =
-                                Modifier.fillMaxWidth()
-                                    .height(ResizeFrameDimensions.TouchTargetSize)
-                                    .accessibilityResizeClickable(
-                                        label =
-                                            stringResource(
-                                                R.string.accessibility_action_label_resize_widget
-                                            ),
-                                        onClick = currentOnToggle,
-                                    ),
-                        )
-                    }
-                }
-
-                if (state.isAccessibilityControlsVisible || transition.currentState) {
-                    Box(modifier = Modifier.graphicsLayer { alpha = accessibilityButtonsAlpha }) {
-                        AccessibilityButtons(
-                            handle = state.orientation,
-                            isAccessibilityControlsVisible = state.isAccessibilityControlsVisible,
-                            canExpand = state.canExpand,
-                            canShrink = state.canShrink,
-                            onExpand = onExpand,
-                            onShrink = onShrink,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
+                            Modifier.fillMaxWidth()
+                                .height(ResizeFrameDimensions.TouchTargetSize)
+                                .accessibilityResizeClickable(
+                                    label =
+                                        stringResource(
+                                            R.string.accessibility_action_label_resize_widget
+                                        ),
+                                    onClick = currentOnToggle,
+                                ),
+                    )
                 }
             }
-        } else {
-            // Replicate the original DragHandle behavior when the flag is off.
-            if (draggableState.anchors.size > 1) {
-                DragHandle(
-                    radius = dragHandleRadius,
-                    alpha = contentAlpha,
-                    modifier = Modifier.fillMaxWidth().height(dragHandleRadius * 2),
-                )
+
+            if (state.isAccessibilityControlsVisible || transition.currentState) {
+                Box(modifier = Modifier.graphicsLayer { alpha = accessibilityButtonsAlpha }) {
+                    AccessibilityButtons(
+                        handle = state.orientation,
+                        isAccessibilityControlsVisible = state.isAccessibilityControlsVisible,
+                        canExpand = state.canExpand,
+                        canShrink = state.canShrink,
+                        onExpand = onExpand,
+                        onShrink = onShrink,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             }
         }
     }
@@ -609,7 +594,7 @@ fun ResizableItemFrame(
         }
 
     LaunchedEffect(isDragging) {
-        if (isDragging && communalAccessibilityResize()) {
+        if (isDragging) {
             viewModel.visibleAccessibilityResizeHandle.value?.let {
                 viewModel.toggleAccessibilityResizeHandle(it)
             }
@@ -619,14 +604,9 @@ fun ResizableItemFrame(
     // Draw content surrounded by resize handles at top and bottom. Allow resize handles
     // to overlap content.
     Box(
-        modifier
-            .thenIf(communalAccessibilityResize()) { Modifier.fillMaxSize() }
-            .thenIf(
-                isDragging ||
-                    (communalAccessibilityResize() && accessibilityResizeHandle != null)
-            ) {
-                Modifier.zIndex(1f)
-            }
+        modifier.fillMaxSize().thenIf(isDragging || accessibilityResizeHandle != null) {
+            Modifier.zIndex(1f)
+        }
     ) {
         content()
 
@@ -655,9 +635,7 @@ fun ResizableItemFrame(
                 val uiState =
                     ResizeHandleUiState(
                         orientation = handle,
-                        isAccessibilityControlsVisible =
-                            communalAccessibilityResize() &&
-                                accessibilityResizeHandle == handle,
+                        isAccessibilityControlsVisible = accessibilityResizeHandle == handle,
                         canExpand = viewModel.canExpand(handle),
                         canShrink = viewModel.canShrink(handle),
                     )
@@ -669,9 +647,7 @@ fun ResizableItemFrame(
                     state = uiState,
                     draggableState = draggableState,
                     onToggleAccessibilityControls = {
-                        if (communalAccessibilityResize()) {
-                            viewModel.toggleAccessibilityResizeHandle(handle)
-                        }
+                        viewModel.toggleAccessibilityResizeHandle(handle)
                     },
                     onExpand = { viewModel.expand(handle) },
                     onShrink = { viewModel.shrink(handle) },

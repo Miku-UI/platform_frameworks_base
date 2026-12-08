@@ -17,8 +17,6 @@
 package com.android.server.biometrics;
 
 import static android.app.admin.DevicePolicyManager.KEYGUARD_DISABLE_FEATURES_NONE;
-import static android.hardware.biometrics.BiometricAuthenticator.TYPE_ANY_BIOMETRIC;
-import static android.hardware.biometrics.BiometricAuthenticator.TYPE_CREDENTIAL;
 import static android.hardware.biometrics.BiometricAuthenticator.TYPE_FACE;
 import static android.hardware.biometrics.BiometricAuthenticator.TYPE_FINGERPRINT;
 import static android.hardware.biometrics.BiometricManager.BIOMETRIC_ERROR_HW_UNAVAILABLE;
@@ -132,7 +130,8 @@ public class PreAuthInfoTest {
         when(mBiometricCameraManager.isAnyCameraUnavailable()).thenReturn(false);
         when(mContext.getResources()).thenReturn(mResources);
         when(mResources.getString(anyInt())).thenReturn(TEST_PACKAGE_NAME);
-        when(mVirtualDeviceManagerInternal.isComputerControlDisplay(anyInt())).thenReturn(false);
+        when(mVirtualDeviceManagerInternal.isActiveComputerControlDisplay(anyInt()))
+                .thenReturn(false);
 
         setContextDisplayWithType(Display.TYPE_INTERNAL);
     }
@@ -154,26 +153,16 @@ public class PreAuthInfoTest {
                 mBiometricCameraManager, mUserManager, mVirtualDeviceManagerInternal);
         final Pair<Integer, Integer> preAuthenticateStatus = preAuthInfo.getPreAuthenticateStatus();
 
-        if (Flags.externalBp()) {
-            assertThat(preAuthInfo.eligibleSensors).hasSize(2);
-            assertThat(preAuthInfo.getCanAuthenticateResult()).isEqualTo(BIOMETRIC_SUCCESS);
-            assertThat(preAuthenticateStatus.second).isEqualTo(BIOMETRIC_SUCCESS);
-        } else {
-            //Should return hardware unavailable even if there are eligible sensors
-            assertThat(preAuthInfo.eligibleSensors).hasSize(2);
-            assertThat(preAuthInfo.getCanAuthenticateResult()).isEqualTo(
-                    BIOMETRIC_ERROR_HW_UNAVAILABLE);
-            assertThat(preAuthenticateStatus.first).isEqualTo(
-                    TYPE_ANY_BIOMETRIC | TYPE_CREDENTIAL);
-            assertThat(preAuthenticateStatus.second).isEqualTo(BIOMETRIC_ERROR_HW_UNAVAILABLE);
-        }
+        assertThat(preAuthInfo.eligibleSensors).hasSize(2);
+        assertThat(preAuthInfo.getCanAuthenticateResult()).isEqualTo(BIOMETRIC_SUCCESS);
+        assertThat(preAuthenticateStatus.second).isEqualTo(BIOMETRIC_SUCCESS);
     }
 
     @Test
-    @RequiresFlagsEnabled(com.android.server.biometrics.Flags.FLAG_BP_COMPUTER_CONTROLLED)
     public void testAuthentication_whenComputerControlledDisplayAndBiometricsAvailable()
             throws RemoteException {
-        when(mVirtualDeviceManagerInternal.isComputerControlDisplay(DISPLAY_ID)).thenReturn(true);
+        when(mVirtualDeviceManagerInternal.isActiveComputerControlDisplay(DISPLAY_ID))
+                .thenReturn(true);
 
         final BiometricSensor faceSensor = getFaceSensor();
         final BiometricSensor fingerprintSensor = getFingerprintSensor();
@@ -195,10 +184,10 @@ public class PreAuthInfoTest {
     }
 
     @Test
-    @RequiresFlagsEnabled(com.android.server.biometrics.Flags.FLAG_BP_COMPUTER_CONTROLLED)
     public void testAuthentication_whenComputerControlledDisplayAndBiometricsUnavailable()
             throws RemoteException {
-        when(mVirtualDeviceManagerInternal.isComputerControlDisplay(DISPLAY_ID)).thenReturn(true);
+        when(mVirtualDeviceManagerInternal.isActiveComputerControlDisplay(DISPLAY_ID))
+                .thenReturn(true);
         when(mFaceAuthenticator.hasEnrolledTemplates(anyInt(), any())).thenReturn(false);
         when(mFingerprintAuthenticator.hasEnrolledTemplates(anyInt(), any()))
                 .thenReturn(false);
@@ -221,10 +210,10 @@ public class PreAuthInfoTest {
     }
 
     @Test
-    @RequiresFlagsEnabled(com.android.server.biometrics.Flags.FLAG_BP_COMPUTER_CONTROLLED)
     public void testAuthentication_whenComputerControlledDisplayAndOneSensorAvailable()
             throws RemoteException {
-        when(mVirtualDeviceManagerInternal.isComputerControlDisplay(DISPLAY_ID)).thenReturn(true);
+        when(mVirtualDeviceManagerInternal.isActiveComputerControlDisplay(DISPLAY_ID))
+                .thenReturn(true);
         when(mFaceAuthenticator.hasEnrolledTemplates(anyInt(), any())).thenReturn(false);
 
         final BiometricSensor faceSensor = getFaceSensor();
@@ -245,10 +234,10 @@ public class PreAuthInfoTest {
     }
 
     @Test
-    @RequiresFlagsEnabled(com.android.server.biometrics.Flags.FLAG_BP_COMPUTER_CONTROLLED)
     public void testVdmInternalNotify_whenComputerControlledDisplayAndAuthenticationRequested()
             throws RemoteException {
-        when(mVirtualDeviceManagerInternal.isComputerControlDisplay(DISPLAY_ID)).thenReturn(true);
+        when(mVirtualDeviceManagerInternal.isActiveComputerControlDisplay(DISPLAY_ID))
+                .thenReturn(true);
 
         final BiometricSensor faceSensor = getFaceSensor();
         final BiometricSensor fingerprintSensor = getFingerprintSensor();
@@ -267,10 +256,10 @@ public class PreAuthInfoTest {
     }
 
     @Test
-    @RequiresFlagsEnabled(com.android.server.biometrics.Flags.FLAG_BP_COMPUTER_CONTROLLED)
     public void testVdmInternalNotNotify_whenComputerControlledDisplay()
             throws RemoteException {
-        when(mVirtualDeviceManagerInternal.isComputerControlDisplay(DISPLAY_ID)).thenReturn(true);
+        when(mVirtualDeviceManagerInternal.isActiveComputerControlDisplay(DISPLAY_ID))
+                .thenReturn(true);
 
         final BiometricSensor faceSensor = getFaceSensor();
         final BiometricSensor fingerprintSensor = getFingerprintSensor();
@@ -381,7 +370,6 @@ public class PreAuthInfoTest {
     }
 
     @Test
-    @RequiresFlagsEnabled(Flags.FLAG_IDENTITY_CHECK_TEST_API)
     public void testMandatoryBiometricsStatus_whenAllRequirementsSatisfiedAndSensorAvailable_identityCheckAuthenticator()
             throws Exception {
         when(mSettingObserver.isIdentityCheckActive(any(), anyInt())).thenReturn(true);
@@ -398,7 +386,6 @@ public class PreAuthInfoTest {
     }
 
     @Test
-    @RequiresFlagsEnabled(Flags.FLAG_IDENTITY_CHECK_TEST_API)
     public void testMandatoryBiometricsAndStrongBiometricsStatus_whenRequirementsNotSatisfied_identityCheckAuthenticator()
             throws Exception {
         when(mSettingObserver.isIdentityCheckActive(any(), anyInt())).thenReturn(false);
@@ -416,7 +403,6 @@ public class PreAuthInfoTest {
     }
 
     @Test
-    @RequiresFlagsEnabled(Flags.FLAG_IDENTITY_CHECK_TEST_API)
     public void testMandatoryBiometricsStatus_whenRequirementsNotSatisfiedAndSensorAvailable_identityCheckAuthenticator()
             throws Exception {
         when(mSettingObserver.isIdentityCheckActive(any(), anyInt())).thenReturn(false);
@@ -435,7 +421,6 @@ public class PreAuthInfoTest {
     }
 
     @Test
-    @RequiresFlagsEnabled(Flags.FLAG_IDENTITY_CHECK_TEST_API)
     public void testIdentityCheckStatus_whenAllRequirementsSatisfiedAndSensorAvailable_biometricStrongAndDeviceCredential()
             throws Exception {
         when(mSettingObserver.isIdentityCheckActive(any(), anyInt())).thenReturn(true);
@@ -455,7 +440,6 @@ public class PreAuthInfoTest {
     }
 
     @Test
-    @RequiresFlagsEnabled(Flags.FLAG_IDENTITY_CHECK_TEST_API)
     public void testIdentityCheckStatus_whenAllRequirementsSatisfiedAndSensorAvailable_biometricStrong()
             throws Exception {
         when(mSettingObserver.isIdentityCheckActive(any(), anyInt())).thenReturn(true);
@@ -476,7 +460,6 @@ public class PreAuthInfoTest {
     }
 
     @Test
-    @RequiresFlagsEnabled(Flags.FLAG_IDENTITY_CHECK_TEST_API)
     public void testIdentityCheckStatus_whenRequirementsNotSatisfied_biometricStrongAndDeviceCredential()
             throws Exception {
         when(mSettingObserver.isIdentityCheckActive(any(), anyInt())).thenReturn(false);
@@ -496,7 +479,6 @@ public class PreAuthInfoTest {
     }
 
     @Test
-    @RequiresFlagsEnabled(Flags.FLAG_IDENTITY_CHECK_TEST_API)
     public void testIdentityCheckStatus_whenRequirementsNotSatisfiedAndSensorAvailable_biometricStrongAndDeviceCredential()
             throws Exception {
         when(mSettingObserver.isIdentityCheckActive(any(), anyInt())).thenReturn(false);
@@ -538,7 +520,6 @@ public class PreAuthInfoTest {
     }
 
     @Test
-    @RequiresFlagsEnabled(com.android.server.biometrics.Flags.FLAG_RETURN_CREDENTIAL_NOT_ENROLLED)
     public void testAuthenticateStatus_whenBiometricsStrengthInsufficient_andNoDeviceCredentialSet()
             throws RemoteException {
         when(mTrustManager.isDeviceSecure(eq(USER_ID), anyInt())).thenReturn(false);
@@ -559,7 +540,6 @@ public class PreAuthInfoTest {
     }
 
     @Test
-    @RequiresFlagsEnabled(Flags.FLAG_IDENTITY_CHECK_TEST_API)
     public void testMandatoryBiometricsNegativeButtonText_whenSet()
             throws Exception {
         when(mSettingObserver.isIdentityCheckActive(any(), anyInt())).thenReturn(true);
@@ -576,7 +556,6 @@ public class PreAuthInfoTest {
     }
 
     @Test
-    @RequiresFlagsEnabled({Flags.FLAG_IDENTITY_CHECK_TEST_API})
     public void testMandatoryBiometricsNegativeButtonText_shouldNotBeSet()
             throws Exception {
         when(mSettingObserver.isIdentityCheckActive(any(), anyInt())).thenReturn(true);

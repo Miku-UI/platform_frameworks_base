@@ -61,7 +61,18 @@ public final class XmlReader {
             checkArgument(
                     type == XmlPullParser.START_DOCUMENT,
                     "Unexpected type, expected %d", type);
-            parser.nextTag(); // skips comments, instruction tokens and whitespace only
+            type = parser.next();
+            if (type == XmlPullParser.START_DOCUMENT) {
+                // Some parser implementations (like XmlBlock$Parser) return START_DOCUMENT
+                // on the first next() call. Advance again to get to the first content tag.
+                type = parser.next();
+            }
+            while (type == XmlPullParser.TEXT && parser.isWhitespace()) {
+                type = parser.next();
+            }
+            XmlValidator.checkParserCondition(
+                    type == XmlPullParser.START_TAG || type == XmlPullParser.END_TAG,
+                    "Unexpected event type %d, expected start or end tag", type);
         } catch (XmlPullParserException e) {
             throw XmlParserException.createFromPullParserException("document start tag", e);
         }
@@ -194,6 +205,31 @@ public final class XmlReader {
 
         XmlValidator.checkParserCondition(value >= 0,
                 "Unexpected %s = %d in tag %s, expected %s >= 0",
+                attrName, value, tagName, attrName);
+        return value;
+    }
+
+    /**
+     * Read attribute from current tag as a positive integer, returning default value if
+     * attribute is missing.
+     */
+    public static int readAttributeIntPositive(
+            TypedXmlPullParser parser, String attrName, int defaultValue)
+            throws XmlParserException {
+        if (parser.getAttributeIndex(NAMESPACE, attrName) < 0) {
+            return defaultValue;
+        }
+        return readAttributeIntPositive(parser, attrName);
+    }
+
+    /** Read attribute from current tag as a positive integer. */
+    public static int readAttributeIntPositive(TypedXmlPullParser parser, String attrName)
+            throws XmlParserException {
+        String tagName = parser.getName();
+        int value = readAttributeInt(parser, attrName);
+
+        XmlValidator.checkParserCondition(value > 0,
+                "Unexpected %s = %d in tag %s, expected %s > 0",
                 attrName, value, tagName, attrName);
         return value;
     }

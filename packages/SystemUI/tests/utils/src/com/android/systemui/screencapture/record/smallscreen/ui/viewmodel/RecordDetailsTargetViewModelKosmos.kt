@@ -17,12 +17,15 @@
 package com.android.systemui.screencapture.record.smallscreen.ui.viewmodel
 
 import com.android.systemui.kosmos.Kosmos
+import com.android.systemui.screencapture.record.domain.interactor.warningMessageInteractor
 import com.android.systemui.screencapture.record.smallscreen.domain.interactor.recordDetailsTargetInteractor
 
-val Kosmos.recordDetailsTargetViewModelFactory by
-    Kosmos.Fixture {
-        object : RecordDetailsTargetViewModel.Factory {
-            override fun create(): RecordDetailsTargetViewModel =
-                RecordDetailsTargetViewModel(interactor = recordDetailsTargetInteractor)
-        }
+val Kosmos.recordDetailsTargetViewModelFactory by Kosmos.Fixture {
+    object : RecordDetailsTargetViewModel.Factory {
+        override fun create(): RecordDetailsTargetViewModel =
+            RecordDetailsTargetViewModel(
+                recordDetailsTargetInteractor = recordDetailsTargetInteractor,
+                warningMessageInteractor = warningMessageInteractor,
+            )
     }
+}

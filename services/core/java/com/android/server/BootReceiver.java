@@ -115,6 +115,8 @@ public class BootReceiver extends BroadcastReceiver {
     private static final File lastHeaderFile = new File(
             Environment.getDataSystemDirectory(), LAST_HEADER_FILE);
 
+    private static final String BOOT_ID_FILE = "/proc/sys/kernel/random/boot_id";
+
     // example: fs_stat,/dev/block/platform/soc/by-name/userdata,0x5
     private static final String FS_STAT_PATTERN = "fs_stat,[^,]*/([^/,]+),(0x[0-9a-fA-F]+)";
     private static final int FS_STAT_FSCK_FS_FIXED =
@@ -249,6 +251,14 @@ public class BootReceiver extends BroadcastReceiver {
     }
 
     private static String getCurrentBootHeaders() throws IOException {
+        // Read boot id from the kernel. 37 = 36 + 1 for the new line character.
+        String bootId = null;
+        try {
+            bootId = FileUtils.readTextFile(new File(BOOT_ID_FILE), 37, null);
+        } catch (IOException e) {
+            Slog.w(TAG, "Failed to read " + BOOT_ID_FILE, e);
+        }
+
         StringBuilder builder =  new StringBuilder(512)
                 .append("Build: ").append(Build.FINGERPRINT).append("\n")
                 .append("Hardware: ").append(Build.BOARD).append("\n")
@@ -257,7 +267,8 @@ public class BootReceiver extends BroadcastReceiver {
                 .append("Bootloader: ").append(Build.BOOTLOADER).append("\n")
                 .append("Radio: ").append(Build.getRadioVersion()).append("\n")
                 .append("Kernel: ")
-                .append(FileUtils.readTextFile(new File("/proc/version"), 1024, "...\n"));
+                .append(FileUtils.readTextFile(new File("/proc/version"), 1024, "...\n"))
+                .append("Boot ID: ").append(bootId != null ? bootId.trim() : "").append("\n");
 
         // If device is not using 4KB pages, add the PageSize
         long pageSize = Os.sysconf(OsConstants._SC_PAGESIZE);
@@ -279,8 +290,9 @@ public class BootReceiver extends BroadcastReceiver {
             Slog.e(TAG, "Error writing " + lastHeaderFile, e);
         }
 
-        if (oldHeaders == null) {
-            // If we failed to read the old headers, use the current headers
+        if (TextUtils.isEmpty(oldHeaders)) {
+            // If we failed to read the old headers or the old headers are empty
+            // (e.g. failed to save headers on previous boot), use the current headers
             // but note this in the headers so we know
             return "isPrevious: false\n" + newHeaders;
         }

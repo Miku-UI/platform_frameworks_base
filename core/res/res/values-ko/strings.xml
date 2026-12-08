@@ -57,6 +57,11 @@
     <string name="ColpMmi" msgid="4736462893284419302">"환승편 ID"</string>
     <string name="ColrMmi" msgid="5889782479745764278">"환승편 ID 제한"</string>
     <string name="CfMmi" msgid="8390012691099787178">"착신전환"</string>
+    <string name="CfMmiAlwaysForward" msgid="1250972039439876758">"착신전환\n항상 착신전환"</string>
+    <string name="CfMmiBusy" msgid="8543644098718124193">"착신전환\n통화 중인 경우"</string>
+    <string name="CfMmiNoReply" msgid="6501880217471427075">"착신전환\n전화를 받지 않은 경우"</string>
+    <string name="CfMmiNotReachable" msgid="4433114743506186607">"착신전환\n전화를 받을 수 없는 경우"</string>
+    <string name="CfMmiConditional" msgid="2114292476826966972">"착신전환\n조건부 착신전환"</string>
     <string name="CwMmi" msgid="3164609577675404761">"통화중 대기"</string>
     <string name="BaMmi" msgid="7205614070543372167">"착발신 제한"</string>
     <string name="PwdMmi" msgid="3360991257288638281">"비밀번호 변경"</string>
@@ -71,17 +76,32 @@
     <string name="CLIRDefaultOnNextCallOff" msgid="5036749051007098105">"발신자 번호가 기본적으로 제한됨으로 설정됩니다. 다음 통화: 제한되지 않음"</string>
     <string name="CLIRDefaultOffNextCallOn" msgid="1022781126694885017">"발신자 번호가 기본적으로 제한되지 않음으로 설정됩니다. 다음 통화: 제한됨"</string>
     <string name="CLIRDefaultOffNextCallOff" msgid="2491576172356463443">"발신자 번호가 기본적으로 제한되지 않음으로 설정됩니다. 다음 통화: 제한되지 않음"</string>
-    <string name="page_size_compat_apk_warning" msgid="2297836366674721648">"이 앱은 16KB와 호환되지 않습니다. APK 정렬 검사에 실패했습니다. 이 앱은 페이지 크기 호환 모드를 사용하여 실행됩니다. 최상의 호환성을 위해 16KB를 지원하도록 애플리케이션을 다시 컴파일하세요. 자세한 내용은 &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt;를 참고하세요. &lt;br&gt;&lt;br&gt; 다음 라이브러리가 16KB로 정렬되지 않았습니다. &lt;br&gt;&lt;br&gt;"</string>
-    <string name="page_size_compat_elf_warning" msgid="8613720928493005883">"이 앱은 16KB와 호환되지 않습니다. ELF 정렬 검사에 실패했습니다. 이 앱은 페이지 크기 호환 모드를 사용하여 실행됩니다. 최상의 호환성을 위해 16KB를 지원하도록 애플리케이션을 다시 컴파일하세요. 자세한 내용은 &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt;를 참고하세요. &lt;br&gt;&lt;br&gt; 다음 라이브러리가 16KB로 정렬되지 않았습니다. &lt;br&gt;&lt;br&gt;"</string>
-    <string name="page_size_compat_apk_and_elf_warning" msgid="9034695801295605229">"이 앱은 16KB와 호환되지 않습니다. APK 및 ELF 정렬 검사에 실패했습니다. 이 앱은 페이지 크기 호환 모드를 사용하여 실행됩니다. 최상의 호환성을 위해 16KB를 지원하도록 애플리케이션을 다시 컴파일하세요. 자세한 내용은 &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt;를 참고하세요. &lt;br&gt;&lt;br&gt; 다음 라이브러리가 16KB로 정렬되지 않았습니다. &lt;br&gt;&lt;br&gt;"</string>
-    <string name="page_size_compat_apk_warning_4kb" msgid="5676451039424864495">"이 앱은 현재 테스트 중인 디버그 가능 앱이므로 이 경고가 표시됩니다. 개발자가 아니라면 개발자에게 이 문제를 보고하고 디버그 불가능한 앱을 요청하세요. &lt;br&gt;&lt;br&gt; 이 앱은 16KB와 호환되지 않습니다. APK 정렬 검사에 실패했습니다. &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt;의 단계를 따르세요. &lt;br&gt;&lt;br&gt; 다음 라이브러리가 16KB로 정렬되지 않았습니다. &lt;br&gt;&lt;br&gt;"</string>
-    <string name="page_size_compat_elf_warning_4kb" msgid="5005239480522831311">"이 앱은 현재 테스트 중인 디버그 가능 앱이므로 이 경고가 표시됩니다. 개발자가 아니라면 개발자에게 이 문제를 보고하고 디버그 불가능한 앱을 요청하세요. &lt;br&gt;&lt;br&gt; 이 앱은 16KB와 호환되지 않습니다. ELF 정렬 검사에 실패했습니다. &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt;의 단계를 따르세요. &lt;br&gt;&lt;br&gt; 다음 라이브러리가 16KB로 정렬되지 않았습니다. &lt;br&gt;&lt;br&gt;"</string>
-    <string name="page_size_compat_apk_and_elf_warning_4kb" msgid="997926487776340721">"이 앱은 현재 테스트 중인 디버그 가능 앱이므로 이 경고가 표시됩니다. 개발자가 아니라면 개발자에게 이 문제를 보고하고 디버그 불가능한 앱을 요청하세요. &lt;br&gt;&lt;br&gt; 이 앱은 16KB와 호환되지 않습니다. APK 및 ELF 정렬 검사에 실패했습니다. &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt;의 단계를 따르세요. &lt;br&gt;&lt;br&gt; 다음 라이브러리가 16KB로 정렬되지 않았습니다. &lt;br&gt;&lt;br&gt;"</string>
+    <string name="page_size_compat_prefix" msgid="1999553663223109323">"이 앱은 16KB와 호환되지 않습니다.\n"</string>
+    <string name="page_size_compat_common_explanation" msgid="6274547928180676246">"이 앱은 페이지 크기 호환 모드를 사용하여 실행됩니다. 최상의 호환성을 위해 16KB를 지원하도록 애플리케이션을 다시 컴파일하세요. 자세한 내용은 &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt;를 참고하세요. &lt;br&gt;&lt;br&gt; 다음 라이브러리가 16KB로 정렬되지 않았습니다. &lt;br&gt;&lt;br&gt;"</string>
+    <string name="page_size_compat_common_explanation_4kb" msgid="8911939503501387192">"이 앱은 현재 테스트 중인 디버그 가능 앱이므로 이 경고가 표시됩니다. 개발자가 아니라면 개발자에게 이 문제를 보고하고 디버그 불가능한 앱을 요청하세요. &lt;br&gt;&lt;br&gt; 이 앱은 16KB와 호환되지 않습니다. &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt;의 단계를 따르세요. &lt;br&gt;&lt;br&gt; 다음 라이브러리가 16KB로 정렬되지 않았습니다. &lt;br&gt;&lt;br&gt;"</string>
+    <string name="page_size_compat_apk_warning" msgid="6862669603583208412">"APK 정렬 검사에 실패했습니다.\n\n"</string>
+    <string name="page_size_compat_load_warning" msgid="1235582717794947281">"LOAD 세그먼트 정렬 검사에 실패했습니다.\n\n"</string>
+    <string name="page_size_compat_apk_and_load_warning" msgid="3355363890086372207">"APK 및 LOAD 세그먼트 정렬 검사에 실패했습니다.\n\n"</string>
+    <string name="page_size_compat_relro_warning" msgid="1261545497373235163">"RELRO 정렬 검사에 실패했습니다.\n\n"</string>
+    <string name="page_size_compat_apk_and_relro_warning" msgid="2999273389278262911">"APK 및 RELRO 정렬 검사에 실패했습니다.\n\n"</string>
+    <string name="page_size_compat_load_and_relro_warning" msgid="8071900174833663065">"LOAD 세그먼트 및 RELRO 세그먼트 정렬 검사에 실패했습니다.\n\n"</string>
+    <string name="page_size_compat_apk_load_and_relro_warning" msgid="2325651063951300698">"APK, LOAD 세그먼트, RELRO 세그먼트 정렬 검사에 실패했습니다.\n\n"</string>
+    <string name="page_size_compat_apk_warning_4kb" msgid="8924255751741476697">"APK 정렬 검사에 실패했습니다.\n\n"</string>
+    <string name="page_size_compat_load_warning_4kb" msgid="7757065007089022281">"LOAD 세그먼트 정렬 검사에 실패했습니다.\n\n"</string>
+    <string name="page_size_compat_apk_and_load_warning_4kb" msgid="2511747738703103456">"APK 및 LOAD 세그먼트 정렬 검사에 실패했습니다.\n\n"</string>
+    <string name="page_size_compat_relro_warning_4kb" msgid="7152736009664506501">"RELRO 정렬 검사에 실패했습니다.\n\n"</string>
+    <string name="page_size_compat_apk_and_relro_warning_4kb" msgid="2463178229347300472">"APK 및 RELRO 정렬 검사에 실패했습니다.\n\n"</string>
+    <string name="page_size_compat_load_and_relro_warning_4kb" msgid="2085430022537823228">"LOAD 세그먼트 및 RELRO 세그먼트 정렬 검사에 실패했습니다.\n\n"</string>
+    <string name="page_size_compat_apk_load_and_relro_warning_4kb" msgid="4316987855378851972">"APK, LOAD 세그먼트, RELRO 세그먼트 정렬 검사에 실패했습니다.\n\n"</string>
     <string name="page_size_compat_never_show" msgid="3391282612422783097">"다시 표시 안함"</string>
     <string name="page_size_compat_title" msgid="6497719153872572204">"Android 앱 호환성"</string>
-    <string name="page_size_compat_elf_not_aligned" msgid="4404128993555194313">"&amp;#8226; %1$s: LOAD 세그먼트가 정렬되지 않음&lt;br&gt;"</string>
+    <string name="page_size_compat_load_not_aligned" msgid="4813359134489756641">"&amp;#8226; %1$s: LOAD 세그먼트가 정렬되지 않음&lt;br&gt;"</string>
     <string name="page_size_compat_apk_not_aligned" msgid="1434875607880657092">"&amp;#8226; %1$s: 압축되지 않은 라이브러리가 정렬되지 않음&lt;br&gt;"</string>
-    <string name="page_size_compat_apk_and_elf_not_aligned" msgid="7140216083697701972">"&amp;#8226; %1$s: LOAD 세그먼트와 압축되지 않은 라이브러리가 정렬되지 않음&lt;br&gt;"</string>
+    <string name="page_size_compat_relro_not_aligned" msgid="1660018249706443534">"&amp;#8226; %1$s: RELRO 세그먼트가 정렬되지 않음&lt;br&gt;"</string>
+    <string name="page_size_compat_apk_and_load_not_aligned" msgid="5537823891248452057">"&amp;#8226; %1$s: LOAD 세그먼트와 압축되지 않은 라이브러리가 정렬되지 않음&lt;br&gt;"</string>
+    <string name="page_size_compat_apk_and_relro_not_aligned" msgid="4058715443494230011">"&amp;#8226; %1$s: RELRO 세그먼트와 압축되지 않은 라이브러리가 정렬되지 않음&lt;br&gt;"</string>
+    <string name="page_size_compat_load_and_relro_not_aligned" msgid="8699826364780345787">"&amp;#8226; %1$s : LOAD 세그먼트와 RELRO 세그먼트가 정렬되지 않음&lt;br&gt;"</string>
+    <string name="page_size_compat_apk_load_and_relro_not_aligned" msgid="7365638393631290287">"&amp;#8226; %1$s : LOAD 세그먼트와 압축되지 않은 라이브러리가 정렬되지 않음&lt;br&gt;"</string>
     <string name="page_size_compat_unknown" msgid="5183026525148169891">"&amp;#8226; %1$s: 알 수 없는 오류&lt;br&gt;"</string>
     <string name="serviceNotProvisioned" msgid="8289333510236766193">"서비스가 준비되지 않았습니다."</string>
     <string name="CLIRPermanent" msgid="166443681876381118">"발신자 번호 설정을 변경할 수 없습니다."</string>
@@ -106,6 +126,8 @@
     <string name="notification_channel_voice_mail" msgid="8457433203106654172">"음성사서함 메시지"</string>
     <string name="notification_channel_wfc" msgid="9048240466765169038">"Wi-Fi 통화"</string>
     <string name="notification_channel_sim" msgid="5098802350325677490">"SIM 상태"</string>
+    <string name="notification_channel_sim_desc" msgid="6372496391263317063">"이 채널은 SIM 상태 변경 알림을 제공하는 용도로 사용됩니다."</string>
+    <string name="sim_notifications_substitute_app_name" msgid="5157017916100785498">"보안 및 개인 정보 보호"</string>
     <string name="notification_channel_sim_high_prio" msgid="642361929452850928">"우선순위가 높은 SIM 상태"</string>
     <string name="peerTtyModeFull" msgid="337553730440832160">"피어가 TTY 모드 FULL을 요청했습니다."</string>
     <string name="peerTtyModeHco" msgid="5626377160840915617">"피어가 TTY 모드 HCO를 요청했습니다."</string>
@@ -210,6 +232,7 @@
     <string name="low_memory" product="tablet" msgid="5557552311566179924">"태블릿 저장공간이 꽉 찼습니다. 일부 파일을 삭제하여 저장 여유 공간을 늘리세요."</string>
     <string name="low_memory" product="watch" msgid="3479447988234030194">"시계 저장공간이 가득 찼습니다. 일부 파일을 삭제하여 저장 여유 공간을 늘리세요."</string>
     <string name="low_memory" product="tv" msgid="6663680413790323318">"Android TV 기기 저장용량이 가득 찼습니다. 파일을 삭제하여 여유 공간을 확보하세요."</string>
+    <string name="low_memory" product="desktop" msgid="461904490546137284">"기기 저장용량이 가득 찼습니다. 일부 파일을 삭제하여 여유 공간을 확보하세요."</string>
     <string name="low_memory" product="default" msgid="2539532364144025569">"휴대전화 저장공간이 꽉 찼습니다. 일부 파일을 삭제하여 저장공간을 늘리세요."</string>
     <string name="ssl_ca_cert_warning" msgid="7233573909730048571">"{count,plural, =1{인증 기관 설치됨}other{인증 기관 설치됨}}"</string>
     <string name="ssl_ca_cert_noti_by_unknown" msgid="4961102218216815242">"알 수 없는 제3자의 모니터링"</string>
@@ -226,6 +249,8 @@
     <string name="network_logging_notification_text" msgid="1327373071132562512">"조직에서 이 기기를 관리하며 네트워크 트래픽을 모니터링할 수도 있습니다. 자세한 내용을 보려면 탭하세요."</string>
     <string name="location_changed_notification_title" msgid="3620158742816699316">"앱에서 위치 정보에 액세스할 수 있음"</string>
     <string name="location_changed_notification_text" msgid="7158423339982706912">"자세한 내용은 IT 관리자에게 문의하세요."</string>
+    <string name="wifi_tethering_minimum_security_level_changed_title" msgid="370633363481145980">"Wi-Fi 핫스팟 보안 업데이트됨"</string>
+    <string name="wifi_tethering_minimum_security_level_changed_text" msgid="6433733317151938652">"IT 관리자가 Wi-Fi 핫스팟 보안 요구사항을 업데이트했습니다."</string>
     <string name="geofencing_service" msgid="3826902410740315456">"지오펜싱 서비스"</string>
     <string name="country_detector" msgid="7023275114706088854">"국가 감지기"</string>
     <string name="location_service" msgid="2439187616018455546">"위치 서비스"</string>
@@ -267,6 +292,7 @@
     <string name="shutdown_confirm" product="tablet" msgid="2872769463279602432">"태블릿이 종료됩니다."</string>
     <string name="shutdown_confirm" product="tv" msgid="7975942887313518330">"Android TV 기기가 종료됩니다."</string>
     <string name="shutdown_confirm" product="watch" msgid="2977299851200240146">"시계가 종료됩니다."</string>
+    <string name="shutdown_confirm" product="desktop" msgid="5371770487023111130">"기기가 종료됩니다."</string>
     <string name="shutdown_confirm" product="default" msgid="136816458966692315">"휴대전화가 종료됩니다."</string>
     <string name="shutdown_confirm_question" msgid="796151167261608447">"종료하시겠습니까?"</string>
     <string name="reboot_safemode_title" msgid="5853949122655346734">"안전 모드로 다시 부팅"</string>
@@ -284,6 +310,7 @@
     <string name="global_action_bug_report" msgid="5127867163044170003">"버그 신고"</string>
     <string name="global_action_feedback" msgid="3480836834202300036">"의견"</string>
     <string name="global_action_logout" msgid="6093581310002476511">"세션 끝내기"</string>
+    <string name="global_action_exit_guest" msgid="1245754306782828426">"게스트 종료"</string>
     <string name="global_action_screenshot" msgid="2610053466156478564">"스크린샷"</string>
     <string name="global_action_standby" msgid="6786920589970257642">"대기"</string>
     <string name="bugreport_title" msgid="8549990811777373050">"버그 신고"</string>
@@ -394,6 +421,8 @@
     <string name="capability_desc_canTakeScreenshot" msgid="7762297374317934052">"디스플레이 스크린샷을 촬영할 수 있습니다."</string>
     <string name="dream_preview_title" msgid="5570751491996100804">"미리보기, <xliff:g id="DREAM_NAME">%1$s</xliff:g>"</string>
     <string name="dream_accessibility_action_click" msgid="7392398629967797805">"닫기"</string>
+    <string name="permlab_startActivitiesOnLoginScreen" msgid="6582886820903958481">"로그인 화면에서 활동 실행"</string>
+    <string name="permdesc_startActivitiesOnLoginScreen" msgid="597018434377314126">"앱이 로그인 화면에서 활동을 실행하도록 허용합니다. 로그인 화면은 전용 로그인 메뉴를 호스팅하는 중립적인 공간이며 잠금 화면이나 사용자 전환기와는 다릅니다."</string>
     <string name="permlab_statusBar" msgid="8798267849526214017">"상태 표시줄 사용 중지 또는 수정"</string>
     <string name="permdesc_statusBar" msgid="5809162768651019642">"앱이 상태 표시줄을 사용중지하거나 시스템 아이콘을 추가 및 제거할 수 있도록 허용합니다."</string>
     <string name="permlab_statusBarService" msgid="2523421018081437981">"상태 표시줄에 위치"</string>
@@ -653,10 +682,14 @@
     <string name="permdesc_use_loopback_interface" msgid="47684087751145157">"앱이 루프백 인터페이스를 통해 다른 앱과 상호작용하도록 허용합니다."</string>
     <string name="permlab_force_use_loopback_interface" msgid="1319727311706416481">"루프백 인터페이스 강제 사용"</string>
     <string name="permdesc_force_use_loopback_interface" msgid="5829032514048681980">"다른 앱에 루프백 권한이 없어도 앱이 루프백 인터페이스를 통해 다른 앱과 상호작용하도록 허용합니다."</string>
-    <string name="permlab_ranging" msgid="2854543350668593390">"근처 기기 간 상대 위치 파악"</string>
-    <string name="permdesc_ranging" msgid="6703905535621521710">"앱이 근처 기기 간 상대 위치를 파악하도록 허용"</string>
+    <string name="permlab_ranging" msgid="2854543350668593390">"근처 기기 간 상대적 위치 파악"</string>
+    <string name="permdesc_ranging" msgid="6703905535621521710">"앱이 근처 기기 간 상대적 위치를 파악하도록 허용"</string>
     <string name="permlab_preferredPaymentInfo" msgid="5274423844767445054">"기본 NFC 결제 서비스 정보"</string>
     <string name="permdesc_preferredPaymentInfo" msgid="8583552469807294967">"앱이 등록된 AID와 경로 목적지 같은 기본 NFC 결제 서비스 정보를 확인하도록 허용합니다."</string>
+    <string name="permlab_nfcPaymentAidCE" msgid="5958691119762675031">"NFC 결제 카드 에뮬레이션"</string>
+    <string name="permdesc_nfcPaymentAidCE" msgid="2795659963268074056">"애플리케이션이 카드 에뮬레이션 서비스를 등록하도록 허용합니다. 등록된 AID 중 보호된 결제 AID가 있는 경우, 애플리케이션에 이 권한이 없으면 전체 등록이 거부됩니다."</string>
+    <string name="permlab_nfcPaymentAidReader" msgid="7198223649424474259">"NFC 결제 카드 읽기"</string>
+    <string name="permdesc_nfcPaymentAidReader" msgid="8755321263842707354">"애플리케이션이 외부 NFC 카드를 읽을 수 있도록 허용합니다. 보호된 결제 AID와 일치하는 SELECT 명령어는 차단되어 SecurityException이 반환됩니다."</string>
     <string name="permlab_nfc" msgid="1904455246837674977">"NFC(Near Field Communication) 제어"</string>
     <string name="permdesc_nfc" msgid="8352737680695296741">"앱이 NFC(근거리 무선 통신) 태그, 카드 및 리더와 통신할 수 있도록 허용합니다."</string>
     <string name="permlab_nfcTransactionEvent" msgid="5868209446710407679">"보안 요소 트랜잭션 이벤트"</string>
@@ -671,6 +704,8 @@
     <string name="permdesc_turnScreenOn" msgid="4394606875897601559">"앱이 화면을 켜도록 허용합니다."</string>
     <string name="permlab_useBiometric" msgid="6314741124749633786">"생체 인식 하드웨어 사용"</string>
     <string name="permdesc_useBiometric" msgid="7502858732677143410">"앱에서 생체 인식 하드웨어를 인증에 사용하도록 허용합니다."</string>
+    <string name="permlab_useNpu" msgid="1723737211459148266">"신경망 처리 장치 하드웨어 사용"</string>
+    <string name="permdesc_useNpu" msgid="1052940579188453079">"앱에서 신경망 처리 장치 하드웨어를 사용하도록 허용합니다."</string>
     <string name="permlab_manageFingerprint" msgid="7432667156322821178">"지문 하드웨어 관리"</string>
     <string name="permdesc_manageFingerprint" msgid="2025616816437339865">"사용할 지문 템플릿의 추가 및 삭제 메소드를 앱에서 실행하도록 허용합니다."</string>
     <string name="permlab_useFingerprint" msgid="1001421069766751922">"지문 하드웨어 사용"</string>
@@ -701,6 +736,8 @@
     <string name="permdesc_xr_tracking_in_background" msgid="3151744132692357005">"앱이 백그라운드에서 XR 데이터에 액세스하도록 허용합니다."</string>
     <string name="permlab_capture_keyboard" msgid="4076894823382693032">"키 캡처"</string>
     <string name="permdesc_capture_keyboard" msgid="4192269470684407219">"시스템이 시스템 단축키 및 작업을 처리하기 전에 앱이 키를 캡처할 수 있도록 허용합니다."</string>
+    <string name="permlab_readHomeTimeZone" msgid="3237629359936018181">"홈 시간대 읽기"</string>
+    <string name="permdesc_readHomeTimeZone" msgid="1617639728302246672">"앱이 홈 시간대를 읽을 수 있도록 허용합니다."</string>
     <string name="biometric_app_setting_name" msgid="3339209978734534457">"생체 인식 사용"</string>
     <string name="biometric_or_screen_lock_app_setting_name" msgid="5348462421758257752">"생체 인식 또는 화면 잠금을 사용"</string>
     <string name="biometric_dialog_default_title" msgid="55026799173208210">"본인 확인"</string>
@@ -781,16 +818,16 @@
     <string name="face_acquired_too_far" product="default" msgid="2922278214231064859">"휴대전화를 얼굴에 더 가까이 가져와 주세요."</string>
     <string name="face_acquired_too_far" product="desktop" msgid="6590730829823321223">"기기를 얼굴에 더 가까이 두세요"</string>
     <string name="face_acquired_too_high" product="default" msgid="8278815780046368576">"휴대전화를 위쪽으로 움직이세요"</string>
-    <string name="face_acquired_too_high" product="desktop" msgid="717393614154504299">"기기를 위로 이동하세요"</string>
+    <string name="face_acquired_too_high" product="desktop" msgid="7189212263592102228">"얼굴을 더 아래로 움직이세요."</string>
     <string name="face_acquired_too_low" product="default" msgid="4075391872960840081">"휴대전화를 아래쪽으로 움직이세요"</string>
-    <string name="face_acquired_too_low" product="desktop" msgid="7695733281069538045">"기기를 아래로 이동하세요"</string>
+    <string name="face_acquired_too_low" product="desktop" msgid="1607383169899152946">"얼굴을 더 위로 움직이세요."</string>
     <string name="face_acquired_too_right" product="default" msgid="6245286514593540859">"휴대전화를 왼쪽으로 움직이세요"</string>
     <string name="face_acquired_too_right" product="desktop" msgid="4058756237538843740">"기기를 왼쪽으로 이동하세요"</string>
     <string name="face_acquired_too_left" product="default" msgid="9201762240918405486">"휴대전화를 오른쪽으로 움직이세요"</string>
     <string name="face_acquired_too_left" product="desktop" msgid="5804819007366973778">"기기를 오른쪽으로 이동하세요"</string>
     <string name="face_acquired_poor_gaze" msgid="6746437451436776485">"카메라를 좀 더 똑바로 바라보세요."</string>
     <string name="face_acquired_not_detected" product="default" msgid="1057966913397548150">"얼굴이 보이지 않습니다. 눈높이에 맞춰 휴대전화를 들어 주세요"</string>
-    <string name="face_acquired_not_detected" product="desktop" msgid="1047701586390904260">"얼굴이 보이지 않습니다. 기기를 눈높이로 들어 주세요."</string>
+    <string name="face_acquired_not_detected" product="desktop" msgid="7610347433522934361">"얼굴이 감지되지 않았습니다. 카메라 개인 정보 보호 스위치를 확인하세요."</string>
     <string name="face_acquired_too_much_motion" product="default" msgid="8199691445085189528">"너무 많이 움직였습니다. 휴대전화를 흔들리지 않게 잡으세요."</string>
     <string name="face_acquired_too_much_motion" product="desktop" msgid="7135563968992659161">"너무 많이 움직였습니다. 기기가 흔들리지 않게 잘 잡으세요."</string>
     <string name="face_acquired_recalibrate" msgid="8724013080976469746">"얼굴을 다시 등록해 주세요."</string>
@@ -1089,7 +1126,7 @@
     <string name="lockscreen_pattern_correct" msgid="8050630103651508582">"맞습니다."</string>
     <string name="lockscreen_pattern_wrong" msgid="2940138714468358458">"다시 시도"</string>
     <string name="lockscreen_password_wrong" msgid="8605355913868947490">"다시 시도"</string>
-    <string name="lockscreen_click_to_unlock_hint" msgid="6056691847669178119">"잠금 해제하려면 클릭하세요."</string>
+    <string name="lockscreen_click_to_unlock_hint" msgid="5512503138583163339">"클릭 또는 스와이프하여 잠금 해제"</string>
     <string name="lockscreen_enter_to_unlock_hint" msgid="4248057180339112937">"잠금 해제하려면 Enter 키를 누르세요."</string>
     <string name="lockscreen_key_to_unlock_hint" msgid="9042402393653798264">"잠금 해제하려면 아무 키나 누르세요."</string>
     <string name="lockscreen_storage_locked" msgid="634993789186443380">"모든 기능 및 데이터 잠금 해제"</string>
@@ -1281,6 +1318,7 @@
     <string name="undo" msgid="3175318090002654673">"실행취소"</string>
     <string name="redo" msgid="7231448494008532233">"다시 실행"</string>
     <string name="autofill" msgid="511224882647795296">"자동완성"</string>
+    <string name="lookUp" msgid="2415826305167260229">"빠른 검색"</string>
     <string name="textSelectionCABTitle" msgid="5151441579532476940">"텍스트 선택"</string>
     <string name="addToDictionary" msgid="8041821113480950096">"사전에 추가"</string>
     <string name="deleteText" msgid="4200807474529938112">"삭제"</string>
@@ -1291,9 +1329,8 @@
     <string name="input_method_nav_back_button_desc" msgid="3655838793765691787">"뒤로"</string>
     <string name="input_method_ime_switch_button_desc" msgid="2736542240252198501">"입력 방법 전환"</string>
     <string name="input_method_ime_switch_long_click_action_desc" msgid="3161942124116646998">"입력 방법 선택 도구 열기"</string>
-    <string name="input_method_switcher_settings_button" msgid="5609835654697108485">"설정"</string>
-    <string name="low_internal_storage_view_title" msgid="9024241779284783414">"저장 공간이 부족함"</string>
-    <string name="low_internal_storage_view_text" msgid="8172166728369697835">"일부 시스템 기능이 작동하지 않을 수 있습니다."</string>
+    <string name="low_internal_storage_view_title" msgid="7505905627564357615">"저장용량이 거의 참"</string>
+    <string name="low_internal_storage_view_text" msgid="7103471019175367818">"탭하여 저장용량을 관리하고 사용하지 않는 앱 또는 파일을 삭제하세요"</string>
     <string name="low_internal_storage_view_text_no_boot" msgid="7368968163411251788">"시스템의 저장 공간이 부족합니다. 250MB의 여유 공간이 확보한 후 다시 시작하세요."</string>
     <string name="app_running_notification_title" msgid="8985999749231486569">"<xliff:g id="APP_NAME">%1$s</xliff:g> 실행 중"</string>
     <string name="app_running_notification_text" msgid="5120815883400228566">"자세한 내용을 보거나 앱을 중지하려면 탭하세요."</string>
@@ -1341,6 +1378,7 @@
     <string name="alwaysUse" msgid="3153558199076112903">"이 작업에 대해 기본값으로 사용"</string>
     <string name="use_a_different_app" msgid="4987790276170972776">"다른 앱 사용"</string>
     <string name="clearDefaultHintMsg" msgid="1325866337702524936">"시스템 설정 &gt; 앱 &gt; 다운로드로 이동하여 기본 설정을 지웁니다."</string>
+    <string name="clearDefaultHintMsg_accessibility" msgid="8076003088615543746">"시스템 설정으로 이동한 다음 앱을 선택하고 다운로드를 선택하여 기본값을 지웁니다."</string>
     <string name="chooseActivity" msgid="8563390197659779956">"작업 선택"</string>
     <string name="chooseUsbActivity" msgid="2096269989990986612">"USB 기기에 대한 앱 선택"</string>
     <string name="noApplications" msgid="1186909265235544019">"작업을 수행할 수 있는 앱이 없습니다."</string>
@@ -1471,6 +1509,10 @@
     <string name="sms_short_code_confirm_never_allow" msgid="2688828813521652079">"허용 안함"</string>
     <string name="sim_removed_title" msgid="1349026474932481037">"SIM 제거됨"</string>
     <string name="sim_removed_message" msgid="8469588437451533845">"유효한 SIM을 삽입하여 다시 시작할 때까지 모바일 네트워크를 사용할 수 없습니다."</string>
+    <string name="sim_protection_title" msgid="1157118234001018076">"<xliff:g id="CARRIER">%1$s</xliff:g> SIM 카드 잠김"</string>
+    <string name="sim_protection_title_no_carrier" msgid="6363386608119013784">"SIM 카드 잠김"</string>
+    <string name="sim_protection_notification_text" msgid="2869735217400160800">"SIM이 잠겼습니다. 다른 기기에서 이 SIM을 사용하려면 SIM PIN이 필요합니다."</string>
+    <string name="sim_protection_view_pin" msgid="7225702397892970166">"PIN 보기"</string>
     <string name="sim_done_button" msgid="6464250841528410598">"완료"</string>
     <string name="sim_added_title" msgid="2976783426741012468">"SIM 추가됨"</string>
     <string name="sim_added_message" msgid="6602906609509958680">"모바일 네트워크에 액세스하려면 기기를 다시 시작하세요."</string>
@@ -1483,9 +1525,18 @@
     <string name="carrier_app_notification_text" msgid="6567057546341958637">"탭하여 설정"</string>
     <string name="time_zone_change_notification_title" msgid="5232503069219193218">"시간대가 변경되었습니다"</string>
     <string name="time_zone_change_notification_body" msgid="6135793674904665585">"현재 시간대는 <xliff:g id="TIME_ZONE_DISPLAY_NAME">%1$s</xliff:g>(<xliff:g id="TIME_ZONE_OFFSET">%2$s</xliff:g>)입니다."</string>
+    <string name="time_zone_change_notification_body_htz_ahead" msgid="1214396672676464908">"현재 시간대는 <xliff:g id="TIME_ZONE_DISPLAY_NAME">%1$s</xliff:g>(<xliff:g id="TIME_ZONE_OFFSET">%2$s</xliff:g>)이며, 거주 지역 시간대보다 <xliff:g id="HOME_TIME_ZONE_DIFFERENCE">%3$s</xliff:g> 빠릅니다."</string>
+    <string name="time_zone_change_notification_body_htz_behind" msgid="5135809327764818348">"현재 시간대는 <xliff:g id="TIME_ZONE_DISPLAY_NAME">%1$s</xliff:g>(<xliff:g id="TIME_ZONE_OFFSET">%2$s</xliff:g>)이며, 거주 지역 시간대보다 <xliff:g id="HOME_TIME_ZONE_DIFFERENCE">%3$s</xliff:g> 느립니다."</string>
+    <string name="time_zone_change_notification_body_htz_same" msgid="6424001289927214386">"현재 시간대는 <xliff:g id="TIME_ZONE_DISPLAY_NAME">%1$s</xliff:g>(<xliff:g id="TIME_ZONE_OFFSET">%2$s</xliff:g>)이며, 거주 지역 시간대와 동일합니다."</string>
     <string name="time_zone_offset_change_notification_title" msgid="8232305835199459588">"시계 변경"</string>
     <string name="time_zone_offset_change_notification_body_forward" msgid="1299493962341887576">"시계가 <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g> 앞당겨졌습니다. 현재 시간대는 <xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g>(<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>)입니다."</string>
+    <string name="time_zone_offset_change_notification_body_forward_htz_ahead" msgid="3034962734997775542">"시계가 <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g> 앞당겨졌습니다. 현재 시간대는 <xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g>(<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>)이며, 거주 지역 시간대보다 <xliff:g id="HOME_TIME_ZONE_DIFFERENCE">%4$s</xliff:g> 빠릅니다."</string>
+    <string name="time_zone_offset_change_notification_body_forward_htz_behind" msgid="7272996230798608154">"시계가 <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g> 앞당겨졌습니다. 현재 시간대는 <xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g>(<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>)이며, 거주 지역 시간대보다 <xliff:g id="HOME_TIME_ZONE_DIFFERENCE">%4$s</xliff:g> 느립니다."</string>
+    <string name="time_zone_offset_change_notification_body_forward_htz_same" msgid="1421082512973096156">"시계가 <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g> 앞당겨졌습니다. 현재 시간대는 <xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g>(<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>)이며, 거주 지역 시간대와 동일합니다."</string>
     <string name="time_zone_offset_change_notification_body_backward" msgid="6643532078142642118">"시계가 <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g> 늦춰졌습니다. 현재 시간대는 <xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g>(<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>)입니다."</string>
+    <string name="time_zone_offset_change_notification_body_backward_htz_ahead" msgid="6061882476270879824">"시계가 <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g> 늦춰졌습니다. 현재 시간대는 <xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g>(<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>)이며, 거주 지역 시간대보다 <xliff:g id="HOME_TIME_ZONE_DIFFERENCE">%4$s</xliff:g> 빠릅니다."</string>
+    <string name="time_zone_offset_change_notification_body_backward_htz_behind" msgid="6088026766836598451">"시계가 <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g> 늦춰졌습니다. 현재 시간대는 <xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g>(<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>)이며, 거주 지역 시간대보다 <xliff:g id="HOME_TIME_ZONE_DIFFERENCE">%4$s</xliff:g> 느립니다."</string>
+    <string name="time_zone_offset_change_notification_body_backward_htz_same" msgid="5509755376590231799">"시계가 <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g> 늦춰졌습니다. 현재 시간대는 <xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g>(<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>)이며, 거주 지역 시간대와 동일합니다."</string>
     <string name="time_picker_dialog_title" msgid="9053376764985220821">"시간 설정"</string>
     <string name="date_picker_dialog_title" msgid="5030520449243071926">"날짜 설정"</string>
     <string name="date_time_set" msgid="4603445265164486816">"설정"</string>
@@ -1539,8 +1590,6 @@
     <string name="share_remote_bugreport_notification_message_finished" msgid="7325635795739260135">"관리자가 이 기기의 문제해결을 위해 버그 신고를 요청했습니다. 앱과 데이터가 공유될 수 있습니다."</string>
     <string name="share_remote_bugreport_action" msgid="7630880678785123682">"공유"</string>
     <string name="decline_remote_bugreport_action" msgid="4040894777519784346">"거부"</string>
-    <string name="select_input_method" msgid="3971267998568587025">"입력 방법 선택"</string>
-    <string name="input_method_language_settings" msgid="8069089418056819437">"언어 설정"</string>
     <string name="select_keyboard_layout_notification_title" msgid="5823199895322205589">"<xliff:g id="DEVICE_NAME">%s</xliff:g> 설정"</string>
     <string name="select_multiple_keyboards_layout_notification_title" msgid="6999491025126641938">"실제 키보드 설정"</string>
     <string name="select_keyboard_layout_notification_message" msgid="8835158247369158154">"탭하여 언어와 레이아웃을 선택하세요."</string>
@@ -1786,6 +1835,7 @@
     <string name="media_route_chooser_title" msgid="6646594924991269208">"기기에 연결"</string>
     <string name="media_route_chooser_title_for_remote_display" msgid="3105906508794326446">"기기로 화면 전송"</string>
     <string name="media_route_chooser_searching" msgid="6119673534251329535">"기기 검색 중…"</string>
+    <string name="media_route_chooser_consent_description" android:featureFlag="android.companion.virtualdevice.flags.support_single_app_mirroring" msgid="7672920648733818495">"전송 중에는 민감한 알림을 제외한 화면과 기기 오디오가 공유됩니다. 개인 정보가 표시되지 않도록 주의하세요."</string>
     <string name="media_route_chooser_extended_settings" msgid="2506352159381327741">"설정"</string>
     <string name="media_route_controller_disconnect" msgid="7362617572732576959">"연결 해제"</string>
     <string name="media_route_status_scanning" msgid="8045156315309594482">"검색 중..."</string>
@@ -1798,6 +1848,7 @@
     <string name="display_manager_overlay_display_name" msgid="5306088205181005861">"<xliff:g id="ID">%1$d</xliff:g>번째 오버레이"</string>
     <string name="display_manager_overlay_display_title" msgid="1480158037150469170">"<xliff:g id="NAME">%1$s</xliff:g>: <xliff:g id="WIDTH">%2$d</xliff:g>x<xliff:g id="HEIGHT">%3$d</xliff:g>, <xliff:g id="DPI">%4$d</xliff:g> dpi"</string>
     <string name="display_manager_overlay_display_secure_suffix" msgid="2810034719482834679">", 보안"</string>
+    <string name="secure_content_cannot_be_displayed" msgid="855155065511248571">"일부 보안 콘텐츠는 디스플레이에 표시할 수 없습니다."</string>
     <string name="kg_forgot_pattern_button_text" msgid="406145459223122537">"패턴을 잊음"</string>
     <string name="kg_wrong_pattern" msgid="1342812634464179931">"잘못된 패턴"</string>
     <string name="kg_wrong_password" msgid="2384677900494439426">"잘못된 비밀번호"</string>
@@ -1856,12 +1907,12 @@
     <string name="accessibility_service_screen_control_title" msgid="190017412626919776">"화면 확인 및 제어"</string>
     <string name="accessibility_service_screen_control_description" msgid="6946315917771791525">"화면에 표시된 모든 콘텐츠를 읽고 다른 앱 위에 콘텐츠를 표시할 수 있습니다."</string>
     <string name="accessibility_service_action_perform_title" msgid="779670378951658160">"작업 확인 및 실행"</string>
-    <string name="accessibility_service_action_perform_description" msgid="2718852014003170558">"앱 또는 하드웨어 센서와의 상호작용을 추적할 수 있으며 나를 대신해 앱과 상호작용할 수 있습니다."</string>
+    <string name="accessibility_service_action_perform_description" msgid="2718852014003170558">"앱 또는 하드웨어 센서와의 상호작용을 추적하고 나를 대신해 앱과 상호작용할 수 있습니다."</string>
     <string name="accessibility_dialog_button_allow" msgid="2092558122987144530">"허용"</string>
     <string name="accessibility_dialog_button_deny" msgid="4129575637812472671">"거부"</string>
     <string name="accessibility_dialog_button_uninstall" msgid="2952465517671708108">"제거"</string>
     <string name="accessibility_dialog_touch_filtered_warning" msgid="3741940116597822451">"앱에서 권한 요청을 가려서 응답을 확인할 수 없습니다."</string>
-    <string name="accessibility_select_shortcut_menu_title" msgid="6002726538854613272">"기능을 사용하려면 탭하세요"</string>
+    <string name="accessibility_select_shortcut_menu_title" msgid="4586794159698060268">"사용하려는 기능을 선택하세요"</string>
     <string name="accessibility_edit_shortcut_menu_button_title" msgid="239446795930436325">"접근성 버튼으로 사용할 기능 선택"</string>
     <string name="accessibility_edit_shortcut_menu_volume_title" msgid="2245540598834891500">"볼륨 키 바로가기로 사용할 기능 선택"</string>
     <string name="accessibility_shortcut_label_button" msgid="6473341300585254821">"접근성 버튼"</string>
@@ -1881,7 +1932,10 @@
     <string name="reduce_bright_colors_feature_name" msgid="3222994553174604132">"더 어둡게"</string>
     <string name="hearing_aids_feature_name" msgid="1125892105105852542">"청각 보조 기기"</string>
     <string name="autoclick_feature_name" msgid="4056260617171267864">"자동 클릭"</string>
+    <string name="bounce_keys_feature_name" msgid="3046311724915540868">"바운스 키"</string>
     <string name="mouse_keys_feature_name" msgid="3362643216513384542">"마우스 키"</string>
+    <string name="sticky_keys_feature_name" msgid="323974774323834008">"고정키"</string>
+    <string name="slow_keys_feature_name" msgid="6745468238017597743">"느린 키"</string>
     <string name="hearing_device_status_disconnected" msgid="497547752953543832">"연결 끊김"</string>
     <string name="hearing_device_status_connected" msgid="2149385149669918764">"연결됨"</string>
     <string name="hearing_device_status_active" msgid="4770378695482566032">"활성"</string>
@@ -1903,6 +1957,8 @@
     <string name="hearing_device_notification_switch_button" msgid="3619524619430941300">"전환"</string>
     <string name="hearing_device_notification_settings_button" msgid="6673651052880279178">"설정"</string>
     <string name="user_switching_message" msgid="1912993630661332336">"<xliff:g id="NAME">%1$s</xliff:g>로 전환하는 중…"</string>
+    <string name="user_switching_message_new_user" msgid="4618393752161559104">"신규 사용자로 전환 중…"</string>
+    <string name="user_switching_message_guest_user" msgid="8365344503261246007">"게스트 세션으로 전환 중…"</string>
     <string name="user_logging_out_message" msgid="2968888364742643174">"로그아웃 중…"</string>
     <string name="owner_name" msgid="8713560351570795743">"소유자"</string>
     <string name="guest_name" msgid="8502103277839834324">"게스트"</string>
@@ -2150,38 +2206,48 @@
     <string name="app_suspended_default_message" msgid="6451215678552004172">"<xliff:g id="APP_NAME_0">%1$s</xliff:g>은(는) 현재 사용할 수 없습니다. <xliff:g id="APP_NAME_1">%2$s</xliff:g>에서 관리하는 앱입니다."</string>
     <string name="app_suspended_more_details" msgid="211260942831587014">"자세히 알아보기"</string>
     <string name="app_suspended_unsuspend_message" msgid="1665438589450555459">"앱 일시중지 해제"</string>
+    <string name="app_lock_feature_label" msgid="5968670905558721666">"앱 잠금"</string>
     <string name="app_lock_add_screen_lock_button_text" msgid="9209013414563206600">"화면 잠금 추가"</string>
-    <string name="app_lock_add_screen_lock_message" msgid="6107009360675769892">"화면 잠금은 PIN, 패턴 또는 비밀번호일 수 있습니다. 화면 잠금을 사용하여 기기 잠금을 해제하고 잠긴 앱에 액세스할 수 있습니다."</string>
+    <string name="app_lock_add_screen_lock_message" msgid="6107009360675769892">"화면 잠금은 PIN, 패턴 또는 비밀번호 중에서 선택할 수 있습니다. 화면 잠금을 사용하여 기기 잠금을 해제하고 잠긴 앱에 액세스하세요."</string>
     <string name="app_lock_add_screen_lock_title" msgid="6905612843620128689">"먼저 화면 잠금을 추가하세요"</string>
     <string name="enable_app_lock_success_toast_message" msgid="3339622779190529987">"<xliff:g id="APP_NAME">%1$s</xliff:g> 잠김"</string>
-    <string name="enable_app_lock_failure_toast_message" msgid="1055838896510445566">"<xliff:g id="APP_NAME">%1$s</xliff:g> 앱을 잠글 수 없습니다."</string>
-    <string name="disable_app_lock_success_toast_message" msgid="360172251656799346">"앱 잠금 삭제됨"</string>
+    <string name="enable_app_lock_failure_toast_message" msgid="1345949774115256643">"<xliff:g id="APP_NAME">%1$s</xliff:g> 앱을 잠글 수 없음"</string>
+    <string name="disable_app_lock_success_toast_message" msgid="2311589241958773549">"앱 잠금 삭제됨"</string>
     <string name="enable_app_lock_biometric_prompt_subtitle" msgid="8215241065630017088">"<xliff:g id="APP_NAME">%1$s</xliff:g>에 앱 잠금이 추가됩니다"</string>
     <string name="disable_app_lock_biometric_prompt_subtitle" msgid="3963064765974508170">"<xliff:g id="APP_NAME">%1$s</xliff:g>에서 앱 잠금이 삭제됩니다"</string>
-    <string name="locked_app_biometric_prompt_description" msgid="5892653396104581919">"이 앱은 앱 잠금으로 보호됩니다."</string>
+    <string name="locked_app_biometric_prompt_desc_one_app" msgid="8866403918321403469">"이 앱은 앱 잠금으로 보호됩니다."</string>
+    <string name="locked_app_biometric_prompt_desc_two_apps" msgid="7882184246013717905">"<xliff:g id="APP1">%1$s</xliff:g>, <xliff:g id="APP2">%2$s</xliff:g> 앱이 앱 잠금으로 보호됩니다."</string>
+    <string name="locked_app_biometric_prompt_desc_three_apps" msgid="3590677738674355237">"<xliff:g id="APP1">%1$s</xliff:g>, <xliff:g id="APP2">%2$s</xliff:g>, <xliff:g id="APP3">%3$s</xliff:g> 앱이 앱 잠금으로 보호됩니다."</string>
+    <string name="locked_app_biometric_prompt_desc_four_or_more_apps" msgid="4843581760325558789">"{count,plural, =1{{app1}, {app2}, {app3} 외 앱 #개가 앱 잠금으로 보호됩니다.}other{{app1}, {app2}, {app3} 외 앱 #개가 앱 잠금으로 보호됩니다.}}"</string>
     <string name="locked_app_external_display_message" msgid="5483884799685545338">"이 디스플레이에서 앱에 액세스하려면 먼저 다른 기기에서 본인 인증을 하세요."</string>
     <string name="app_lock_edu_dialog_enable_app_lock_title" msgid="283314042336592322">"<xliff:g id="APP_NAME">%1$s</xliff:g> 앱에 앱 잠금을 추가하시겠습니까?"</string>
-    <string name="app_lock_edu_dialog_description_template" msgid="8563718120753342530">"보안을 위해 사용자 본인만 %1$s 또는 %2$s(으)로 이 앱에 액세스할 수 있습니다"</string>
-    <string name="app_lock_edu_dialog_description_template_no_biometrics" msgid="7122017109150633691">"보안을 위해 사용자 본인만 %1$s(으)로 이 앱에 액세스할 수 있습니다"</string>
-    <string name="app_lock_edu_dialog_info_header" msgid="5876120209204270990">"앱 잠금 사용"</string>
-    <string name="app_lock_edu_dialog_info_notifications" msgid="1124438392204873305">"알림 내용은 표시되지 않습니다"</string>
-    <string name="app_lock_edu_dialog_info_widgets" msgid="8809009414650740872">"위젯 및 바로가기가 삭제됩니다"</string>
+    <string name="app_lock_edu_dialog_description_pin" msgid="6561261301540234148">"보안을 위해 사용자 본인만 PIN으로 이 앱에 액세스할 수 있습니다."</string>
+    <string name="app_lock_edu_dialog_description_pattern" msgid="1813379457398697107">"보안을 위해 사용자 본인만 패턴으로 이 앱에 액세스할 수 있습니다."</string>
+    <string name="app_lock_edu_dialog_description_password" msgid="8776011963037122426">"보안을 위해 사용자 본인만 비밀번호로 이 앱에 액세스할 수 있습니다."</string>
+    <string name="app_lock_edu_dialog_description_fp_pin" msgid="3128610132062211915">"보안을 위해 사용자 본인만 지문 잠금 해제 또는 PIN으로 이 앱에 액세스할 수 있습니다."</string>
+    <string name="app_lock_edu_dialog_description_fp_pattern" msgid="2684581392130952175">"보안을 위해 사용자 본인만 지문 잠금 해제 또는 패턴으로 이 앱에 액세스할 수 있습니다."</string>
+    <string name="app_lock_edu_dialog_description_fp_password" msgid="9154097862396581891">"보안을 위해 사용자 본인만 지문 잠금 해제 또는 비밀번호로 이 앱에 액세스할 수 있습니다."</string>
+    <string name="app_lock_edu_dialog_description_face_pin" msgid="7723225023988178848">"보안을 위해 사용자 본인만 얼굴 인식 잠금 해제 또는 PIN으로 이 앱에 액세스할 수 있습니다."</string>
+    <string name="app_lock_edu_dialog_description_face_pattern" msgid="991945997847600388">"보안을 위해 사용자 본인만 얼굴 인식 잠금 해제 또는 패턴으로 이 앱에 액세스할 수 있습니다."</string>
+    <string name="app_lock_edu_dialog_description_face_password" msgid="2434099066579499816">"보안을 위해 사용자 본인만 얼굴 인식 잠금 해제 또는 비밀번호로 이 앱에 액세스할 수 있습니다."</string>
+    <string name="app_lock_edu_dialog_description_fp_face_pin" msgid="3624186809422457314">"보안을 위해 사용자 본인만 지문 잠금 해제, 얼굴 인식 잠금 해제 또는 PIN으로 이 앱에 액세스할 수 있습니다."</string>
+    <string name="app_lock_edu_dialog_description_fp_face_pattern" msgid="6237245460440371430">"보안을 위해 사용자 본인만 지문 잠금 해제, 얼굴 인식 잠금 해제 또는 패턴으로 이 앱에 액세스할 수 있습니다."</string>
+    <string name="app_lock_edu_dialog_description_fp_face_password" msgid="7583567753308871471">"보안을 위해 사용자 본인만 지문 잠금 해제, 얼굴 인식 잠금 해제 또는 비밀번호로 이 앱에 액세스할 수 있습니다."</string>
+    <string name="app_lock_edu_dialog_info_header" msgid="5876120209204270990">"앱 잠금을 사용하면"</string>
+    <string name="app_lock_edu_dialog_info_notifications" msgid="1124438392204873305">"알림 내용은 표시되지 않습니다."</string>
+    <string name="app_lock_edu_dialog_info_widgets" msgid="8809009414650740872">"위젯 및 바로가기가 삭제됩니다."</string>
     <string name="app_lock_edu_dialog_info_ai_disclaimer" msgid="5623615653703542050">"%1$s에 액세스하도록 허용한 AI 에이전트 및 서비스는 계속해서 데이터에 액세스할 수 있습니다."</string>
     <string name="app_lock_edu_dialog_button_lock" msgid="3914687128135704801">"앱 잠금 추가"</string>
-    <string name="app_lock_edu_dialog_biometric_description_has_face" product="default" msgid="1348151645996748654">"얼굴 인식 잠금 해제"</string>
-    <string name="app_lock_edu_dialog_biometric_description_has_face" product="desktop" msgid="380233309639495358">"얼굴로 잠금 해제"</string>
-    <string name="app_lock_edu_dialog_biometric_description_has_fingerprint" msgid="5206107469561561455">"지문 잠금 해제"</string>
-    <string name="app_lock_edu_dialog_biometric_description_has_fingerprint_and_face" product="default" msgid="6551410616110497401">"지문 잠금 해제, 얼굴 인식 잠금 해제"</string>
-    <string name="app_lock_edu_dialog_biometric_description_has_fingerprint_and_face" product="desktop" msgid="4797005135507921547">"지문 잠금 해제, 얼굴로 잠금 해제"</string>
-    <string name="app_lock_edu_dialog_lockscreen_password_name" msgid="6019284267033007445">"비밀번호"</string>
-    <string name="app_lock_edu_dialog_lockscreen_pattern_name" msgid="2370939002644936965">"패턴"</string>
-    <string name="app_lock_edu_dialog_lockscreen_pin_name" msgid="6458607126966304795">"PIN"</string>
     <string name="app_lock_permission_review_dialog_title_photos" msgid="6193222920123912729">"다른 앱에서 내 사진이 계속 표시될 수 있습니다"</string>
     <string name="app_lock_permission_review_dialog_subtitle_photos" msgid="1854948251386976703">"내 사진에 액세스할 수 있는 앱"</string>
     <string name="app_lock_permission_review_dialog_title_files" msgid="8820759644609198515">"다른 앱에서 내 파일이 계속 표시될 수 있습니다"</string>
     <string name="app_lock_permission_review_dialog_subtitle_files" msgid="2999447193189851364">"내 파일에 액세스할 수 있는 앱"</string>
+    <string name="app_lock_permission_review_dialog_title_messages" msgid="4581796875253576995">"다른 앱에서 내 메시지가 계속 표시될 수 있습니다"</string>
+    <string name="app_lock_permission_review_dialog_subtitle_messages" msgid="199947617572335069">"내 메시지에 액세스할 수 있는 앱"</string>
     <string name="app_lock_permission_review_expand_app_list_button" msgid="3214809707125223273">"모두 보기"</string>
     <string name="app_lock_permission_review_continue_button" msgid="4045066724173414043">"계속"</string>
+    <string name="app_lock_settings_promo_dialog_title" msgid="1734484532709325836">"이제 한 번에 여러 앱에 앱 잠금을 추가할 수 있습니다"</string>
+    <string name="app_lock_settings_promo_dialog_description" msgid="5765163155407037532">"<xliff:g id="APP_NAME">%1$s</xliff:g> 앱이 잠겨 있습니다. 언제든지 설정에서 앱 잠금을 빠르게 관리하세요. 보안 강화를 위해 생체 인식만 가능하도록 요구하여 앱 액세스를 제한할 수도 있습니다."</string>
     <string name="work_mode_off_title" msgid="6367463960165135829">"직장 앱 일시중지를 해제하시겠습니까?"</string>
     <string name="work_mode_turn_on" msgid="5316648862401307800">"일시중지 해제"</string>
     <string name="work_mode_emergency_call_button" msgid="6818855962881612322">"긴급 전화"</string>
@@ -2191,6 +2257,8 @@
     <string name="private_space_set_up_screen_lock_for_reset" msgid="7817091386408432097">"비공개 스페이스를 삭제하려면 이 기기에 화면 잠금을 설정하세요."</string>
     <string name="app_blocked_title" msgid="7353262160455028160">"앱을 사용할 수 없습니다"</string>
     <string name="app_blocked_message" msgid="542972921087873023">"현재 <xliff:g id="APP_NAME">%1$s</xliff:g> 앱을 사용할 수 없습니다."</string>
+    <string name="content_safety_dialog_message" msgid="8029972338303936392">"정책에 따라 <xliff:g id="APP_NAME">%1$s</xliff:g>에서 이 콘텐츠를 차단했습니다."</string>
+    <string name="content_safety_dialog_message_generic" msgid="7010863965077427850">"정책에 따라 이 콘텐츠가 차단되었습니다."</string>
     <string name="app_streaming_blocked_title" msgid="6090945835898766139">"<xliff:g id="ACTIVITY">%1$s</xliff:g> 사용할 수 없음"</string>
     <string name="app_streaming_blocked_title_for_permission_dialog" msgid="3805704317624448487">"권한 요청 거부됨"</string>
     <string name="app_streaming_blocked_title_for_camera_dialog" msgid="3935701653713853065">"카메라를 사용할 수 없음"</string>
@@ -2255,6 +2323,7 @@
     <string name="time_picker_text_input_mode_description" msgid="4761160667516611576">"시간 입력을 위해 텍스트 입력 모드로 전환합니다."</string>
     <string name="time_picker_radial_mode_description" msgid="1222342577115016953">"시간 입력을 위해 시계 모드로 전환합니다."</string>
     <string name="autofill_picker_accessibility_title" msgid="4425806874792196599">"자동완성 옵션"</string>
+    <string name="autofill_inline_suggestion_accessibility_title" msgid="3171291379447577972">"자동 완성 추천"</string>
     <string name="autofill_save_accessibility_title" msgid="1523225776218450005">"자동완성에 저장"</string>
     <string name="autofill_error_cannot_autofill" msgid="6528827648643138596">"콘텐츠를 자동완성할 수 없습니다."</string>
     <string name="autofill_picker_no_suggestions" msgid="1076022650427481509">"자동완성 추천 없음"</string>
@@ -2678,6 +2747,7 @@
     <string name="bg_user_sound_notification_button_switch_user" msgid="3091969648572788946">"사용자 전환"</string>
     <string name="bg_user_sound_notification_button_mute" msgid="4942158515665615243">"음소거"</string>
     <string name="bg_user_sound_notification_message" msgid="8613881975316976673">"탭하여 음소거"</string>
+    <string name="notification_channel_background_user_sound" msgid="3501021969604982424">"다른 사용자의 소리"</string>
     <string name="keyboard_shortcut_group_applications_browser" msgid="6535007304687100909">"브라우저"</string>
     <string name="keyboard_shortcut_group_applications_contacts" msgid="2750702518068326356">"연락처"</string>
     <string name="keyboard_shortcut_group_applications_email" msgid="4229037666415353683">"이메일"</string>
@@ -2705,12 +2775,21 @@
     <string name="fingerprint_frr_notification_msg" msgid="2162966846624639252">"잠금 해제 환경을 개선하기 위한 도움말을 검토하려면 탭하세요."</string>
     <string name="no_blink_accessibility_text_cursor_blink_label" msgid="223072797385428874">"깜박이지 않음"</string>
     <string name="long_press_power_to_turn_off_tv_toast" msgid="2231397748028498986">"TV를 끄려면 전원 버튼을 길게 누르세요."</string>
-    <string name="supervision_blocked_app_title" msgid="5546803865875383588">"부모님이 업데이트해 주셔야 합니다"</string>
+    <string name="supervision_policy_update_title" msgid="2830968628290430982">"보호자가 업데이트"</string>
     <string name="supervision_blocked_app_content" msgid="4125452996088641559">"현재 <xliff:g id="APP_NAME">%1$s</xliff:g> 앱은 삭제되었습니다"</string>
     <string name="supervision_unblocked_app_content" msgid="8282985265957852278">"<xliff:g id="APP_NAME">%1$s</xliff:g> 이용 가능"</string>
-    <string name="media_route_chooser_share_cast_others" msgid="8797886650999355673">"다른 기기에 전송"</string>
+    <string name="supervision_suspended_app_dialog_title" msgid="1681184677123826389">"앱이 일시중지됨"</string>
+    <string name="supervision_suspended_app_time_limits_dialog_message" msgid="6447609892556201965">"오늘 이 기기에서 <xliff:g id="APP_NAME">%1$s</xliff:g>의 시간 제한에 도달했습니다. 이 한도는 부모님이 설정한 것으로, 내일 다시 시작됩니다."</string>
+    <string name="supervision_suspended_app_time_limits_dialog_button" msgid="5302357979362417185">"앱 시간 제한 보기"</string>
+    <string name="supervision_app_time_limit_set_content_v2" msgid="7964822132050978964">"<xliff:g id="APP_NAME">%2$s</xliff:g>에 <xliff:g id="TIME_LIMIT">%1$s</xliff:g>의 시간 제한이 설정됨"</string>
+    <string name="supervision_app_time_limit_warning_title" msgid="5671402052323218939">"<xliff:g id="APP_NAME">%1$s</xliff:g>이(가) 곧 일시중지됨"</string>
+    <string name="supervision_app_time_limit_warning_content" msgid="6291401493077231670">"<xliff:g id="TIME_LEFT">%1$d</xliff:g>분 남음"</string>
+    <string name="media_route_chooser_share_cast_others" android:featureFlag="com.android.media.flags.enable_share_cast_in_media_chooser_dialog" msgid="8797886650999355673">"다른 기기에 전송"</string>
+    <string name="usb_rndis_unsupported_title" msgid="5667647503209349403">"USB 테더링 기기가 작동하지 않음"</string>
+    <string name="usb_rndis_unsupported_message" msgid="6094658236970352062">"연결된 기기가 지원되지 않는 USB 테더링 표준을 사용합니다. 대신 Wi-Fi를 사용하는 것이 좋습니다."</string>
     <string name="activity_embedding_divider_drag_handle_description" msgid="4922243158119077780">"드래그 가능한 구분선"</string>
     <string name="brightness_unable_adjust_msg" msgid="739363986705194491">"상위 앱에서 밝기를 제어하고 있으므로 밝기를 조절할 수 없습니다."</string>
+    <string name="brightness_unsupported_for_connected_display" msgid="6649035893449926822">"이 디스플레이에서는 밝기를 조정할 수 없습니다"</string>
     <string name="airplane_mode_sync_notification_channel_name" msgid="474278137226432576">"비행기 모드 동기화"</string>
     <string name="airplane_mode_sync_notification_title" msgid="1093374489486832486">"비행기 모드"</string>
     <string name="airplane_mode_sync_notification_content" msgid="300807352375759726">"이제 비행기 모드가 휴대전화와 워치 간에 동기화됩니다.\n\n워치 및 휴대전화 설정에서 모드 동기화 환경설정을 관리하세요."</string>
@@ -2718,4 +2797,27 @@
     <string name="do_not_disturb_sync_notification_channel_name" msgid="8652220979613037381">"방해 금지 모드 동기화"</string>
     <string name="do_not_disturb_sync_notification_title" msgid="6732475150089465528">"방해 금지 모드"</string>
     <string name="do_not_disturb_sync_notification_content" msgid="2755604717509797896">"근처 기기에서 동기화됨"</string>
+    <string name="computer_control_text_disconnected" msgid="1387340843566753727">"<xliff:g id="DEVICE_NAME">%1$s</xliff:g>의 연결이 끊어졌습니다. 작업이 아직 진행 중입니다."</string>
+    <string name="universal_clipboard_transferred_to_nearby_devices" msgid="4726662646979595769">"동기화된 기기에 복사됨"</string>
+    <string name="universal_clipboard_clip_accessed_by_user_from_remote_devices" msgid="7183775322380893469">"<xliff:g id="DEVICE_NAME">%1$s</xliff:g> 클립보드 데이터를 붙여넣음"</string>
+    <string name="universal_clipboard_clip_accessed_by_app_from_remote_devices" msgid="2599148200087721234">"<xliff:g id="APP_NAME">%1$s</xliff:g>에서 <xliff:g id="DEVICE_NAME">%2$s</xliff:g> 클립보드 데이터를 붙여넣음"</string>
+    <string name="ras_lost_dialog_title" msgid="5056602887283291569">"스토어 상태가 변경됨"</string>
+    <string name="ras_lost_dialog_message" msgid="4483047268411285105">"이 앱 스토어는 더 이상 Android에 등록되어 있지 않습니다. &lt;a href=%1$s&gt;자세히 알아보기&lt;/a&gt;"</string>
+    <string name="ras_lost_dialog_message_generic" msgid="2741853490425317804">"이 앱 스토어는 더 이상 Android에 등록되어 있지 않습니다."</string>
+    <string name="ras_dialog_keep_in_mind_header" msgid="4955714328807260858">"주의사항"</string>
+    <string name="ras_lost_detail_permission" msgid="4647153747796911344">"이 앱은 기기에 앱을 설치하고 관리할 권한이 있습니다. "<annotation id="settings_link">"설정"</annotation>"에서 환경설정을 업데이트할 수 있습니다"</string>
+    <string name="ras_dialog_button_close" msgid="6580479460250255405">"닫기"</string>
+    <string name="ras_gained_dialog_title" msgid="9073994846175809375">"이제 이 앱은 등록된 앱 스토어입니다"</string>
+    <string name="ras_gained_detail_registered" msgid="2103955040136686714">"이 앱 스토어는 Android에 등록되어 있으며 기기에 앱을 설치하고 관리할 수 있습니다."</string>
+    <string name="ras_gained_detail_developer" msgid="7091704935206399760">"앱 리뷰, 다운로드, 업데이트는 개발자(%1$s)가 관리합니다."</string>
+    <string name="ras_gained_detail_developer_generic" msgid="118057759583989699">"앱 리뷰, 다운로드, 업데이트는 개발자가 관리합니다."</string>
+    <string name="ras_gained_detail_learn_more" msgid="5915291346809102775">"등록된 앱 스토어에 대해 &lt;a href=%1$s&gt;자세히 알아보기&lt;/a&gt;"</string>
+    <string name="ras_gained_detail_terms" msgid="295051606305630418">"스토어 약관, 정책 및 지원 페이지 보기"</string>
+    <string name="ras_dialog_button_got_it" msgid="6416230444775430621">"확인"</string>
+    <string name="pcc_egress_reminder_substitute_app_name" msgid="8799975020136166683">"보안 및 개인 정보 보호"</string>
+    <string name="pcc_egress_reminder_title" msgid="8547233548180520254">"능동적 지원 사용 중"</string>
+    <string name="pcc_egress_reminder_text" msgid="4155170086972454448">"화면에 표시된 내용, 알림, 위치 등 능동적 지원에서 사용할 수 있는 정보를 기반으로 맞춤 추천을 받고 있습니다."</string>
+    <string name="pcc_egress_reminder_action_do_not_show_again" msgid="1855877441764827510">"다시 표시하지 않음"</string>
+    <string name="cross_device_trust_title" msgid="1529536332528805913">"교차 기기 Trust"</string>
+    <string name="cross_device_trust_summary" msgid="1056357265098044705">"교차 기기 Trust Agent"</string>
 </resources>

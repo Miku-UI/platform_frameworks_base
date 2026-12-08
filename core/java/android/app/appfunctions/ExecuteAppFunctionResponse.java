@@ -16,9 +16,8 @@
 
 package android.app.appfunctions;
 
-import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
-import android.app.appfunctions.flags.Flags;
 import android.app.appsearch.GenericDocument;
 import android.os.Bundle;
 import android.os.Parcel;
@@ -34,7 +33,6 @@ import java.util.Objects;
  *
  * <p>Use {@link AppFunctionMetadata} to determine the expected structure of the response.
  */
-@FlaggedApi(Flags.FLAG_ENABLE_APP_FUNCTION_MANAGER)
 public final class ExecuteAppFunctionResponse implements Parcelable {
     @NonNull
     public static final Creator<ExecuteAppFunctionResponse> CREATOR =
@@ -47,15 +45,11 @@ public final class ExecuteAppFunctionResponse implements Parcelable {
                     Bundle extras =
                             Objects.requireNonNull(
                                     parcel.readBundle(Bundle.class.getClassLoader()));
-                    if (Flags.enableAppFunctionPermissionV2()) {
-                        List<AppFunctionUriGrant> uriGrants =
-                                Objects.requireNonNull(
-                                        parcel.createTypedArrayList(AppFunctionUriGrant.CREATOR));
-                        return new ExecuteAppFunctionResponse(
-                                resultWrapper.getValue(), extras, uriGrants);
-                    } else {
-                        return new ExecuteAppFunctionResponse(resultWrapper.getValue(), extras);
-                    }
+                    List<AppFunctionUriGrant> uriGrants =
+                            Objects.requireNonNull(
+                                    parcel.createTypedArrayList(AppFunctionUriGrant.CREATOR));
+                    return new ExecuteAppFunctionResponse(
+                            resultWrapper.getValue(), extras, uriGrants);
                 }
 
                 @Override
@@ -127,7 +121,6 @@ public final class ExecuteAppFunctionResponse implements Parcelable {
      * @param uriGrants The list of {@link AppFunctionUriGrant} to which the caller of this app
      *     function execution should have temporary access granted.
      */
-    @FlaggedApi(Flags.FLAG_ENABLE_APP_FUNCTION_PERMISSION_V2)
     public ExecuteAppFunctionResponse(
             @NonNull GenericDocument resultDocument,
             @NonNull Bundle extras,
@@ -170,7 +163,6 @@ public final class ExecuteAppFunctionResponse implements Parcelable {
      * The list of {@link AppFunctionUriGrant} to which the caller of this app function execution
      * should have temporary access granted.
      */
-    @FlaggedApi(Flags.FLAG_ENABLE_APP_FUNCTION_PERMISSION_V2)
     @NonNull
     public List<AppFunctionUriGrant> getUriGrants() {
         return mUriGrants;
@@ -178,9 +170,8 @@ public final class ExecuteAppFunctionResponse implements Parcelable {
 
     /**
      * Returns the size of the response in bytes.
-     *
-     * @hide
      */
+    @Hide
     public int getResponseDataSize() {
         return mResultDocumentWrapper.getDataSize() + mExtras.getSize();
     }
@@ -194,8 +185,6 @@ public final class ExecuteAppFunctionResponse implements Parcelable {
     public void writeToParcel(@NonNull Parcel dest, int flags) {
         mResultDocumentWrapper.writeToParcel(dest, flags);
         dest.writeBundle(mExtras);
-        if (Flags.enableAppFunctionPermissionV2()) {
-            dest.writeTypedList(mUriGrants, flags);
-        }
+        dest.writeTypedList(mUriGrants, flags);
     }
 }

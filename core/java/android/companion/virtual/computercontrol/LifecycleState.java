@@ -16,14 +16,15 @@
 
 package android.companion.virtual.computercontrol;
 
+import android.annotation.Hide;
 import android.annotation.Nullable;
 
 import java.util.Objects;
 
 /**
  * State definitions for {@link LifecycleStateTracker}.
- * @hide
  */
+@Hide
 public sealed interface LifecycleState {
 
     /** The active state, where the agent can see and interact with the session contents. */
@@ -66,7 +67,8 @@ public sealed interface LifecycleState {
 
         @Override
         public String toString() {
-            return "Blocked(reason=" + reason + ", blockingPackage=" + blockingPackage + ")";
+            return "Blocked(reason=" + ComputerControlSession.sessionBlockReasonToString(reason)
+                    + ", blockingPackage=" + blockingPackage + ")";
         }
     }
 
@@ -91,7 +93,17 @@ public sealed interface LifecycleState {
 
         @Override
         public String toString() {
-            return "Closed(reason=" + reason + ")";
+            return "Closed(reason="
+                    + ComputerControlSession.sessionCloseReasonToString(reason) + ")";
         }
+    }
+
+    /**
+     * A convenience method to check whether this is the Suspended state: the special Blocked state
+     * indicating that the session is suspended by the session owner.
+     */
+    default boolean isSuspended() {
+        return this instanceof Blocked blocked
+                && blocked.reason == ComputerControlSession.BLOCK_REASON_SUSPENDED;
     }
 }

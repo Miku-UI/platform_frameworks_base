@@ -1,0 +1,35 @@
+package {
+    // See: http://go/android-license-faq
+    // A large-scale-change added 'default_applicable_licenses' to import
+    // all of the 'license_kinds' from "frameworks_base_license"
+    // to get the below license kinds:
+    //   SPDX-license-identifier-Apache-2.0
+    default_applicable_licenses: ["frameworks_base_license"],
+}
+
+filegroup {
+    name: "PowerDrainTest_TraceFiles",
+    srcs: [
+        "battery_drain_metrics_v2_spec.pbtx",
+        "perfetto_battery_drain.pbtx",
+    ],
+}
+
+java_library {
+    name: "power_drain_workload_responder_constants",
+    srcs: ["src/com/android/test/powerdrain/WorkloadResponderConstants.java"],
+    host_supported: true,
+    // This library isn't tied to any SDK version, but soong needs this.
+    sdk_version: "core_current",
+}
+
+java_library {
+    name: "power_drain_workload_responder",
+    srcs: ["src/**/*.java"],
+    exclude_srcs: ["src/com/android/test/powerdrain/WorkloadResponderConstants.java"],
+    static_libs: ["power_drain_workload_responder_constants"],
+    sdk_version: "current",
+    // Other parts of our power drain testing support need at least API level 33.
+    // We match that to reduce compatibility concerns.
+    min_sdk_version: "33",
+}

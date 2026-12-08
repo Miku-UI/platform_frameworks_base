@@ -16,7 +16,6 @@
 
 package com.android.systemui.statusbar.events
 
-import android.location.flags.Flags.locationIndicatorsEnabled
 import android.os.Process
 import android.provider.DeviceConfig
 import android.view.Display
@@ -25,9 +24,10 @@ import androidx.core.animation.AnimatorListenerAdapter
 import androidx.core.animation.AnimatorSet
 import com.android.app.tracing.coroutines.launchTraced as launch
 import com.android.systemui.dagger.qualifiers.Main
-import com.android.systemui.display.dagger.SystemUIDisplaySubcomponent.DisplayAware
-import com.android.systemui.display.dagger.SystemUIDisplaySubcomponent.PerDisplaySingleton
+import com.android.systemui.display.dagger.DisplayAware
+import com.android.systemui.display.dagger.PerDisplaySingleton
 import com.android.systemui.dump.DumpManager
+import com.android.systemui.privacy.PrivacyConfig
 import com.android.systemui.privacy.PrivacyItem
 import com.android.systemui.statusbar.events.shared.model.SystemEventAnimationState.AnimatingIn
 import com.android.systemui.statusbar.events.shared.model.SystemEventAnimationState.AnimatingOut
@@ -88,6 +88,7 @@ constructor(
     private val logger: SystemStatusAnimationSchedulerLogger?,
     @Main private val mainCoroutineContext: CoroutineContext,
     @Main private val mainExecutor: Executor,
+    private val privacyConfig: PrivacyConfig,
 ) : SystemStatusAnimationScheduler {
 
     companion object {
@@ -155,11 +156,11 @@ constructor(
     }
 
     override fun stop() {
+        dumpManager.unregisterDumpable(dumpableName)
         mainExecutor.execute {
             coordinator.stopObserving()
             listeners.clear()
             chipAnimationController.stop()
-            dumpManager.unregisterDumpable(dumpableName)
         }
     }
 
@@ -177,7 +178,7 @@ constructor(
         }
 
         if (
-            locationIndicatorsEnabled() &&
+            privacyConfig.locationAvailable &&
                 event is PrivacyEvent &&
                 event.privacyItems.isNotEmpty() &&
                 hasPersistentDot
@@ -422,17 +423,16 @@ constructor(
 
     private fun notifyTransitionToPersistentDot(event: StatusEvent?): Animator? {
         logger?.logTransitionToPersistentDotCallbackInvoked()
-        val anims: List<Animator> =
-            listeners.mapNotNull {
-                var privacyItems: List<PrivacyItem>? = null
-                if (locationIndicatorsEnabled() && event is PrivacyEvent) {
-                    privacyItems = event.privacyItems
-                }
-                it.onSystemStatusAnimationTransitionToPersistentDot(
-                    event?.contentDescription,
-                    privacyItems,
-                )
+        val anims: List<Animator> = listeners.mapNotNull {
+            var privacyItems: List<PrivacyItem>? = null
+            if (privacyConfig.locationAvailable && event is PrivacyEvent) {
+                privacyItems = event.privacyItems
             }
+            it.onSystemStatusAnimationTransitionToPersistentDot(
+                event?.contentDescription,
+                privacyItems,
+            )
+        }
         if (anims.isNotEmpty()) {
             val aSet = AnimatorSet()
             aSet.playTogether(anims)

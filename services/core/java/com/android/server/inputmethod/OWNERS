@@ -1,19 +1,21 @@
+# Bug component: 34867
 set noparent
 
-carstentang@google.com
-wzwonarz@google.com
-hirokisato@google.com
-mjel@google.com
-muratori@google.com
+# Please assign reviews to our gwsq-managed alias:
+android-ime-framework-reviews@google.com
+# All human owners below are marked as #{LAST_RESORT_SUGGESTION} so that
+# Gerrit suggests the auto assigning alias as the owner.
 
-# Automotive
-kanant@google.com
+# Primary team
+chominskib@google.com      #{LAST_RESORT_SUGGESTION}
+hirokisato@google.com      #{LAST_RESORT_SUGGESTION}
+mjel@google.com            #{LAST_RESORT_SUGGESTION}
+muratori@google.com        #{LAST_RESORT_SUGGESTION}
+wzwonarz@google.com        #{LAST_RESORT_SUGGESTION}
+adamfurtak@google.com      #{LAST_RESORT_SUGGESTION}
 
-# backup (will be removed in Q1 2026)
-roosa@google.com
-tarandeep@google.com
-fstern@google.com
-cosminbaies@google.com
+# Android Auto
+kanant@google.com          #{LAST_RESORT_SUGGESTION}
+lefflerm@google.com        #{LAST_RESORT_SUGGESTION}
 
-ogunwale@google.com #{LAST_RESORT_SUGGESTION}
-jjaggi@google.com #{LAST_RESORT_SUGGESTION}
+carstentang@google.com     #{LAST_RESORT_SUGGESTION}

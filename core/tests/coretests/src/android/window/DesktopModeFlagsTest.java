@@ -25,7 +25,6 @@ import static android.window.DesktopModeFlags.ToggleOverride.fromSetting;
 import static com.android.server.display.feature.flags.Flags.FLAG_ENABLE_DISPLAY_CONTENT_MODE_MANAGEMENT;
 import static com.android.window.flags.Flags.FLAG_ENABLE_DESKTOP_WINDOWING_MODE;
 import static com.android.window.flags.Flags.FLAG_SHOW_DESKTOP_EXPERIENCE_DEV_OPTION;
-import static com.android.window.flags.Flags.FLAG_SHOW_DESKTOP_WINDOWING_DEV_OPTION;
 
 import static com.google.common.truth.Truth.assertThat;
 
@@ -55,7 +54,6 @@ import androidx.test.platform.app.InstrumentationRegistry;
 import com.android.internal.R;
 import com.android.window.flags.Flags;
 
-import org.junit.After;
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
@@ -73,6 +71,7 @@ import java.util.List;
  * Build/Install/Run:
  * atest FrameworksCoreTests:DesktopModeFlagsTest
  */
+@android.platform.test.annotations.DisabledOnRavenwood
 @SmallTest
 @Presubmit
 @RunWith(ParameterizedAndroidJunit4.class)
@@ -81,8 +80,7 @@ public class DesktopModeFlagsTest {
 
     @Parameters(name = "{0}")
     public static List<FlagsParameterization> getParams() {
-        return FlagsParameterization.allCombinationsOf(FLAG_SHOW_DESKTOP_WINDOWING_DEV_OPTION,
-                FLAG_SHOW_DESKTOP_EXPERIENCE_DEV_OPTION,
+        return FlagsParameterization.allCombinationsOf(FLAG_SHOW_DESKTOP_EXPERIENCE_DEV_OPTION,
                 FLAG_ENABLE_DISPLAY_CONTENT_MODE_MANAGEMENT, FLAG_ENABLE_DESKTOP_WINDOWING_MODE);
     }
 
@@ -127,23 +125,12 @@ public class DesktopModeFlagsTest {
         setOverride(null);
     }
 
-    @After
-    public void tearDown() throws Exception {
-        resetCache();
-    }
-
     @Test
     @EnableFlags(FLAG_ENABLE_DESKTOP_WINDOWING_MODE)
     public void isTrue_overrideOff_featureFlagOn() throws Exception {
         setOverride(OVERRIDE_OFF_SETTING);
 
-        if (showDesktopWindowingDevOpts()) {
-            // DW Dev Opts turns off flags when ON
-            assertThat(ENABLE_DESKTOP_WINDOWING_MODE.isTrue()).isFalse();
-        } else {
-            // DE Dev Opts doesn't turn flags OFF
-            assertThat(ENABLE_DESKTOP_WINDOWING_MODE.isTrue()).isTrue();
-        }
+        assertThat(ENABLE_DESKTOP_WINDOWING_MODE.isTrue()).isTrue();
         assertThat(DesktopModeFlags.isDesktopModeForcedEnabled()).isFalse();
     }
 
@@ -154,16 +141,8 @@ public class DesktopModeFlagsTest {
         setDesktopModeSupported(true);
         setOverride(OVERRIDE_ON_SETTING);
 
-        if (showAnyDevOpts()) {
-            assertThat(ENABLE_DESKTOP_WINDOWING_MODE.isTrue()).isTrue();
-        } else {
-            assertThat(ENABLE_DESKTOP_WINDOWING_MODE.isTrue()).isFalse();
-        }
-        if (showAnyDevOpts()) {
-            assertThat(DesktopModeFlags.isDesktopModeForcedEnabled()).isTrue();
-        } else {
-            assertThat(DesktopModeFlags.isDesktopModeForcedEnabled()).isFalse();
-        }
+        assertThat(ENABLE_DESKTOP_WINDOWING_MODE.isTrue()).isFalse();
+        assertThat(DesktopModeFlags.isDesktopModeForcedEnabled()).isFalse();
     }
 
     @Test
@@ -234,29 +213,28 @@ public class DesktopModeFlagsTest {
         setOverride(OVERRIDE_OFF_SETTING);
 
         // For overridableFlag, follow override if they exist
-        assertThat(ENABLE_DESKTOP_WINDOWING_MODE.isTrue()).isFalse();
+        assertThat(ENABLE_DESKTOP_WINDOWING_MODE.isTrue()).isTrue();
 
         setOverride(OVERRIDE_ON_SETTING);
 
         // Keep overrides constant through the process
-        assertThat(ENABLE_DESKTOP_WINDOWING_MODE.isTrue()).isFalse();
+        assertThat(ENABLE_DESKTOP_WINDOWING_MODE.isTrue()).isTrue();
         assertThat(DesktopModeFlags.isDesktopModeForcedEnabled()).isFalse();
     }
 
     @Test
     @DisableFlags(FLAG_ENABLE_DESKTOP_WINDOWING_MODE)
     public void isTrue_overrideOnThenOff_featureFlagOff_returnsTrueAndTrue() throws Exception {
-        assumeTrue(showAnyDevOpts());
         setOverride(OVERRIDE_ON_SETTING);
 
         // For overridableFlag, follow override if they exist
-        assertThat(ENABLE_DESKTOP_WINDOWING_MODE.isTrue()).isTrue();
+        assertThat(ENABLE_DESKTOP_WINDOWING_MODE.isTrue()).isFalse();
 
         setOverride(OVERRIDE_OFF_SETTING);
 
         // Keep overrides constant through the process
-        assertThat(ENABLE_DESKTOP_WINDOWING_MODE.isTrue()).isTrue();
-        assertThat(DesktopModeFlags.isDesktopModeForcedEnabled()).isTrue();
+        assertThat(ENABLE_DESKTOP_WINDOWING_MODE.isTrue()).isFalse();
+        assertThat(DesktopModeFlags.isDesktopModeForcedEnabled()).isFalse();
     }
 
     @Test
@@ -291,11 +269,7 @@ public class DesktopModeFlagsTest {
         // When toggle override matches its default state (dw flag), don't override flags
         assertThat(mOverriddenLocalFlag.isTrue()).isTrue();
         assertThat(mNotOverriddenLocalFlag.isTrue()).isTrue();
-        if (showAnyDevOpts()) {
-            assertThat(DesktopModeFlags.isDesktopModeForcedEnabled()).isTrue();
-        } else {
-            assertThat(DesktopModeFlags.isDesktopModeForcedEnabled()).isFalse();
-        }
+        assertThat(DesktopModeFlags.isDesktopModeForcedEnabled()).isFalse();
     }
 
     @Test
@@ -304,17 +278,9 @@ public class DesktopModeFlagsTest {
         mLocalFlagValue = false;
         setOverride(OVERRIDE_ON_SETTING);
 
-        if (showDesktopExperienceDevOpts()) {
-            assertThat(mOverriddenLocalFlag.isTrue()).isTrue();
-        } else {
-            assertThat(mOverriddenLocalFlag.isTrue()).isFalse();
-        }
+        assertThat(mOverriddenLocalFlag.isTrue()).isFalse();
         assertThat(mNotOverriddenLocalFlag.isTrue()).isFalse();
-        if (showAnyDevOpts()) {
-            assertThat(DesktopModeFlags.isDesktopModeForcedEnabled()).isTrue();
-        } else {
-            assertThat(DesktopModeFlags.isDesktopModeForcedEnabled()).isFalse();
-        }
+        assertThat(DesktopModeFlags.isDesktopModeForcedEnabled()).isFalse();
     }
 
     @Test
@@ -324,12 +290,7 @@ public class DesktopModeFlagsTest {
         setDesktopModeSupported(true);
         setOverride(OVERRIDE_OFF_SETTING);
 
-        if (showDesktopWindowingDevOpts()) {
-            // Follow override if they exist, and is not equal to default toggle state (dw flag)
-            assertThat(mOverriddenLocalFlag.isTrue()).isFalse();
-        } else {
-            assertThat(mOverriddenLocalFlag.isTrue()).isTrue();
-        }
+        assertThat(mOverriddenLocalFlag.isTrue()).isTrue();
         assertThat(mNotOverriddenLocalFlag.isTrue()).isTrue();
         assertThat(DesktopModeFlags.isDesktopModeForcedEnabled()).isFalse();
     }
@@ -379,11 +340,7 @@ public class DesktopModeFlagsTest {
         // Follow override if they exist, and is not equal to default toggle state (dw flag)
         assertThat(mOverriddenLocalFlag.isTrue()).isTrue();
         assertThat(mNotOverriddenLocalFlag.isTrue()).isTrue();
-        if (showAnyDevOpts()) {
-            assertThat(DesktopModeFlags.isDesktopModeForcedEnabled()).isTrue();
-        } else {
-            assertThat(DesktopModeFlags.isDesktopModeForcedEnabled()).isFalse();
-        }
+        assertThat(DesktopModeFlags.isDesktopModeForcedEnabled()).isFalse();
     }
 
     @Test
@@ -392,18 +349,9 @@ public class DesktopModeFlagsTest {
         mLocalFlagValue = false;
         setOverride(OVERRIDE_ON_SETTING);
 
-        if (showAnyDevOpts()) {
-            assertThat(mOverriddenLocalFlag.isTrue()).isTrue();
-        } else {
-            // Follow override if they exist, and is not equal to default toggle state (dw flag)
-            assertThat(mOverriddenLocalFlag.isTrue()).isFalse();
-        }
+        assertThat(mOverriddenLocalFlag.isTrue()).isFalse();
         assertThat(mNotOverriddenLocalFlag.isTrue()).isFalse();
-        if (showAnyDevOpts()) {
-            assertThat(DesktopModeFlags.isDesktopModeForcedEnabled()).isTrue();
-        } else {
-            assertThat(DesktopModeFlags.isDesktopModeForcedEnabled()).isFalse();
-        }
+        assertThat(DesktopModeFlags.isDesktopModeForcedEnabled()).isFalse();
     }
 
     @Test
@@ -449,13 +397,6 @@ public class DesktopModeFlagsTest {
         assertThat(OVERRIDE_UNSET.getSetting()).isEqualTo(-1);
     }
 
-    private DesktopModeFlags.ToggleOverride getCachedOverride() throws Exception {
-        Field cachedToggleOverride = DesktopModeFlags.class.getDeclaredField(
-                "sCachedToggleOverride");
-        cachedToggleOverride.setAccessible(true);
-        return (DesktopModeFlags.ToggleOverride) cachedToggleOverride.get(null);
-    }
-
     private void setOverride(@Nullable Integer setting) throws Exception {
         setSysProp(setting);
 
@@ -484,28 +425,8 @@ public class DesktopModeFlagsTest {
                 "setprop " + DesktopExperienceFlags.SYSTEM_PROPERTY_NAME + " ''");
     }
 
-    private void resetCache() throws Exception {
-        Field cachedDMToggleOverride = DesktopModeFlags.class.getDeclaredField(
-                "sCachedToggleOverride");
-        cachedDMToggleOverride.setAccessible(true);
-        cachedDMToggleOverride.set(null, null);
-        cachedDMToggleOverride.setAccessible(false);
-
-        Field cachedDMRawToggleOverride = DesktopModeFlags.class.getDeclaredField(
-                "sCachedRawToggleOverride");
-        cachedDMRawToggleOverride.setAccessible(true);
-        cachedDMRawToggleOverride.set(null, null);
-        cachedDMRawToggleOverride.setAccessible(false);
-
-        Field cachedDEToggleOverride = DesktopExperienceFlags.class.getDeclaredField(
-                "sCachedToggleOverride");
-        cachedDEToggleOverride.setAccessible(true);
-        cachedDEToggleOverride.set(null, null);
-        cachedDEToggleOverride.setAccessible(false);
-    }
-
     private boolean showDesktopWindowingDevOpts() {
-        return Flags.showDesktopWindowingDevOption() && !Flags.showDesktopExperienceDevOption();
+        return !Flags.showDesktopExperienceDevOption();
     }
 
     private boolean showDesktopExperienceDevOpts() {
@@ -513,7 +434,7 @@ public class DesktopModeFlagsTest {
     }
 
     private boolean showAnyDevOpts() {
-        return Flags.showDesktopWindowingDevOption() || Flags.showDesktopExperienceDevOption();
+        return true;
     }
 
     private void setDesktopModeSupported(boolean isSupported) {

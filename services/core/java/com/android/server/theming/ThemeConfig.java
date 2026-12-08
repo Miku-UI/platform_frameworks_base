@@ -16,24 +16,23 @@
 
 package com.android.server.theming;
 
+import android.annotation.Hide;
 import android.content.Context;
-import android.content.theming.FieldColorSource;
+import android.content.pm.PackageManager;
 import android.content.theming.ThemeSettings;
 import android.content.theming.ThemeStyle;
 import android.graphics.Color;
 
 import com.android.internal.R;
 import com.android.internal.annotations.VisibleForTesting;
-import com.android.internal.pm.RoSystemFeatures;
 
 import com.google.ux.material.libmonet.dynamiccolor.ColorSpec.SpecVersion;
 import com.google.ux.material.libmonet.dynamiccolor.DynamicScheme.Platform;
 
 /**
  * Immutable system configuration for the Theme Service.
- *
- * @hide
  */
+@Hide
 @VisibleForTesting(visibility = VisibleForTesting.Visibility.PACKAGE)
 public record ThemeConfig(
         /** The target platform for color generation (e.g., PHONE, WATCH). */
@@ -48,11 +47,17 @@ public record ThemeConfig(
         String[] defaultThemeData,
         /** The ultimate fallback theme settings when no user or device defaults are available. */
         ThemeSettings hardcodedFallback,
+        /**
+         * Styles allowed for the persistent system-wide theme. Others (e.g., CONTENT)
+         * are restricted to targeted overlays via generateDynamicColorOverlay.
+         */
+        java.util.Set<Integer> systemWideStyles,
         /** On iHSUM, the system user can be switched to and therefore maintain their own theme. */
         boolean canSwitchToHeadlessSystemUser) {
     public ThemeConfig(Context context, SystemPropertiesReader reader) {
         this(
-                /* platform */ RoSystemFeatures.hasFeatureWatch(context)
+                /* platform */ context.getPackageManager()
+                        .hasSystemFeature(PackageManager.FEATURE_WATCH)
                         ? Platform.WATCH
                         : Platform.PHONE,
                 /* specVersion */ SpecVersion.SPEC_2026,
@@ -61,11 +66,13 @@ public record ThemeConfig(
                         .getStringArray(R.array.theming_legacy_overlays),
                 /* defaultThemeData */context.getResources()
                         .getStringArray(R.array.theming_defaults),
-                /* hardcodedFallback */ new ThemeSettings.Builder()
-                        .setThemeStyle(ThemeStyle.TONAL_SPOT)
-                        .setColorSource(FieldColorSource.VALUE_PRESET)
-                        .setSeedColors(Color.valueOf(0xFF1B6EF3))
-                        .build(),
+                /* hardcodedFallback */ ThemeSettings.builder()
+                        .tonalSpot()
+                        .buildPreset(Color.valueOf(0xFF1B6EF3)),
+                /* systemWideStyles */ java.util.Set.of(
+                        ThemeStyle.EXPRESSIVE, ThemeStyle.SPRITZ, ThemeStyle.TONAL_SPOT,
+                        ThemeStyle.FRUIT_SALAD, ThemeStyle.RAINBOW, ThemeStyle.VIBRANT,
+                        ThemeStyle.MONOCHROMATIC, ThemeStyle.CMF),
                 /* canSwitchToHeadlessSystemUser */ context.getResources()
                         .getBoolean(R.bool.config_canSwitchToHeadlessSystemUser));
     }

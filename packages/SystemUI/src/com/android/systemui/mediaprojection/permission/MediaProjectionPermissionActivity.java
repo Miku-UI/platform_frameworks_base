@@ -63,7 +63,7 @@ import com.android.systemui.mediaprojection.SessionCreationSource;
 import com.android.systemui.mediaprojection.appselector.MediaProjectionAppSelectorActivity;
 import com.android.systemui.mediaprojection.devicepolicy.ScreenCaptureDevicePolicyResolver;
 import com.android.systemui.mediaprojection.devicepolicy.ScreenCaptureDisabledDialogDelegate;
-import com.android.systemui.screencapture.sharescreen.domain.interactor.ScreenCaptureShareScreenFeaturesInteractor;
+import com.android.systemui.screencapture.domain.interactor.ScreenCaptureDeviceStateInteractor;
 import com.android.systemui.screencapture.ui.ShareScreenActivity;
 import com.android.systemui.statusbar.phone.SystemUIDialog;
 
@@ -88,6 +88,7 @@ public class MediaProjectionPermissionActivity extends Activity {
     private int mUid;
 
     private SystemUIDialog mDialog;
+    private BaseMediaProjectionPermissionDialogDelegate mDialogDelegate;
 
     // Indicates if user must review already-granted consent that the MediaProjection app is
     // attempting to re-use.
@@ -96,10 +97,10 @@ public class MediaProjectionPermissionActivity extends Activity {
     // select a particular task to capture.
     private boolean mUserSelectingTask = false;
 
-    private final ScreenCaptureShareScreenFeaturesInteractor
-            mScreenCaptureShareScreenFeaturesInteractor;
+    private final ScreenCaptureDeviceStateInteractor mScreenCaptureDeviceStateInteractor;
 
     private final SystemUIDialog.Factory mSystemUIDialogFactory;
+    private final SystemUIDialog.DismissReceiver.Factory mDismissReceiverFactory;
 
     @Inject
     public MediaProjectionPermissionActivity(
@@ -108,15 +109,17 @@ public class MediaProjectionPermissionActivity extends Activity {
             KeyguardManager keyguardManager,
             MediaProjectionMetricsLogger mediaProjectionMetricsLogger,
             ScreenCaptureDisabledDialogDelegate screenCaptureDisabledDialogDelegate,
-            ScreenCaptureShareScreenFeaturesInteractor screenCaptureShareScreenFeaturesInteractor,
-            SystemUIDialog.Factory systemUIDialogFactory) {
+            ScreenCaptureDeviceStateInteractor screenCaptureDeviceStateInteractor,
+            SystemUIDialog.Factory systemUIDialogFactory,
+            SystemUIDialog.DismissReceiver.Factory dismissReceiverFactory) {
         mScreenCaptureDevicePolicyResolver = screenCaptureDevicePolicyResolver;
         mStatusBarManager = statusBarManager;
         mKeyguardManager = keyguardManager;
         mMediaProjectionMetricsLogger = mediaProjectionMetricsLogger;
         mScreenCaptureDisabledDialogDelegate = screenCaptureDisabledDialogDelegate;
-        mScreenCaptureShareScreenFeaturesInteractor = screenCaptureShareScreenFeaturesInteractor;
+        mScreenCaptureDeviceStateInteractor = screenCaptureDeviceStateInteractor;
         mSystemUIDialogFactory = systemUIDialogFactory;
+        mDismissReceiverFactory = dismissReceiverFactory;
     }
 
     @Override
@@ -210,17 +213,19 @@ public class MediaProjectionPermissionActivity extends Activity {
         }
 
         final boolean showLargeScreenShareDialog = !hasCastingCapabilities
-                && mScreenCaptureShareScreenFeaturesInteractor.isLargeScreenSharingEnabled();
+                && mScreenCaptureDeviceStateInteractor.isLargeScreen().getValue();
+        final boolean showNewSmallScreenShareDialog =
+                mScreenCaptureDeviceStateInteractor.isNewSmallScreenSharingEnabled().getValue();
         final Runnable screenShareDialogRunnable;
-        if (showLargeScreenShareDialog) {
-            screenShareDialogRunnable = this::grantMediaProjectionPermissionForLargeScreen;
+        if (showLargeScreenShareDialog || showNewSmallScreenShareDialog) {
+            screenShareDialogRunnable = this::grantMediaProjectionPermissionWithNewUi;
         } else {
             // Using application context for the dialog, instead of the activity context, so we get
             // the correct screen width when in split screen.
             Context dialogContext = createDisplayContext(getDisplay());
-            BaseMediaProjectionPermissionDialogDelegate delegate =
+            mDialogDelegate =
                     createPermissionDialogDelegate(appName, hasCastingCapabilities, dialogContext);
-            mDialog = delegate.createDialog();
+            mDialog = mDialogDelegate.createDialog();
 
             setUpDialog(mDialog);
             screenShareDialogRunnable = mDialog::show;
@@ -326,6 +331,9 @@ public class MediaProjectionPermissionActivity extends Activity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        if (isChangingConfigurations() && mDialogDelegate != null) {
+            mDialogDelegate.setShouldLogCancel(false);
+        }
         if (mDialog != null) {
             mDialog.setOnDismissListener(null);
             mDialog.setOnCancelListener(null);
@@ -334,7 +342,8 @@ public class MediaProjectionPermissionActivity extends Activity {
     }
 
     private void setUpDialog(SystemUIDialog dialog) {
-        SystemUIDialog.registerDismissListener(dialog, this::onDialogDismissedOrCancelled);
+        SystemUIDialog.registerDismissListener(dialog, mDismissReceiverFactory,
+                this::onDialogDismissedOrCancelled);
         SystemUIDialog.applyFlags(dialog, /* showWhenLocked= */ false);
         SystemUIDialog.setDialogSize(dialog);
 
@@ -429,7 +438,7 @@ public class MediaProjectionPermissionActivity extends Activity {
         }
     }
 
-    private void grantMediaProjectionPermissionForLargeScreen() {
+    private void grantMediaProjectionPermissionWithNewUi() {
         final MediaProjectionConfig config = getMediaProjectionConfig();
         IMediaProjection projection = null;
 
@@ -457,6 +466,7 @@ public class MediaProjectionPermissionActivity extends Activity {
         }
         intent.putExtra(ShareScreenActivity.EXTRA_HOST_APP_USER_HANDLE, getHostUserHandle());
         intent.putExtra(ShareScreenActivity.EXTRA_PACKAGE_NAME, mPackageName);
+        intent.putExtra(ShareScreenActivity.EXTRA_HOST_APP_TASK_ID, getTaskId());
         intent.putExtra(ShareScreenActivity.EXTRA_HOST_APP_UID, getLaunchedFromUid());
         intent.putExtra(EXTRA_USER_REVIEW_GRANTED_CONSENT, mReviewGrantedConsentRequired);
         intent.putExtra(MediaProjectionManager.EXTRA_MEDIA_PROJECTION_CONFIG, config);

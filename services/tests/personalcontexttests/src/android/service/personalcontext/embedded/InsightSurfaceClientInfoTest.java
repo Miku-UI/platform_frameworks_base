@@ -18,12 +18,16 @@ package android.service.personalcontext.embedded;
 
 import static com.google.common.truth.Truth.assertThat;
 
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 
 import android.content.res.Configuration;
 import android.content.res.Resources;
 import android.graphics.Color;
 import android.os.Bundle;
+import android.os.DeadObjectException;
 import android.os.RemoteException;
 import android.service.personalcontext.hint.BundleHint;
 import android.service.personalcontext.hint.PublishedContextHint;
@@ -89,11 +93,13 @@ public class InsightSurfaceClientInfoTest {
                         themeResourceId,
                         packageName,
                         configuration,
+                        Bundle.EMPTY,
                         mClient);
 
         assertThat(clientInfo.getId()).isEqualTo(clientId);
         assertThat(clientInfo.getMeasureSpecWidth()).isEqualTo(widthMeasureSpec);
         assertThat(clientInfo.getMeasureSpecHeight()).isEqualTo(heightMeasureSpec);
+        assertThat(clientInfo.getExtras()).isEqualTo(Bundle.EMPTY);
         assertThat(clientInfo.getDisplayId()).isEqualTo(displayId);
         assertThat(clientInfo.getConfiguration()).isEqualTo(configuration);
         assertThat(clientInfo.getBackgroundColor()).isEqualTo(backgroundColor);
@@ -106,20 +112,7 @@ public class InsightSurfaceClientInfoTest {
 
     @Test
     public void testOnSurfaceCreated() throws RemoteException {
-        final InsightSurfaceClientInfo clientInfo =
-                new InsightSurfaceClientInfo(
-                        UUID.randomUUID(),
-                        0,
-                        0,
-                        0,
-                        Color.valueOf(Color.BLACK),
-                        View.SCROLL_AXIS_NONE,
-                        false,
-                        false,
-                        Resources.ID_NULL,
-                        "package.name",
-                        new Configuration(),
-                        mClient);
+        final InsightSurfaceClientInfo clientInfo = createClientInfo(mClient);
         clientInfo.onSurfaceCreated(mSurfacePackage, mSession);
         verify(mClient).onSurfaceCreated(mSurfacePackage, mSession);
     }
@@ -131,20 +124,7 @@ public class InsightSurfaceClientInfoTest {
         final String hintKey = "hintKey";
         final String hintValue = "hintValue";
 
-        final InsightSurfaceClientInfo clientInfo =
-                new InsightSurfaceClientInfo(
-                        UUID.randomUUID(),
-                        0,
-                        0,
-                        0,
-                        Color.valueOf(Color.BLACK),
-                        View.SCROLL_AXIS_NONE,
-                        false,
-                        false,
-                        Resources.ID_NULL,
-                        "package.name",
-                        new Configuration(),
-                        mClient);
+        final InsightSurfaceClientInfo clientInfo = createClientInfo(mClient);
 
         final Bundle insightData = new Bundle();
         insightData.putString(key, value);
@@ -165,8 +145,6 @@ public class InsightSurfaceClientInfoTest {
 
         final ContextInsight receivedInsight = insightArgumentCaptor.getValue().getContextInsight();
 
-        assertThat(receivedInsight.getInsightType()).isEqualTo(ContextInsight.INSIGHT_TYPE_BUNDLE);
-
         final BundleInsight asBundleInsight = (BundleInsight) receivedInsight;
         assertThat(asBundleInsight.getDataBundle().getString(key)).isEqualTo(value);
 
@@ -176,20 +154,7 @@ public class InsightSurfaceClientInfoTest {
 
     @Test
     public void testOnReceiveCollectionInsight() throws RemoteException, GeneralSecurityException {
-        final InsightSurfaceClientInfo clientInfo =
-                new InsightSurfaceClientInfo(
-                        UUID.randomUUID(),
-                        0,
-                        0,
-                        0,
-                        Color.valueOf(Color.BLACK),
-                        View.SCROLL_AXIS_NONE,
-                        false,
-                        false,
-                        Resources.ID_NULL,
-                        "package.name",
-                        new Configuration(),
-                        mClient);
+        final InsightSurfaceClientInfo clientInfo = createClientInfo(mClient);
 
         final BundleHint hint1 = new BundleHint.Builder().build();
         final BundleHint hint2 = new BundleHint.Builder().build();
@@ -226,20 +191,7 @@ public class InsightSurfaceClientInfoTest {
 
     @Test
     public void testShouldBlurUpdate() {
-        final InsightSurfaceClientInfo clientInfo =
-                new InsightSurfaceClientInfo(
-                        UUID.randomUUID(),
-                        0,
-                        0,
-                        0,
-                        Color.valueOf(Color.BLACK),
-                        View.SCROLL_AXIS_NONE,
-                        false,
-                        false,
-                        Resources.ID_NULL,
-                        "package.name",
-                        new Configuration(),
-                        mClient);
+        final InsightSurfaceClientInfo clientInfo = createClientInfo(mClient);
         assertThat(clientInfo.shouldBlur()).isFalse();
         final InsightSurfaceClientUpdate update = new InsightSurfaceClientUpdate.Builder()
                 .setShouldBlur(true)
@@ -248,6 +200,210 @@ public class InsightSurfaceClientInfoTest {
         assertThat(updatedInfo.shouldBlur()).isTrue();
     }
 
+    @Test
+    public void testExtrasUpdate() {
+        final InsightSurfaceClientInfo clientInfo = createClientInfo(mClient);
+        assertThat(clientInfo.getExtras()).isEqualTo(Bundle.EMPTY);
+        final Bundle newExtras = new Bundle();
+        newExtras.putString("foo", "bar");
+        final InsightSurfaceClientUpdate update = new InsightSurfaceClientUpdate.Builder()
+                .setExtras(newExtras)
+                .build();
+        final InsightSurfaceClientInfo updatedInfo = clientInfo.createInfoFromUpdate(update);
+        assertThat(updatedInfo.getExtras()).isEqualTo(newExtras);
+    }
+
+    @Test
+    public void testOnVisualizationError_doesNotThrow() throws RemoteException {
+        doThrow(new RemoteException("Test Exception")).when(mClient).onVisualizationError(anyInt());
+
+        final InsightSurfaceClientInfo clientInfo = createClientInfo(mClient);
+
+        clientInfo.onVisualizationError(1);
+
+        verify(mClient).onVisualizationError(1);
+    }
+
+    @Test
+    public void testOnRegistered_doesNotThrow() throws RemoteException {
+        doThrow(new RemoteException("Test Exception")).when(mClient).onRegistered();
+
+        final InsightSurfaceClientInfo clientInfo = createClientInfo(mClient);
+
+        clientInfo.onRegistered();
+
+        verify(mClient).onRegistered();
+    }
+
+    @Test
+    public void testOnSurfaceCreated_deadObjectException_doesNotThrow() throws RemoteException {
+        doThrow(new DeadObjectException())
+                .when(mClient).onSurfaceCreated(mSurfacePackage, mSession);
+
+        final InsightSurfaceClientInfo clientInfo = createClientInfo(mClient);
+
+        clientInfo.onSurfaceCreated(mSurfacePackage, mSession);
+
+        verify(mClient).onSurfaceCreated(mSurfacePackage, mSession);
+    }
+
+    @Test
+    public void testOnSurfaceCreated_remoteException_doesNotThrow() throws RemoteException {
+        doThrow(new RemoteException("Test Exception"))
+                .when(mClient).onSurfaceCreated(mSurfacePackage, mSession);
+
+        final InsightSurfaceClientInfo clientInfo = createClientInfo(mClient);
+
+        clientInfo.onSurfaceCreated(mSurfacePackage, mSession);
+
+        verify(mClient).onSurfaceCreated(mSurfacePackage, mSession);
+    }
+
+    @Test
+    public void testOnSurfaceUpdated_deadObjectException_doesNotThrow() throws RemoteException {
+        doThrow(new DeadObjectException()).when(mClient).onSurfaceUpdated(mSurfacePackage);
+
+        final InsightSurfaceClientInfo clientInfo = createClientInfo(mClient);
+
+        clientInfo.onSurfaceUpdated(mSurfacePackage);
+
+        verify(mClient).onSurfaceUpdated(mSurfacePackage);
+    }
+
+    @Test
+    public void testOnSurfaceUpdated_remoteException_doesNotThrow() throws RemoteException {
+        doThrow(new RemoteException("Test Exception"))
+                .when(mClient).onSurfaceUpdated(mSurfacePackage);
+
+        final InsightSurfaceClientInfo clientInfo = createClientInfo(mClient);
+
+        clientInfo.onSurfaceUpdated(mSurfacePackage);
+
+        verify(mClient).onSurfaceUpdated(mSurfacePackage);
+    }
+
+    @Test
+    public void testOnSurfaceReleased_deadObjectException_doesNotThrow() throws RemoteException {
+        doThrow(new DeadObjectException()).when(mClient).onSurfaceReleased(mSurfacePackage);
+
+        final InsightSurfaceClientInfo clientInfo = createClientInfo(mClient);
+
+        clientInfo.onSurfaceReleased(mSurfacePackage);
+
+        verify(mClient).onSurfaceReleased(mSurfacePackage);
+    }
+
+    @Test
+    public void testOnSurfaceReleased_remoteException_doesNotThrow() throws RemoteException {
+        doThrow(new RemoteException("Test Exception"))
+                .when(mClient).onSurfaceReleased(mSurfacePackage);
+
+        final InsightSurfaceClientInfo clientInfo = createClientInfo(mClient);
+
+        clientInfo.onSurfaceReleased(mSurfacePackage);
+
+        verify(mClient).onSurfaceReleased(mSurfacePackage);
+    }
+
+    @Test
+    public void testOnReceiveInsight_deadObjectException_doesNotThrow() throws RemoteException {
+        doThrow(new DeadObjectException()).when(mClient).onReceiveInsight(any());
+
+        final InsightSurfaceClientInfo clientInfo = createClientInfo(mClient);
+
+        final ContextInsight insight = new BundleInsight.Builder().build();
+        clientInfo.onReceiveInsight(insight);
+
+        verify(mClient).onReceiveInsight(any());
+    }
+
+    @Test
+    public void testOnReceiveInsight_remoteException_doesNotThrow() throws RemoteException {
+        doThrow(new RemoteException("Test Exception")).when(mClient).onReceiveInsight(any());
+
+        final InsightSurfaceClientInfo clientInfo = createClientInfo(mClient);
+
+        final ContextInsight insight = new BundleInsight.Builder().build();
+        clientInfo.onReceiveInsight(insight);
+
+        verify(mClient).onReceiveInsight(any());
+    }
+
+    @Test
+    public void testOnSizeChanged_deadObjectException_doesNotThrow() throws RemoteException {
+        doThrow(new DeadObjectException()).when(mClient).onSizeChanged(anyInt(), anyInt());
+
+        final InsightSurfaceClientInfo clientInfo = createClientInfo(mClient);
+
+        clientInfo.onSizeChanged(100, 200);
+
+        verify(mClient).onSizeChanged(100, 200);
+    }
+
+    @Test
+    public void testOnSizeChanged_remoteException_doesNotThrow() throws RemoteException {
+        doThrow(new RemoteException("Test Exception"))
+                .when(mClient).onSizeChanged(anyInt(), anyInt());
+
+        final InsightSurfaceClientInfo clientInfo = createClientInfo(mClient);
+
+        clientInfo.onSizeChanged(100, 200);
+
+        verify(mClient).onSizeChanged(100, 200);
+    }
+
+    @Test
+    public void testOnScrollStart_doesNotThrow() throws RemoteException {
+        doThrow(new RemoteException("Test Exception")).when(mClient).onScrollStart(anyInt());
+
+        final InsightSurfaceClientInfo clientInfo = createClientInfo(mClient);
+
+        clientInfo.onScrollStart(View.SCROLL_AXIS_VERTICAL);
+
+        verify(mClient).onScrollStart(View.SCROLL_AXIS_VERTICAL);
+    }
+
+    @Test
+    public void testOnScrollDelta_doesNotThrow() throws RemoteException {
+        doThrow(new RemoteException("Test Exception")).when(mClient).onScrollDelta(10.0f, 20.0f);
+
+        final InsightSurfaceClientInfo clientInfo = createClientInfo(mClient);
+
+        clientInfo.onScrollDelta(10.0f, 20.0f);
+
+        verify(mClient).onScrollDelta(10.0f, 20.0f);
+    }
+
+    @Test
+    public void testOnScrollStop_doesNotThrow() throws RemoteException {
+        int axes = View.SCROLL_AXIS_VERTICAL | View.SCROLL_AXIS_HORIZONTAL;
+        doThrow(new RemoteException("Test Exception"))
+                .when(mClient)
+                .onScrollStop(axes, 50.0f, 100.0f);
+
+        final InsightSurfaceClientInfo clientInfo = createClientInfo(mClient);
+
+        clientInfo.onScrollStop(axes, 50.0f, 100.0f);
+
+        verify(mClient).onScrollStop(axes, 50.0f, 100.0f);
+    }
+
+    private static InsightSurfaceClientInfo createClientInfo(IInsightSurfaceClient client) {
+        return new InsightSurfaceClientInfo(
+                UUID.randomUUID(),
+                0,
+                0,
+                0,
+                Color.valueOf(Color.BLACK),
+                View.SCROLL_AXIS_NONE,
+                false,
+                false,
+                Resources.ID_NULL,
+                "package.name",
+                new Configuration(),
+                Bundle.EMPTY,
+                client);
+    }
 
     /** Generates a key to use when signing hints. */
     private static SecretKeySpec generateSignedHintKey() {

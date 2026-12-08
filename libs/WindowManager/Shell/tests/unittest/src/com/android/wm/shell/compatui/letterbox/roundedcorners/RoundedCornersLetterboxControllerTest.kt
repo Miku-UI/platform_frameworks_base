@@ -17,12 +17,15 @@
 package com.android.wm.shell.compatui.letterbox.roundedcorners
 
 import android.content.res.Configuration
+import android.graphics.Point
 import android.graphics.Rect
+import android.os.IBinder
 import android.platform.test.annotations.DisableFlags
 import android.platform.test.annotations.EnableFlags
 import android.testing.AndroidTestingRunner
 import androidx.test.filters.SmallTest
 import com.android.window.flags.Flags
+import com.android.window.flags.Flags.FLAG_APP_COMPAT_REFACTORING_USE_ACTIVITY_LEASH_FOR_LETTERBOXING
 import com.android.wm.shell.ShellTestCase
 import com.android.wm.shell.TestShellExecutor
 import com.android.wm.shell.compatui.letterbox.LetterboxController
@@ -164,6 +167,122 @@ class RoundedCornersLetterboxControllerTest : ShellTestCase() {
         }
     }
 
+    @Test
+    @EnableFlags(FLAG_APP_COMPAT_REFACTORING_USE_ACTIVITY_LEASH_FOR_LETTERBOXING)
+    fun `activityBounds is offset by activityOffset when flag is enabled`() {
+        runTestScenario { r ->
+            r.configureRepository()
+            r.sendCreateSurfaceRequest()
+
+            val taskBounds = Rect(1000, 500, 3000, 1500)
+            val activityBounds = Rect(1500, 600, 2500, 1400)
+            val activityOffset =
+                Point(activityBounds.left - taskBounds.left, activityBounds.top - taskBounds.top)
+
+            r.sendUpdateSurfaceBoundsRequest(
+                taskBounds = taskBounds,
+                activityBounds = activityBounds,
+                activityOffset = activityOffset,
+            )
+            r.checkUpdateSurfaceBoundsInvoked(
+                times = 1,
+                expectedBounds = Rect(1000, 500, 2000, 1300),
+            )
+        }
+    }
+
+    @Test
+    @DisableFlags(FLAG_APP_COMPAT_REFACTORING_USE_ACTIVITY_LEASH_FOR_LETTERBOXING)
+    fun `activityBounds is not offset by activityOffset when flag is disabled`() {
+        runTestScenario { r ->
+            r.configureRepository()
+            r.sendCreateSurfaceRequest()
+
+            val taskBounds = Rect(1000, 500, 3000, 1500)
+            val activityBounds = Rect(1500, 600, 2500, 1400)
+            val activityOffset =
+                Point(activityBounds.left - taskBounds.left, activityBounds.top - taskBounds.top)
+
+            r.sendUpdateSurfaceBoundsRequest(
+                taskBounds = taskBounds,
+                activityBounds = activityBounds,
+                activityOffset = activityOffset,
+            )
+            r.checkUpdateSurfaceBoundsInvoked(
+                times = 1,
+                expectedBounds = Rect(1500, 600, 2500, 1400),
+            )
+        }
+    }
+
+    @Test
+    @EnableFlags(FLAG_APP_COMPAT_REFACTORING_USE_ACTIVITY_LEASH_FOR_LETTERBOXING)
+    fun `Different rounded corners surface created for different activityToken on same task when flag enabled`() {
+        runTestScenario { r ->
+            r.configureRepository()
+            val token1 = mock<IBinder>()
+            val token2 = mock<IBinder>()
+            r.sendCreateSurfaceRequest(activityToken = token1)
+            r.sendCreateSurfaceRequest(activityToken = token2)
+
+            r.checkSurfaceBuilderInvoked(times = 2)
+        }
+    }
+
+    @Test
+    @DisableFlags(FLAG_APP_COMPAT_REFACTORING_USE_ACTIVITY_LEASH_FOR_LETTERBOXING)
+    fun `Rounded corners surface created once for same task regardless of activityToken when flag disabled`() {
+        runTestScenario { r ->
+            r.configureRepository()
+            val token1 = mock<IBinder>()
+            val token2 = mock<IBinder>()
+            r.sendCreateSurfaceRequest(activityToken = token1)
+            r.sendCreateSurfaceRequest(activityToken = token2)
+
+            r.checkSurfaceBuilderInvoked(times = 1)
+        }
+    }
+
+    @Test
+    @EnableFlags(FLAG_APP_COMPAT_REFACTORING_USE_ACTIVITY_LEASH_FOR_LETTERBOXING)
+    fun `destroyLetterboxSurface with null activityToken cleans up all surfaces for taskId`() {
+        runTestScenario { r ->
+            r.configureRepository()
+            val token1 = mock<IBinder>()
+            val token2 = mock<IBinder>()
+            r.sendCreateSurfaceRequest(activityToken = token1)
+            r.sendCreateSurfaceRequest(activityToken = token2)
+            r.checkSurfaceBuilderInvoked(times = 2)
+
+            // Destroy with activityToken = null (task-level vanish)
+            r.sendDestroySurfaceRequest(activityToken = null)
+
+            // 1 surface * 2 activities = 2 surfaces released
+            r.checkRoundedCornersSurfaceReleased(times = 2)
+        }
+    }
+
+    @Test
+    @EnableFlags(FLAG_APP_COMPAT_REFACTORING_USE_ACTIVITY_LEASH_FOR_LETTERBOXING)
+    fun `destroyLetterboxSurface with specific activityToken cleans up only that activity`() {
+        runTestScenario { r ->
+            r.configureRepository()
+            val token1 = mock<IBinder>()
+            val token2 = mock<IBinder>()
+            r.sendCreateSurfaceRequest(activityToken = token1)
+            r.sendCreateSurfaceRequest(activityToken = token2)
+            r.checkSurfaceBuilderInvoked(times = 2)
+
+            // Destroy token1
+            r.sendDestroySurfaceRequest(activityToken = token1)
+            r.checkRoundedCornersSurfaceReleased(times = 1)
+
+            // Destroy token2
+            r.sendDestroySurfaceRequest(activityToken = token2)
+            r.checkRoundedCornersSurfaceReleased(times = 2)
+        }
+    }
+
     /** Runs a test scenario providing a Robot. */
     fun runTestScenario(consumer: Consumer<RoundedCornersControllerRobotTest>) {
         consumer.accept(RoundedCornersControllerRobotTest().apply { initController() })
@@ -205,6 +324,10 @@ class RoundedCornersLetterboxControllerTest : ShellTestCase() {
         fun checkSurfaceBuilderInvoked(times: Int = 1) {
             verify(roundedCornersSurfaceBuilder, times(times))
                 .create(eq(testConfiguration), eq(parentLeash))
+        }
+
+        fun checkUpdateSurfaceBoundsInvoked(times: Int = 1, expectedBounds: Rect) {
+            verify(roundedCornersSurface, times(times)).updateSurfaceBounds(eq(expectedBounds))
         }
 
         fun checkRoundedCornersVisibilityUpdated(

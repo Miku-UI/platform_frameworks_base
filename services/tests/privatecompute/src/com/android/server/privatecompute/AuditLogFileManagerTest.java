@@ -16,15 +16,15 @@
 
 package com.android.server.privatecompute;
 
-import static android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT;
 import static com.google.common.truth.Truth.assertThat;
+
 import static org.junit.Assert.assertEquals;
 import static org.mockito.Mockito.when;
 
-import android.platform.test.annotations.RequiresFlagsEnabled;
 import androidx.test.runner.AndroidJUnit4;
+
 import com.android.server.privatecompute.AuditModeContext.Injector;
-import java.io.File;
+
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
@@ -34,9 +34,10 @@ import org.mockito.Mock;
 import org.mockito.junit.MockitoJUnit;
 import org.mockito.junit.MockitoRule;
 
+import java.io.File;
+
 /** Unit tests for {@link AuditLogFileManager}. */
 @RunWith(AndroidJUnit4.class)
-@RequiresFlagsEnabled(FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
 public class AuditLogFileManagerTest {
 
     private static final int MAX_FILES = 10;
@@ -105,5 +106,46 @@ public class AuditLogFileManagerTest {
         // After numFiles, it should loop back to 0.
         File nextFile = fileManager.rotateAndReturnNewFile();
         assertEquals("audit_log.0.bin", nextFile.getName());
+    }
+
+    @Test
+    public void testDeleteAuditLogFiles_deletesMatchingFiles() throws Exception {
+        File folder = mTemporaryFolder.newFolder();
+        // Create matching files
+        new File(folder, "audit_log.0.bin").createNewFile();
+        new File(folder, "audit_log.1.bin").createNewFile();
+        // Create non-matching files
+        File otherFile = new File(folder, "other_file.txt");
+        File auditLogTxt = new File(folder, "audit_log.txt");
+        File backupBin = new File(folder, "backup.bin");
+        otherFile.createNewFile();
+        auditLogTxt.createNewFile();
+        backupBin.createNewFile();
+        assertThat(folder.listFiles()).hasLength(5);
+
+        AuditLogFileManager.deleteAuditLogFilesFlatFiles(folder);
+
+        File[] files = folder.listFiles();
+        assertThat(files).asList().containsExactly(otherFile, auditLogTxt, backupBin);
+    }
+
+    @Test
+    public void testDeleteAuditLogFiles_emptyFolder_doesNothing() throws Exception {
+        File folder = mTemporaryFolder.newFolder();
+        assertThat(folder.listFiles()).hasLength(0);
+
+        AuditLogFileManager.deleteAuditLogFilesFlatFiles(folder);
+
+        assertThat(folder.listFiles()).hasLength(0);
+    }
+
+    @Test
+    public void testDeleteAuditLogFiles_nonExistentFolder_doesNotThrow() {
+        File folder = new File(mTemporaryFolder.getRoot(), "non_existent");
+        assertThat(folder.exists()).isFalse();
+
+        AuditLogFileManager.deleteAuditLogFilesFlatFiles(folder);
+
+        // Assert: no exception thrown.
     }
 }

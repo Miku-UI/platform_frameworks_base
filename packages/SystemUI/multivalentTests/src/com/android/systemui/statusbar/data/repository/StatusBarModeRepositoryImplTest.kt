@@ -20,25 +20,23 @@ import android.content.res.Configuration
 import android.graphics.Rect
 import android.platform.test.annotations.DisableFlags
 import android.platform.test.annotations.EnableFlags
+import android.platform.test.flag.junit.FlagsParameterization
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
 import android.view.WindowInsetsController.APPEARANCE_LOW_PROFILE_BARS
 import android.view.WindowInsetsController.APPEARANCE_OPAQUE_STATUS_BARS
 import android.view.WindowInsetsController.APPEARANCE_SEMI_TRANSPARENT_STATUS_BARS
-import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
 import com.android.internal.statusbar.LetterboxDetails
 import com.android.internal.view.AppearanceRegion
 import com.android.systemui.Flags
 import com.android.systemui.SysuiTestCase
 import com.android.systemui.common.ui.data.repository.fakeConfigurationRepository
-import com.android.systemui.common.ui.domain.interactor.configurationInteractor
 import com.android.systemui.coroutines.collectLastValue
 import com.android.systemui.dump.dumpManager
 import com.android.systemui.statusbar.CommandQueue
 import com.android.systemui.statusbar.StatusBarAlwaysUseRegionSampling
-import com.android.systemui.statusbar.StatusBarRegionSampling
 import com.android.systemui.statusbar.data.model.StatusBarMode
 import com.android.systemui.statusbar.layout.BoundsPair
 import com.android.systemui.statusbar.layout.LetterboxAppearance
@@ -66,10 +64,16 @@ import org.junit.runner.RunWith
 import org.mockito.Mockito.verify
 import org.mockito.kotlin.clearInvocations
 import org.mockito.kotlin.never
+import platform.test.runner.parameterized.ParameterizedAndroidJunit4
+import platform.test.runner.parameterized.Parameters
 
 @SmallTest
-@RunWith(AndroidJUnit4::class)
-class StatusBarModeRepositoryImplTest : SysuiTestCase() {
+@RunWith(ParameterizedAndroidJunit4::class)
+class StatusBarModeRepositoryImplTest(flags: FlagsParameterization) : SysuiTestCase() {
+    init {
+        mSetFlagsRule.setFlagsParameterization(flags)
+    }
+
     private val kosmos = testKosmos()
     private val testScope = TestScope()
     private val commandQueue = mock<CommandQueue>()
@@ -90,7 +94,6 @@ class StatusBarModeRepositoryImplTest : SysuiTestCase() {
             kosmos.dumpManager,
             Optional.of(desktopMode),
             Executor { it.run() },
-            kosmos.configurationInteractor,
         )
     }
 
@@ -126,6 +129,15 @@ class StatusBarModeRepositoryImplTest : SysuiTestCase() {
         underTest.stop()
 
         verify(statusBarBoundsProvider).stop()
+    }
+
+    @Test
+    fun onStatusBarViewDestroyed_removesListenerAndClearsProvider() {
+        val listener = statusBarBoundsChangeListener
+
+        underTest.onStatusBarViewDestroyed(homeStatusBarComponent)
+
+        verify(statusBarBoundsProvider).removeChangeListener(eq(listener))
     }
 
     @Test
@@ -415,9 +427,7 @@ class StatusBarModeRepositoryImplTest : SysuiTestCase() {
         }
 
     @Test
-    @EnableFlags(StatusBarRegionSampling.FLAG_NAME)
-    @DisableFlags(StatusBarAlwaysUseRegionSampling.FLAG_NAME)
-    fun statusBarAppearance_a11ySamplingFlagOn_usesSampledAppearance() =
+    fun statusBarAppearance_sampledAvailable_usesSampledAppearance() =
         testScope.runTest {
             val latest by collectLastValue(underTest.statusBarAppearance)
 
@@ -432,57 +442,7 @@ class StatusBarModeRepositoryImplTest : SysuiTestCase() {
         }
 
     @Test
-    @EnableFlags(StatusBarAlwaysUseRegionSampling.FLAG_NAME)
-    @DisableFlags(StatusBarRegionSampling.FLAG_NAME)
-    fun statusBarAppearance_alwaysSamplingFlagOn_usesSampledAppearance() =
-        testScope.runTest {
-            val latest by collectLastValue(underTest.statusBarAppearance)
-
-            underTest.setSampledAppearanceRegions(SAMPLED_APPEARANCE_REGIONS)
-            onSystemBarAttributesChanged(
-                appearance = APPEARANCE,
-                appearanceRegions = APPEARANCE_REGIONS.toTypedArray(),
-                letterboxDetails = emptyArray(),
-            )
-
-            assertThat(latest!!.appearanceRegions).isEqualTo(SAMPLED_APPEARANCE_REGIONS)
-        }
-
-    @Test
-    @DisableFlags(StatusBarRegionSampling.FLAG_NAME, StatusBarAlwaysUseRegionSampling.FLAG_NAME)
-    fun statusBarAppearance_bothFlagsDisabled_sampledAvailable_usesDisplayPolicyProvidedAppearance() =
-        testScope.runTest {
-            val latest by collectLastValue(underTest.statusBarAppearance)
-
-            underTest.setSampledAppearanceRegions(SAMPLED_APPEARANCE_REGIONS)
-            onSystemBarAttributesChanged(
-                appearance = APPEARANCE,
-                appearanceRegions = APPEARANCE_REGIONS.toTypedArray(),
-                letterboxDetails = emptyArray(),
-            )
-
-            assertThat(latest!!.appearanceRegions).isEqualTo(APPEARANCE_REGIONS)
-        }
-
-    @Test
-    @EnableFlags(StatusBarRegionSampling.FLAG_NAME)
-    fun statusBarAppearance_a11yFlagEnabled_sampledUnavailable_usesDisplayPolicyProvidedAppearance() =
-        testScope.runTest {
-            val latest by collectLastValue(underTest.statusBarAppearance)
-
-            underTest.setSampledAppearanceRegions(listOf())
-            onSystemBarAttributesChanged(
-                appearance = APPEARANCE,
-                appearanceRegions = APPEARANCE_REGIONS.toTypedArray(),
-                letterboxDetails = emptyArray(),
-            )
-
-            assertThat(latest!!.appearanceRegions).isEqualTo(APPEARANCE_REGIONS)
-        }
-
-    @Test
-    @EnableFlags(StatusBarAlwaysUseRegionSampling.FLAG_NAME)
-    fun statusBarAppearance_alwaysFlagEnabled_sampledUnavailable_usesDisplayPolicyProvidedAppearance() =
+    fun statusBarAppearance_sampledUnavailable_usesDisplayPolicyProvidedAppearance() =
         testScope.runTest {
             val latest by collectLastValue(underTest.statusBarAppearance)
 
@@ -601,7 +561,7 @@ class StatusBarModeRepositoryImplTest : SysuiTestCase() {
 
     @Test
     @EnableFlags(Flags.FLAG_OPAQUE_STATUS_BAR)
-    fun statusBarMode_useOpaqueBackground_darkTheme_opaqueDark() =
+    fun statusBarMode_useOpaqueDarkBackground_darkTheme_opaqueDark() =
         testScope.runTest {
             val latest by collectLastValue(underTest.statusBarAppearance)
             kosmos.fakeConfigurationRepository.onConfigurationChange(
@@ -622,7 +582,7 @@ class StatusBarModeRepositoryImplTest : SysuiTestCase() {
 
     @Test
     @EnableFlags(Flags.FLAG_OPAQUE_STATUS_BAR)
-    fun statusBarMode_useOpaqueBackground_lightTheme_opaqueLight() =
+    fun statusBarMode_useOpaqueDarkBackground_lightTheme_opaqueDark() =
         testScope.runTest {
             val latest by collectLastValue(underTest.statusBarAppearance)
             kosmos.fakeConfigurationRepository.onConfigurationChange(
@@ -638,7 +598,9 @@ class StatusBarModeRepositoryImplTest : SysuiTestCase() {
 
             scrimListener.onDesktopScrimEffectChanged(DISPLAY_ID, /* applyLightOutEffect= */ true)
 
-            assertThat(latest!!.mode).isEqualTo(StatusBarMode.OPAQUE_LIGHT)
+            // The opaque status bar should always retain its dark background, regardless of the
+            // theme.
+            assertThat(latest!!.mode).isEqualTo(StatusBarMode.OPAQUE_DARK)
         }
 
     @Test
@@ -666,7 +628,7 @@ class StatusBarModeRepositoryImplTest : SysuiTestCase() {
 
     @Test
     @EnableFlags(Flags.FLAG_OPAQUE_STATUS_BAR)
-    fun statusBarMode_useOpaqueBackground_themeChanges_updatesMode() =
+    fun statusBarMode_useOpaqueDarkBackground_themeChanges_modeRemainsOpaqueDark() =
         testScope.runTest {
             val latest by collectLastValue(underTest.statusBarAppearance)
             kosmos.fakeConfigurationRepository.onConfigurationChange(
@@ -686,7 +648,9 @@ class StatusBarModeRepositoryImplTest : SysuiTestCase() {
                 Configuration().apply { uiMode = Configuration.UI_MODE_NIGHT_NO }
             )
 
-            assertThat(latest!!.mode).isEqualTo(StatusBarMode.OPAQUE_LIGHT)
+            // The opaque status bar should always retain its dark background, regardless of the
+            // theme.
+            assertThat(latest!!.mode).isEqualTo(StatusBarMode.OPAQUE_DARK)
         }
 
     @Test
@@ -740,7 +704,15 @@ class StatusBarModeRepositoryImplTest : SysuiTestCase() {
         )
     }
 
-    private companion object {
+    companion object {
+        @JvmStatic
+        @Parameters(name = "{0}")
+        fun getParams(): List<FlagsParameterization> {
+            return FlagsParameterization.allCombinationsOf(
+                StatusBarAlwaysUseRegionSampling.FLAG_NAME
+            )
+        }
+
         const val DISPLAY_ID = 5
         private const val APPEARANCE = APPEARANCE_LIGHT_STATUS_BARS
         private val APPEARANCE_REGION = AppearanceRegion(APPEARANCE, Rect(0, 0, 150, 300))

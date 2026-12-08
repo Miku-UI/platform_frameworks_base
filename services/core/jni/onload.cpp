@@ -15,21 +15,24 @@
  */
 
 #include <android/graphics/jni_runtime.h>
+#include <com_android_media_audio.h>
 #include <nativehelper/JNIHelp.h>
-#include "jni.h"
-#include "utils/Log.h"
-#include "utils/misc.h"
 
 #include "BroadcastRadio/BroadcastRadioService.h"
 #include "BroadcastRadio/Tuner.h"
+#include "jni.h"
+#include "utils/Log.h"
+#include "utils/misc.h"
 
 namespace android {
 int register_android_server_BatteryStatsService(JNIEnv* env);
 int register_android_server_InputManager(JNIEnv* env);
 int register_android_server_input_VirtualInputDeviceController(JNIEnv* env);
 int register_android_server_PowerManagerService(JNIEnv* env);
+int register_com_android_server_audio_AudioRoutingCache(JNIEnv* env);
 int register_android_server_PowerStatsService(JNIEnv* env);
 int register_android_server_power_stats_CpuPowerStatsCollector(JNIEnv* env);
+int register_android_server_power_stats_attribution_PowerAttributionService(JNIEnv* env);
 int register_android_server_HintManagerService(JNIEnv* env);
 int register_android_server_storage_AppFuse(JNIEnv* env);
 int register_android_server_SystemServer(JNIEnv* env);
@@ -38,7 +41,6 @@ int register_android_server_UsbAlsaJackDetector(JNIEnv* env);
 int register_android_server_UsbAlsaMidiDevice(JNIEnv* env);
 int register_android_server_UsbDeviceManager(JavaVM* vm, JNIEnv* env);
 int register_android_server_UsbHostManager(JNIEnv* env);
-int register_android_server_vibrator_VibratorController(JavaVM* vm, JNIEnv* env);
 int register_android_server_vibrator_VibratorManagerService(JavaVM* vm, JNIEnv* env);
 int register_android_server_location_GnssLocationProvider(JNIEnv* env);
 int register_android_server_devicepolicy_CryptoTestHelper(JNIEnv*);
@@ -73,6 +75,8 @@ int register_android_server_display_smallAreaDetectionController(JNIEnv* env);
 int register_com_android_server_accessibility_BrailleDisplayConnection(JNIEnv* env);
 int register_android_server_am_PhantomProcessList(JNIEnv* env);
 int register_android_server_utils_LongMethodTracer(JNIEnv* env);
+int register_android_server_wm_FocusNavigator(JNIEnv* env);
+int register_com_android_internal_os_BpfMapReader(JNIEnv* env);
 
 // Note: Consider adding new JNI entrypoints for optional services to
 // LazyJniRegistrar instead, and relying on lazy registration.
@@ -96,6 +100,7 @@ extern "C" jint JNI_OnLoad(JavaVM* vm, void* /* reserved */)
     register_android_server_PowerManagerService(env);
     register_android_server_PowerStatsService(env);
     register_android_server_power_stats_CpuPowerStatsCollector(env);
+    register_android_server_power_stats_attribution_PowerAttributionService(env);
     register_android_server_HintManagerService(env);
     register_android_server_InputManager(env);
     register_android_server_input_VirtualInputDeviceController(env);
@@ -104,7 +109,6 @@ extern "C" jint JNI_OnLoad(JavaVM* vm, void* /* reserved */)
     register_android_server_UsbAlsaJackDetector(env);
     register_android_server_UsbAlsaMidiDevice(env);
     register_android_server_UsbHostManager(env);
-    register_android_server_vibrator_VibratorController(vm, env);
     register_android_server_vibrator_VibratorManagerService(vm, env);
     register_android_server_SystemServer(env);
     register_android_server_location_GnssLocationProvider(env);
@@ -124,6 +128,9 @@ extern "C" jint JNI_OnLoad(JavaVM* vm, void* /* reserved */)
     register_android_server_am_MemoryLimiter(env);
     register_android_server_utils_AnrTimer(env);
     register_android_server_utils_LazyJniRegistrar(env);
+    if (com::android::media::audio::audio_service_routing_cache_shared_memory()) {
+        register_com_android_server_audio_AudioRoutingCache(env);
+    }
     register_com_android_server_soundtrigger_middleware_AudioSessionProviderImpl(env);
     register_com_android_server_soundtrigger_middleware_ExternalCaptureStateTracker(env);
     register_android_server_com_android_server_pm_PackageManagerShellCommandDataLoader(env);
@@ -141,5 +148,7 @@ extern "C" jint JNI_OnLoad(JavaVM* vm, void* /* reserved */)
     register_com_android_server_accessibility_BrailleDisplayConnection(env);
     register_android_server_am_PhantomProcessList(env);
     register_android_server_utils_LongMethodTracer(env);
+    register_android_server_wm_FocusNavigator(env);
+    register_com_android_internal_os_BpfMapReader(env);
     return JNI_VERSION_1_4;
 }

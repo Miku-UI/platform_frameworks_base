@@ -19,7 +19,6 @@ package com.android.printspooler.model;
 import static android.os.PowerManager.PARTIAL_WAKE_LOCK;
 
 import static com.android.internal.print.DumpUtils.writePrintJobInfo;
-import static com.android.internal.util.dump.DumpUtils.writeComponentName;
 
 import android.annotation.FloatRange;
 import android.annotation.NonNull;
@@ -71,7 +70,6 @@ import com.android.internal.util.function.pooled.PooledLambda;
 import com.android.printspooler.R;
 import com.android.printspooler.flags.Flags;
 import com.android.printspooler.stats.StatsAsyncLogger;
-import com.android.printspooler.util.ApprovedPrintServices;
 
 import libcore.io.IoUtils;
 
@@ -89,7 +87,6 @@ import java.io.PrintWriter;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
 
 /**
  * Service for exposing some of the {@link PrintSpooler} functionality to
@@ -144,8 +141,9 @@ public final class PrintSpoolerService extends Service {
         super.onCreate();
 
         mPersistanceManager = new PersistenceManager();
-        mNotificationController = new NotificationController(PrintSpoolerService.this);
         mCustomIconCache = new CustomPrinterIconCache(getCacheDir());
+        mNotificationController = new NotificationController(
+                PrintSpoolerService.this, mCustomIconCache);
         mKeepAwake = getSystemService(PowerManager.class).newWakeLock(PARTIAL_WAKE_LOCK,
                 "Active Print Job");
 
@@ -158,16 +156,12 @@ public final class PrintSpoolerService extends Service {
             sInstance = this;
         }
 
-        if (Flags.printingTelemetry()) {
-            StatsAsyncLogger.INSTANCE.startLogging();
-        }
+        StatsAsyncLogger.INSTANCE.startLogging();
     }
 
     @Override
     public void onDestroy() {
-        if (Flags.printingTelemetry()) {
-            StatsAsyncLogger.INSTANCE.stopLogging();
-        }
+        StatsAsyncLogger.INSTANCE.stopLogging();
         super.onDestroy();
     }
 
@@ -190,17 +184,6 @@ public final class PrintSpoolerService extends Service {
                 if (file.isFile() && file.getName().startsWith(PRINT_JOB_FILE_PREFIX)) {
                     dumpStream.write("print_job_files",
                             PrintSpoolerInternalStateProto.PRINT_JOB_FILES, file.getName());
-                }
-            }
-        }
-
-        Set<String> approvedPrintServices = (new ApprovedPrintServices(this)).getApprovedServices();
-        if (approvedPrintServices != null) {
-            for (String approvedService : approvedPrintServices) {
-                ComponentName componentName = ComponentName.unflattenFromString(approvedService);
-                if (componentName != null) {
-                    writeComponentName(dumpStream, "approved_services",
-                            PrintSpoolerInternalStateProto.APPROVED_SERVICES, componentName);
                 }
             }
         }
@@ -318,6 +301,8 @@ public final class PrintSpoolerService extends Service {
 
     public List<PrintJobInfo> getPrintJobInfos(ComponentName componentName,
             int state, int appId) {
+        // LINT.IfChange(spooler_get_print_job_infos)
+        // This function checks local state only; it does not make RPC calls or do any disk I/O.
         List<PrintJobInfo> foundPrintJobs = null;
         synchronized (mLock) {
             final int printJobCount = mPrintJobs.size();
@@ -346,6 +331,7 @@ public final class PrintSpoolerService extends Service {
             }
         }
         return foundPrintJobs;
+        // LINT.ThenChange(//frameworks/base/services/print/java/com/android/server/print/UserState.java:user_state_get_print_job_infos)
     }
 
     private boolean isStateVisibleToUser(int state) {
@@ -496,6 +482,13 @@ public final class PrintSpoolerService extends Service {
                 + printJobId.flattenToString() + "." + PRINT_FILE_EXTENSION);
     }
 
+    /**
+     * Get the global {@link PrinterId} for the built-in "Save as PDF" printer.
+     */
+    public static PrinterId getPdfPrinterId(Context context) {
+        return new PrinterId(new ComponentName(context, PrintSpoolerService.class), "PDF printer");
+    }
+
     private void addPrintJobLocked(PrintJobInfo printJob) {
         mPrintJobs.add(printJob);
 
@@ -552,10 +545,8 @@ public final class PrintSpoolerService extends Service {
     }
 
     // Stats Logging
-    private void logPrintJobFinalState(PrinterId printerId, PrintJobInfo printJob) {
-        if (!Flags.printingTelemetry()) {
-            return;
-        }
+    private void logPrintJobFinalState(PrinterId printerId, PrintJobInfo printJob,
+            boolean isAbandoned) {
         final ComponentName service = (printerId == null) ? null : printerId.getServiceName();
         if (service == null) {
             // We don't know what to do without an identifiable service.
@@ -572,7 +563,7 @@ public final class PrintSpoolerService extends Service {
             // We don't know what to do without an identifiable service.
             return;
         }
-        final boolean savedPdf = service.getPackageName().startsWith(this.getPackageName());
+        final boolean savedPdf = printerId.equals(getPdfPrinterId(this));
         final int state = printJob.getState();
 
         // The following values are all optional.
@@ -599,7 +590,8 @@ public final class PrintSpoolerService extends Service {
                                            duplexMode,
                                            docType,
                                            savedPdf,
-                                           pageCount);
+                                           pageCount,
+                                           isAbandoned);
 
     }
 
@@ -629,9 +621,22 @@ public final class PrintSpoolerService extends Service {
                 Slog.i(LOG_TAG, "[STATE CHANGED] " + printJob);
 
                 MetricsLogger.histogram(this, PRINT_JOB_STATE_HISTO, state);
+                final boolean isPreviewDismissal = (oldState == PrintJobInfo.STATE_CREATED
+                        && state == PrintJobInfo.STATE_CANCELED);
                 switch (state) {
                     case PrintJobInfo.STATE_COMPLETED:
                     case PrintJobInfo.STATE_CANCELED:
+                        if (Flags.enableLiveUpdateNotifications()) {
+                            if (state == PrintJobInfo.STATE_COMPLETED) {
+                                mNotificationController.onPrintJobCompleted(printJob);
+                            } else if (oldState != PrintJobInfo.STATE_CREATED
+                                    && oldState != PrintJobInfo.STATE_FAILED) {
+                                // Only post a canceled notification if the job was actually
+                                // started or queued (not canceled directly from the print preview
+                                // or cleared from a failed state).
+                                mNotificationController.onPrintJobCanceled(printJob);
+                            }
+                        }
                         mPrintJobs.remove(printJob);
                         removePrintJobFileLocked(printJob.getId());
                         // $fall-through$
@@ -639,7 +644,7 @@ public final class PrintSpoolerService extends Service {
                     case PrintJobInfo.STATE_FAILED: {
                         PrinterId printerId = printJob.getPrinterId();
                         if (printerId != null) {
-                            logPrintJobFinalState(printerId, printJob);
+                            logPrintJobFinalState(printerId, printJob, isPreviewDismissal);
                             ComponentName service = printerId.getServiceName();
                             if (!hasActivePrintJobsForServiceLocked(service)) {
                                 sendOnAllPrintJobsForServiceHandled(service);
@@ -1580,12 +1585,6 @@ public final class PrintSpoolerService extends Service {
         @Override
         public void setPrintJobCancelling(PrintJobId printJobId, boolean cancelling) {
             PrintSpoolerService.this.setPrintJobCancelling(printJobId, cancelling);
-        }
-
-        @Override
-        public void pruneApprovedPrintServices(List<ComponentName> servicesToKeep) {
-            (new ApprovedPrintServices(PrintSpoolerService.this))
-                    .pruneApprovedServices(servicesToKeep);
         }
 
         @Override

@@ -31,9 +31,6 @@ import com.android.systemui.lifecycle.activateIn
 import com.android.systemui.motion.createSysUiComposeMotionTestRule
 import com.android.systemui.testKosmos
 import kotlin.time.Duration.Companion.seconds
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.takeWhile
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -58,7 +55,7 @@ class PatternBouncerTest : SysuiTestCase() {
 
     private val viewModel =
         kosmos.patternBouncerViewModelFactory.create(
-            isInputEnabled = MutableStateFlow(true).asStateFlow(),
+            isInputEnabled = { true },
             onIntentionalUserInput = {},
             bouncerHapticPlayer = kosmos.bouncerHapticPlayer,
         )
@@ -105,11 +102,11 @@ class PatternBouncerTest : SysuiTestCase() {
                         // pattern  before.
                         viewModel.onDragEnd()
                         // Failure animation starts when animateFailure flips to true...
-                        viewModel.animateFailure.takeWhile { !it }.collect {}
+                        awaitCondition { viewModel.animateFailure }
                     },
                 ) {
                     // ... and ends when the composable flips it back to false.
-                    viewModel.animateFailure.takeWhile { it }.collect {}
+                    awaitCondition { !viewModel.animateFailure }
                 }
 
             val motion =

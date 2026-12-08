@@ -19,6 +19,7 @@ import android.annotation.Nullable;
 
 import com.android.internal.infra.AndroidFuture;
 import com.android.internal.util.FunctionalUtils.ThrowingConsumer;
+import com.android.internal.util.FunctionalUtils.ThrowingFunction;
 import com.android.internal.util.FunctionalUtils.ThrowingRunnable;
 
 import com.google.android.submerge.StorageInterface.StorageException;
@@ -34,11 +35,14 @@ public interface IStorage {
     /** Open the storage. */
     void open();
 
+    /** Check if the storage is open. */
+    boolean isOpen();
+
     /** Get the serialized document. */
     byte[] getDocument(String docId) throws StorageException;
 
     /** Save the serialized document into the persistent storage. */
-    void persistDocument(String docId, byte[] document) throws StorageException;
+    void persistDocument(String docId, byte[] document) throws Exception;
 
     /**
      * Get the serialized document schema. This is a submerge document that can be merged via
@@ -47,25 +51,33 @@ public interface IStorage {
     byte[] getDocumentSchema(String docId) throws StorageException;
 
     /** Save the serialized document schema into the persistent storage. */
-    void persistDocumentSchema(String docId, byte[] documentSchema) throws StorageException;
+    void persistDocumentSchema(String docId, byte[] documentSchema) throws Exception;
 
     /** Get the serialized metadata of a document. */
     @Nullable
     byte[] getMetadata(String docId) throws StorageException;
 
     /** Save the serialized document metadata into the persistent storage. */
-    void persistMetadata(String docId, byte[] metadata) throws StorageException;
+    void persistMetadata(String docId, byte[] metadata) throws Exception;
 
     /**
      * Open a database transaction and apply the given transaction applier within the transaction.
      */
     void transact(ThrowingConsumer<IStorage> transactionApplier) throws Exception;
 
+    /**
+     * Open a database transaction and apply the given transaction applier within the transaction.
+     *
+     * @param <T> the type of the transaction result
+     */
+    @Nullable
+    <T> T transactAndReturn(ThrowingFunction<IStorage, T> transactionApplier) throws Exception;
+
     /** Get all document ids from this storage. */
     List<String> getAllDocumentIds() throws StorageException;
 
     /** Delete documents based on the given doc ids. */
-    void deleteDocuments(List<String> docIds) throws StorageException;
+    void deleteDocuments(List<String> docIds) throws Exception;
 
     /** Delete the database. */
     boolean deleteDatabase();

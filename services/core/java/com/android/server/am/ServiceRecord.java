@@ -20,9 +20,9 @@ import static android.app.ActivityManager.PROCESS_STATE_NONEXISTENT;
 import static android.app.PendingIntent.FLAG_IMMUTABLE;
 import static android.app.PendingIntent.FLAG_UPDATE_CURRENT;
 import static android.app.ProcessMemoryState.HOSTING_COMPONENT_TYPE_BOUND_SERVICE;
-import static android.app.privatecompute.flags.Flags.enablePccFrameworkSupport;
 import static android.os.PowerExemptionManager.REASON_DENIED;
 import static android.os.PowerExemptionManager.reasonCodeToString;
+import static android.os.Process.INVALID_PID;
 import static android.os.Process.INVALID_UID;
 
 import static com.android.internal.util.Preconditions.checkArgument;
@@ -36,6 +36,7 @@ import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.UptimeMillisLong;
+import android.app.ActivityOptions;
 import android.app.BackgroundStartPrivileges;
 import android.app.IApplicationThread;
 import android.app.Notification;
@@ -54,6 +55,7 @@ import android.net.Uri;
 import android.os.Binder;
 import android.os.Build;
 import android.os.Build.VERSION_CODES;
+import android.os.Bundle;
 import android.os.IBinder;
 import android.os.NativeZygoteProcess;
 import android.os.PowerExemptionManager;
@@ -172,6 +174,7 @@ final class ServiceRecord extends ServiceRecordInternal implements ComponentName
     boolean callStart;      // last onStart() has asked to always be called on restart.
     int startCommandResult; // last result from onStartCommand(), only for dumpsys.
     int executeNesting;     // number of outstanding operations keeping foreground.
+    int mPendingBindCount;  // number of outstanding bind requests.
     boolean executeFg;      // should we be executing in the foreground?
     long executingStart;    // start time of last execute request.
     boolean createdFromFg;  // was this service last created due to a foreground process call?
@@ -185,6 +188,7 @@ final class ServiceRecord extends ServiceRecordInternal implements ComponentName
     long destroyTime;       // time at which destory was initiated.
     int pendingConnectionGroup;        // To be filled in to ProcessRecord once it connects
     int pendingConnectionImportance;   // To be filled in to ProcessRecord once it connects
+    volatile int mOriginationAnrId; // ID used to track the last occurred ANR
 
     /**
      * Proof of concept for native-only isolated processes. This should be using a more real
@@ -525,6 +529,7 @@ final class ServiceRecord extends ServiceRecordInternal implements ComponentName
         final boolean taskRemoved;
         final int id;
         final int callingId;
+        final int callingPid;
         final String mCallingProcessName;
         final Intent intent;
         final NeededUriGrants neededGrants;
@@ -537,8 +542,8 @@ final class ServiceRecord extends ServiceRecordInternal implements ComponentName
 
         String stringName;      // caching of toString
 
-        StartItem(ServiceRecord _sr, boolean _taskRemoved, int _id,
-                Intent _intent, NeededUriGrants _neededGrants, int _callingId,
+        StartItem(ServiceRecord _sr, boolean _taskRemoved, int _id, Intent _intent,
+                NeededUriGrants _neededGrants, int _callingId, int _callingPid,
                 String callingProcessName, @Nullable String callingPackageName,
                 int callingProcessState) {
             sr = _sr;
@@ -547,6 +552,7 @@ final class ServiceRecord extends ServiceRecordInternal implements ComponentName
             intent = _intent;
             neededGrants = _neededGrants;
             callingId = _callingId;
+            callingPid = _callingPid;
             mCallingProcessName = callingProcessName;
             mCallingPackageName = callingPackageName;
             mCallingProcessState = callingProcessState;
@@ -574,8 +580,8 @@ final class ServiceRecord extends ServiceRecordInternal implements ComponentName
             proto.write(ServiceRecordProto.StartItem.DELIVERY_COUNT, deliveryCount);
             proto.write(ServiceRecordProto.StartItem.DONE_EXECUTING_COUNT, doneExecutingCount);
             if (intent != null) {
-                intent.dumpDebug(proto, ServiceRecordProto.StartItem.INTENT, true, true,
-                        true, false);
+                intent.dumpDebug(
+                        proto, ServiceRecordProto.StartItem.INTENT, true, true, true, false);
             }
             if (neededGrants != null) {
                 neededGrants.dumpDebug(proto, ServiceRecordProto.StartItem.NEEDED_GRANTS);
@@ -592,11 +598,14 @@ final class ServiceRecord extends ServiceRecordInternal implements ComponentName
             }
             StringBuilder sb = new StringBuilder(128);
             sb.append("ServiceRecord{")
-                .append(Integer.toHexString(System.identityHashCode(sr)))
-                .append(' ').append(sr.shortInstanceName)
-                .append(" StartItem ")
-                .append(Integer.toHexString(System.identityHashCode(this)))
-                .append(" id=").append(id).append('}');
+                    .append(Integer.toHexString(System.identityHashCode(sr)))
+                    .append(' ')
+                    .append(sr.shortInstanceName)
+                    .append(" StartItem ")
+                    .append(Integer.toHexString(System.identityHashCode(this)))
+                    .append(" id=")
+                    .append(id)
+                    .append('}');
             return stringName = sb.toString();
         }
     }
@@ -774,24 +783,30 @@ final class ServiceRecord extends ServiceRecordInternal implements ComponentName
         for (int i=0; i<N; i++) {
             StartItem si = list.get(i);
             pw.print(prefix); pw.print("#"); pw.print(i);
-                    pw.print(" id="); pw.print(si.id);
-                    if (now != 0) {
-                        pw.print(" dur=");
-                        TimeUtils.formatDuration(si.deliveredTime, now, pw);
-                    }
-                    if (si.deliveryCount != 0) {
-                        pw.print(" dc="); pw.print(si.deliveryCount);
-                    }
-                    if (si.doneExecutingCount != 0) {
-                        pw.print(" dxc="); pw.print(si.doneExecutingCount);
-                    }
-                    pw.println("");
+            pw.print(" id=");
+            pw.print(si.id);
+            if (now != 0) {
+                pw.print(" dur=");
+                TimeUtils.formatDuration(si.deliveredTime, now, pw);
+            }
+            if (si.deliveryCount != 0) {
+                pw.print(" dc=");
+                pw.print(si.deliveryCount);
+            }
+            if (si.doneExecutingCount != 0) {
+                pw.print(" dxc=");
+                pw.print(si.doneExecutingCount);
+            }
+            pw.println("");
             pw.print(prefix); pw.print("  intent=");
-                    if (si.intent != null) pw.println(si.intent.toString());
-                    else pw.println("null");
+            if (si.intent != null) {
+                pw.println(si.intent.toString());
+            } else {
+                pw.println("null");
+            }
             if (si.neededGrants != null) {
                 pw.print(prefix); pw.print("  neededGrants=");
-                        pw.println(si.neededGrants);
+                pw.println(si.neededGrants);
             }
             if (si.uriPermissions != null) {
                 si.uriPermissions.dump(pw, prefix);
@@ -1014,6 +1029,9 @@ final class ServiceRecord extends ServiceRecordInternal implements ComponentName
         pw.print(prefix); pw.print("infoAllowStartForeground=");
         pw.println(mInfoAllowStartForeground);
 
+        pw.print(prefix); pw.print("isNativeIsolated=");
+        pw.println(mIsNativeIsolated);
+
         if (delayed) {
             pw.print(prefix); pw.print("delayed="); pw.println(delayed);
         }
@@ -1072,6 +1090,9 @@ final class ServiceRecord extends ServiceRecordInternal implements ComponentName
                     TimeUtils.formatDuration(executingStart, now, pw);
                     pw.println();
         }
+        if (mPendingBindCount != 0) {
+            pw.print(prefix); pw.print("mPendingBindCount="); pw.println(mPendingBindCount);
+        }
         if (destroying || destroyTime != 0) {
             pw.print(prefix); pw.print("destroying="); pw.print(destroying);
                     pw.print(" destroyTime=");
@@ -1101,7 +1122,7 @@ final class ServiceRecord extends ServiceRecordInternal implements ComponentName
                 IntentBindRecord b = bindings.valueAt(i);
                 pw.print(prefix); pw.print("* IntentBindRecord{");
                         pw.print(Integer.toHexString(System.identityHashCode(b)));
-                        if ((b.collectFlags()&Context.BIND_AUTO_CREATE) != 0) {
+                        if (b.mAutoCreateCount.get() > 0) {
                             pw.append(" CREATE");
                         }
                         pw.println("}:");
@@ -1121,7 +1142,8 @@ final class ServiceRecord extends ServiceRecordInternal implements ComponentName
 
     /** Used only for tests */
     private ServiceRecord(ActivityManagerService ams) {
-        super(null, false, ams == null ? null : ams.mProcessStateController.getOomConstants(), 0);
+        super(null, false, ams == null ? null : ams.mProcessStateController.getOomConstants(),
+                0, ams != null ? ams : new Object());
 
         this.ams = ams;
         name = null;
@@ -1162,7 +1184,7 @@ final class ServiceRecord extends ServiceRecordInternal implements ComponentName
             String sdkSandboxClientAppPackage, boolean inSharedIsolatedProcess) {
         super(instanceName, sdkSandboxClientAppUid != INVALID_UID,
                 ams.mProcessStateController.getOomConstants(),
-                SystemClock.uptimeMillis());
+                SystemClock.uptimeMillis(), ams);
 
         this.ams = ams;
         this.name = name;
@@ -1189,12 +1211,10 @@ final class ServiceRecord extends ServiceRecordInternal implements ComponentName
         // notification
         updateFgsHasNotificationPermission();
 
-        if (android.os.Flags.nativeFrameworkPrototype()) {
-            mIsNativeIsolated = ((sInfo.flags & ServiceInfo.FLAG_NATIVE_SERVICE) != 0)
-                && ((sInfo.flags & ServiceInfo.FLAG_ISOLATED_PROCESS) != 0);
-            if (mIsNativeIsolated) {
-                NativeZygoteProcess.prewarmNativeZygote();
-            }
+        mIsNativeIsolated = ((sInfo.flags & ServiceInfo.FLAG_NATIVE_SERVICE) != 0)
+            && ((sInfo.flags & ServiceInfo.FLAG_ISOLATED_PROCESS) != 0);
+        if (mIsNativeIsolated) {
+            NativeZygoteProcess.prewarmNativeZygote();
         }
     }
 
@@ -1271,7 +1291,7 @@ final class ServiceRecord extends ServiceRecordInternal implements ComponentName
                 getHostProcess().removeBackgroundStartPrivileges(this);
             }
             getHostProcess().mServices.updateBoundClientUids();
-            getHostProcess().mServices.updateHostingComonentTypeForBindingsLocked();
+            getHostProcess().mServices.updateHostingComponentTypeForBindingsLocked();
         }
         ams.mProcessStateController.setHostProcess(this, proc);
         updateProcessStateOnRequest();
@@ -1296,7 +1316,7 @@ final class ServiceRecord extends ServiceRecordInternal implements ComponentName
         }
         if (proc != null) {
             proc.mServices.updateBoundClientUids();
-            proc.mServices.updateHostingComonentTypeForBindingsLocked();
+            proc.mServices.updateHostingComponentTypeForBindingsLocked();
         }
     }
 
@@ -1342,7 +1362,7 @@ final class ServiceRecord extends ServiceRecordInternal implements ComponentName
         // if we have a process attached, tell it to update the state of bound clients
         if (getHostProcess() != null) {
             getHostProcess().mServices.updateBoundClientUids();
-            getHostProcess().mServices.updateHostingComonentTypeForBindingsLocked();
+            getHostProcess().mServices.updateHostingComponentTypeForBindingsLocked();
         }
     }
 
@@ -1551,6 +1571,28 @@ final class ServiceRecord extends ServiceRecordInternal implements ComponentName
         return false;
     }
 
+    /**
+     * Returns the bitwise-OR combination of bind flags across all active connections currently
+     * bound to this service.
+     *
+     * Per-connection trace events (such as {@code service_binding} or
+     * {@code service_unbinding}) report the individual {@link ConnectionRecord}'s requested
+     * flags. But service-level lifecycle events (such as {@code service_start}, {@code fgs_start},
+     * {@code service_destroy}) operate on the top level {@link ServiceRecord} where multiple
+     * clients may be bound concurrently. Therefore, combining the flags gives the correct picture.
+     */
+    public @Context.BindServiceFlagsLongBits long getCombinedServiceBindFlags() {
+        long flags = 0;
+        for (int conni = connections.size() - 1; conni >= 0; conni--) {
+            ArrayList<ConnectionRecord> cr = connections.valueAt(conni);
+            for (int i = 0; i < cr.size(); i++) {
+                flags |= cr.get(i).getFlags();
+            }
+        }
+        return flags;
+    }
+
+
     public void updateAllowlistManager() {
         allowlistManager = false;
         for (int conni=connections.size()-1; conni>=0; conni--) {
@@ -1573,15 +1615,13 @@ final class ServiceRecord extends ServiceRecordInternal implements ComponentName
     }
 
     public StartItem findDeliveredStart(int id, boolean taskRemoved, boolean remove) {
-        final int N = deliveredStarts.size();
-        for (int i=0; i<N; i++) {
+        for (int i = 0; i < deliveredStarts.size(); i++) {
             StartItem si = deliveredStarts.get(i);
             if (si.id == id && si.taskRemoved == taskRemoved) {
                 if (remove) deliveredStarts.remove(i);
                 return si;
             }
         }
-
         return null;
     }
 
@@ -1598,7 +1638,7 @@ final class ServiceRecord extends ServiceRecordInternal implements ComponentName
     }
 
     private int getServiceUid() {
-        return enablePccFrameworkSupport() ? serviceInfo.getUid() : appInfo.uid;
+        return serviceInfo.getUid();
     }
 
     private void updateFgsHasNotificationPermission() {
@@ -1680,9 +1720,14 @@ final class ServiceRecord extends ServiceRecordInternal implements ComponentName
                                         Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
                                 runningIntent.setData(Uri.fromParts("package",
                                         appInfo.packageName, null));
-                                PendingIntent pi = PendingIntent.getActivityAsUser(ams.mContext, 0,
-                                        runningIntent, FLAG_UPDATE_CURRENT | FLAG_IMMUTABLE, null,
-                                        UserHandle.of(userId));
+                                Bundle options = ActivityOptions.makeBasic()
+                                        .setPendingIntentCreatorBackgroundActivityStartMode(
+                                                ActivityOptions
+                                                        .MODE_BACKGROUND_ACTIVITY_START_DENIED)
+                                        .toBundle();
+                                PendingIntent pi = ams.mInternal.getPendingIntentActivityAsApp(0,
+                                        runningIntent, FLAG_UPDATE_CURRENT | FLAG_IMMUTABLE,
+                                        options, appInfo.packageName, appUid);
                                 notiBuilder.setColor(ams.mContext.getColor(
                                         com.android.internal
                                                 .R.color.system_notification_accent_color));
@@ -1814,6 +1859,15 @@ final class ServiceRecord extends ServiceRecordInternal implements ComponentName
 
     public ProcessRecord getHostProcess() {
         return (ProcessRecord) getHostProcessInternal();
+    }
+
+    /**
+     * @return the pid of the host process, or {@link INVALID_PID} if the host process is not
+     * running.
+     */
+    public int getHostPid() {
+        final ProcessRecord hostProcess = getHostProcess();
+        return hostProcess != null ? hostProcess.getPid() : INVALID_PID;
     }
 
     @Override
@@ -2024,5 +2078,34 @@ final class ServiceRecord extends ServiceRecordInternal implements ComponentName
             }
         }
         return false;
+    }
+
+    int getPendingBindCount() {
+        return mPendingBindCount;
+    }
+
+    void incrementPendingBindCount() {
+        mPendingBindCount++;
+    }
+
+    void decrementPendingBindCount() {
+        mPendingBindCount--;
+        if (mPendingBindCount < 0) {
+            Slog.wtfStack(TAG, "mPendingBindCount leaked: " + mPendingBindCount);
+            mPendingBindCount = 0;
+        }
+    }
+
+    void resetPendingBindCount() {
+        mPendingBindCount = 0;
+    }
+
+    /**
+     * @return true if this service belongs to a persistent process.
+     */
+    boolean isPersistent() {
+        return appInfo != null
+                && (appInfo.flags & ActivityManagerService.PERSISTENT_MASK)
+                        == ActivityManagerService.PERSISTENT_MASK;
     }
 }

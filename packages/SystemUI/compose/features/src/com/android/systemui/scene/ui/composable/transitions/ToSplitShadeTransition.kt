@@ -37,6 +37,7 @@ fun TransitionBuilder.toSplitShadeTransition(durationScale: Double = 1.0) {
 
     fractionRange(start = .33f) {
         fade(Media.Elements.MediaCarousel)
+        fade(ShadeHeader.Elements.AgentIcon)
         fade(ShadeHeader.Elements.Clock)
         fade(ShadeHeader.Elements.CollapsedContentStart)
         fade(ShadeHeader.Elements.CollapsedContentEnd)
@@ -45,6 +46,7 @@ fun TransitionBuilder.toSplitShadeTransition(durationScale: Double = 1.0) {
         fade(QuickSettings.Elements.FooterActions)
         fade(Notifications.Elements.NotificationScrim)
         fade(Notifications.Elements.StackPlaceholder)
+        fade(Notifications.Elements.EmptyShadeContent)
     }
 }
 

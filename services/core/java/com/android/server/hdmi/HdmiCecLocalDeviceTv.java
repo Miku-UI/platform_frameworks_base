@@ -16,6 +16,7 @@
 
 package com.android.server.hdmi;
 
+import static android.app.DreamManager.DREAM_START_REASON_HDMI_STANDBY;
 import static android.hardware.hdmi.DeviceFeatures.FEATURE_NOT_SUPPORTED;
 import static android.hardware.hdmi.DeviceFeatures.FEATURE_SUPPORTED;
 import static android.hardware.hdmi.HdmiControlManager.CLEAR_TIMER_STATUS_CEC_DISABLE;
@@ -291,7 +292,8 @@ public class HdmiCecLocalDeviceTv extends HdmiCecLocalDevice {
     @Constants.HandleMessageResult
     protected int dispatchMessage(HdmiCecMessage message) {
         assertRunOnServiceThread();
-        if (mService.isPowerStandby() && !mService.isWakeUpMessageReceived()
+        if (mService.isPowerStandby() && mService.isScreenOff()
+                && !mService.isWakeUpMessageReceived()
                 && mStandbyHandler.handleCommand(message)) {
             return Constants.HANDLED;
         }
@@ -551,7 +553,7 @@ public class HdmiCecLocalDeviceTv extends HdmiCecLocalDevice {
 
         if (mService.shouldDreamOnStandbyMessage()) {
             Slog.d(TAG, "Start dreaming upon receiving <Standby> from connected device.");
-            mService.startDreaming();
+            mService.startDreaming(DREAM_START_REASON_HDMI_STANDBY);
             if(mService.shouldTvSendStandbyOnSleep()) {
                 // This will turn off connected devices (e.g. an AVR).
                 mService.sendCecCommand(

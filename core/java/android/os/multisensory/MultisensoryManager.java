@@ -17,13 +17,18 @@
 package android.os.multisensory;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
+import android.annotation.Nullable;
 import android.annotation.SystemService;
 import android.annotation.TestApi;
+import android.content.ContentResolver;
 import android.content.Context;
 import android.os.RemoteException;
 import android.os.ServiceManager;
+import android.os.VibrationAttributes;
+import android.provider.Settings;
 import android.util.Log;
 
 import java.lang.annotation.Retention;
@@ -37,7 +42,7 @@ import java.lang.annotation.RetentionPolicy;
 @SystemService(Context.MULTISENSORY_MANAGER_SERVICE)
 public class MultisensoryManager {
 
-    /** @hide */
+    @Hide
     @IntDef(
             prefix = {"TOKEN_"},
             value = {
@@ -153,7 +158,7 @@ public class MultisensoryManager {
     /* Played when the user touches the delete key */
     public static final int TOKEN_KEYPRESS_DELETE = 22;
 
-    /** @hide */
+    @Hide
     private static final @NonNull @Token int[] MULTISENSORY_TOKENS = {
         TOKEN_FAILURE_HIGH_EMPHASIS,
         TOKEN_FAILURE,
@@ -182,12 +187,48 @@ public class MultisensoryManager {
 
     /**
      * Get a list of all the Multisensory tokens supported by the Multisensory Design System.
-     *
-     * @hide
      */
     @TestApi
     public static @NonNull @Token int[] getMultisensoryTokens() {
         return MULTISENSORY_TOKENS.clone();
+    }
+
+    /** Get the audio resource path for a given multisensory token. */
+    @TestApi
+    public static @Nullable String getSoundResourceForToken(
+            @NonNull ContentResolver contentResolver, @Token int tokenConstant) {
+        if (Flags.integrateMissingUiSounds()) {
+            switch (tokenConstant) {
+                case TOKEN_TAP_LOW_EMPHASIS -> {
+                    return Settings.Global.getString(
+                            contentResolver, Settings.Global.TAP_LOW_EMPHASIS_SOUND);
+                }
+                case TOKEN_KEYPRESS_STANDARD -> {
+                    return Settings.Global.getString(
+                            contentResolver, Settings.Global.KEYPRESS_STANDARD_SOUND);
+                }
+                case TOKEN_KEYPRESS_SPACEBAR -> {
+                    return Settings.Global.getString(
+                            contentResolver, Settings.Global.KEYPRESS_SPACEBAR_SOUND);
+                }
+                case TOKEN_KEYPRESS_RETURN -> {
+                    return Settings.Global.getString(
+                            contentResolver, Settings.Global.KEYPRESS_RETURN_SOUND);
+                }
+                case TOKEN_KEYPRESS_DELETE -> {
+                    return Settings.Global.getString(
+                            contentResolver, Settings.Global.KEYPRESS_DELETE_SOUND);
+                }
+                default -> { }
+            }
+        }
+        return switch (tokenConstant) {
+            case TOKEN_UNLOCK ->
+                    Settings.Global.getString(contentResolver, Settings.Global.UNLOCK_SOUND);
+            case TOKEN_LOCK ->
+                    Settings.Global.getString(contentResolver, Settings.Global.LOCK_SOUND);
+            default -> null;
+        };
     }
 
     private static final String TAG = "MultisensoryManager";
@@ -195,8 +236,9 @@ public class MultisensoryManager {
     private final IMultisensoryService mService;
 
     /**
-     * @hide to prevent subclassing from outside the framework
+     * to prevent subclassing from outside the framework
      */
+    @Hide
     public MultisensoryManager() {
         mService =
                 IMultisensoryService.Stub.asInterface(
@@ -206,19 +248,38 @@ public class MultisensoryManager {
     /**
      * Deliver multisensory feedback associated with the given multisensory token constant.
      *
-     * <p>If the token defines audio-haptic feedback, audio and haptics will be played in synchrony
-     * if the device has this capability. Otherwise, only haptic feedback is delivered.
+     * <p>If the token defines audio-haptic feedback, audio and haptics will be played with the best
+     * synchronization possible. If the token only corresponds to haptics, only haptics will play.
      *
      * @param tokenConstant The token constant to play. Must be one of the constants defined by the
      *     {@link MultisensoryManager}.
      */
     public void playToken(@Token int tokenConstant) {
+        playToken(tokenConstant, true, null);
+    }
+
+    /**
+     * Deliver multisensory feedback associated with the given multisensory token constant.
+     *
+     * <p>If the token defines audio-haptic feedback, audio and haptics will be played with the best
+     * synchronization possible. If the token only corresponds to haptics, only haptics will play.
+     *
+     * @param tokenConstant The token constant to play. Must be one of the constants defined by the
+     *     {@link MultisensoryManager}.
+     * @param withAudio If true, play audio if the token has audio. If false, only play haptics
+     *     regardless of audio presence in the token.
+     * @param vibrationAttributes Optional vibration attributes for haptics. If null, the service
+     *     will use the default touch attributes.
+     */
+    @Hide
+    public void playToken(
+            @Token int tokenConstant, boolean withAudio, VibrationAttributes vibrationAttributes) {
         if (mService == null) {
             Log.e(TAG, "Failed to play token " + tokenConstant + ". No MultisensoryService");
             return;
         }
         try {
-            mService.playToken(tokenConstant);
+            mService.playToken(tokenConstant, withAudio, vibrationAttributes);
         } catch (RemoteException e) {
             throw e.rethrowFromSystemServer();
         }

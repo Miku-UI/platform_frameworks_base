@@ -16,6 +16,7 @@
 
 package android.telephony;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.SdkConstant;
@@ -49,7 +50,6 @@ import java.util.List;
  *         <action android:name="android.telephony.NetworkService" />
  *     </intent-filter>
  * </service>
- * @hide
  */
 @SystemApi
 public abstract class NetworkService extends Service {
@@ -74,9 +74,7 @@ public abstract class NetworkService extends Service {
 
     private final SparseArray<NetworkServiceProvider> mServiceMap = new SparseArray<>();
 
-    /**
-     * @hide
-     */
+    @Hide
     @VisibleForTesting
     public final INetworkServiceWrapper mBinder = new INetworkServiceWrapper();
 
@@ -262,7 +260,6 @@ public abstract class NetworkService extends Service {
         return false;
     }
 
-    /** @hide */
     @Override
     public void onDestroy() {
         mHandlerThread.quitSafely();

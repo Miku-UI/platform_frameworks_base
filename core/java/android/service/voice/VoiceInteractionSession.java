@@ -21,6 +21,7 @@ import static android.view.ViewGroup.LayoutParams.MATCH_PARENT;
 
 import android.annotation.CallbackExecutor;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.IntRange;
 import android.annotation.NonNull;
@@ -162,19 +163,21 @@ public class VoiceInteractionSession implements KeyEvent.Callback, ComponentCall
      * as the new session will not receive any assist data, and thus no {@link AssistStructure}
      * will be included.
      */
-    @FlaggedApi(Flags.FLAG_ENABLE_ASSIST_RESOURCE_ATTRIBUTES)
     public static final int SHOW_WITH_ASSIST_STRUCTURE_SCREEN_CONTENT = 1 << 8;
 
-    /** @hide */
+    @Hide
     public static final int VOICE_INTERACTION_ACTIVITY_EVENT_START = 1;
-    /** @hide */
+
+    @Hide
     public static final int VOICE_INTERACTION_ACTIVITY_EVENT_RESUME = 2;
-    /** @hide */
+
+    @Hide
     public static final int VOICE_INTERACTION_ACTIVITY_EVENT_PAUSE = 3;
-    /** @hide */
+
+    @Hide
     public static final int VOICE_INTERACTION_ACTIVITY_EVENT_STOP = 4;
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = { "VOICE_INTERACTION_ACTIVITY_EVENT_" }, value = {
             VOICE_INTERACTION_ACTIVITY_EVENT_START,
             VOICE_INTERACTION_ACTIVITY_EVENT_RESUME,
@@ -2253,7 +2256,6 @@ public class VoiceInteractionSession implements KeyEvent.Callback, ComponentCall
      * @param activityId The {@link ActivityId} to convert.
      * @return The converted {@link AppFunctionActivityId}.
      */
-    @FlaggedApi(android.app.appfunctions.flags.Flags.FLAG_ENABLE_DYNAMIC_APP_FUNCTIONS)
     @NonNull
     public AppFunctionActivityId getAppFunctionActivityId(@NonNull ActivityId activityId) {
         Objects.requireNonNull(activityId);
@@ -2423,13 +2425,11 @@ public class VoiceInteractionSession implements KeyEvent.Callback, ComponentCall
             mAssistToken = assistToken;
         }
 
-        /** @hide */
         @TestApi
         public int getTaskId() {
             return mTaskId;
         }
 
-        /** @hide */
         @TestApi
         @NonNull public IBinder getAssistToken() {
             return mAssistToken;

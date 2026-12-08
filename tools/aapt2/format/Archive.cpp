@@ -25,6 +25,7 @@
 #include "android-base/macros.h"
 #include "android-base/utf8.h"
 #include "androidfw/StringPiece.h"
+#include "io/Util.h"
 #include "util/Files.h"
 #include "util/Util.h"
 #include "ziparchive/zip_writer.h"
@@ -152,6 +153,10 @@ class ZipFileWriter : public IArchiveWriter {
       zip_flags |= ZipWriter::kCompress;
     }
 
+    if (flags & ArchiveEntry::kCompressOThroughput) {
+      zip_flags |= ZipWriter::kCompress | ZipWriter::kMinimumCompression;
+    }
+
     if (flags & ArchiveEntry::kAlign) {
       zip_flags |= ZipWriter::kAlign32;
     }
@@ -182,6 +187,34 @@ class ZipFileWriter : public IArchiveWriter {
     return true;
   }
 
+  bool WriteFileRaw(StringPiece path, const ::ZipEntry64* info, android::InputStream* in) override {
+    int32_t result = writer_->StartRawEntryWithTime(path.data(), time_t(), info->method, info->gpbf,
+                                                    info->uncompressed_length,
+                                                    info->compressed_length, info->crc32, 0u);
+    if (result != 0) {
+      error_ = ZipWriter::ErrorCodeString(result);
+      return false;
+    }
+
+    const void* data = nullptr;
+    size_t len = 0;
+    while (in->Next(&data, &len)) {
+      if (!Write(data, static_cast<int>(len))) {
+        return false;
+      }
+    }
+
+    if (in->HadError()) {
+      error_ = in->GetError();
+      return false;
+    }
+
+    if (!FinishEntry()) {
+      return false;
+    }
+    return true;
+  }
+
   bool WriteFile(StringPiece path, uint32_t flags, android::InputStream* in) override {
     while (true) {
       if (!StartEntry(path, flags)) {
@@ -206,7 +239,11 @@ class ZipFileWriter : public IArchiveWriter {
       }
 
       // Check to see if the file was compressed enough. This is preserving behavior of AAPT.
-      if ((flags & ArchiveEntry::kCompress) != 0 && in->CanRewind()) {
+      // XML files, especially proto XML, can be highly incompressible but should always be
+      // kept compressed because they are highly compressible in the final binary APK format.
+      if (!util::EndsWith(path, ".xml") &&
+          (flags & (ArchiveEntry::kCompress | ArchiveEntry::kCompressOThroughput)) != 0 &&
+          in->CanRewind()) {
         ZipWriter::FileEntry last_entry;
         int32_t result = writer_->GetLastEntry(&last_entry);
         CHECK(result == 0);
@@ -223,7 +260,7 @@ class ZipFileWriter : public IArchiveWriter {
             error_ = ZipWriter::ErrorCodeString(result);
             return false;
           }
-          flags &= ~ArchiveEntry::kCompress;
+          flags &= ~(ArchiveEntry::kCompress | ArchiveEntry::kCompressOThroughput);
 
           continue;
         }

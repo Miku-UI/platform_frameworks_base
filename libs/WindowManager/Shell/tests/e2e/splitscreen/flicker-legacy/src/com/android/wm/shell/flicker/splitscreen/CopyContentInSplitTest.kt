@@ -22,7 +22,6 @@ import android.tools.flicker.FlickerTest
 import android.tools.flicker.FlickerTestFactory
 import android.tools.flicker.junit.FlickerParametersRunnerFactory
 import android.tools.traces.component.ComponentNameMatcher
-import androidx.test.filters.FlakyTest
 import androidx.test.filters.RequiresDevice
 import com.android.wm.shell.flicker.splitscreen.benchmark.CopyContentInSplitBenchmark
 import com.android.wm.shell.flicker.utils.ICommonAssertions
@@ -30,6 +29,7 @@ import com.android.wm.shell.flicker.utils.SPLIT_SCREEN_DIVIDER_COMPONENT
 import com.android.wm.shell.flicker.utils.appWindowKeepVisible
 import com.android.wm.shell.flicker.utils.layerKeepVisible
 import com.android.wm.shell.flicker.utils.splitAppLayerBoundsKeepVisible
+import org.junit.Assume.assumeFalse
 import org.junit.FixMethodOrder
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -67,7 +67,7 @@ class CopyContentInSplitTest(override val flicker: FlickerTest) :
     fun primaryAppBoundsKeepVisible() =
         flicker.splitAppLayerBoundsKeepVisible(
             primaryApp,
-            landscapePosLeft = tapl.isTablet,
+            landscapePosLeft = tapl.launcherProcessInfo.isLargeScreen,
             portraitPosTop = false,
         )
 
@@ -76,7 +76,7 @@ class CopyContentInSplitTest(override val flicker: FlickerTest) :
     fun textEditAppBoundsKeepVisible() =
         flicker.splitAppLayerBoundsKeepVisible(
             textEditApp,
-            landscapePosLeft = !tapl.isTablet,
+            landscapePosLeft = !tapl.launcherProcessInfo.isLargeScreen,
             portraitPosTop = true,
         )
 
@@ -106,7 +106,6 @@ class CopyContentInSplitTest(override val flicker: FlickerTest) :
     }
 
     /** {@inheritDoc} */
-    @FlakyTest(bugId = 264241018)
     @Test
     override fun visibleWindowsShownMoreThanOneConsecutiveEntry() =
         super.visibleWindowsShownMoreThanOneConsecutiveEntry()
@@ -115,5 +114,15 @@ class CopyContentInSplitTest(override val flicker: FlickerTest) :
         @Parameterized.Parameters(name = "{0}")
         @JvmStatic
         fun getParams() = FlickerTestFactory.nonRotationTests()
+    }
+
+    @Presubmit
+    @Test
+    override fun statusBarLayerIsVisibleAtStartAndEnd() {
+        val isImmersiveSplitEnabled = com.android.wm.shell.Flags.enableAppHandleOnFoldable()
+        // When your flag is enabled in landscape left-right split, the status bar is
+        // intentionally in immersive mode (hidden).
+        assumeFalse(flicker.scenario.startRotation.isRotated() && isImmersiveSplitEnabled)
+        super.statusBarLayerIsVisibleAtStartAndEnd()
     }
 }

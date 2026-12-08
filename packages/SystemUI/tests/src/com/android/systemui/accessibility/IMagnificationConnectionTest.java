@@ -39,6 +39,7 @@ import android.view.accessibility.IMagnificationConnection;
 import android.view.accessibility.IMagnificationConnectionCallback;
 import android.view.accessibility.IRemoteMagnificationAnimationCallback;
 
+import androidx.annotation.NonNull;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.filters.SmallTest;
 
@@ -47,6 +48,7 @@ import com.android.systemui.LauncherProxyService;
 import com.android.systemui.SysuiTestCase;
 import com.android.systemui.model.SysUiState;
 import com.android.systemui.settings.FakeDisplayTracker;
+import com.android.systemui.settings.UserTracker;
 import com.android.systemui.statusbar.CommandQueue;
 import com.android.systemui.util.settings.SecureSettings;
 import com.android.systemui.utils.windowmanager.WindowManagerProvider;
@@ -78,9 +80,9 @@ public class IMagnificationConnectionTest extends SysuiTestCase {
     @Mock
     private FullscreenMagnificationController mFullscreenMagnificationController;
     @Mock
-    private MagnificationSettingsController mMagnificationSettingsController;
+    private MagnificationPanelController mMagnificationPanelController;
     @Mock
-    private ModeSwitchesController mModeSwitchesController;
+    private MagnificationPanelButtonController mMagnificationPanelButtonController;
     @Mock
     private SysUiState mSysUiState;
     @Mock
@@ -97,6 +99,8 @@ public class IMagnificationConnectionTest extends SysuiTestCase {
     private WindowManagerProvider mWindowManagerProvider;
     @Mock
     private InputManager mInputManager;
+    @Mock
+    private UserTracker mUserTracker;
 
     private IMagnificationConnection mIMagnificationConnection;
     private MagnificationImpl mMagnification;
@@ -116,17 +120,18 @@ public class IMagnificationConnectionTest extends SysuiTestCase {
         assertNotNull(mTestableLooper);
         mMagnification = new MagnificationImpl(getContext(),
                 mTestableLooper.getLooper(), mContext.getMainExecutor(), mCommandQueue,
-                mModeSwitchesController, mSysUiState, mLauncherProxyService, mSecureSettings,
+                mMagnificationPanelButtonController, mSysUiState,
+                mLauncherProxyService, mSecureSettings,
                 mDisplayTracker, getContext().getSystemService(DisplayManager.class),
                 mA11yLogger, mIWindowManager, mAccessibilityManager, mWindowManagerProvider,
-                mInputManager);
+                mInputManager, mUserTracker);
         mMagnification.mWindowMagnificationControllerSupplier =
                 new FakeWindowMagnificationControllerSupplier(
                         mContext.getSystemService(DisplayManager.class));
         mMagnification.mFullscreenMagnificationControllerSupplier =
                 new FakeFullscreenMagnificationControllerSupplier(
                         mContext.getSystemService(DisplayManager.class));
-        mMagnification.mMagnificationSettingsSupplier = new FakeSettingsSupplier(
+        mMagnification.mMagnificationPanelControllerSupplier = new FakePanelSupplier(
                 mContext.getSystemService(DisplayManager.class));
 
         mMagnification.requestMagnificationConnection(true);
@@ -172,26 +177,26 @@ public class IMagnificationConnectionTest extends SysuiTestCase {
     }
 
     @Test
-    public void moveWindowMagnifier() throws RemoteException {
-        mIMagnificationConnection.moveWindowMagnifier(TEST_DISPLAY, 100f, 200f);
+    public void moveWindowMagnification() throws RemoteException {
+        mIMagnificationConnection.moveWindowMagnification(TEST_DISPLAY, 100f, 200f);
         processAllPendingMessages();
 
-        verify(mWindowMagnificationController).moveWindowMagnifier(100f, 200f);
+        verify(mWindowMagnificationController).moveWindowMagnification(100f, 200f);
     }
 
     @Test
-    public void moveWindowMagnifierToPosition() throws RemoteException {
-        mIMagnificationConnection.moveWindowMagnifierToPosition(TEST_DISPLAY,
+    public void moveWindowMagnificationToPosition() throws RemoteException {
+        mIMagnificationConnection.moveWindowMagnificationToPosition(TEST_DISPLAY,
                 100f, 200f, mAnimationCallback);
         processAllPendingMessages();
 
-        verify(mWindowMagnificationController).moveWindowMagnifierToPosition(
+        verify(mWindowMagnificationController).moveWindowMagnificationToPosition(
                 eq(100f), eq(200f), any(IRemoteMagnificationAnimationCallback.class));
     }
 
     @Test
     public void showMagnificationButton_delayedShowButton() throws RemoteException {
-        when(mMagnificationSettingsController.isMagnificationSettingsShowing()).thenReturn(false);
+        when(mMagnificationPanelController.isPanelShowing()).thenReturn(false);
 
         mIMagnificationConnection.showMagnificationButton(TEST_DISPLAY,
                 Settings.Secure.ACCESSIBILITY_MAGNIFICATION_MODE_FULLSCREEN);
@@ -204,14 +209,14 @@ public class IMagnificationConnectionTest extends SysuiTestCase {
         // processAllPendingMessages with a timeout to verify the showButton will be called.
         long timeout = AccessibilityUtils.MAGNIFICATION_SHOW_BUTTON_DELAY_MS + 100;
         processAllPendingMessages(timeout);
-        verify(mModeSwitchesController).showButton(TEST_DISPLAY,
-                Settings.Secure.ACCESSIBILITY_MAGNIFICATION_MODE_FULLSCREEN);
+        verify(mMagnificationPanelButtonController).showButton(
+                TEST_DISPLAY, Settings.Secure.ACCESSIBILITY_MAGNIFICATION_MODE_FULLSCREEN);
     }
 
     @Test
-    public void showMagnificationButton_settingsPanelShowing_doNotShowButton()
+    public void showMagnificationButton_panelShowing_doNotShowButton()
             throws RemoteException {
-        when(mMagnificationSettingsController.isMagnificationSettingsShowing()).thenReturn(true);
+        when(mMagnificationPanelController.isPanelShowing()).thenReturn(true);
 
         mIMagnificationConnection.showMagnificationButton(TEST_DISPLAY,
                 Settings.Secure.ACCESSIBILITY_MAGNIFICATION_MODE_FULLSCREEN);
@@ -219,11 +224,11 @@ public class IMagnificationConnectionTest extends SysuiTestCase {
         // showMagnificationButton request to Magnification.
         processAllPendingMessages();
 
-        // The isMagnificationSettingsShowing will be checked after timeout, so
+        // The isPanelShowing will be checked after timeout, so
         // process all message after a timeout here to verify the showButton will not be called.
         processAllPendingMessages(AccessibilityUtils.MAGNIFICATION_SHOW_BUTTON_DELAY_MS + 100);
-        verify(mModeSwitchesController, never()).showButton(TEST_DISPLAY,
-                Settings.Secure.ACCESSIBILITY_MAGNIFICATION_MODE_FULLSCREEN);
+        verify(mMagnificationPanelButtonController, never()).showButton(
+                TEST_DISPLAY, Settings.Secure.ACCESSIBILITY_MAGNIFICATION_MODE_FULLSCREEN);
     }
 
     @Test
@@ -231,13 +236,13 @@ public class IMagnificationConnectionTest extends SysuiTestCase {
         mIMagnificationConnection.removeMagnificationButton(TEST_DISPLAY);
         processAllPendingMessages();
 
-        verify(mModeSwitchesController).removeButton(TEST_DISPLAY);
+        verify(mMagnificationPanelButtonController).removeButton(TEST_DISPLAY);
     }
 
     @Test
     public void removeMagnificationButton_delayingShowButton_doNotShowButtonAfterTimeout()
             throws RemoteException {
-        when(mMagnificationSettingsController.isMagnificationSettingsShowing()).thenReturn(false);
+        when(mMagnificationPanelController.isPanelShowing()).thenReturn(false);
 
         mIMagnificationConnection.showMagnificationButton(TEST_DISPLAY,
                 Settings.Secure.ACCESSIBILITY_MAGNIFICATION_MODE_FULLSCREEN);
@@ -250,30 +255,29 @@ public class IMagnificationConnectionTest extends SysuiTestCase {
         // message should be removed and thus the showButton will not be called after timeout.
         long timeout = AccessibilityUtils.MAGNIFICATION_SHOW_BUTTON_DELAY_MS + 100;
         processAllPendingMessages(/* timeForwardMs= */ timeout);
-        verify(mModeSwitchesController, never()).showButton(TEST_DISPLAY,
-                Settings.Secure.ACCESSIBILITY_MAGNIFICATION_MODE_FULLSCREEN);
+        verify(mMagnificationPanelButtonController, never()).showButton(
+                TEST_DISPLAY, Settings.Secure.ACCESSIBILITY_MAGNIFICATION_MODE_FULLSCREEN);
     }
 
     @Test
-    public void removeMagnificationSettingsPanel() throws RemoteException {
-        mIMagnificationConnection.removeMagnificationSettingsPanel(TEST_DISPLAY);
+    public void removeMagnificationPanel() throws RemoteException {
+        mIMagnificationConnection.removeMagnificationPanel(TEST_DISPLAY);
         processAllPendingMessages();
 
-        verify(mMagnificationSettingsController).closeMagnificationSettings();
+        verify(mMagnificationPanelController).closePanel();
     }
 
     @Test
-    public void onUserMagnificationScaleChanged() throws RemoteException {
+    public void onMagnificationScaleChanged() throws RemoteException {
         final int testUserId = 1;
         final float testScale = 3.0f;
-        mIMagnificationConnection.onUserMagnificationScaleChanged(
-                testUserId, TEST_DISPLAY, testScale);
+        mIMagnificationConnection.onMagnificationScaleChanged(testUserId, TEST_DISPLAY, testScale);
         processAllPendingMessages();
 
         assertTrue(mMagnification.mUsersScales.contains(testUserId));
         assertEquals(mMagnification.mUsersScales.get(testUserId).get(TEST_DISPLAY),
                 (Float) testScale);
-        verify(mMagnificationSettingsController).setMagnificationScale(eq(testScale));
+        verify(mMagnificationPanelController).updateScaleSlider(eq(testScale));
     }
 
     private void processAllPendingMessages() {
@@ -313,17 +317,17 @@ public class IMagnificationConnectionTest extends SysuiTestCase {
         }
     }
 
-    private class FakeSettingsSupplier extends
-            DisplayIdIndexSupplier<MagnificationSettingsController> {
+    private class FakePanelSupplier extends
+            DisplayIdIndexSupplier<MagnificationPanelController> {
 
-        FakeSettingsSupplier(DisplayManager displayManager) {
+        FakePanelSupplier(DisplayManager displayManager) {
             super(displayManager);
         }
 
+        @NonNull
         @Override
-        protected MagnificationSettingsController createInstance(Display display) {
-            return mMagnificationSettingsController;
+        protected MagnificationPanelController createInstance(Display display) {
+            return mMagnificationPanelController;
         }
     }
 }
-

@@ -41,6 +41,7 @@ import static com.android.server.pm.PackageArchiver.isArchivingEnabled;
 
 import android.Manifest;
 import android.annotation.AppIdInt;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.RequiresPermission;
@@ -53,7 +54,7 @@ import android.app.AppOpsManager;
 import android.app.IApplicationThread;
 import android.app.PendingIntent;
 import android.app.admin.DevicePolicyCache;
-import android.app.admin.DevicePolicyManager;
+import android.app.admin.DevicePolicyManagerInternal;
 import android.app.role.RoleManager;
 import android.app.usage.UsageStatsManagerInternal;
 import android.content.ActivityNotFoundException;
@@ -206,8 +207,8 @@ public class LauncherAppsService extends SystemService {
 
     /**
      * Local system service interface.
-     * @hide Only for use within system server
      */
+    @Hide
     public abstract static class LauncherAppsServiceInternal {
         /** Same as startShortcut except supports forwarding of caller uid/pid. */
         public abstract boolean startShortcut(int callerUid, int callerPid, String callingPackage,
@@ -235,7 +236,7 @@ public class LauncherAppsService extends SystemService {
         private final AppOpsManager mAppOpsManager;
         private final PackageCallbackList<IOnAppsChangedListener> mListeners
                 = new PackageCallbackList<IOnAppsChangedListener>();
-        private final DevicePolicyManager mDpm;
+        private final DevicePolicyManagerInternal mDpmi;
 
         private final PackageRemovedListener mPackageRemovedListener =
                 new PackageRemovedListener();
@@ -281,7 +282,8 @@ public class LauncherAppsService extends SystemService {
             mShortcutChangeHandler = new ShortcutChangeHandler(mUserManagerInternal);
             mShortcutServiceInternal.addShortcutChangeCallback(mShortcutChangeHandler);
             mCallbackHandler = BackgroundThread.getHandler();
-            mDpm = (DevicePolicyManager) mContext.getSystemService(Context.DEVICE_POLICY_SERVICE);
+            mDpmi = Objects.requireNonNull(
+                    LocalServices.getService(DevicePolicyManagerInternal.class));
             mInternal = new LocalService();
             registerSettingsObserver();
         }
@@ -440,7 +442,8 @@ public class LauncherAppsService extends SystemService {
             final long token = Binder.clearCallingIdentity();
             try {
                 for (int userId : userIds) {
-                    sessionInfos.addAll(getPackageInstallerService().getAllSessions(userId)
+                    sessionInfos.addAll(getPackageInstallerService()
+                            .getAllSessions(userId, callingUid)
                             .getList());
                 }
             } finally {
@@ -697,8 +700,8 @@ public class LauncherAppsService extends SystemService {
                     // Managed profile should not show hidden apps
                     return launcherActivities;
                 }
-                if (mDpm.getDeviceOwnerComponentOnAnyUser() != null) {
-                    // Device owner devices should not show hidden apps
+                if (mDpmi.isDeviceOrganizationManaged()) {
+                    // Managed devices should not show hidden apps.
                     return launcherActivities;
                 }
 
@@ -812,7 +815,7 @@ public class LauncherAppsService extends SystemService {
                 if (!userInfo.isManagedProfile()) {
                     continue;
                 }
-                ComponentName componentName = mDpm.getProfileOwnerAsUser(userInfo.getUserHandle());
+                ComponentName componentName = mDpmi.getProfileOwnerAsUser(userInfo.id);
                 if (componentName == null) {
                     continue;
                 }
@@ -1237,6 +1240,17 @@ public class LauncherAppsService extends SystemService {
             }
         }
 
+        private void ensureShortcutPermissionOrBasicShortcutInfoPermission(int callerUid,
+                int callerPid,
+                @NonNull String callingPackage) {
+            verifyCallingPackage(callingPackage, callerUid);
+            if (!mShortcutServiceInternal.hasShortcutHostPermission(UserHandle.getUserId(callerUid),
+                    callingPackage, callerPid, callerUid)
+                    && !injectHasAccessBasicShortcutInfoPermission(callerPid, callerUid)) {
+                throw new SecurityException("Caller can't access shortcut information");
+            }
+        }
+
         private void ensureStrictAccessShortcutsPermission(@NonNull String callingPackage) {
             verifyCallingPackage(callingPackage);
             if (!injectHasAccessShortcutsPermission(injectBinderCallingPid(),
@@ -1251,6 +1265,15 @@ public class LauncherAppsService extends SystemService {
         @VisibleForTesting
         boolean injectHasAccessShortcutsPermission(int callingPid, int callingUid) {
             return mContext.checkPermission(android.Manifest.permission.ACCESS_SHORTCUTS,
+                    callingPid, callingUid) == PackageManager.PERMISSION_GRANTED;
+        }
+
+        /**
+         * Returns true if the caller has the "ACCESS_BASIC_SHORTCUT_INFO" permission.
+         */
+        @VisibleForTesting
+        boolean injectHasAccessBasicShortcutInfoPermission(int callingPid, int callingUid) {
+            return mContext.checkPermission(Manifest.permission.ACCESS_BASIC_SHORTCUT_INFO,
                     callingPid, callingUid) == PackageManager.PERMISSION_GRANTED;
         }
 
@@ -1273,7 +1296,13 @@ public class LauncherAppsService extends SystemService {
         @Override
         public ParceledListSlice getShortcuts(@NonNull final String callingPackage,
                 @NonNull final ShortcutQueryWrapper query, @NonNull final UserHandle targetUser) {
-            ensureShortcutPermission(callingPackage);
+            final int flags = query.getQueryFlags();
+            if ((flags & ShortcutQuery.FLAG_GET_KEY_FIELDS_ONLY) != 0) {
+                ensureShortcutPermissionOrBasicShortcutInfoPermission(injectBinderCallingUid(),
+                        injectBinderCallingPid(), callingPackage);
+            } else {
+                ensureShortcutPermission(callingPackage);
+            }
             if (!canAccessProfile(targetUser.getIdentifier(), "Cannot get shortcuts")) {
                 Log.e(TAG, "return empty shortcuts because callingPackage " + callingPackage
                         + " cannot access user " + targetUser.getIdentifier());
@@ -1285,7 +1314,7 @@ public class LauncherAppsService extends SystemService {
             final List<String> shortcutIds = query.getShortcutIds();
             final List<LocusId> locusIds = query.getLocusIds();
             final ComponentName componentName = query.getActivity();
-            final int flags = query.getQueryFlags();
+            final String prefix = query.getPrefix();
             if (shortcutIds != null && packageName == null) {
                 throw new IllegalArgumentException(
                         "To query by shortcut ID, package name must also be set");
@@ -1294,7 +1323,7 @@ public class LauncherAppsService extends SystemService {
                 throw new IllegalArgumentException(
                         "To query by locus ID, package name must also be set");
             }
-            if ((query.getQueryFlags() & ShortcutQuery.FLAG_GET_PERSONS_DATA) != 0) {
+            if ((flags & ShortcutQuery.FLAG_GET_PERSONS_DATA) != 0) {
                 ensureStrictAccessShortcutsPermission(callingPackage);
             }
 
@@ -1302,7 +1331,7 @@ public class LauncherAppsService extends SystemService {
             return new ParceledListSlice<>((List<ShortcutInfo>)
                     mShortcutServiceInternal.getShortcuts(getCallingUserId(),
                             callingPackage, changedSince, packageName, shortcutIds, locusIds,
-                            componentName, flags, targetUser.getIdentifier(),
+                            componentName, prefix, flags, targetUser.getIdentifier(),
                             injectBinderCallingPid(), injectBinderCallingUid()));
         }
 
@@ -1866,6 +1895,12 @@ public class LauncherAppsService extends SystemService {
         @Nullable
         private IntentSender buildIntentSenderForUser(
                 @NonNull Intent intent, @NonNull UserHandle user) {
+            // Only allow foreground apps to start background activities with this PendingIntent.
+            Bundle options = ActivityOptions.makeBasic()
+                    .setPendingIntentCreatorBackgroundActivityStartMode(
+                            ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOW_IF_VISIBLE)
+                    .toBundle();
+
             final PendingIntent pi =
                     PendingIntent.getActivityAsUser(
                             mContext,
@@ -1873,7 +1908,7 @@ public class LauncherAppsService extends SystemService {
                             intent,
                             PendingIntent.FLAG_IMMUTABLE
                                     | FLAG_UPDATE_CURRENT,
-                            /* options */ null,
+                            options,
                             user);
             return pi == null ? null : pi.getIntentSender();
         }
@@ -2901,6 +2936,7 @@ public class LauncherAppsService extends SystemService {
                                         cookie.packageName,
                                         /* changedSince= */ 0, packageName, /* shortcutIds=*/ null,
                                         /* locusIds=*/ null, /* component= */ null,
+                                        /* query= */ null,
                                         ShortcutQuery.FLAG_GET_KEY_FIELDS_ONLY
                                         | ShortcutQuery.FLAG_MATCH_ALL_KINDS_WITH_ALL_PINNED
                                         , userId, cookie.callingPid, cookie.callingUid);
@@ -2989,36 +3025,56 @@ public class LauncherAppsService extends SystemService {
             }
 
             @Override
-            public void onChange(boolean selfChange, Uri uri) {
-                super.onChange(selfChange, uri);
+            public void onChange(boolean selfChange, Uri uri, int userId) {
+                super.onChange(selfChange, uri, userId);
                 if (uri.equals(
                         Settings.Secure.getUriFor(Settings.Secure.HIDE_PRIVATESPACE_ENTRY_POINT))) {
 
                     // This setting key only apply to private profile at the moment
-                    UserHandle privateProfile = getPrivateProfile();
-                    if (privateProfile.getIdentifier() == UserHandle.USER_NULL) {
+                    final List<UserHandle> privateProfiles = new ArrayList<>();
+                    if (android.multiuser.Flags.privateProfilesForAll()) {
+                        for (UserInfo u : mUserManagerInternal.getUserInfos()) {
+                            if (u.isPrivateProfile()
+                                    && mUserManagerInternal.getProfileParentId(u.id) == userId) {
+                                privateProfiles.add(UserHandle.of(u.id));
+                            }
+                        }
+                    } else {
+                        UserHandle privateProfile = getPrivateProfile();
+                        if (privateProfile.getIdentifier() != UserHandle.USER_NULL) {
+                            privateProfiles.add(privateProfile);
+                        }
+                    }
+
+                    if (privateProfiles.isEmpty()) {
                         return;
                     }
                     final int n = mListeners.beginBroadcast();
                     try {
-                        for (int i = 0; i < n; i++) {
-                            final IOnAppsChangedListener listener = mListeners.getBroadcastItem(i);
+                        for (int bi = 0; bi < n; bi++) {
+                            final IOnAppsChangedListener listener = mListeners.getBroadcastItem(bi);
                             final BroadcastCookie cookie =
-                                    (BroadcastCookie) mListeners.getBroadcastCookie(i);
-                            if (!isEnabledProfileOf(cookie, privateProfile,
-                                    "onSecureSettingsChange")) {
-                                Log.d(TAG, "onSecureSettingsChange: Skipping - profile not enabled"
-                                        + " or not accessible for package=" + cookie.packageName
-                                        + ", packageUid=" + cookie.callingUid);
-                                continue;
-                            }
-                            try {
-                                Log.d(TAG, "onUserConfigChanged: triggering onUserConfigChanged");
-                                listener.onUserConfigChanged(
-                                        mUserManagerInternal.getLauncherUserInfo(
-                                                privateProfile.getIdentifier()));
-                            } catch (RemoteException re) {
-                                Slog.d(TAG, "onUserConfigChanged: Callback failed ", re);
+                                    (BroadcastCookie) mListeners.getBroadcastCookie(bi);
+                            for (int pi = 0; pi < privateProfiles.size(); pi++) {
+                                final UserHandle privateProfile = privateProfiles.get(pi);
+                                if (!isEnabledProfileOf(cookie, privateProfile,
+                                        "onSecureSettingsChange")) {
+                                    Log.d(TAG, "onSecureSettingsChange: Skipping - "
+                                            + "profile " + privateProfile
+                                            + " not enabled or not accessible for package="
+                                            + cookie.packageName + ", packageUid="
+                                            + cookie.callingUid);
+                                    continue;
+                                }
+                                try {
+                                    Log.d(TAG, "onUserConfigChanged: triggering "
+                                            + "onUserConfigChanged");
+                                    listener.onUserConfigChanged(
+                                            mUserManagerInternal.getLauncherUserInfo(
+                                                    privateProfile.getIdentifier()));
+                                } catch (RemoteException re) {
+                                    Slog.d(TAG, "onUserConfigChanged: Callback failed ", re);
+                                }
                             }
                         }
 
@@ -3029,18 +3085,26 @@ public class LauncherAppsService extends SystemService {
             }
 
             public void register() {
-                UserHandle privateProfile = getPrivateProfile();
-                int parentUserId;
-                if (privateProfile.getIdentifier() == UserHandle.USER_NULL) {
-                    // No private space available, register the observer for the current user
-                    parentUserId = mContext.getUserId();
+                if (android.multiuser.Flags.privateProfilesForAll()) {
+                    mContext.getContentResolver().registerContentObserver(
+                            Settings.Secure.getUriFor(
+                                    Settings.Secure.HIDE_PRIVATESPACE_ENTRY_POINT),
+                            true, this, UserHandle.USER_ALL);
                 } else {
-                    parentUserId = mUserManagerInternal.getProfileParentId(
-                            privateProfile.getIdentifier());
+                    UserHandle privateProfile = getPrivateProfile();
+                    int parentUserId;
+                    if (privateProfile.getIdentifier() == UserHandle.USER_NULL) {
+                        // No private space available, register the observer for the current user
+                        parentUserId = mContext.getUserId();
+                    } else {
+                        parentUserId = mUserManagerInternal.getProfileParentId(
+                                privateProfile.getIdentifier());
+                    }
+                    mContext.getContentResolver().registerContentObserver(
+                            Settings.Secure.getUriFor(
+                                    Settings.Secure.HIDE_PRIVATESPACE_ENTRY_POINT),
+                                    true, this, parentUserId);
                 }
-                mContext.getContentResolver().registerContentObserver(
-                        Settings.Secure.getUriFor(Settings.Secure.HIDE_PRIVATESPACE_ENTRY_POINT),
-                        true, this, parentUserId);
             }
 
             public void unregister() {
@@ -3048,6 +3112,11 @@ public class LauncherAppsService extends SystemService {
             }
 
             private UserHandle getPrivateProfile() {
+                // Delete this entire method when the flag is cleaned up.
+                if (android.multiuser.Flags.privateProfilesForAll()) {
+                    throw new UnsupportedOperationException(
+                            "This method does not exist with flag private_profiles_for_all");
+                }
                 UserInfo[] userInfos = mUserManagerInternal.getUserInfos();
                 for (UserInfo u : userInfos) {
                     if (u.isPrivateProfile()) {

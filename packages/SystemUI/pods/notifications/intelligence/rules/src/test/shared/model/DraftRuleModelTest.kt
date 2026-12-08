@@ -16,7 +16,6 @@
 
 package com.android.systemui.notifications.intelligence.rules.shared.model
 
-import android.graphics.drawable.ShapeDrawable
 import androidx.core.net.toUri
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
@@ -24,6 +23,7 @@ import com.android.systemui.SysuiTestCase
 import com.android.systemui.notifications.intelligence.rules.shared.model.DraftRuleModel.Companion.toDraft
 import com.android.systemui.notifications.intelligence.rules.shared.model.DraftRuleModel.Companion.toFullRule
 import com.google.common.truth.Truth.assertThat
+import java.time.DayOfWeek
 import org.junit.Assert.assertThrows
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -31,6 +31,14 @@ import org.junit.runner.RunWith
 @SmallTest
 @RunWith(AndroidJUnit4::class)
 class DraftRuleModelTest : SysuiTestCase() {
+    @Test
+    fun toDraft_isSystemRule_throws() {
+        assertThrows(IllegalArgumentException::class.java) {
+            RuleModel(id = 1, action = ActionModel.Block, filter = null, isSystemRule = true)
+                .toDraft()
+        }
+    }
+
     @Test
     fun toDraft_filterNull() {
         val rule = RuleModel(id = 1, action = ActionModel.Block, filter = null)
@@ -42,6 +50,7 @@ class DraftRuleModelTest : SysuiTestCase() {
         assertThat(draftRule.action).isEqualTo(ActionModel.Block)
         assertThat(draftRule.filter.people).isNull()
         assertThat(draftRule.filter.includedApps).isNull()
+        assertThat(draftRule.filter.excludedApps).isNull()
         assertThat(draftRule.filter.keywords).isNull()
     }
 
@@ -51,7 +60,13 @@ class DraftRuleModelTest : SysuiTestCase() {
             RuleModel(
                 id = 1,
                 action = ActionModel.Block,
-                filter = FilterModel(people = null, includedApps = null, keywords = null),
+                filter =
+                    FilterModel(
+                        people = null,
+                        includedApps = null,
+                        excludedApps = null,
+                        keywords = null,
+                    ),
             )
 
         val draftRule = rule.toDraft()
@@ -61,20 +76,27 @@ class DraftRuleModelTest : SysuiTestCase() {
         assertThat(draftRule.action).isEqualTo(ActionModel.Block)
         assertThat(draftRule.filter.people).isNull()
         assertThat(draftRule.filter.includedApps).isNull()
+        assertThat(draftRule.filter.excludedApps).isNull()
         assertThat(draftRule.filter.keywords).isNull()
     }
 
     @Test
-    fun toDraft_allFilledIn() {
+    fun toDraft_allFiltersFilledIn() {
         val contacts = PeopleModel(listOf(FAKE_CONTACT))
-        val includedApps = IncludedAppsModel(listOf(FAKE_APP))
+        val includedApps = AppsListModel(listOf(FAKE_APP))
+        val excludedApps = AppsListModel(listOf(FAKE_APP_2))
         val keywords = KeywordsModel(listOf("cat", "dog", "fish"))
         val rule =
             RuleModel(
                 id = 2,
                 action = ActionModel.Silence,
                 filter =
-                    FilterModel(people = contacts, includedApps = includedApps, keywords = keywords),
+                    FilterModel(
+                        people = contacts,
+                        includedApps = includedApps,
+                        excludedApps = excludedApps,
+                        keywords = keywords,
+                    ),
             )
 
         val draftRule = rule.toDraft()
@@ -82,7 +104,38 @@ class DraftRuleModelTest : SysuiTestCase() {
         assertThat(draftRule.action).isEqualTo(ActionModel.Silence)
         assertThat(draftRule.filter.people).isEqualTo(RuleValue.Specified(contacts))
         assertThat(draftRule.filter.includedApps).isEqualTo(RuleValue.Specified(includedApps))
+        assertThat(draftRule.filter.excludedApps).isEqualTo(RuleValue.Specified(excludedApps))
         assertThat(draftRule.filter.keywords).isEqualTo(keywords)
+    }
+
+    @Test
+    fun toDraft_nullConditions() {
+        val rule = RuleModel(id = 3, action = ActionModel.Silence, filter = null, conditions = null)
+
+        val draftRule = rule.toDraft()
+
+        assertThat(draftRule.conditions).isEqualTo(DraftConditionsModel(times = emptyList()))
+    }
+
+    @Test
+    fun toDraft_withTimeCondition() {
+        val timeCondition =
+            TimeModel.Recurring(
+                days = listOf(DayOfWeek.SUNDAY, DayOfWeek.MONDAY, DayOfWeek.TUESDAY),
+                startTime = TimeOfDay(hour = 10, minute = 11),
+                endTime = TimeOfDay(hour = 20, minute = 21),
+            )
+        val rule =
+            RuleModel(
+                id = 3,
+                action = ActionModel.Silence,
+                filter = null,
+                conditions = ConditionsModel(times = listOf(timeCondition)),
+            )
+
+        val draftRule = rule.toDraft()
+
+        assertThat(draftRule.conditions.times).containsExactly(timeCondition)
     }
 
     @Test
@@ -90,7 +143,23 @@ class DraftRuleModelTest : SysuiTestCase() {
         val draft =
             DraftRuleModel.New(
                 ActionModel.HighlightAndAlert,
-                DraftFilterModel(people = RuleValue.Ambiguous("test")),
+                filter = DraftFilterModel(people = RuleValue.Ambiguous("test")),
+                conditions =
+                    DraftConditionsModel(
+                        times =
+                            listOf(
+                                TimeModel.Recurring(
+                                    days =
+                                        listOf(
+                                            DayOfWeek.SUNDAY,
+                                            DayOfWeek.MONDAY,
+                                            DayOfWeek.TUESDAY,
+                                        ),
+                                    startTime = TimeOfDay(hour = 10, minute = 11),
+                                    endTime = TimeOfDay(hour = 20, minute = 21),
+                                )
+                            )
+                    ),
             )
 
         val copy = draft.copyDraft()
@@ -138,6 +207,47 @@ class DraftRuleModelTest : SysuiTestCase() {
     }
 
     @Test
+    fun copyDraft_changesConditionOnly() {
+        val draft =
+            DraftRuleModel.New(
+                ActionModel.HighlightAndAlert,
+                filter = DraftFilterModel(),
+                conditions =
+                    DraftConditionsModel(
+                        times =
+                            listOf(
+                                TimeModel.Recurring(
+                                    days =
+                                        listOf(
+                                            DayOfWeek.SUNDAY,
+                                            DayOfWeek.MONDAY,
+                                            DayOfWeek.TUESDAY,
+                                        ),
+                                    startTime = TimeOfDay(hour = 10, minute = 11),
+                                    endTime = TimeOfDay(hour = 20, minute = 21),
+                                )
+                            )
+                    ),
+            )
+
+        val newConditions =
+            DraftConditionsModel(
+                times =
+                    listOf(
+                        TimeModel.Recurring(
+                            days = listOf(DayOfWeek.SATURDAY),
+                            startTime = TimeOfDay(hour = 10, minute = 11),
+                            endTime = TimeOfDay(hour = 20, minute = 21),
+                        )
+                    )
+            )
+
+        val copy = draft.copy(conditions = newConditions)
+
+        assertThat(copy.conditions).isEqualTo(newConditions)
+    }
+
+    @Test
     fun toFullRule_new_hasAmbiguousValues_throws() {
         val newRule =
             DraftRuleModel.New(
@@ -171,8 +281,10 @@ class DraftRuleModelTest : SysuiTestCase() {
         assertThat(fullRule.action).isEqualTo(ActionModel.Silence)
         assertThat(fullRule.filter).isNotNull()
         assertThat(fullRule.filter!!.includedApps).isNull()
+        assertThat(fullRule.filter!!.excludedApps).isNull()
         assertThat(fullRule.filter!!.people).isEqualTo(PeopleModel(listOf(FAKE_CONTACT)))
         assertThat(fullRule.filter!!.keywords).isEqualTo(KeywordsModel(listOf("example")))
+        assertThat(fullRule.isSystemRule).isFalse()
     }
 
     @Test
@@ -183,7 +295,7 @@ class DraftRuleModelTest : SysuiTestCase() {
                 action = ActionModel.Silence,
                 filter =
                     DraftFilterModel(
-                        includedApps = RuleValue.Specified(IncludedAppsModel(listOf(FAKE_APP))),
+                        includedApps = RuleValue.Specified(AppsListModel(listOf(FAKE_APP))),
                         people = RuleValue.Ambiguous("siblings"),
                     ),
             )
@@ -199,7 +311,8 @@ class DraftRuleModelTest : SysuiTestCase() {
                 action = ActionModel.Silence,
                 filter =
                     DraftFilterModel(
-                        includedApps = RuleValue.Specified(IncludedAppsModel(listOf(FAKE_APP))),
+                        includedApps = RuleValue.Specified(AppsListModel(listOf(FAKE_APP))),
+                        excludedApps = RuleValue.Specified(AppsListModel(listOf(FAKE_APP_2))),
                         people = null,
                         keywords = KeywordsModel(listOf("example")),
                     ),
@@ -210,9 +323,11 @@ class DraftRuleModelTest : SysuiTestCase() {
         assertThat(fullRule.id).isEqualTo(10)
         assertThat(fullRule.action).isEqualTo(ActionModel.Silence)
         assertThat(fullRule.filter).isNotNull()
-        assertThat(fullRule.filter!!.includedApps).isEqualTo(IncludedAppsModel(listOf(FAKE_APP)))
+        assertThat(fullRule.filter!!.includedApps).isEqualTo(AppsListModel(listOf(FAKE_APP)))
+        assertThat(fullRule.filter!!.excludedApps).isEqualTo(AppsListModel(listOf(FAKE_APP_2)))
         assertThat(fullRule.filter!!.people).isNull()
         assertThat(fullRule.filter!!.keywords).isEqualTo(KeywordsModel(listOf("example")))
+        assertThat(fullRule.isSystemRule).isFalse()
     }
 
     @Test
@@ -246,15 +361,40 @@ class DraftRuleModelTest : SysuiTestCase() {
         assertThat(fullRule.filter).isNull()
     }
 
+    @Test
+    fun toFullRule_new_emptyTimeConditions() {
+        val newRule =
+            DraftRuleModel.New(
+                action = ActionModel.Highlight,
+                filter = DraftFilterModel(),
+                conditions = DraftConditionsModel(times = emptyList()),
+            )
+
+        val fullRule = newRule.toFullRule(id = 10)
+
+        assertThat(fullRule.conditions).isNull()
+    }
+
+    @Test
+    fun toFullRule_preExisting_emptyTimeConditions() {
+        val preExistingRule =
+            DraftRuleModel.PreExisting(
+                id = 10,
+                action = ActionModel.Highlight,
+                filter = DraftFilterModel(),
+                conditions = DraftConditionsModel(times = emptyList()),
+            )
+
+        val fullRule = preExistingRule.toFullRule()
+
+        assertThat(fullRule.conditions).isNull()
+    }
+
     companion object {
         private val FAKE_CONTACT =
             PersonModel.Contact(lookupUri = "key".toUri(), name = "name", photoUri = "uri".toUri())
-        private val FAKE_APP =
-            AppModel(
-                uid = 13,
-                label = "app label",
-                icon = ShapeDrawable(),
-                packageName = "app.name",
-            )
+        private val FAKE_APP = AppModel(uid = 13, label = "app label", packageName = "app.name")
+        private val FAKE_APP_2 =
+            AppModel(uid = 15, label = "app label 2", packageName = "app2.name")
     }
 }

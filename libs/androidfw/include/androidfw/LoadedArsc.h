@@ -266,7 +266,7 @@ class LoadedPackage {
   // Populates a set of ResTable_config structs, possibly excluding configurations defined for
   // the mipmap type.
   base::expected<std::monostate, IOError> CollectConfigurations(
-      bool exclude_mipmap, std::set<ResTable_config>* out_configs) const;
+      bool exclude_mipmap, sorted_vector_set<ResTable_config>* out_configs) const;
 
   // Populates a set of strings representing locales.
   // If `canonicalize` is set to true, each locale is transformed into its canonical format
@@ -319,6 +319,20 @@ class LoadedPackage {
     return alias_id_map_;
   }
 
+  // Map of compile-time resource ID to resource name string (compile-time ID -> string name)
+  using ByNameEntryMap = std::unordered_map<uint32_t, std::string>;
+  using ByNameIdMap = ByNameEntryMap;
+  // List of target packages and their entry maps (target pkg -> entry map)
+  using ByNameIdMaps = std::vector<std::pair<std::string, ByNameEntryMap>>;
+
+  const ByNameIdMaps& GetByNameIdMaps() const {
+    return by_name_id_maps_;
+  }
+
+  // Returns a pointer to the ByNameEntryMap for the specified target package name,
+  // or nullptr if no map exists for that package.
+  const ByNameEntryMap* GetByNameMapForPackage(std::string_view target_package_name) const;
+
  private:
   DISALLOW_COPY_AND_ASSIGN(LoadedPackage);
 
@@ -342,6 +356,9 @@ class LoadedPackage {
 
   // A map of overlayable name to actor
   std::unordered_map<std::string, std::string> overlayable_map_;
+
+  // A map of target package name -> (compileTimeResId -> resourceName)
+  ByNameIdMaps by_name_id_maps_;
 };
 
 // A callback that take a flag map and populates the enabled status for each of the flags
@@ -378,6 +395,10 @@ class LoadedArsc {
   // Returns a vector of LoadedPackage pointers, representing the packages in this LoadedArsc.
   inline const std::vector<std::unique_ptr<const LoadedPackage>>& GetPackages() const {
     return packages_;
+  }
+
+  inline const FlagMap& GetFlagMap() const {
+    return flag_map_;
   }
 
  private:

@@ -18,9 +18,11 @@ package com.android.wm.shell.desktopmode.education
 
 import android.annotation.IntegerRes
 import android.app.ActivityManager.RunningTaskInfo
+import android.app.KeyguardManager
 import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.os.SystemClock
+import android.provider.Settings.Global
 import android.provider.Settings.Secure
 import com.android.wm.shell.R
 import com.android.wm.shell.desktopmode.CaptionState
@@ -37,6 +39,8 @@ class AppHandleEducationFilter(
 ) {
     private val usageStatsManager =
         context.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
+    private val keyguardManager =
+        context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
 
     suspend fun shouldShowDesktopModeEducation(captionState: CaptionState.AppHeader): Boolean =
         shouldShowDesktopModeEducation(captionState.runningTaskInfo)
@@ -45,12 +49,26 @@ class AppHandleEducationFilter(
         shouldShowDesktopModeEducation(captionState.runningTaskInfo)
 
     /**
+     * Returns true if conditions to show app handle education are met, returns false otherwise.
+     *
+     * If [FORCE_SHOW_DESKTOP_MODE_EDUCATION] is true, this method will always return true.
+     */
+    fun shouldShowAppHandleEducation(): Boolean {
+        if (isEducationForceHidden() || isKeyguardLocked()) return false
+        if (FORCE_SHOW_DESKTOP_MODE_EDUCATION) return true
+        // TODO (b/532654855) fix issue with incorrect returned value from isOtherEducationShowing
+        return isUserSetupComplete()
+        // && appHandleEducationFilter.isOtherEducationShowing()
+    }
+
+    /**
      * Returns true if conditions to show app handle, enter desktop mode and exit desktop mode
      * education are met based on the app info and usage, returns false otherwise.
      *
      * If [FORCE_SHOW_DESKTOP_MODE_EDUCATION] is true, this method will always return true.
      */
     private suspend fun shouldShowDesktopModeEducation(taskInfo: RunningTaskInfo): Boolean {
+        if (isEducationForceHidden() || isKeyguardLocked()) return false
         if (FORCE_SHOW_DESKTOP_MODE_EDUCATION) return true
 
         val focusAppPackageName = taskInfo.topActivityInfo?.packageName ?: return false
@@ -63,6 +81,11 @@ class AppHandleEducationFilter(
             hasMinAppUsage(windowingEducationProto, focusAppPackageName)
     }
 
+    private fun isEducationForceHidden(): Boolean =
+        Global.getInt(context.contentResolver, FORCE_HIDE_DESKTOP_MODE_EDUCATION_SETTING, 0) != 0
+
+    private fun isKeyguardLocked(): Boolean = keyguardManager?.isKeyguardLocked ?: false
+
     private fun isFocusAppInAllowlist(focusAppPackageName: String): Boolean =
         focusAppPackageName in
             context.resources.getStringArray(
@@ -72,6 +95,9 @@ class AppHandleEducationFilter(
     // TODO: b/350953004 - Add checks based on App compat
     // TODO: b/350951797 - Add checks based on PKT tips education
     private fun isOtherEducationShowing(): Boolean = isTaskbarEducationShowing()
+
+    private fun isUserSetupComplete(): Boolean =
+        Secure.getInt(context.contentResolver, Secure.USER_SETUP_COMPLETE, 0) != 0
 
     private fun isTaskbarEducationShowing(): Boolean =
         Secure.getInt(context.contentResolver, Secure.LAUNCHER_TASKBAR_EDUCATION_SHOWING, 0) == 1
@@ -137,4 +163,8 @@ class AppHandleEducationFilter(
         Duration.ofSeconds(context.resources.getInteger(resourceId).toLong())
 
     private fun currentTimeInDuration(): Duration = Duration.ofMillis(System.currentTimeMillis())
+
+    private companion object {
+        const val FORCE_HIDE_DESKTOP_MODE_EDUCATION_SETTING = "force_hide_desktop_mode_education"
+    }
 }

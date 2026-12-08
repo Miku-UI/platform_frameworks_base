@@ -19,54 +19,52 @@ package android.service.personalcontext.hint;
 import static java.util.Objects.requireNonNull;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.SystemApi;
 import android.os.Bundle;
 import android.os.Parcel;
-import android.service.notification.StatusBarNotification;
 import android.service.personalcontext.Flags;
 import android.service.personalcontext.Token;
 
-/**
- * A hint that contains a notification-related event.
- * @hide
- */
+/** A hint that contains a notification-related event. */
 @SystemApi
 @FlaggedApi(Flags.FLAG_ENABLE_PERSONAL_CONTEXT_SERVICE)
 public final class NotificationHint extends ContextHint {
     private final NotificationEvent mNotificationEvent;
 
-    /**
-     * Creates a new {@link NotificationHint}.
-     *
-     * @hide
-     */
-    NotificationHint(
+    /** Creates a new {@link NotificationHint}. */
+    @Hide
+    public NotificationHint(
             @NonNull ConstructorParams baseParams, @NonNull NotificationEvent notificationEvent) {
         super(baseParams);
         mNotificationEvent = notificationEvent;
     }
 
-    /**
-     * Internal constructor only for use by {@link ContextHint#createHintFromBundle(Bundle)}.
-     *
-     * @hide
-     */
+    /** Internal constructor only for use by {@link ContextHint#createHintFromBundle(Bundle)}. */
+    @Hide
     NotificationHint(@NonNull ConstructorParams baseParams, @NonNull Bundle bundle) {
         super(baseParams);
-        mNotificationEvent = NotificationEvent.fromBundle(bundle);
+        mNotificationEvent = requireNonNull(NotificationEvent.fromBundle(bundle));
     }
 
-    /** @hide */
+    /** Internal constructor only for use by {@link ContextHint#readFromParcel}. */
+    NotificationHint(@NonNull ConstructorParams baseParams, @NonNull Parcel src) {
+        this(baseParams, requireNonNull(NotificationEvent.readFromParcel(src)));
+    }
+
+    @Override
+    void writeImplementationDataToParcel(@NonNull Parcel dest, int flags) {
+        mNotificationEvent.writeToParcel(dest, flags);
+    }
+
     @Override
     @HintType
-    public int getHintType() {
+    int getHintType() {
         return HINT_TYPE_NOTIFICATION;
     }
 
-    /**
-     * Get the {@link NotificationEvent} contained in this hint.
-     */
+    /** Get the {@link NotificationEvent} contained in this hint. */
     @NonNull
     public NotificationEvent getNotificationEvent() {
         return mNotificationEvent;
@@ -78,29 +76,27 @@ public final class NotificationHint extends ContextHint {
         return mNotificationEvent.toBundle();
     }
 
-    /** @hide */
-    @Override
-    public void writeToSignatureParcel(@NonNull Parcel dest) {
-        final StatusBarNotification sbn;
-        if (mNotificationEvent instanceof NotificationEvent.NotificationEnqueuedEvent) {
-            sbn = ((NotificationEvent.NotificationEnqueuedEvent) mNotificationEvent)
-                    .getStatusBarNotification();
-        } else if (mNotificationEvent instanceof NotificationEvent.NotificationRemovedEvent) {
-            sbn = ((NotificationEvent.NotificationRemovedEvent) mNotificationEvent)
-                    .getStatusBarNotification();
-        } else {
-            throw new UnsupportedOperationException("Unexpected NotificationEvent type");
-        }
-
-        dest.writeString(sbn.getPackageName());
-        dest.writeString(sbn.getKey());
-        dest.writeParcelable(sbn.getUser(), 0);
-        dest.writeLong(sbn.getPostTime());
+    /**
+     * Creates a compatibility bundle containing data members that are present in the
+     * service-side class but not the app-side class.
+     */
+    @Hide
+    @NonNull
+    public Bundle createCompatBundle() {
+        return mNotificationEvent.createCompatBundle();
     }
 
-    /**
-     * Builder used to create a {@link NotificationHint}.
-     */
+    @Hide
+    @Override
+    public void writeToSignatureParcel(@NonNull Parcel dest) {
+        final NotificationDetails details = mNotificationEvent.getNotificationDetails();
+        dest.writeString(details.getPackageName());
+        dest.writeString(details.getKey());
+        dest.writeParcelable(details.getUser(), 0);
+        dest.writeLong(details.getPostTimeMillis());
+    }
+
+    /** Builder used to create a {@link NotificationHint}. */
     @FlaggedApi(Flags.FLAG_ENABLE_PERSONAL_CONTEXT_SERVICE)
     public static final class Builder {
         private final ConstructorParams.Builder mBaseBuilder = new ConstructorParams.Builder();
@@ -119,7 +115,10 @@ public final class NotificationHint extends ContextHint {
          * Adds a token to the resulting {@link NotificationHint}.
          *
          * @param token the token to add
+         * @deprecated Token class is no longer used
          */
+        @Deprecated
+        @FlaggedApi(Flags.FLAG_PUBLIC_APIS)
         @NonNull
         public Builder addToken(@NonNull Token token) {
             mBaseBuilder.addToken(token);

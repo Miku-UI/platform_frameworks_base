@@ -41,7 +41,7 @@ internal class MuxPromptNode<W, K, V, R>(
     var patches: PatchNode? = null
 
     override fun visit(logIndent: Int, evalScope: EvalScope) {
-        check(epoch < evalScope.epoch) { "node unexpectedly visited multiple times in transaction" }
+        if (lifecycle.lifecycleState is MuxLifecycleState.Dead) return
         logDuration(logIndent, { "MuxPrompt.visit" }) {
             val patch: FastIterable<K, EventsImpl<V>?>? = patchData
             patchData = null
@@ -65,12 +65,13 @@ internal class MuxPromptNode<W, K, V, R>(
             // with merging pre-switch and post-switch results
             adjustDownstreamDepths(evalScope)
             if (upstreamData.isNotEmpty()) {
+                check(epoch < evalScope.epoch) {
+                    "${this@MuxPromptNode} unexpectedly visited multiple times in transaction $epoch"
+                }
                 val results = evalScope.combiner(upstreamData)
                 upstreamData.clear()
                 transactionCache.put(evalScope, results)
-                if (!scheduleAll(currentLogIndent, downstreamSet, evalScope)) {
-                    evalScope.scheduleDeactivation(this@MuxPromptNode)
-                }
+                downstream?.schedule(currentLogIndent, evalScope)
             }
         }
     }
@@ -98,7 +99,7 @@ internal class MuxPromptNode<W, K, V, R>(
             switchedIn.remove(k)?.let { branchNode: BranchNode ->
                 val conn: NodeConnection<V> = branchNode.upstream
                 severed.add(conn)
-                conn.removeDownstream(downstream = branchNode.schedulable)
+                conn.removeDownstream(downstream = branchNode)
                 if (conn.depthTracker.snapshotIsDirect) {
                     depthTracker.removeDirectUpstream(conn.depthTracker.snapshotDirectDepth)
                 } else {
@@ -116,7 +117,7 @@ internal class MuxPromptNode<W, K, V, R>(
             switchedIn.remove(k)?.let { oldBranch: BranchNode ->
                 val conn: NodeConnection<V> = oldBranch.upstream
                 severed.add(conn)
-                conn.removeDownstream(downstream = oldBranch.schedulable)
+                conn.removeDownstream(downstream = oldBranch)
                 if (conn.depthTracker.snapshotIsDirect) {
                     depthTracker.removeDirectUpstream(conn.depthTracker.snapshotDirectDepth)
                 } else {
@@ -129,23 +130,36 @@ internal class MuxPromptNode<W, K, V, R>(
 
             // add new
             val newBranch = BranchNode(k)
-            newUpstream.activate(evalScope, newBranch.schedulable)?.let { (conn, needsEval) ->
+            newUpstream.activate(evalScope, newBranch)?.let { (conn, evalStatus, postWork) ->
                 newBranch.upstream = conn
+                postWork?.invoke()
                 switchedIn[k] = newBranch
-                if (needsEval) {
-                    upstreamData[k] = newBranch.upstream.directUpstream
-                } else {
-                    needsReschedule = true
+                when (evalStatus) {
+                    EvalStatus.HasResult -> {
+                        upstreamData[k] = newBranch.upstream.directUpstream
+                    }
+                    EvalStatus.Pending -> {
+                        needsReschedule = true
+                    }
+                    EvalStatus.None -> {
+                        if (
+                            conn.depthTracker.snapshotIsDirect &&
+                                conn.depthTracker.snapshotDirectDepth >=
+                                    depthTracker.snapshotDirectDepth
+                        ) {
+                            needsReschedule = true
+                        }
+                    }
                 }
                 val branchDepthTracker = newBranch.upstream.depthTracker
                 if (branchDepthTracker.snapshotIsDirect) {
                     depthTracker.addDirectUpstream(
-                        oldDepth = null,
+                        oldDepth = -1,
                         newDepth = branchDepthTracker.snapshotDirectDepth,
                     )
                 } else {
                     depthTracker.addIndirectUpstream(
-                        oldDepth = null,
+                        oldDepth = -1,
                         newDepth = branchDepthTracker.snapshotIndirectDepth,
                     )
                     depthTracker.updateIndirectRoots(
@@ -171,8 +185,9 @@ internal class MuxPromptNode<W, K, V, R>(
             // schedule downstream nodes on the eval scheduler; this is more efficient and is only
             // safe if the depth hasn't increased
             depthTracker.applyChanges(
+                evalScope,
                 evalScope.scheduler,
-                downstreamSet,
+                downstream,
                 owner = this@MuxPromptNode,
             )
         }
@@ -185,14 +200,14 @@ internal class MuxPromptNode<W, K, V, R>(
         // Process branch nodes
         switchedIn.forEach { _, branchNode ->
             branchNode.upstream.removeDownstreamAndDeactivateIfNeeded(
-                downstream = branchNode.schedulable,
+                downstream = branchNode,
                 evalScope = evalScope,
             )
         }
         // Process patch node
         patches?.let { patches ->
             patches.upstream.removeDownstreamAndDeactivateIfNeeded(
-                downstream = patches.schedulable,
+                downstream = patches,
                 evalScope = evalScope,
             )
         }
@@ -222,8 +237,6 @@ internal class MuxPromptNode<W, K, V, R>(
     override fun toString(): String = "${this::class.simpleName}@$hashString[$nameData]"
 
     inner class PatchNode : SchedulableNode {
-
-        val schedulable = Schedulable.N(this)
 
         lateinit var upstream: NodeConnection<FastIterable<K, EventsImpl<V>?>>
 
@@ -299,7 +312,7 @@ internal class MuxPromptNode<W, K, V, R>(
 internal inline fun <A> switchPromptImplSingle(
     nameData: NameData,
     crossinline getStorage: EvalScope.() -> EventsImpl<A>,
-    crossinline getPatches: EvalScope.() -> EventsImpl<EventsImpl<A>>,
+    noinline getPatches: EvalScope.() -> EventsImpl<EventsImpl<A>>,
 ): EventsImpl<A> {
     val patches =
         mapImpl(getPatches, nameData + "patches") { newEvents, _ -> singletonMapKOf(newEvents) }
@@ -312,7 +325,8 @@ internal inline fun <A> switchPromptImplSingle(
         ) { singletonMap ->
             singletonMap.asSingletonMapK().getValue(Unit)
         }
-    return mapImpl({ switchPromptImpl }, nameData + "getResult") { node, logIndent ->
+    val resultName = nameData + "getResult"
+    return mapImpl({ switchPromptImpl }, resultName) { node, logIndent ->
         node.getPushEvent(logIndent, this)
     }
 }
@@ -341,45 +355,62 @@ private class MuxPromptActivator<W, K, V, R>(
     override fun activate(
         evalScope: EvalScope,
         lifecycle: MuxLifecycle<W, K, V, R>,
-    ): Pair<MuxNode<W, K, V, R>, Nothing?>? {
+    ): Triple<MuxNode<W, K, V, R>, EvalStatus, (() -> Boolean)?>? {
         // Initialize mux node and switched-in connections.
-        val movingNode =
-            MuxPromptNode(nameData, lifecycle, this, combiner).apply {
-                initializeUpstream(evalScope, getStorage, storeFactory)
-                // Setup patches connection
-                val patchNode = PatchNode()
+        val movingNode = MuxPromptNode(nameData, lifecycle, this, combiner)
+        var hasUpstreamPending = false
+        val postWork: (() -> Boolean)? = movingNode.run {
+            val (pending, work) = initializeUpstream(evalScope, getStorage, storeFactory)
+            hasUpstreamPending = pending
+            // Setup patches connection
+            val patchNode = PatchNode()
+            val moreWork =
                 getPatches(evalScope)
-                    .activate(evalScope = evalScope, downstream = patchNode.schedulable)
-                    ?.let { (conn, needsEval) ->
+                    .activate(evalScope = evalScope, downstream = patchNode)
+                    ?.let { (conn, patchesEvalStatus, postWork) ->
+                        if (patchesEvalStatus == EvalStatus.Pending) {
+                            hasUpstreamPending = true
+                        }
                         patchNode.upstream = conn
                         patches = patchNode
-                        if (needsEval) {
+                        if (patchesEvalStatus == EvalStatus.HasResult) {
                             patchData = conn.getPushEvent(0, evalScope)
                         }
+                        postWork
                     }
-                // Update depth based on all initial switched-in nodes.
-                initializeDepth()
-                // Update depth based on patches node.
-                patches?.upstream?.let { conn ->
-                    if (conn.depthTracker.snapshotIsDirect) {
-                        depthTracker.addDirectUpstream(
-                            oldDepth = null,
-                            newDepth = conn.depthTracker.snapshotDirectDepth,
-                        )
-                    } else {
-                        depthTracker.addIndirectUpstream(
-                            oldDepth = null,
-                            newDepth = conn.depthTracker.snapshotIndirectDepth,
-                        )
-                        depthTracker.updateIndirectRoots(
-                            additions = conn.depthTracker.snapshotIndirectRoots,
-                            butNot = null,
-                        )
-                    }
+            // Update depth based on all initial switched-in nodes.
+            initializeDepth()
+            // Update depth based on patches node.
+            patches?.upstream?.let { conn ->
+                if (conn.depthTracker.snapshotIsDirect) {
+                    depthTracker.addDirectUpstream(
+                        oldDepth = -1,
+                        newDepth = conn.depthTracker.snapshotDirectDepth,
+                    )
+                } else {
+                    depthTracker.addIndirectUpstream(
+                        oldDepth = -1,
+                        newDepth = conn.depthTracker.snapshotIndirectDepth,
+                    )
+                    depthTracker.updateIndirectRoots(
+                        additions = conn.depthTracker.snapshotIndirectRoots,
+                        butNot = null,
+                    )
                 }
-                // Reset all depth adjustments, since no downstream has been notified
-                depthTracker.reset(null)
             }
+            // Reset all depth adjustments, since no downstream has been notified
+            depthTracker.reset(null)
+
+            if (work != null || moreWork != null) {
+                {
+                    work?.invoke()
+                    moreWork?.invoke()
+                    true
+                }
+            } else {
+                null
+            }
+        }
 
         // Schedule for evaluation if any switched-in nodes or the patches node have
         // already emitted within this transaction.
@@ -387,10 +418,17 @@ private class MuxPromptActivator<W, K, V, R>(
             movingNode.schedule(evalScope)
         }
 
+        val evalStatus =
+            when {
+                movingNode.hasCurrentValue(evalScope) -> EvalStatus.HasResult
+                movingNode.markedForEvaluation || hasUpstreamPending -> EvalStatus.Pending
+                else -> EvalStatus.None
+            }
+
         return if (movingNode.patches == null && movingNode.switchedIn.isEmpty()) {
             null
         } else {
-            movingNode to null
+            Triple(movingNode, evalStatus, postWork)
         }
     }
 

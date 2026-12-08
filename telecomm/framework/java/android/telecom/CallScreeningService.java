@@ -17,6 +17,8 @@
 package android.telecom;
 
 import android.Manifest;
+import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.RequiresPermission;
@@ -32,6 +34,7 @@ import android.os.IBinder;
 import android.os.Looper;
 import android.os.Message;
 import android.os.RemoteException;
+import android.telecom.flags.Flags;
 
 import com.android.internal.os.SomeArgs;
 import com.android.internal.telecom.ICallScreeningAdapter;
@@ -198,7 +201,7 @@ public abstract class CallScreeningService extends Service {
          */
         public static final int CALL_COMPOSER_ATTACHMENT_PRIORITY = 1 << 3;
 
-        /** @hide */
+        @Hide
         @Retention(RetentionPolicy.SOURCE)
         @IntDef(prefix = "CALL_COMPOSER_ATTACHMENT_", flag = true,
                 value = {
@@ -219,6 +222,7 @@ public abstract class CallScreeningService extends Service {
         private final boolean mShouldSkipNotification;
         private final boolean mShouldScreenCallViaAudioProcessing;
         private final int mCallComposerAttachmentsToShow;
+        private final boolean mShouldRejectAsMissed;
 
         private CallResponse(
                 boolean shouldDisallowCall,
@@ -227,14 +231,20 @@ public abstract class CallScreeningService extends Service {
                 boolean shouldSkipCallLog,
                 boolean shouldSkipNotification,
                 boolean shouldScreenCallViaAudioProcessing,
-                int callComposerAttachmentsToShow) {
+                int callComposerAttachmentsToShow,
+                boolean shouldRejectAsMissed) {
             if (!shouldDisallowCall
-                    && (shouldRejectCall || shouldSkipCallLog || shouldSkipNotification)) {
+                    && (shouldRejectCall || shouldSkipCallLog || shouldSkipNotification
+                            || shouldRejectAsMissed)) {
                 throw new IllegalStateException("Invalid response state for allowed call.");
             }
 
             if (shouldDisallowCall && shouldScreenCallViaAudioProcessing) {
                 throw new IllegalStateException("Invalid response state for allowed call.");
+            }
+
+            if (shouldRejectAsMissed && !shouldRejectCall) {
+                throw new IllegalStateException("Must reject call if rejecting as missed.");
             }
 
             mShouldDisallowCall = shouldDisallowCall;
@@ -244,6 +254,7 @@ public abstract class CallScreeningService extends Service {
             mShouldSilenceCall = shouldSilenceCall;
             mShouldScreenCallViaAudioProcessing = shouldScreenCallViaAudioProcessing;
             mCallComposerAttachmentsToShow = callComposerAttachmentsToShow;
+            mShouldRejectAsMissed = shouldRejectAsMissed;
         }
 
         /*
@@ -285,8 +296,8 @@ public abstract class CallScreeningService extends Service {
         /**
          * @return Whether we should enter the {@link Call#STATE_AUDIO_PROCESSING} state to allow
          * for further screening of the call.
-         * @hide
          */
+        @Hide
         public boolean getShouldScreenCallViaAudioProcessing() {
             return mShouldScreenCallViaAudioProcessing;
         }
@@ -298,7 +309,15 @@ public abstract class CallScreeningService extends Service {
             return mCallComposerAttachmentsToShow;
         }
 
-        /** @hide */
+        /**
+         * @return Whether the incoming call should be rejected as missed.
+         */
+        @FlaggedApi(Flags.FLAG_REJECT_AS_MISSED_API)
+        public boolean isRejectedAsMissed() {
+            return mShouldRejectAsMissed;
+        }
+
+        @Hide
         public ParcelableCallResponse toParcelable() {
             return new ParcelableCallResponse(
                     mShouldDisallowCall,
@@ -307,7 +326,8 @@ public abstract class CallScreeningService extends Service {
                     mShouldSkipCallLog,
                     mShouldSkipNotification,
                     mShouldScreenCallViaAudioProcessing,
-                    mCallComposerAttachmentsToShow
+                    mCallComposerAttachmentsToShow,
+                    mShouldRejectAsMissed
             );
         }
 
@@ -323,7 +343,8 @@ public abstract class CallScreeningService extends Service {
                     mShouldSkipNotification == that.mShouldSkipNotification &&
                     mShouldScreenCallViaAudioProcessing
                             == that.mShouldScreenCallViaAudioProcessing &&
-                    mCallComposerAttachmentsToShow == that.mCallComposerAttachmentsToShow;
+                    mCallComposerAttachmentsToShow == that.mCallComposerAttachmentsToShow
+                            && mShouldRejectAsMissed == that.mShouldRejectAsMissed;
         }
 
         @Override
@@ -331,7 +352,8 @@ public abstract class CallScreeningService extends Service {
             return Objects.hash(mShouldDisallowCall, mShouldRejectCall, mShouldSilenceCall,
                     mShouldSkipCallLog, mShouldSkipNotification,
                     mShouldScreenCallViaAudioProcessing,
-                    mCallComposerAttachmentsToShow);
+                    mCallComposerAttachmentsToShow,
+                    mShouldRejectAsMissed);
         }
 
         public static class Builder {
@@ -342,6 +364,7 @@ public abstract class CallScreeningService extends Service {
             private boolean mShouldSkipNotification;
             private boolean mShouldScreenCallViaAudioProcessing;
             private int mCallComposerAttachmentsToShow = -1;
+            private boolean mShouldRejectAsMissed;
 
             /**
              * Sets whether the incoming call should be blocked.
@@ -357,6 +380,18 @@ public abstract class CallScreeningService extends Service {
              */
             public Builder setRejectCall(boolean shouldRejectCall) {
                 mShouldRejectCall = shouldRejectCall;
+                return this;
+            }
+
+            /**
+             * Sets whether the incoming call should be rejected and marked as if it is a
+             * missed call.
+             * This property should only be set to true if the call is disallowed.
+             */
+            @NonNull
+            @FlaggedApi(Flags.FLAG_REJECT_AS_MISSED_API)
+            public Builder setRejectedAsMissed(boolean shouldRejectedAsMissed) {
+                mShouldRejectAsMissed = shouldRejectedAsMissed;
                 return this;
             }
 
@@ -420,7 +455,6 @@ public abstract class CallScreeningService extends Service {
              *     the Android Developer Site</a> for more information.
              *
              * @param shouldScreenCallViaAudioProcessing Whether to request further call screening.
-             * @hide
              */
             @SystemApi
             @RequiresPermission(Manifest.permission.CAPTURE_AUDIO_OUTPUT)
@@ -462,6 +496,13 @@ public abstract class CallScreeningService extends Service {
                 return this;
             }
 
+            /**
+             * Builds the {@link CallResponse} object.
+             *
+             * @throws IllegalStateException If {@code shouldDisallowCall} is {@code false} and
+             * {@code shouldRejectAsMissed} is {@code true}, or if {@code shouldRejectAsMissed} is
+             * {@code true} and {@code shouldRejectCall} is {@code false}.
+             */
             public CallResponse build() {
                 return new CallResponse(
                         mShouldDisallowCall,
@@ -470,7 +511,8 @@ public abstract class CallScreeningService extends Service {
                         mShouldSkipCallLog,
                         mShouldSkipNotification,
                         mShouldScreenCallViaAudioProcessing,
-                        mCallComposerAttachmentsToShow);
+                        mCallComposerAttachmentsToShow,
+                        mShouldRejectAsMissed);
             }
        }
     }

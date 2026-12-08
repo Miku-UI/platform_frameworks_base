@@ -11,15 +11,6 @@ flag {
 }
 
 flag {
-    name: "enable_metrics_system_backup_agents"
-    namespace: "onboarding"
-    description: "Enable SystemBackupAgent to collect B&R agent metrics by passing an instance of "
-            "the logger to each BackupHelper."
-    bug: "296844513"
-    is_fixed_read_only: true
-}
-
-flag {
     name: "enable_max_size_writes_to_pipes"
     namespace: "onboarding"
     description: "Enables the write buffer to pipes to be of maximum size."
@@ -90,14 +81,6 @@ flag {
 }
 
 flag {
-    name: "enable_kv_backup_logs_from_transport_with_proper_flow_id"
-    namespace: "onboarding"
-    description: "Enables getting the backup manager monitor from the transport "
-            "on KV backup and logging agent logs with the proper flow id."
-    bug: "443738546"
-}
-
-flag {
     name: "enable_synchronous_restore_session_cleanup"
     namespace: "onboarding"
     description: "Make restore session cleanup synchronous to fix flaky backup tests"
@@ -105,4 +88,50 @@ flag {
     metadata {
         purpose: PURPOSE_BUGFIX
     }
+}
+
+flag {
+    name: "enable_restore_any_version_system_backup_agent"
+    namespace: "onboarding"
+    description: "Make SystemBackupAgent support restore any version, passing version info to helpers"
+    bug: "448353634"
+    is_fixed_read_only: true
+}
+
+flag {
+    name: "enable_skip_restore_finished_when_null_agent"
+    namespace: "onboarding"
+    description: "Skip calling doRestoreFinished when agent is null during full restore to prevent NPE."
+    bug: "500932642"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "enable_custom_kv_backup_agent_timeouts"
+    namespace: "onboarding"
+    description: "Enable dynamic KV backup agent timeouts for specific packages."
+    bug: "502110494"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "log_package_size_during_backup_and_restore"
+    namespace: "onboarding"
+    description: "Log package size during backup and restore."
+    bug: "520342852"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "enable_pcc_backup_tagging"
+    namespace: "onboarding"
+    description: "Enables partitioning of PCC backup data in a way that is identifiable at restore time."
+    bug: "545099541"
+    is_fixed_read_only: true
 }

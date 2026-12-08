@@ -20,6 +20,7 @@ import static android.app.admin.PolicyUpdateReceiver.EXTRA_ACCOUNT_TYPE;
 import static android.app.admin.PolicyUpdateReceiver.EXTRA_POLICY_BUNDLE_KEY;
 import static android.app.admin.PolicyUpdateReceiver.EXTRA_POLICY_KEY;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.SystemApi;
@@ -36,10 +37,8 @@ import java.io.IOException;
 import java.util.Objects;
 
 /**
- * Class used to identify a policy that relates to a certain account type
- * (e.g. {@link DevicePolicyManager#setAccountManagementDisabled}).
- *
- * @hide
+ * Class used to identify a policy that relates to a certain account type (e.g. {@link
+ * DevicePolicyManager#setAccountManagementDisabled}).
  */
 @SystemApi
 public final class AccountTypePolicyKey extends PolicyKey {
@@ -47,9 +46,6 @@ public final class AccountTypePolicyKey extends PolicyKey {
 
     private final String mAccountType;
 
-    /**
-     * @hide
-     */
     @TestApi
     public AccountTypePolicyKey(@NonNull String key, @NonNull String accountType) {
         super(key);
@@ -62,46 +58,35 @@ public final class AccountTypePolicyKey extends PolicyKey {
         mAccountType = source.readString();
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public AccountTypePolicyKey(String key) {
         super(key);
         mAccountType = null;
     }
 
-    /**
-     * Returns the account type this policy relates to.
-     */
+    /** Returns the account type this policy relates to. */
     @NonNull
     public String getAccountType() {
         return mAccountType;
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     @Override
     public void saveToXml(TypedXmlSerializer serializer) throws IOException {
         serializer.attribute(/* namespace= */ null, ATTR_POLICY_IDENTIFIER, getIdentifier());
         serializer.attribute(/* namespace= */ null, ATTR_ACCOUNT_TYPE, mAccountType);
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     @Override
     public AccountTypePolicyKey readFromXml(TypedXmlPullParser parser)
             throws XmlPullParserException, IOException {
-        String policyKey = parser.getAttributeValue(/* namespace= */ null,
-                ATTR_POLICY_IDENTIFIER);
+        String policyKey = parser.getAttributeValue(/* namespace= */ null, ATTR_POLICY_IDENTIFIER);
         String accountType = parser.getAttributeValue(/* namespace= */ null, ATTR_ACCOUNT_TYPE);
         return new AccountTypePolicyKey(policyKey, accountType);
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     @Override
     public void writeToBundle(Bundle bundle) {
         bundle.putString(EXTRA_POLICY_KEY, getIdentifier());
@@ -126,8 +111,11 @@ public final class AccountTypePolicyKey extends PolicyKey {
 
     @Override
     public String toString() {
-        return "AccountTypePolicyKey{mPolicyKey= " + getIdentifier()
-                + "; mAccountType= " + mAccountType + "}";
+        return "AccountTypePolicyKey{mPolicyKey= "
+                + getIdentifier()
+                + "; mAccountType= "
+                + mAccountType
+                + "}";
     }
 
     @Override

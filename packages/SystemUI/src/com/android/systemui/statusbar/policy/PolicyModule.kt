@@ -14,6 +14,7 @@
 
 package com.android.systemui.statusbar.policy
 
+import android.content.Context
 import android.hardware.SensorPrivacyManager.Sensors.CAMERA
 import android.hardware.SensorPrivacyManager.Sensors.MICROPHONE
 import android.os.UserManager.DISALLOW_ADJUST_VOLUME
@@ -21,6 +22,7 @@ import android.os.UserManager.DISALLOW_CAMERA_TOGGLE
 import android.os.UserManager.DISALLOW_CONFIG_LOCATION
 import android.os.UserManager.DISALLOW_MICROPHONE_TOGGLE
 import android.os.UserManager.DISALLOW_SHARE_LOCATION
+import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.flashlight.FlashlightModule
 import com.android.systemui.flashlight.flags.FlashlightStrength
 import com.android.systemui.flashlight.shared.model.FlashlightModel
@@ -29,6 +31,7 @@ import com.android.systemui.qs.pipeline.shared.TileSpec
 import com.android.systemui.qs.shared.model.TileCategory
 import com.android.systemui.qs.tileimpl.QSTileImpl
 import com.android.systemui.qs.tiles.AlarmTile
+import com.android.systemui.qs.tiles.CameraTile
 import com.android.systemui.qs.tiles.CameraToggleTile
 import com.android.systemui.qs.tiles.FlashlightTile
 import com.android.systemui.qs.tiles.FlashlightTileWithLevel
@@ -44,10 +47,15 @@ import com.android.systemui.qs.tiles.base.shared.model.QSTilePolicy
 import com.android.systemui.qs.tiles.base.shared.model.QSTileUIConfig
 import com.android.systemui.qs.tiles.base.ui.viewmodel.QSTileViewModel
 import com.android.systemui.qs.tiles.base.ui.viewmodel.QSTileViewModelFactory
+import com.android.systemui.qs.tiles.dialog.ModesDetailsViewModel
 import com.android.systemui.qs.tiles.impl.alarm.domain.interactor.AlarmTileDataInteractor
 import com.android.systemui.qs.tiles.impl.alarm.domain.interactor.AlarmTileUserActionInteractor
 import com.android.systemui.qs.tiles.impl.alarm.domain.model.AlarmTileModel
 import com.android.systemui.qs.tiles.impl.alarm.ui.mapper.AlarmTileMapper
+import com.android.systemui.qs.tiles.impl.camera.domain.interactor.CameraTileDataInteractor
+import com.android.systemui.qs.tiles.impl.camera.domain.interactor.CameraTileUserActionInteractor
+import com.android.systemui.qs.tiles.impl.camera.domain.model.CameraTileModel
+import com.android.systemui.qs.tiles.impl.camera.ui.mapper.CameraTileMapper
 import com.android.systemui.qs.tiles.impl.flashlight.domain.interactor.FlashlightTileDataInteractor
 import com.android.systemui.qs.tiles.impl.flashlight.domain.interactor.FlashlightTileUserActionInteractor
 import com.android.systemui.qs.tiles.impl.flashlight.ui.mapper.FlashlightTileMapper
@@ -77,6 +85,7 @@ import com.android.systemui.qs.tiles.impl.work.domain.interactor.WorkModeTileUse
 import com.android.systemui.qs.tiles.impl.work.domain.model.WorkModeTileModel
 import com.android.systemui.qs.tiles.impl.work.ui.mapper.WorkModeTileMapper
 import com.android.systemui.res.R
+import com.android.systemui.statusbar.policy.ui.dialog.viewmodel.ModesDialogViewModel
 import dagger.Binds
 import dagger.Module
 import dagger.Provides
@@ -116,6 +125,13 @@ interface PolicyModule {
 
     @Binds
     @IntoMap
+    @StringKey(CAMERA_TILE_SPEC)
+    fun provideCameraAvailabilityInteractor(
+        impl: CameraTileDataInteractor
+    ): QSTileAvailabilityInteractor
+
+    @Binds
+    @IntoMap
     @StringKey(UIMODENIGHT_TILE_SPEC)
     fun provideUiModeNightAvailabilityInteractor(
         impl: UiModeNightTileDataInteractor
@@ -132,6 +148,7 @@ interface PolicyModule {
         const val FLASHLIGHT_TILE_SPEC = "flashlight"
         const val LOCATION_TILE_SPEC = "location"
         const val ALARM_TILE_SPEC = "alarm"
+        const val CAMERA_TILE_SPEC = "camera"
         const val UIMODENIGHT_TILE_SPEC = "dark"
         const val WORK_MODE_TILE_SPEC = "work"
         const val CAMERA_TOGGLE_TILE_SPEC = "cameratoggle"
@@ -249,6 +266,39 @@ interface PolicyModule {
         ): QSTileViewModel =
             factory.create(
                 TileSpec.create(ALARM_TILE_SPEC),
+                userActionInteractor,
+                stateInteractor,
+                mapper,
+            )
+
+        /** Inject camera config */
+        @Provides
+        @IntoMap
+        @StringKey(CAMERA_TILE_SPEC)
+        fun provideCameraTileConfig(uiEventLogger: QsEventLogger): QSTileConfig =
+            QSTileConfig(
+                tileSpec = TileSpec.create(CAMERA_TILE_SPEC),
+                uiConfig =
+                    QSTileUIConfig.Resource(
+                        iconRes = R.drawable.ic_camera,
+                        labelRes = R.string.quick_settings_camera_tile_label,
+                    ),
+                instanceId = uiEventLogger.getNewInstanceId(),
+                category = TileCategory.UTILITIES,
+            )
+
+        /** Inject CameraTile into tileViewModelMap in QSModule */
+        @Provides
+        @IntoMap
+        @StringKey(CAMERA_TILE_SPEC)
+        fun provideCameraTileViewModel(
+            factory: QSTileViewModelFactory.Static<CameraTileModel>,
+            mapper: CameraTileMapper,
+            stateInteractor: CameraTileDataInteractor,
+            userActionInteractor: CameraTileUserActionInteractor,
+        ): QSTileViewModel =
+            factory.create(
+                TileSpec.create(CAMERA_TILE_SPEC),
                 userActionInteractor,
                 stateInteractor,
                 mapper,
@@ -429,16 +479,23 @@ interface PolicyModule {
         @IntoMap
         @StringKey(MODES_TILE_SPEC)
         fun provideModesTileViewModel(
+            @Application context: Context,
             factory: QSTileViewModelFactory.Static<ModesTileModel>,
             mapper: ModesTileMapper,
             stateInteractor: ModesTileDataInteractor,
             userActionInteractor: ModesTileUserActionInteractor,
+            modesDialogViewModel: ModesDialogViewModel,
         ): QSTileViewModel =
             factory.create(
                 TileSpec.create(MODES_TILE_SPEC),
                 userActionInteractor,
                 stateInteractor,
                 mapper,
+                ModesDetailsViewModel(
+                    context,
+                    { userActionInteractor.handleLongClick(null) },
+                    modesDialogViewModel,
+                ),
             )
 
         @Provides
@@ -514,4 +571,10 @@ interface PolicyModule {
     @IntoMap
     @StringKey(UiModeNightTile.TILE_SPEC)
     fun bindUiModeNightTile(uiModeNightTile: UiModeNightTile): QSTileImpl<*>
+
+    /** Inject CameraTile into tileMap in QSModule */
+    @Binds
+    @IntoMap
+    @StringKey(CameraTile.TILE_SPEC)
+    fun bindCameraTile(cameraTile: CameraTile): QSTileImpl<*>
 }

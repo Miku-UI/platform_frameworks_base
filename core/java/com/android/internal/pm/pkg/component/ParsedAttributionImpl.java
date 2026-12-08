@@ -16,10 +16,12 @@
 
 package com.android.internal.pm.pkg.component;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.StringRes;
 import android.os.Parcel;
 import android.os.Parcelable;
+import android.ravenwood.annotation.RavenwoodKeepWholeClass;
 
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.util.DataClass;
@@ -30,11 +32,11 @@ import java.util.List;
 /**
  * A {@link android.R.styleable#AndroidManifestAttribution &lt;attribution&gt;} tag parsed from the
  * manifest.
- *
- * @hide
  */
+@Hide
 @DataClass(genAidl = false, genSetters = true, genBuilder = false, genParcelable = true)
 @VisibleForTesting(visibility = VisibleForTesting.Visibility.PACKAGE)
+@RavenwoodKeepWholeClass
 public class ParsedAttributionImpl implements ParsedAttribution, Parcelable {
 
     /** Maximum amount of attributions per package */
@@ -82,14 +84,12 @@ public class ParsedAttributionImpl implements ParsedAttribution, Parcelable {
             @StringRes int label,
             @NonNull List<String> inheritFrom) {
         this.tag = tag;
-        com.android.internal.util.AnnotationValidations.validate(
-                NonNull.class, null, tag);
+        java.util.Objects.requireNonNull(tag);
         this.label = label;
         com.android.internal.util.AnnotationValidations.validate(
                 StringRes.class, null, label);
         this.inheritFrom = inheritFrom;
-        com.android.internal.util.AnnotationValidations.validate(
-                NonNull.class, null, inheritFrom);
+        java.util.Objects.requireNonNull(inheritFrom);
 
         // onConstructed(); // You can define this method to get a callback
     }
@@ -124,8 +124,7 @@ public class ParsedAttributionImpl implements ParsedAttribution, Parcelable {
     @DataClass.Generated.Member
     public @NonNull ParsedAttributionImpl setTag(@NonNull String value) {
         tag = value;
-        com.android.internal.util.AnnotationValidations.validate(
-                NonNull.class, null, tag);
+        java.util.Objects.requireNonNull(tag);
         return this;
     }
 
@@ -146,8 +145,7 @@ public class ParsedAttributionImpl implements ParsedAttribution, Parcelable {
     @DataClass.Generated.Member
     public @NonNull ParsedAttributionImpl setInheritFrom(@NonNull List<String> value) {
         inheritFrom = value;
-        com.android.internal.util.AnnotationValidations.validate(
-                NonNull.class, null, inheritFrom);
+        java.util.Objects.requireNonNull(inheritFrom);
         return this;
     }
 
@@ -166,7 +164,7 @@ public class ParsedAttributionImpl implements ParsedAttribution, Parcelable {
     @DataClass.Generated.Member
     public int describeContents() { return 0; }
 
-    /** @hide */
+    @Hide
     @SuppressWarnings({"unchecked", "RedundantCast"})
     @DataClass.Generated.Member
     protected ParsedAttributionImpl(@NonNull Parcel in) {
@@ -179,14 +177,12 @@ public class ParsedAttributionImpl implements ParsedAttribution, Parcelable {
         in.readStringList(_inheritFrom);
 
         this.tag = _tag;
-        com.android.internal.util.AnnotationValidations.validate(
-                NonNull.class, null, tag);
+        java.util.Objects.requireNonNull(tag);
         this.label = _label;
         com.android.internal.util.AnnotationValidations.validate(
                 StringRes.class, null, label);
         this.inheritFrom = _inheritFrom;
-        com.android.internal.util.AnnotationValidations.validate(
-                NonNull.class, null, inheritFrom);
+        java.util.Objects.requireNonNull(inheritFrom);
 
         // onConstructed(); // You can define this method to get a callback
     }
@@ -206,7 +202,7 @@ public class ParsedAttributionImpl implements ParsedAttribution, Parcelable {
     };
 
     @DataClass.Generated(
-            time = 1701338881658L,
+            time = 1783571643098L,
             codegenVersion = "1.0.23",
             sourceFile = "frameworks/base/core/java/com/android/internal/pm/pkg/component/ParsedAttributionImpl.java",
             inputSignatures = "static final  int MAX_NUM_ATTRIBUTIONS\nprivate @android.annotation.NonNull java.lang.String tag\nprivate @android.annotation.StringRes int label\nprivate @android.annotation.NonNull java.util.List<java.lang.String> inheritFrom\nclass ParsedAttributionImpl extends java.lang.Object implements [com.android.internal.pm.pkg.component.ParsedAttribution, android.os.Parcelable]\n@com.android.internal.util.DataClass(genAidl=false, genSetters=true, genBuilder=false, genParcelable=true)")

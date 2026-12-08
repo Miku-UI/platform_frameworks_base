@@ -17,6 +17,7 @@
 package com.android.server.companion.virtual.computercontrol;
 
 import android.annotation.NonNull;
+import android.annotation.Nullable;
 import android.annotation.UserIdInt;
 import android.app.IApplicationThread;
 import android.app.NotificationManager;
@@ -25,9 +26,12 @@ import android.companion.virtual.computercontrol.IComputerControlSessionCallback
 import android.content.AttributionSource;
 import android.content.Context;
 import android.content.pm.PackageManager;
+import android.hardware.display.DisplayManager;
 import android.os.Binder;
 import android.os.IBinder;
 import android.os.UserHandle;
+import android.security.authenticationpolicy.CrossDeviceAuthenticatedMessage;
+import android.view.Display;
 
 import java.util.Objects;
 
@@ -39,6 +43,7 @@ public record ComputerControlSessionRequest(
         // Provided fields
         @NonNull IApplicationThread appThread,
         @NonNull AttributionSource attributionSource,
+        int callerDisplayId,
         @NonNull ComputerControlSessionParams params,
         @NonNull IComputerControlSessionCallback callback,
 
@@ -51,7 +56,8 @@ public record ComputerControlSessionRequest(
         @NonNull String ownerPackageName,
         @NonNull Context ownerContext,
         @NonNull PackageManager ownerPackageManager,
-        @NonNull NotificationManager ownerNotificationManager) {
+        @NonNull NotificationManager ownerNotificationManager,
+        @Nullable CrossDeviceAuthenticatedMessage crossDeviceAuthenticatedMessage) {
 
     /** Creates a new request. */
     public static ComputerControlSessionRequest create(
@@ -60,13 +66,23 @@ public record ComputerControlSessionRequest(
             @NonNull AttributionSource attributionSource,
             @NonNull ComputerControlSessionParams params,
             @NonNull IComputerControlSessionCallback callback) {
+        int callerDisplayId = params.getDisplayId();
         UserHandle ownerUser = UserHandle.getUserHandleForUid(attributionSource.getUid());
-        Context ownerContext = Objects.requireNonNull(Binder.withCleanCallingIdentity(
-                () -> context.createContextAsUser(ownerUser, /* flags= */ 0)));
+        Context ownerContext = Objects.requireNonNull(Binder.withCleanCallingIdentity(() -> {
+            Context userContext = context.createContextAsUser(ownerUser, /* flags= */ 0);
+            DisplayManager displayManager = Objects.requireNonNull(
+                    userContext.getSystemService(DisplayManager.class));
+            if (callerDisplayId == Display.INVALID_DISPLAY) {
+                return userContext;
+            }
+            Display display = displayManager.getDisplay(callerDisplayId);
+            return display != null ? userContext.createDisplayContext(display) : userContext;
+        }));
 
         return new ComputerControlSessionRequest(
                 appThread,
                 attributionSource,
+                callerDisplayId,
                 params,
                 callback,
                 /* name= */ params.getName(),
@@ -78,6 +94,39 @@ public record ComputerControlSessionRequest(
                 ownerContext,
                 /* ownerPackageManager= */ ownerContext.getPackageManager(),
                 /* ownerNotificationManager= */ ownerContext.getSystemService(
-                        NotificationManager.class));
+                        NotificationManager.class),
+                /* crossDeviceAuthenticatedMessage= */ null);
+    }
+
+    /** Creates a new request with the given CrossDeviceAuthenticatedMessage. */
+    ComputerControlSessionRequest withCrossDeviceAuthenticatedMessage(
+            @NonNull CrossDeviceAuthenticatedMessage message) {
+        if (this.crossDeviceAuthenticatedMessage != null) {
+            throw new IllegalStateException("CrossDeviceAuthenticatedMessage is already set");
+        }
+        return new ComputerControlSessionRequest(
+                appThread, attributionSource, callerDisplayId, params, callback, name, appToken,
+                ownerUser, ownerUserId, ownerUid, ownerPackageName, ownerContext,
+                ownerPackageManager, ownerNotificationManager, message);
+    }
+
+    /** Returns whether this request contains cross device authentication payload. */
+    boolean containsRemoteDeviceAuthToken() {
+        return android.companion.virtualdevice.flags.Flags
+                .computerControlCrossDeviceAuthentication()
+                && params.getRemoteDeviceAuthToken() != null;
+    }
+
+    @Override
+    public String toString() {
+        return "ComputerControlSessionRequest{"
+                + "name='" + name + '\''
+                + ", ownerPackageName='" + ownerPackageName + '\''
+                + ", ownerUserId=" + ownerUserId
+                + ", ownerUid=" + ownerUid
+                + ", params=" + params
+                + (containsRemoteDeviceAuthToken() ? (", crossDeviceAuthenticatedMessage="
+                + crossDeviceAuthenticatedMessage) : "")
+                + '}';
     }
 }

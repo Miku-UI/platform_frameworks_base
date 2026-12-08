@@ -35,15 +35,15 @@ import static org.mockito.Mockito.when;
 import android.content.Context;
 import android.content.ContextWrapper;
 import android.content.pm.IPackageManager;
+import android.content.pm.PackageManager;
 import android.os.Looper;
 import android.os.SystemConfigManager;
 import android.os.UserHandle;
 import android.os.UserManager;
+import android.provider.Settings;
 import android.util.MathUtils;
 
 import androidx.test.core.app.ApplicationProvider;
-
-import android.provider.Settings;
 
 import com.android.internal.display.BrightnessUtils;
 
@@ -59,23 +59,21 @@ public class UpgradeControllerTest {
 
     private final Context mContext =
             spy(new ContextWrapper(ApplicationProvider.getApplicationContext()));
-    private final SettingsProvider.SettingsRegistry.UpgradeController.Injector mInjector =
-            new SettingsProvider.SettingsRegistry.UpgradeController.Injector() {
-                @Override
-                float findHighestRefreshRateForDefaultDisplay(Context context) {
-                    return HIGHEST_REFRESH_RATE;
-                }
-            };
     private final SettingsProvider mSettingsProvider = new SettingsProvider() {
         @Override
         public boolean onCreate() {
             return true;
         }
+
+        @Override
+        float getStoredHighestRefreshRate() {
+            return HIGHEST_REFRESH_RATE;
+        }
     };
     private final SettingsProvider.SettingsRegistry mSettingsRegistry =
             mSettingsProvider.new SettingsRegistry(Looper.getMainLooper());
     private final SettingsProvider.SettingsRegistry.UpgradeController mUpgradeController =
-            mSettingsRegistry.new UpgradeController(mInjector, USER_ID, DEVICE_ID);
+            mSettingsRegistry.new UpgradeController(USER_ID, DEVICE_ID);
 
     @Mock
     private UserManager mUserManager;
@@ -110,6 +108,18 @@ public class UpgradeControllerTest {
     @Mock
     private SettingsState.Setting mAdaptiveConnectivitySetting;
 
+    @Mock
+    private SettingsState.Setting mKeyboardVibrationEnabledSetting;
+
+    @Mock
+    private PackageManager mMockPackageManager;
+
+    @Mock
+    private SettingsState.Setting mMagnificationCapabilitiesSetting;
+
+    @Mock
+    private SettingsState.Setting mMagnificationModeSetting;
+
     @Before
     public void setUp() {
         MockitoAnnotations.initMocks(this);
@@ -134,6 +144,16 @@ public class UpgradeControllerTest {
         when(mSecureSettings.getSettingLocked(Settings.Secure.ADAPTIVE_CONNECTIVITY_ENABLED))
                 .thenReturn(mAdaptiveConnectivitySetting);
         when(mAdaptiveConnectivitySetting.isNull()).thenReturn(true);
+
+        when(mContext.getPackageManager()).thenReturn(mMockPackageManager);
+        when(mSecureSettings.getSettingLocked(
+                Settings.Secure.ACCESSIBILITY_MAGNIFICATION_CAPABILITY))
+                .thenReturn(mMagnificationCapabilitiesSetting);
+        when(mSecureSettings.getSettingLocked(
+                Settings.Secure.ACCESSIBILITY_MAGNIFICATION_MODE))
+                .thenReturn(mMagnificationModeSetting);
+        when(mMagnificationCapabilitiesSetting.isNull()).thenReturn(true);
+        when(mMagnificationModeSetting.isNull()).thenReturn(true);
 
         mSettingsRegistry.injectSettings(mSystemSettings, SETTINGS_TYPE_SYSTEM, USER_ID, DEVICE_ID);
         mSettingsRegistry.injectSettings(mSecureSettings, SETTINGS_TYPE_SECURE, USER_ID, DEVICE_ID);
@@ -289,5 +309,107 @@ public class UpgradeControllerTest {
         verify(mSecureSettings, never()).insertSettingOverrideableByRestoreLocked(
                 eq(Settings.Secure.ADAPTIVE_CONNECTIVITY_MOBILE_NETWORK_ENABLED),
                 any(), any(), anyBoolean(), any());
+    }
+
+    @Test
+    public void testUpgrade_keyboardVibrationMigration_enabled() {
+        when(mSystemSettings.getSettingLocked(Settings.System.KEYBOARD_VIBRATION_ENABLED))
+                .thenReturn(mKeyboardVibrationEnabledSetting);
+        when(mKeyboardVibrationEnabledSetting.isNull()).thenReturn(false);
+        when(mKeyboardVibrationEnabledSetting.getValue()).thenReturn("1");
+
+        mUpgradeController.upgradeIfNeededLocked();
+
+        int defaultIntensity = mContext.getResources().getInteger(
+                com.android.internal.R.integer.config_defaultKeyboardVibrationIntensity);
+        verify(mSystemSettings).insertSettingOverrideableByRestoreLocked(
+                eq(Settings.System.KEYBOARD_VIBRATION_INTENSITY),
+                eq(String.valueOf(defaultIntensity)),
+                /* tag= */ any(),
+                /* makeDefault= */ eq(true),
+                /* packageName= */ eq(SettingsState.SYSTEM_PACKAGE_NAME));
+    }
+
+    @Test
+    public void testUpgrade_keyboardVibrationMigration_disabled() {
+        when(mSystemSettings.getSettingLocked(Settings.System.KEYBOARD_VIBRATION_ENABLED))
+                .thenReturn(mKeyboardVibrationEnabledSetting);
+        when(mKeyboardVibrationEnabledSetting.isNull()).thenReturn(false);
+        when(mKeyboardVibrationEnabledSetting.getValue()).thenReturn("0");
+
+        mUpgradeController.upgradeIfNeededLocked();
+
+        verify(mSystemSettings).insertSettingOverrideableByRestoreLocked(
+                eq(Settings.System.KEYBOARD_VIBRATION_INTENSITY),
+                eq("0"),
+                /* tag= */ any(),
+                /* makeDefault= */ eq(true),
+                /* packageName= */ eq(SettingsState.SYSTEM_PACKAGE_NAME));
+    }
+
+    @Test
+    @SuppressWarnings("GuardedBy")
+    public void testUpgrade_windowMagnificationSupported() {
+        when(mMockPackageManager.hasSystemFeature(
+                PackageManager.FEATURE_WINDOW_MAGNIFICATION)).thenReturn(true);
+
+        mUpgradeController.upgradeIfNeededLocked();
+
+        // When window magnification is supported, upgrade initializes default capabilities.
+        int defaultCapabilities = mContext.getResources().getInteger(
+                R.integer.def_accessibility_magnification_capabilities);
+        verify(mSecureSettings).insertSettingLocked(
+                eq(Settings.Secure.ACCESSIBILITY_MAGNIFICATION_CAPABILITY),
+                eq(String.valueOf(defaultCapabilities)),
+                /* tag= */ any(),
+                /* makeDefault= */ eq(true),
+                /* packageName= */ eq(SettingsState.SYSTEM_PACKAGE_NAME));
+    }
+
+    @Test
+    @SuppressWarnings("GuardedBy")
+    public void testUpgrade_windowMagnificationUnsupported() {
+        when(mMockPackageManager.hasSystemFeature(
+                PackageManager.FEATURE_WINDOW_MAGNIFICATION)).thenReturn(false);
+
+        mUpgradeController.upgradeIfNeededLocked();
+
+        // When window magnification is unsupported, upgrade sets default capability to fullscreen.
+        verify(mSecureSettings).insertSettingLocked(
+                eq(Settings.Secure.ACCESSIBILITY_MAGNIFICATION_CAPABILITY),
+                eq(String.valueOf(Settings.Secure.ACCESSIBILITY_MAGNIFICATION_MODE_FULLSCREEN)),
+                /* tag= */ any(),
+                /* makeDefault= */ eq(true),
+                /* packageName= */ eq(SettingsState.SYSTEM_PACKAGE_NAME));
+    }
+
+    @Test
+    @SuppressWarnings("GuardedBy")
+    public void testUpgrade_windowMagnificationUnsupported_resetsInvalidMode() {
+        when(mMockPackageManager.hasSystemFeature(
+                PackageManager.FEATURE_WINDOW_MAGNIFICATION)).thenReturn(false);
+        when(mMagnificationCapabilitiesSetting.isNull()).thenReturn(false);
+        when(mMagnificationCapabilitiesSetting.getValue()).thenReturn(
+                String.valueOf(Settings.Secure.ACCESSIBILITY_MAGNIFICATION_MODE_WINDOW));
+        when(mMagnificationModeSetting.isNull()).thenReturn(false);
+        when(mMagnificationModeSetting.getValue()).thenReturn(
+                String.valueOf(Settings.Secure.ACCESSIBILITY_MAGNIFICATION_MODE_WINDOW));
+
+        mUpgradeController.upgradeIfNeededLocked();
+
+        // On devices without window magnification support, any existing window capability
+        // or mode settings are corrected and forced back to fullscreen.
+        verify(mSecureSettings).insertSettingLocked(
+                eq(Settings.Secure.ACCESSIBILITY_MAGNIFICATION_CAPABILITY),
+                eq(String.valueOf(Settings.Secure.ACCESSIBILITY_MAGNIFICATION_MODE_FULLSCREEN)),
+                /* tag= */ any(),
+                /* makeDefault= */ eq(false),
+                /* packageName= */ eq(SettingsState.SYSTEM_PACKAGE_NAME));
+        verify(mSecureSettings).insertSettingLocked(
+                eq(Settings.Secure.ACCESSIBILITY_MAGNIFICATION_MODE),
+                eq(String.valueOf(Settings.Secure.ACCESSIBILITY_MAGNIFICATION_MODE_FULLSCREEN)),
+                /* tag= */ any(),
+                /* makeDefault= */ eq(false),
+                /* packageName= */ eq(SettingsState.SYSTEM_PACKAGE_NAME));
     }
 }

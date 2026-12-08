@@ -10,13 +10,6 @@ flag {
 }
 
 flag {
-  name: "remote_adapter_conversion"
-  namespace: "app_widgets"
-  description: "Enable adapter conversion to RemoteCollectionItemsAdapter"
-  bug: "245950570"
-}
-
-flag {
   name: "draw_data_parcel"
   is_exported: true
   namespace: "app_widgets"
@@ -53,16 +46,6 @@ flag {
   namespace: "app_widgets"
   description: "Remote document support features in Q2 2025 release"
   bug: "339721781"
-}
-
-flag {
-    name: "security_policy_interact_across_users"
-    namespace: "app_widgets"
-    description: "Allow packages with interact_across_users permission to manage app widgets on behalf of other users."
-    bug: "357621815"
-    metadata {
-        purpose: PURPOSE_BUGFIX
-    }
 }
 
 flag {
@@ -114,4 +97,69 @@ flag {
   description: "Adds better support for widgets on connected displays"
   bug: "454438561"
   is_exported: true
+}
+
+flag {
+  name: "replaceable_remote_compose_player"
+  namespace: "app_widgets"
+  description: "Guards the changes which make RemoteComposePlayer replaceable in RemoteViews"
+  bug: "501484215"
+}
+
+flag {
+  name: "enforce_remote_compose_limits"
+  namespace: "app_widgets"
+  description: "Bans nested RemoteViews in Remote Compose and enforces a 21MB size limit on DrawInstructions."
+  bug: "514270825"
+  metadata {
+    purpose: PURPOSE_BUGFIX
+  }
+}
+
+
+flag {
+  name: "remote_compose_frame_limiting"
+  namespace: "app_widgets"
+  description: "enable frame limiting for remote compose widgets in launcher"
+  bug: "521520995"
+}
+
+flag {
+  name: "xr_widgets_support"
+  is_exported: true
+  namespace: "app_widgets"
+  description: "Adds a new API for XR widgets support (protected by a system permission)"
+  bug: "514626551"
+}
+
+flag {
+  name: "extract_storage_logic"
+  namespace: "app_widgets"
+  description: "Extracts storage logic from AppWidgetServiceImpl"
+  bug: "539407427"
+}
+
+flag {
+  name: "serialize_all_widget_options"
+  namespace: "app_widgets"
+  description: "Serialize widget options and optimize update callbacks"
+  bug: "529632349"
+}
+
+flag {
+  name: "skip_deserialization_of_previews"
+  namespace: "app_widgets"
+  description: "Optimize setWidgetPreview by skipping deserialization of persisted RemoteViews"
+  bug: "512465179"
+}
+
+
+flag {
+  name: "delete_widget_skip_null_update"
+  namespace: "app_widgets"
+  description: "Skip redundant null RemoteViews update when deleting widgets for a disabled/uninstalled provider"
+  bug: "532187258"
+  metadata {
+    purpose: PURPOSE_BUGFIX
+  }
 }

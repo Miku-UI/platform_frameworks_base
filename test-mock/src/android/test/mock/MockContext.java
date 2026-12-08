@@ -16,7 +16,10 @@
 
 package android.test.mock;
 
+import android.annotation.Hide;
+import android.annotation.TestApi;
 import android.annotation.NonNull;
+import android.annotation.RemovedFromApi;
 import android.annotation.SystemApi;
 import android.app.IApplicationThread;
 import android.app.IServiceConnection;
@@ -118,14 +121,14 @@ public class MockContext extends Context {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @Hide
     @Override
     public String getBasePackageName() {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
     @Override
+    @NonNull
     public String getOpPackageName() {
         throw new UnsupportedOperationException();
     }
@@ -150,13 +153,13 @@ public class MockContext extends Context {
         throw new UnsupportedOperationException();
     }
 
-    /** @removed */
+    @RemovedFromApi
     @Override
     public SharedPreferences getSharedPreferences(File file, int mode) {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @Hide
     @Override
     public void reloadSharedPreferences() {
         throw new UnsupportedOperationException();
@@ -192,7 +195,7 @@ public class MockContext extends Context {
         throw new UnsupportedOperationException();
     }
 
-    /** @removed */
+    @RemovedFromApi
     @Override
     public File getSharedPreferencesPath(String name) {
         throw new UnsupportedOperationException();
@@ -215,8 +218,8 @@ public class MockContext extends Context {
 
     /**
      * {@inheritDoc Context#getCrateDir()}
-     * @hide
      */
+    @TestApi
     @Override
     public File getCrateDir(@NonNull String crateId) {
         throw new UnsupportedOperationException();
@@ -368,34 +371,32 @@ public class MockContext extends Context {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @Hide
     @Override
     public void sendBroadcastMultiplePermissions(Intent intent, String[] receiverPermissions) {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @Hide
     @Override
     public void sendBroadcastMultiplePermissions(Intent intent, String[] receiverPermissions,
             Bundle options) {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @Hide
     @Override
     public void sendBroadcastAsUserMultiplePermissions(Intent intent, UserHandle user,
             String[] receiverPermissions) {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
-    @SystemApi
     @Override
     public void sendBroadcast(Intent intent, String receiverPermission, Bundle options) {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @Hide
     @Override
     public void sendBroadcast(Intent intent, String receiverPermission, int appOp) {
         throw new UnsupportedOperationException();
@@ -414,8 +415,6 @@ public class MockContext extends Context {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
-    @SystemApi
     @Override
     public void sendOrderedBroadcast(Intent intent, String receiverPermission,
             Bundle options, BroadcastReceiver resultReceiver, Handler scheduler, int initialCode, String initialData,
@@ -423,7 +422,7 @@ public class MockContext extends Context {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @Hide
     @Override
     public void sendOrderedBroadcast(Intent intent, String receiverPermission, int appOp,
             BroadcastReceiver resultReceiver, Handler scheduler, int initialCode, String initialData,
@@ -442,7 +441,6 @@ public class MockContext extends Context {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
     @SystemApi
     @Override
     public void sendBroadcastAsUser(Intent intent, UserHandle user,
@@ -450,7 +448,7 @@ public class MockContext extends Context {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @Hide
     @Override
     public void sendBroadcastAsUser(Intent intent, UserHandle user,
             String receiverPermission, int appOp) {
@@ -464,7 +462,7 @@ public class MockContext extends Context {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @Hide
     @Override
     public void sendOrderedBroadcastAsUser(Intent intent, UserHandle user,
             String receiverPermission, int appOp, BroadcastReceiver resultReceiver,
@@ -472,7 +470,7 @@ public class MockContext extends Context {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @Hide
     @Override
     public void sendOrderedBroadcastAsUser(Intent intent, UserHandle user,
             String receiverPermission, int appOp, Bundle options, BroadcastReceiver resultReceiver,
@@ -480,7 +478,7 @@ public class MockContext extends Context {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @Hide
     @Override
     public void sendOrderedBroadcastAsUserMultiplePermissions(Intent intent, UserHandle user,
             String[] receiverPermissions, int appOp, Bundle options,
@@ -496,7 +494,7 @@ public class MockContext extends Context {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @Hide
     @Override
     public void sendOrderedBroadcast(Intent intent, int initialCode, String receiverPermission,
             String receiverAppOp, BroadcastReceiver resultReceiver, Handler scheduler,
@@ -531,7 +529,7 @@ public class MockContext extends Context {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @Hide
     @Override
     public void sendStickyBroadcastAsUser(Intent intent, UserHandle user, Bundle options) {
         throw new UnsupportedOperationException();
@@ -573,7 +571,6 @@ public class MockContext extends Context {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
     @Override
     @SystemApi
     public Intent registerReceiverForAllUsers(BroadcastReceiver receiver,
@@ -581,7 +578,6 @@ public class MockContext extends Context {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
     @Override
     @SystemApi
     public Intent registerReceiverForAllUsers(BroadcastReceiver receiver,
@@ -589,14 +585,14 @@ public class MockContext extends Context {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @Hide
     @Override
     public Intent registerReceiverAsUser(BroadcastReceiver receiver, UserHandle user,
             IntentFilter filter, String broadcastPermission, Handler scheduler) {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @Hide
     @Override
     public Intent registerReceiverAsUser(BroadcastReceiver receiver, UserHandle user,
             IntentFilter filter, String broadcastPermission, Handler scheduler, int flags) {
@@ -608,7 +604,7 @@ public class MockContext extends Context {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @TestApi
     @Override
     public List<IntentFilter> getRegisteredIntentFilters(BroadcastReceiver receiver) {
         throw new UnsupportedOperationException();
@@ -629,19 +625,19 @@ public class MockContext extends Context {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @Hide
     @Override
     public ComponentName startServiceAsUser(Intent service, UserHandle user) {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @Hide
     @Override
     public ComponentName startForegroundServiceAsUser(Intent service, UserHandle user) {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @Hide
     @Override
     public boolean stopServiceAsUser(Intent service, UserHandle user) {
         throw new UnsupportedOperationException();
@@ -664,7 +660,6 @@ public class MockContext extends Context {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
     @Override
     public boolean bindServiceAsUser(Intent service, ServiceConnection conn, int flags,
             UserHandle user) {
@@ -702,7 +697,7 @@ public class MockContext extends Context {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @Hide
     @Override
     public int checkPermission(String permission, int pid, int uid, IBinder callerToken) {
         return checkPermission(permission, pid, uid);
@@ -764,7 +759,7 @@ public class MockContext extends Context {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @Hide
     @Override
     public int checkUriPermission(Uri uri, int pid, int uid, int modeFlags, IBinder callerToken) {
         return checkUriPermission(uri, pid, uid, modeFlags);
@@ -817,28 +812,27 @@ public class MockContext extends Context {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @Hide
     @Override
     public Context createApplicationContext(ApplicationInfo application, int flags)
             throws PackageManager.NameNotFoundException {
         return null;
     }
 
-    /** @hide */
     @Override
     public Context createContextForSplit(String splitName)
             throws PackageManager.NameNotFoundException {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @SystemApi
     @Override
     public Context createPackageContextAsUser(String packageName, int flags, UserHandle user)
             throws PackageManager.NameNotFoundException {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @SystemApi
     @Override
     public Context createContextAsUser(UserHandle user, @CreatePackageOptions int flags) {
         throw new UnsupportedOperationException();
@@ -874,7 +868,7 @@ public class MockContext extends Context {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @Hide
     @Override
     public DisplayAdjustments getDisplayAdjustments(int displayId) {
         throw new UnsupportedOperationException();
@@ -885,25 +879,28 @@ public class MockContext extends Context {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @Hide
     @Override
     public Display getDisplayNoVerify() {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @TestApi
+    @Hide
     @Override
     public int getDisplayId() {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @TestApi
+    @Hide
     @Override
     public void updateDisplay(int displayId) {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @TestApi
+    @Hide
     @Override
     public void updateDeviceId(int deviceId) {
         throw new UnsupportedOperationException();
@@ -934,7 +931,7 @@ public class MockContext extends Context {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide **/
+    @SystemApi
     @Override
     public File getPreloadsFileCache() { throw new UnsupportedOperationException(); }
 
@@ -943,14 +940,13 @@ public class MockContext extends Context {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
     @SystemApi
     @Override
     public Context createCredentialProtectedStorageContext() {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @Hide
     @Override
     public Context createTokenContext(@NonNull IBinder token, @NonNull Display display) {
         throw new UnsupportedOperationException();
@@ -961,51 +957,49 @@ public class MockContext extends Context {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
     @SystemApi
     @Override
     public boolean isCredentialProtectedStorage() {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @Hide
     @Override
     public boolean canLoadUnsafeResources() {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @Hide
     @Override
     public IBinder getActivityToken() {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @Hide
     @Override
     public IServiceConnection getServiceDispatcher(ServiceConnection conn, Handler handler,
             long flags) {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @Hide
     @Override
     public IApplicationThread getIApplicationThread() {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @Hide
     @Override
     public Handler getMainThreadHandler() {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
     @Override
     public boolean isUiContext() {
         throw new UnsupportedOperationException();
     }
 
-    /** @hide */
+    @Hide
     @Override
     public boolean isConfigurationContext() {
         throw new UnsupportedOperationException();

@@ -16,71 +16,40 @@
 
 package com.android.systemui.contextualcursor.domain.interactor
 
-import android.app.contextualsearch.ContextualSearchManager
-import com.android.hardware.input.Flags.enableContextualCursorDesktopEntrypoints
-import com.android.systemui.CoreStartable
-import com.android.systemui.LauncherProxyService
-import com.android.systemui.dagger.SysUISingleton
-import com.android.systemui.dagger.qualifiers.Background
-import com.android.systemui.deviceentry.domain.interactor.DeviceEntryInteractor
-import com.android.systemui.statusbar.policy.domain.interactor.DeviceProvisioningInteractor
-import com.android.systemui.statusbar.policy.domain.interactor.UserSetupInteractor
-import com.android.systemui.user.domain.interactor.UserLogoutInteractor
-import javax.inject.Inject
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.launch
+import android.view.Display
+import com.android.systemui.common.shared.model.ContentDescription
+import com.android.systemui.common.shared.model.Icon
 
-@SysUISingleton
-class ContextualCursorInteractor
-@Inject
-constructor(
-    private val deviceEntryInteractor: DeviceEntryInteractor,
-    private val deviceProvisioningInteractor: DeviceProvisioningInteractor,
-    private val userLogoutInteractor: UserLogoutInteractor,
-    private val userSetupInteractor: UserSetupInteractor,
-    private val gestureDetectionInteractor: GestureDetectionInteractor,
-    launcherProxyService: LauncherProxyService,
-    @param:Background private val backgroundScope: CoroutineScope,
-) : CoreStartable {
-    private val shakeGestureListener = ShakeGestureListener(launcherProxyService)
+interface ContextualCursorInteractor {
+    data class StatusIconState(
+        val isSelected: Boolean,
+        val icon: Icon,
+        val contentDescription: ContentDescription,
+    )
 
-    override fun start() {
-        if (!enableContextualCursorDesktopEntrypoints()) {
-            return
-        }
+    /** The current state of the contextual cursor status icon. */
+    val statusIcon: StatusIconState?
 
-        backgroundScope.launch {
-            /** The combination indicates user has been in a proper logged-in status */
-            combine(
-                    userSetupInteractor.isUserSetUp,
-                    userLogoutInteractor.isLogoutEnabled,
-                    deviceProvisioningInteractor.isDeviceProvisioned,
-                    deviceEntryInteractor.isDeviceEntered,
-                ) { isUserSetup, isLoggedIn, isDeviceProvisioned, isDeviceEntered ->
-                    isUserSetup && isLoggedIn && isDeviceProvisioned && isDeviceEntered
-                }
-                .distinctUntilChanged()
-                .collect { shouldListen ->
-                    if (shouldListen) {
-                        gestureDetectionInteractor.addShakeGestureListener(shakeGestureListener)
-                    } else {
-                        gestureDetectionInteractor.removeShakeGestureListener(shakeGestureListener)
-                    }
-                }
-        }
+    enum class EntryPointType {
+        NONE,
+        CURSOR_SHAKE,
+        HID_EVENT,
+        KEYBOARD_SHORTCUT,
+        STATUS_BAR_ICON,
     }
 
-    private class ShakeGestureListener(private val launcherProxyService: LauncherProxyService) :
-        GestureDetectionInteractor.OnShakeGestureListener {
-        override fun onShakeGestureDetected() {
-            // TODO: b/484184229 - temporarily invoke contextual search before the actual
-            //  launch method is landed.]
-            launcherProxyService.proxy?.invokeContextualSearch(
-                ContextualSearchManager.ENTRYPOINT_SYSTEM_ACTION,
-                /* config= */ null,
-            )
-        }
-    }
+    /**
+     * Notifies the contextual cursor module that the user has triggered the feature.
+     *
+     * @param entryPoint The entry point that triggered the contextual cursor.
+     * @param displayId The ID of the display to launch on, defaults to Display.DEFAULT_DISPLAY.
+     * @param x The x-coordinate of the cursor when triggered.
+     * @param y The y-coordinate of the cursor when triggered.
+     */
+    fun onUserTrigger(
+        entryPoint: EntryPointType,
+        displayId: Int = Display.DEFAULT_DISPLAY,
+        x: Float = 0f,
+        y: Float = 0f,
+    )
 }

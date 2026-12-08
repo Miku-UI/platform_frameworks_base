@@ -16,12 +16,14 @@
 
 package android.os;
 
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidMessageQueue.MESSAGE_CODE;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidMessageQueue.MESSAGE_DELAY_MS;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidMessageQueue.RECEIVING_THREAD_NAME;
-import static android.internal.perfetto.protos.AndroidTrackEventOuterClass.AndroidTrackEvent.MESSAGE_QUEUE;
 import static android.os.Message.*;
 
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidMessageQueue.MESSAGE_CODE;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidMessageQueue.MESSAGE_DELAY_MS;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.AndroidMessageQueue.RECEIVING_THREAD_NAME;
+import static com.android.internal.FrameworksBaseTrackEventOuterClass.FrameworksBaseTrackEvent.MESSAGE_QUEUE;
+
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -69,9 +71,8 @@ public final class MessageQueue {
 
     /**
      * Enables concurrent message queue implementation in all applications.
-     *
-     * @hide
      */
+    @Hide
     // Make sure MessageQueue_ravenwood's check matches this definition.
     // LINT.IfChange
     @ChangeId
@@ -164,10 +165,10 @@ public final class MessageQueue {
         return sUseDeliQueue;
     }
 
-    /** @hide */
+    @Hide
     public static void setUseDeliQueue(boolean enable) {
         if (!sUseDeliQueueInitialized) {
-            if (!enable) {
+            if (!enable && !android.os.Flags.enableDeliqueueForAllApps()) {
                 sUseDeliQueue = false;
             } else {
                 final boolean useDeliQueue = computeUseDeliQueue(enable);
@@ -177,10 +178,9 @@ public final class MessageQueue {
         sUseDeliQueueInitialized = true;
     }
 
-    @RavenwoodRedirect(bug = 454028089, reason = "change IDs are not initialized when we call it")
     private static boolean computeUseDeliQueue(boolean enable) {
-        if (CompatChanges.isChangeEnabled(USE_NEW_MESSAGEQUEUE)
-                || Flags.useConcurrentMessageQueueInApps()) {
+        if (android.os.Flags.enableDeliqueueForAllApps()
+                || CompatChanges.isChangeEnabled(USE_NEW_MESSAGEQUEUE)) {
             return true;
         }
 
@@ -197,8 +197,8 @@ public final class MessageQueue {
 
     /**
      * @return human-readable string that identifies the implementation.
-     * @hide
      */
+    @Hide
     public static String getImplName() {
         return "deli:" + getUseConcurrent();
     }
@@ -210,9 +210,7 @@ public final class MessageQueue {
      * that there are already pending messages.
      */
     static void setSkipEpollWaitForZeroTimeout(long ptr) {
-        if (Flags.nativeLooperSkipEpollWaitForZeroTimeout()) {
-            nativeSetSkipEpollWaitForZeroTimeout(ptr);
-        }
+        nativeSetSkipEpollWaitForZeroTimeout(ptr);
     }
 
     private native static long nativeInit();
@@ -364,6 +362,7 @@ public final class MessageQueue {
             nativeDestroy(mPtr);
             mPtr = 0;
         }
+        mStack.dispose();
     }
 
     @SuppressWarnings("Finalize")
@@ -1027,8 +1026,8 @@ public final class MessageQueue {
      * <p>This method is safe to call from any thread.
      *
      * @return True if the looper is currently polling for events.
-     * @hide
      */
+    @Hide
     public boolean isPolling() {
         if (sUseDeliQueue) {
             return isPollingDeliQueue();
@@ -1066,8 +1065,8 @@ public final class MessageQueue {
      *
      *
      * Caller must ensure that this doesn't race 'next' from the Looper thread.
-     * @hide
      */
+    @Hide
     public @Nullable Message peekLastMessageForTest() {
         ActivityThread.throwIfNotInstrumenting();
         if (sUseDeliQueue) {
@@ -1099,9 +1098,8 @@ public final class MessageQueue {
 
     /**
      * Resets this queue's state.
-     *
-     * @hide
      */
+    @Hide
     public void resetForTest() {
         ActivityThread.throwIfNotInstrumenting();
         onResetForTestCalled();
@@ -1232,8 +1230,6 @@ public final class MessageQueue {
      *
      * @return A token that uniquely identifies the barrier.  This token must be
      * passed to {@link #removeSyncBarrier} to release the barrier.
-     *
-     * @hide
      */
     @UnsupportedAppUsage
     @TestApi
@@ -1321,8 +1317,6 @@ public final class MessageQueue {
      * {@link #postSyncBarrier}.
      *
      * @throws IllegalStateException if the barrier was not found.
-     *
-     * @hide
      */
     @UnsupportedAppUsage
     @TestApi
@@ -1339,9 +1333,20 @@ public final class MessageQueue {
     private void onSyncBarrierRemoved(int token) {
     }
 
+    /**
+     * When an unknown sync barrier is used. Return TRUE if we want to ignore it.
+     */
+    @RavenwoodRedirect
+    private boolean onUnknownSyncBarrierUsed(int token) {
+        return false;
+    }
+
     private void removeSyncBarrierDeliQueue(int token) {
         final boolean removed = mStack.moveSyncBarrierToFreelist(token);
         if (!removed) {
+            if (onUnknownSyncBarrierUsed(token)) {
+                return; // Ravenwood handled it, so no need to throw. Just return.
+            }
             throw new IllegalStateException("The specified message queue synchronization "
                     + " barrier token has not been posted or has already been removed.");
         }
@@ -2200,7 +2205,7 @@ public final class MessageQueue {
          */
         public static final int EVENT_ERROR = 1 << 2;
 
-        /** @hide */
+        @Hide
         @Retention(RetentionPolicy.SOURCE)
         @IntDef(flag = true, prefix = { "EVENT_" }, value = {
                 EVENT_INPUT,
@@ -2509,8 +2514,7 @@ public final class MessageQueue {
     private void decAndTraceMessageCount(int n) {
         if (n != 0) {
             mMessageCount.addAndGet(-1 * n);
-            if (android.os.Flags.perfettoSdkTracingV3()
-                    && PerfettoCategories.MQ_CATEGORY.isEnabled()) {
+            if (PerfettoCategories.MQ_CATEGORY.isEnabled()) {
                 traceMessageCount();
             }
         }
@@ -2522,7 +2526,7 @@ public final class MessageQueue {
 
     private void incAndTraceMessageCount(Message msg, long when) {
         mMessageCount.incrementAndGet();
-        if (android.os.Flags.perfettoSdkTracingV3() && PerfettoCategories.MQ_CATEGORY.isEnabled()) {
+        if (PerfettoCategories.MQ_CATEGORY.isEnabled()) {
             msg.sendingThreadName = Thread.currentThread().getName();
             final long eventId = msg.eventId =
                     com.android.internal.dev.perfetto.sdk.PerfettoTrace.getFlowId();
@@ -2544,19 +2548,17 @@ public final class MessageQueue {
     }
 
     private void traceMessageCount() {
-        if (android.os.Flags.perfettoSdkTracingV3() && PerfettoCategories.MQ_CATEGORY.isEnabled()) {
+        if (PerfettoCategories.MQ_CATEGORY.isEnabled()) {
             com.android.internal.dev.perfetto.sdk.PerfettoTrace
                     .counter(PerfettoCategories.MQ_CATEGORY, mMessageCount.get())
-                    .usingThreadCounterTrack(mTid, mThreadName)
+                    .usingThreadCounterTrackWithDynamicName(mTid, mThreadName)
                     .emit();
         }
     }
 
     private volatile LooperDoctor mLooperDoctor = null;
 
-    /**
-     * @hide
-     */
+    @Hide
     public void setLooperDoctor(LooperDoctor d) {
         mLooperDoctor = d;
     }

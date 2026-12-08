@@ -31,7 +31,6 @@ import static com.android.dx.mockito.inline.extended.ExtendedMockito.never;
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.reset;
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.spyOn;
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.verify;
-import static com.android.server.display.feature.flags.Flags.FLAG_ENABLE_DISPLAY_CONTENT_MODE_MANAGEMENT;
 
 import static com.google.common.truth.Truth.assertThat;
 
@@ -43,6 +42,7 @@ import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.clearInvocations;
@@ -50,30 +50,45 @@ import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.timeout;
 
+import android.app.ActivityManager;
+import android.app.ActivityManagerInternal;
 import android.app.ActivityOptions;
+import android.app.ApplicationExitInfo;
 import android.app.TaskInfo;
 import android.app.WaitResult;
+import android.app.role.OnRoleHoldersChangedListener;
+import android.app.role.RoleManager;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManagerInternal;
+import android.content.pm.ResolveInfo;
 import android.os.Binder;
+import android.os.Build;
 import android.os.ConditionVariable;
 import android.os.IBinder;
+import android.os.Process;
 import android.os.RemoteException;
+import android.os.UserHandle;
+import android.platform.test.annotations.DisableFlags;
 import android.platform.test.annotations.EnableFlags;
 import android.platform.test.annotations.Presubmit;
-import android.platform.test.annotations.RequiresFlagsDisabled;
-import android.platform.test.annotations.RequiresFlagsEnabled;
-import android.view.Display;
 
 import androidx.test.filters.MediumTest;
 
+import com.android.server.LocalServices;
+import com.android.server.SystemServiceManager;
+import com.android.server.am.UserState;
 import com.android.window.flags.Flags;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.ArgumentMatchers;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -194,8 +209,7 @@ public class ActivityTaskSupervisorTests extends WindowTestsBase {
                 mAtm.getTaskChangeNotificationController();
         spyOn(taskChangeNotifier);
 
-        mSupervisor.handleNonResizableTaskIfNeeded(task, newDisplay.getWindowingMode(),
-                newDisplay.getDefaultTaskDisplayArea(), stack);
+        mSupervisor.handleNonResizableTaskIfNeeded(task, newDisplay.getDefaultTaskDisplayArea());
         // The top activity is unresizable, so it should notify the activity is forced resizing.
         verify(taskChangeNotifier).notifyActivityForcedResizable(eq(task.mTaskId),
                 eq(FORCED_RESIZEABLE_REASON_SECONDARY_DISPLAY),
@@ -207,8 +221,7 @@ public class ActivityTaskSupervisorTests extends WindowTestsBase {
                 .setTask(task).build();
         resizableActivity.info.resizeMode = ActivityInfo.RESIZE_MODE_RESIZEABLE;
 
-        mSupervisor.handleNonResizableTaskIfNeeded(task, newDisplay.getWindowingMode(),
-                newDisplay.getDefaultTaskDisplayArea(), stack);
+        mSupervisor.handleNonResizableTaskIfNeeded(task, newDisplay.getDefaultTaskDisplayArea());
         // For the resizable activity, it is no need to force resizing or dismiss the docked stack.
         verify(taskChangeNotifier, never()).notifyActivityForcedResizable(anyInt() /* taskId */,
                 anyInt() /* reason */, anyString() /* packageName */);
@@ -236,6 +249,10 @@ public class ActivityTaskSupervisorTests extends WindowTestsBase {
         assertEquals(ActivityRecord.State.DESTROYING, activity2.getState());
         assertEquals(ActivityRecord.State.STOPPING, activity1.getState());
         assertTrue(mSupervisor.mStoppingActivities.contains(activity1));
+
+        // Wait for transition idle.
+        waitUntilHandlersIdle();
+        // Wait for FallbackPlayer idle.
         waitHandlerIdle(mAtm.mH);
         // Assume that it is called by scheduleIdle from addToStopping. And because
         // mStoppingActivities remembers the finishing activity, it can continue to destroy.
@@ -259,7 +276,8 @@ public class ActivityTaskSupervisorTests extends WindowTestsBase {
 
         activity.deliverNewIntentLocked(ActivityBuilder.DEFAULT_FAKE_UID,
                 new Intent(), null /* intentGrants */, "other.package2",
-                /* isShareIdentityEnabled */ false, /* userId */ -1, /* recipientAppId */ -1);
+                /* isShareIdentityEnabled */ false, /* userId */ -1, /* recipientAppId */ -1,
+                /* callerInfo */ null);
         verify(activity).getFilteredReferrer(eq("other.package2"));
     }
 
@@ -334,61 +352,7 @@ public class ActivityTaskSupervisorTests extends WindowTestsBase {
         verify(mSupervisor.mRecentTasks).add(eq(task));
     }
 
-    /**
-     * Ensures that a trusted display can launch arbitrary activity and an untrusted display can't.
-     */
-    @Test
-    public void testDisplayCanLaunchActivities_trustedDisplay() {
-        final Display display = mDisplayContent.mDisplay;
-        // An empty info without FLAG_ALLOW_EMBEDDED.
-        final ActivityInfo activityInfo = new ActivityInfo();
-        final int callingPid = 12345;
-        final int callingUid = 12345;
-        spyOn(display);
 
-        doReturn(true).when(display).isTrusted();
-        final boolean allowedOnTrusted = mSupervisor.isCallerAllowedToLaunchOnDisplay(callingPid,
-                callingUid, display.getDisplayId(), activityInfo);
-        final boolean allowedOnTrustedNullAinfo = mSupervisor.isCallerAllowedToLaunchOnDisplay(
-                callingPid, callingUid, display.getDisplayId(), null);
-
-        assertThat(allowedOnTrusted).isTrue();
-        assertThat(allowedOnTrustedNullAinfo).isTrue();
-
-        doReturn(false).when(display).isTrusted();
-        final boolean allowedOnUntrusted = mSupervisor.isCallerAllowedToLaunchOnDisplay(callingPid,
-                callingUid, display.getDisplayId(), activityInfo);
-        final boolean allowedOnUntrustedNullAinfo = mSupervisor.isCallerAllowedToLaunchOnDisplay(
-                callingPid, callingUid, display.getDisplayId(), null);
-
-        assertThat(allowedOnUntrusted).isFalse();
-        assertThat(allowedOnUntrustedNullAinfo).isFalse();
-    }
-
-    /**
-     * Ensures that an arbitrary activity can be launched on a display the can host tasks, and
-     * cannot be launched on a display that cannot host tasks.
-     */
-    @Test
-    @RequiresFlagsEnabled(FLAG_ENABLE_DISPLAY_CONTENT_MODE_MANAGEMENT)
-    public void testDisplayCanLaunchActivities_canHostTasksDisplay() {
-        final Display display = mDisplayContent.mDisplay;
-        // An empty info without FLAG_ALLOW_EMBEDDED.
-        final ActivityInfo activityInfo = new ActivityInfo();
-        final int callingPid = 12345;
-        final int callingUid = 12345;
-        spyOn(display);
-
-        doReturn(true).when(display).canHostTasks();
-        final boolean allowedOnCanHostTasks = mSupervisor.isCallerAllowedToLaunchOnDisplay(
-                callingPid, callingUid, display.getDisplayId(), activityInfo);
-        assertThat(allowedOnCanHostTasks).isTrue();
-
-        doReturn(false).when(display).canHostTasks();
-        final boolean allowedOnCannotHostTasks = mSupervisor.isCallerAllowedToLaunchOnDisplay(
-                callingPid, callingUid, display.getDisplayId(), activityInfo);
-        assertThat(allowedOnCannotHostTasks).isFalse();
-    }
 
     /**
      * Verifies that process state will be updated with pending top without activity state change.
@@ -497,16 +461,28 @@ public class ActivityTaskSupervisorTests extends WindowTestsBase {
     }
 
     /**
-     * We need to launch home again after user unlocked for those displays that do not have
-     * encryption aware home app.
+     * Verifies that onActivityRemovedFromDisplay cleans up the activity correctly.
      */
     @Test
-    @RequiresFlagsDisabled(Flags.FLAG_HOME_ACTIVITY_ALWAYS_PRESENT)
-    public void testStartHomeAfterUserUnlocked() {
-        mSupervisor.onUserUnlocked(0);
-        waitHandlerIdle(mAtm.mH);
-        verify(mRootWindowContainer, timeout(TIMEOUT_MS))
-                .startHomeOnEmptyDisplays("userUnlocked");
+    public void testOnActivityRemovedFromDisplay_cleansUpActivityAndNotifiesMetrics() {
+        final ActivityRecord activity = new ActivityBuilder(mAtm).setCreateTask(true).build();
+        spyOn(mSupervisor.getActivityMetricsLogger());
+
+        // Set the activity as the last reported top resumed activity
+        activity.setState(ActivityRecord.State.RESUMED, "test");
+        mSupervisor.mStoppingActivities.add(activity);
+
+        mSupervisor.onActivityRemovedFromDisplay(activity);
+
+        verify(mSupervisor.getActivityMetricsLogger()).notifyActivityRemoved(activity);
+        assertFalse(mSupervisor.mStoppingActivities.contains(activity));
+
+        // Verify mLastReportedTopResumedActivity is cleared.
+        // Resuming another activity should not trigger state loss for the removed activity.
+        final ActivityRecord activity2 = new ActivityBuilder(mAtm).setCreateTask(true).build();
+        activity2.setState(ActivityRecord.State.RESUMED, "test");
+
+        verify(activity, never()).scheduleTopResumedActivityChanged(eq(false));
     }
 
     /**
@@ -514,8 +490,7 @@ public class ActivityTaskSupervisorTests extends WindowTestsBase {
      * encryption aware home app.
      */
     @Test
-    @EnableFlags(Flags.FLAG_HOME_ACTIVITY_ALWAYS_PRESENT)
-    public void testStartHomeAfterUserUnlockedWithHomeAlwaysPresent() {
+    public void testStartHomeAfterUserUnlocked() {
         mSupervisor.onUserUnlocked(0);
         waitHandlerIdle(mAtm.mH);
         verify(mRootWindowContainer, timeout(TIMEOUT_MS))
@@ -651,31 +626,75 @@ public class ActivityTaskSupervisorTests extends WindowTestsBase {
     }
 
     @Test
-    @RequiresFlagsDisabled(Flags.FLAG_ENABLE_BUBBLE_ROOT_TASK)
-    public void testTaskInfoHelper_fillAndReturnTop_flagDisabled_cookieAddedForOrganizedTask() {
-        // Setup a task created by an organizer with an activity that has a launch cookie.
-        final Task rootTask = new TaskBuilder(mSupervisor).setCreatedByOrganizer(true).build();
-        final Task childTask = createLeafTaskWithActivity(rootTask,
-                WINDOWING_MODE_UNDEFINED, /* opaque */ true, /* filling */ true);
-        final ActivityRecord activity = childTask.getTopMostActivity();
-        final IBinder launchCookie = new Binder();
-        activity.mLaunchCookie = launchCookie;
+    @EnableFlags(Flags.FLAG_ACTIVITY_START_FROM_RECENTS_INTERCEPTOR_SPEEDBUMPS)
+    public void testStartActivityFromRecents_speedbumpRestricted_interceptsLaunch() {
+        final Task stack = new TaskBuilder(mSupervisor).setCreateActivity(true).build();
+        final ActivityRecord activity = stack.getTopNonFinishingActivity();
+        final Task task = activity.getTask();
+        final ActivityStartController startController = mAtm.getActivityStartController();
+        spyOn(startController);
+        doNothing().when(mSupervisor.mService).moveTaskToFrontLocked(eq(null), eq(null), anyInt(),
+                anyInt(), any());
+        doReturn(0).when(startController).startActivityInPackage(anyInt(),
+                anyInt(), anyInt(), any(), any(), any(), any(), any(),
+                any(), anyInt(), anyInt(), any(), anyInt(), any(), any(),
+                anyBoolean(), any(), anyBoolean());
 
-        final ActivityTaskSupervisor.TaskInfoHelper helper =
-                new ActivityTaskSupervisor.TaskInfoHelper();
-        final TaskInfo taskInfo = new TaskBuilder(mSupervisor).build().getTaskInfo();
-        taskInfo.launchCookies.clear();
+        final PackageManagerInternal pmi = mock(PackageManagerInternal.class);
+        setFieldValue(mAtm, "mPmInternal", pmi);
+        doReturn(android.content.pm.PackageManager.RESTRICTION_CONFIRM_WITH_SPEEDBUMP)
+                .when(pmi).getDistractingPackageRestrictions(eq(activity.packageName), anyInt());
+        android.content.pm.PackageManager mockPm = mock(android.content.pm.PackageManager.class);
+        doReturn(mockPm).when(mAtm.mContext).getPackageManager();
+        doReturn("com.android.wellbeing").when(mockPm).getWellbeingPackageName();
+        doReturn(10123).when(pmi).getPackageUid(eq(activity.packageName), anyLong(), anyInt());
 
-        // Execute the method to be tested.
-        helper.fillAndReturnTop(rootTask, taskInfo);
+        SafeActivityOptions safeOptions = SafeActivityOptions.fromBundle(
+                ActivityOptions.makeBasic().toBundle(),
+                Binder.getCallingPid(), Binder.getCallingUid());
 
-        // When the flag is disabled, the cookie should be added even if the task is created by an
-        // organizer.
-        assertThat(taskInfo.launchCookies).containsExactly(launchCookie);
+        mSupervisor.startActivityFromRecents(DEFAULT_CALLING_PID, DEFAULT_CALLING_UID,
+                activity.getRootTaskId(), safeOptions);
+
+        verify(startController).startActivityInPackage(anyInt(),
+                anyInt(), anyInt(), any(), any(), eq(task.intent), any(), any(),
+                any(), anyInt(), anyInt(), any(), anyInt(), any(),
+                eq("startActivityFromRecents"), anyBoolean(), any(), anyBoolean());
+        verify(mSupervisor.mService, never()).moveTaskToFrontLocked(any(), any(), anyInt(),
+                anyInt(), any());
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_BUBBLE_ROOT_TASK)
+    @DisableFlags(Flags.FLAG_ACTIVITY_START_FROM_RECENTS_INTERCEPTOR_SPEEDBUMPS)
+    public void testStartActivityFromRecents_speedbump_flagDisabled_noIntercept() {
+        final Task stack = new TaskBuilder(mSupervisor).setCreateActivity(true).build();
+        final ActivityRecord activity = stack.getTopNonFinishingActivity();
+        final ActivityStartController startController = mAtm.getActivityStartController();
+        spyOn(startController);
+        doNothing().when(mSupervisor.mService).moveTaskToFrontLocked(eq(null), eq(null), anyInt(),
+                anyInt(), any());
+
+        final PackageManagerInternal pmi = mock(PackageManagerInternal.class);
+        setFieldValue(mAtm, "mPmInternal", pmi);
+        doReturn(android.content.pm.PackageManager.RESTRICTION_CONFIRM_WITH_SPEEDBUMP)
+                .when(pmi).getDistractingPackageRestrictions(eq(activity.packageName), anyInt());
+
+        SafeActivityOptions safeOptions = SafeActivityOptions.fromBundle(
+                ActivityOptions.makeBasic().toBundle(),
+                Binder.getCallingPid(), Binder.getCallingUid());
+
+        mSupervisor.startActivityFromRecents(DEFAULT_CALLING_PID, DEFAULT_CALLING_UID,
+                activity.getRootTaskId(), safeOptions);
+
+        verify(mSupervisor.mService).moveTaskToFrontLocked(any(), any(), anyInt(),
+                anyInt(), any());
+        verify(startController, never()).startActivityInPackage(anyInt(),
+                anyInt(), anyInt(), any(), any(), any(), any(), any(),
+                any(), anyInt(), anyInt(), any(), anyInt(), any(),
+                any(), anyBoolean(), any(), anyBoolean());
+    }
+
+    @Test
     public void testTaskInfoHelper_fillAndReturnTop_flagEnabled_notByOrganizer_cookieAdded() {
         // Setup a task NOT created by an organizer with an activity that has a launch cookie.
         final Task rootTask = new TaskBuilder(mSupervisor).setCreatedByOrganizer(false).build();
@@ -699,7 +718,6 @@ public class ActivityTaskSupervisorTests extends WindowTestsBase {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_BUBBLE_ROOT_TASK)
     public void testTaskInfoHelper_fillAndReturnTop_flagEnabled_byOrganizer_cookieNotAdded() {
         // Setup a task created by an organizer with an activity that has a launch cookie.
         final Task rootTask = new TaskBuilder(mSupervisor).setCreatedByOrganizer(true).build();
@@ -739,5 +757,446 @@ public class ActivityTaskSupervisorTests extends WindowTestsBase {
 
         // If there's no cookie, the list should be empty.
         assertThat(taskInfo.launchCookies).isEmpty();
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ENABLE_PER_CONTAINER_VISIBILITY_BARRIER)
+    public void testTaskInfoHelper_barrierOnTop_skipsTopRunning() {
+        final Task rootTask = new TaskBuilder(mSupervisor).build();
+        final Task childTask = createLeafTaskWithActivity(rootTask,
+                WINDOWING_MODE_UNDEFINED, /* opaque */ true, /* filling */ true);
+
+
+        // Add Visibility Barrier on top
+        new TaskBuilder(mSupervisor).setParentTask(rootTask)
+                .setIsVisibilityBarrier(true).setOnTop(true).build();
+
+        final ActivityTaskSupervisor.TaskInfoHelper helper =
+                new ActivityTaskSupervisor.TaskInfoHelper();
+        final TaskInfo taskInfo = new TaskBuilder(mSupervisor).build().getTaskInfo();
+
+        ActivityRecord top = helper.fillAndReturnTop(rootTask, taskInfo);
+
+        // Should NOT return the activity because it is below the barrier
+        assertThat(top).isNull();
+        // But should STILL count the activity
+        assertThat(taskInfo.numActivities).isEqualTo(1);
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_ENABLE_PER_CONTAINER_VISIBILITY_BARRIER)
+    public void testTaskInfoHelper_barrierOnTop_flagDisabled_returnsTopRunning() {
+        final Task rootTask = new TaskBuilder(mSupervisor).build();
+        final Task childTask = createLeafTaskWithActivity(rootTask,
+                WINDOWING_MODE_UNDEFINED, /* opaque */ true, /* filling */ true);
+        final ActivityRecord activity = childTask.getTopMostActivity();
+
+        // Add Visibility Barrier on top
+        new TaskBuilder(mSupervisor).setParentTask(rootTask)
+                .setIsVisibilityBarrier(true).setOnTop(true).build();
+
+        final ActivityTaskSupervisor.TaskInfoHelper helper =
+                new ActivityTaskSupervisor.TaskInfoHelper();
+        final TaskInfo taskInfo = new TaskBuilder(mSupervisor).build().getTaskInfo();
+
+        ActivityRecord top = helper.fillAndReturnTop(rootTask, taskInfo);
+
+        // Should return the activity because flag is disabled
+        assertThat(top).isEqualTo(activity);
+        assertThat(taskInfo.numActivities).isEqualTo(1);
+    }
+
+    @Test
+    public void testRealStartActivity_notesActivityLaunchFailure() throws RemoteException {
+        final ActivityRecord activity = new ActivityBuilder(mAtm).setCreateTask(true).build();
+        final WindowProcessController proc = activity.app;
+        spyOn(proc);
+        activity.launchFailed = true;
+
+        doReturn(false).when(mClientLifecycleManager).scheduleTransactionItems(
+                any(), anyBoolean(), any(), any());
+
+        mSupervisor.realStartActivityLocked(activity, proc,
+                true /* andResume */, true /* checkConfig */);
+
+        verify(proc).appDied(anyString(), eq(ApplicationExitInfo.REASON_OTHER),
+                eq(ApplicationExitInfo.SUBREASON_ACTIVITY_LAUNCH_FAILURE));
+    }
+
+    /**
+     * Verifies that {@link ActivityTaskSupervisor#realStartActivityLocked} passes the target
+     * {@link ActivityRecord} to {@link PackageUpdateManager#getPersistentStateForTask} when
+     * fetching the persistent state for a task.
+     */
+    @Test
+    public void testRealStartActivity_passesActivityRecordToGetPersistentStateForTask()
+            throws RemoteException {
+        final ActivityRecord activity = new ActivityBuilder(mAtm).setCreateTask(true).build();
+        final WindowProcessController proc = activity.app;
+
+        final PackageUpdateManager packageUpdateManager = mock(PackageUpdateManager.class);
+        mAtm.mPackageUpdateManager = packageUpdateManager;
+
+        mSupervisor.realStartActivityLocked(activity, proc,
+                false /* andResume */, false /* checkConfig */);
+
+        verify(packageUpdateManager).getPersistentStateForTask(
+                eq(activity.getTask()), eq(activity));
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_START_HOME_ON_ROLE_CHANGE)
+    public void testHomeRoleChangeLaunchesHome() {
+        final RoleManager roleManager = mock(RoleManager.class);
+        doReturn(roleManager).when(mContext).getSystemService(RoleManager.class);
+
+        mSupervisor.onSystemReady();
+
+        final ArgumentCaptor<OnRoleHoldersChangedListener> listenerCaptor =
+                ArgumentCaptor.forClass(OnRoleHoldersChangedListener.class);
+        verify(roleManager).addOnRoleHoldersChangedListenerAsUser(
+                any(), listenerCaptor.capture(), eq(UserHandle.ALL));
+        final OnRoleHoldersChangedListener listener = listenerCaptor.getValue();
+
+        listener.onRoleHoldersChanged(RoleManager.ROLE_HOME, UserHandle.SYSTEM);
+
+        waitHandlerIdle(mAtm.mH);
+        verify(mRootWindowContainer, timeout(TIMEOUT_MS)).startHomeOnDisplaysIfNeeded(
+                eq("roleHomeChanged-u" + UserHandle.USER_SYSTEM));
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_START_HOME_ON_ROLE_CHANGE)
+    public void testNonHomeRoleChangeDoesNotLaunchHome() {
+        final RoleManager roleManager = mock(RoleManager.class);
+        doReturn(roleManager).when(mContext).getSystemService(RoleManager.class);
+
+        mSupervisor.onSystemReady();
+
+        final ArgumentCaptor<OnRoleHoldersChangedListener> listenerCaptor =
+                ArgumentCaptor.forClass(OnRoleHoldersChangedListener.class);
+        verify(roleManager).addOnRoleHoldersChangedListenerAsUser(
+                any(), listenerCaptor.capture(), eq(UserHandle.ALL));
+        final OnRoleHoldersChangedListener listener = listenerCaptor.getValue();
+
+        listener.onRoleHoldersChanged(RoleManager.ROLE_ASSISTANT, UserHandle.SYSTEM);
+
+        waitHandlerIdle(mAtm.mH);
+        verify(mRootWindowContainer, never()).startHomeOnDisplaysIfNeeded(anyString());
+    }
+
+    @Test
+    public void testLockTaskModeTransitionAbortedIfTaskDetached() {
+        final TransitionController controller = new TestTransitionController(mAtm);
+        spyOn(controller);
+
+        final ActivityRecord activity = new ActivityBuilder(mAtm).setCreateTask(true).build();
+        final Task task = activity.getTask();
+
+        task.mLockTaskAuth = LockTaskController.LOCK_TASK_AUTH_LAUNCHABLE;
+
+        final ArgumentCaptor<Transition> transitionCaptor =
+                ArgumentCaptor.forClass(Transition.class);
+        final ArgumentCaptor<TransitionController.OnStartCollect> callbackCaptor =
+                ArgumentCaptor.forClass(TransitionController.OnStartCollect.class);
+
+        doReturn(false).when(controller).startCollectOrQueue(any(), any());
+
+        try {
+            mSupervisor.realStartActivityLocked(activity, activity.app, false /* andResume */,
+                    false /* checkConfig */);
+        } catch (RemoteException e) {
+            // ignore
+        }
+
+        verify(controller).startCollectOrQueue(
+                transitionCaptor.capture(), callbackCaptor.capture());
+
+        Transition transition = transitionCaptor.getValue();
+        TransitionController.OnStartCollect callback = callbackCaptor.getValue();
+
+        assertThat(transition).isNotNull();
+        assertThat(callback).isNotNull();
+
+        spyOn(transition);
+
+        task.removeImmediately();
+        assertThat(task.isAttached()).isFalse();
+
+        callback.onCollectStarted(true /* deferred */);
+
+        verify(transition).abort();
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_TRANSIT_INVISIBLE_EXISTENCE_CHANGE_V2)
+    public void testRestoreRecentTaskLocked_clearsRemovalRequested() {
+        final Task task = new TaskBuilder(mSupervisor).setCreateActivity(true).build();
+        task.setRemovalRequested(true);
+
+        mSupervisor.restoreRecentTaskLocked(task, null /* aOptions */, false /* onTop */);
+
+        assertFalse(task.isRemovalRequested());
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_FIX_FOCUSED_APP_DESYNC)
+    public void testStartSpecificActivity_coldStart_setsFocusedApp() {
+        final ActivityRecord activity = new ActivityBuilder(mAtm).setCreateTask(true).build();
+        spyOn(activity);
+        doReturn(true).when(activity).isTopRunningActivity();
+        doReturn(null).when(mAtm).getProcessController(anyString(), anyInt());
+
+        mSupervisor.startSpecificActivity(activity, true /* andResume */, true /* checkConfig */);
+
+        assertThat(activity.mDisplayContent.mFocusedApp).isEqualTo(activity);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_FIX_FOCUSED_APP_DESYNC)
+    public void testStartSpecificActivity_coldStart_transientCollect_noFocusedApp() {
+        final TransitionController transitionController = new TestTransitionController(mAtm);
+        spyOn(transitionController);
+        doReturn(true).when(transitionController).isTransientCollect(any());
+        final ActivityRecord activity = new ActivityBuilder(mAtm).setCreateTask(true).build();
+        spyOn(activity);
+        doReturn(true).when(activity).isTopRunningActivity();
+        doReturn(null).when(mAtm).getProcessController(anyString(), anyInt());
+
+        mSupervisor.startSpecificActivity(activity, true /* andResume */, true /* checkConfig */);
+
+        assertThat(activity.mDisplayContent.mFocusedApp).isNull();
+    }
+
+    @Test
+    public void testResolveActivity_appNonDebuggable_ignoresDebug() {
+        final ResolveInfo rInfo = setupResolveActivityTest(/*isAppDebuggable=*/ false);
+
+        mSupervisor.resolveActivity(new Intent(), rInfo,
+                ActivityManager.START_FLAG_DEBUG, /* profilerInfo= */ null);
+
+        if (!Build.IS_DEBUGGABLE) {
+            verify(mAtm.mAmInternal, never()).setDebugFlagsForStartingActivity(any(), anyInt(),
+                    any(), any());
+        } else {
+            verify(mAtm.mAmInternal).setDebugFlagsForStartingActivity(eq(rInfo.activityInfo),
+                    eq(ActivityManager.START_FLAG_DEBUG), any(), any());
+        }
+    }
+
+    @Test
+    public void testResolveActivity_appDebuggable_allowsDebug() {
+        final ResolveInfo rInfo = setupResolveActivityTest(/*isAppDebuggable=*/ true);
+
+        mSupervisor.resolveActivity(new Intent(), rInfo,
+                ActivityManager.START_FLAG_DEBUG, /* profilerInfo= */ null);
+
+        verify(mAtm.mAmInternal).setDebugFlagsForStartingActivity(eq(rInfo.activityInfo),
+                eq(ActivityManager.START_FLAG_DEBUG), any(), any());
+    }
+
+    /**
+     * Helper to set up resolveActivity test environment and return ResolveInfo.
+     * Sets up mock ActivityManagerInternal, resolveInfo, and target
+     * ApplicationInfo.
+     *
+     * @param isAppDebuggable whether launching application flags should include FLAG_DEBUGGABLE
+     * @return the ResolveInfo representing the launching activity
+     */
+    private ResolveInfo setupResolveActivityTest(boolean isAppDebuggable) {
+        final ActivityManagerInternal amInternal = mock(ActivityManagerInternal.class);
+        final PackageManagerInternal pmInternal = mock(PackageManagerInternal.class);
+        mAtm.mAmInternal = amInternal;
+        setFieldValue(mAtm, "mPmInternal", pmInternal);
+        doAnswer(invocation -> {
+            Object lock = invocation.getArgument(3);
+            synchronized (lock) {
+                lock.notifyAll();
+            }
+            return null;
+        }).when(amInternal).setDebugFlagsForStartingActivity(any(), anyInt(), any(), any());
+
+        final ActivityInfo aInfo = new ActivityInfo();
+        aInfo.name = "com.attacker.AttackerActivity";
+        aInfo.packageName = "com.attacker";
+        aInfo.processName = "com.target";
+        aInfo.applicationInfo = new ApplicationInfo();
+        aInfo.applicationInfo.packageName = "com.attacker";
+        aInfo.applicationInfo.flags = isAppDebuggable ? ApplicationInfo.FLAG_DEBUGGABLE : 0;
+        aInfo.applicationInfo.uid = UserHandle.getUid(0, 10123);
+
+        final ResolveInfo rInfo = new ResolveInfo();
+        rInfo.activityInfo = aInfo;
+
+        return rInfo;
+    }
+
+    @Test
+    public void testFinishUserSwitchIfActivityIdleDuringBoot_activityActiveAndIdle() {
+        final int userId = 10;
+        final UserState uss = new UserState(UserHandle.of(userId));
+
+        doReturn(true).when(mWm.mUmInternal).isUserVisible(userId);
+        final List<UserState> finishedUserSwitches = observeFinishedUserSwitches();
+
+        final ActivityRecord activity =
+                new ActivityBuilder(mAtm)
+                        .setUid(UserHandle.getUid(userId, 10000))
+                        .setCreateTask(true)
+                        .build();
+        activity.setState(ActivityRecord.State.RESUMED, "test");
+        activity.idle = true;
+
+        final SystemServiceManager ssm = LocalServices.getService(SystemServiceManager.class);
+        doReturn(false).when(ssm).isBootCompleted();
+
+        mSupervisor.markUserSwitchToFinishWhenActivityIdle(uss);
+        mSupervisor.finishUserSwitchIfActivityIdleDuringBoot();
+
+        // The user already had an active and idle activity when
+        // finishUserSwitchIfActivityIdleDuringBoot was called -> should proceed to
+        // finishUserSwitch instead of leaving the user in mStartingUsers.
+        assertThat(finishedUserSwitches).containsExactly(uss);
+        assertThat(mSupervisor.mStartingUsers).isEmpty();
+    }
+
+    @Test
+    public void testFinishUserSwitchIfActivityIdleDuringBoot_activityActiveButNotIdle() {
+        final int userId = 10;
+        final UserState uss = new UserState(UserHandle.of(userId));
+
+        doReturn(true).when(mWm.mUmInternal).isUserVisible(userId);
+        final List<UserState> finishedUserSwitches = observeFinishedUserSwitches();
+
+        final ActivityRecord activity =
+                new ActivityBuilder(mAtm)
+                        .setUid(UserHandle.getUid(userId, 10000))
+                        .setCreateTask(true)
+                        .build();
+        activity.setState(ActivityRecord.State.RESUMED, "test");
+        activity.idle = false;
+
+        final SystemServiceManager ssm = LocalServices.getService(SystemServiceManager.class);
+        doReturn(false).when(ssm).isBootCompleted();
+
+        mSupervisor.markUserSwitchToFinishWhenActivityIdle(uss);
+        mSupervisor.finishUserSwitchIfActivityIdleDuringBoot();
+
+        // When finishUserSwitchIfActivityIdleDuringBoot was called, the user did not have an active
+        // and idle top activity yet -> the user should remain marked as starting.
+        assertThat(finishedUserSwitches).isEmpty();
+        assertThat(mSupervisor.mStartingUsers).contains(uss);
+
+        mSupervisor.activityIdleInternal(activity, false /* fromTimeout */, false, null);
+
+        // After becoming idle, the system proceeded to finishUserSwitch.
+        assertThat(finishedUserSwitches).containsExactly(uss);
+        assertThat(mSupervisor.mStartingUsers).isEmpty();
+    }
+
+    @Test
+    public void testFinishUserSwitchIfActivityIdleDuringBoot_activityInactiveState() {
+        final int userId = 10;
+        final UserState uss = new UserState(UserHandle.of(userId));
+
+        doReturn(true).when(mWm.mUmInternal).isUserVisible(userId);
+        final List<UserState> finishedUserSwitches = observeFinishedUserSwitches();
+
+        final ActivityRecord activity =
+                new ActivityBuilder(mAtm)
+                        .setUid(UserHandle.getUid(userId, 10000))
+                        .setCreateTask(true)
+                        .build();
+        activity.setState(ActivityRecord.State.STOPPED, "test");
+        activity.idle = true;
+
+        final SystemServiceManager ssm = LocalServices.getService(SystemServiceManager.class);
+        doReturn(false).when(ssm).isBootCompleted();
+
+        mSupervisor.markUserSwitchToFinishWhenActivityIdle(uss);
+        mSupervisor.finishUserSwitchIfActivityIdleDuringBoot();
+
+        // The user had an idle activity when finishUserSwitchIfActivityIdleDuringBoot was called
+        // but it was not active -> the user should remain marked as starting.
+        assertThat(finishedUserSwitches).isEmpty();
+        assertThat(mSupervisor.mStartingUsers).contains(uss);
+    }
+
+    @Test
+    public void testFinishUserSwitchIfActivityIdleDuringBoot_bootCompleted_doesNothing() {
+        final int userId = 10;
+        final UserState uss = new UserState(UserHandle.of(userId));
+
+        doReturn(true).when(mWm.mUmInternal).isUserVisible(userId);
+        final List<UserState> finishedUserSwitches = observeFinishedUserSwitches();
+
+        final ActivityRecord activity =
+                new ActivityBuilder(mAtm)
+                        .setUid(UserHandle.getUid(userId, 10000))
+                        .setCreateTask(true)
+                        .build();
+        activity.setState(ActivityRecord.State.RESUMED, "test");
+        activity.idle = true;
+
+        final SystemServiceManager ssm = LocalServices.getService(SystemServiceManager.class);
+        doReturn(true).when(ssm).isBootCompleted();
+
+        mSupervisor.markUserSwitchToFinishWhenActivityIdle(uss);
+        mSupervisor.finishUserSwitchIfActivityIdleDuringBoot();
+
+        // The system has already finished booting -> finishUserSwitchIfActivityIdleDuringBoot
+        // should do nothing even if the top activity is idle.
+        assertThat(finishedUserSwitches).isEmpty();
+        assertThat(mSupervisor.mStartingUsers).contains(uss);
+    }
+
+    /**
+     * Configures the [ActivityManagerInternal] mock to record `finishUserSitch` calls.
+     *
+     * @return A [List] of [UserState] objects passed to `finishUserSwitch` invocations.
+     */
+    private List<UserState> observeFinishedUserSwitches() {
+        final List<UserState> finishedUserSwitches = new ArrayList<>();
+        doAnswer(
+                        invocation -> {
+                            finishedUserSwitches.add(invocation.getArgument(0));
+                            return null;
+                        })
+                .when(mAtm.mAmInternal)
+                .finishUserSwitch(any());
+
+        return finishedUserSwitches;
+    }
+
+    @Test
+    public void testRemoveTask_ExitReason() {
+        final ActivityRecord activity = new ActivityBuilder(mAtm).setCreateTask(true).build();
+        final Task task = activity.getTask();
+
+        // Case 1: System initiated (callingUid = SYSTEM_UID)
+        mSupervisor.removeTask(task, true /* killProcess */,
+                true /* removeFromRecents */, "testRemoveTask", Process.SYSTEM_UID,
+                Process.INVALID_PID, null);
+        assertEquals(ApplicationExitInfo.REASON_OTHER, task.mRemovingReasonCode);
+        assertEquals(ApplicationExitInfo.SUBREASON_REMOVE_TASK, task.mRemovingSubReasonCode);
+
+        // Case 2: User initiated (callingUid = non-system)
+        final ActivityRecord activity2 = new ActivityBuilder(mAtm).setCreateTask(true).build();
+        final Task task2 = activity2.getTask();
+        mSupervisor.removeTask(task2, true /* killProcess */,
+                true /* removeFromRecents */, "testRemoveTask", 10123,
+                Process.INVALID_PID, null);
+        assertEquals(ApplicationExitInfo.REASON_USER_REQUESTED, task2.mRemovingReasonCode);
+        assertEquals(ApplicationExitInfo.SUBREASON_REMOVE_TASK, task2.mRemovingSubReasonCode);
+
+        // Case 3: Recent task trimmed (reason = "recent-task-trimmed", callingUid = non-system)
+        final ActivityRecord activity3 = new ActivityBuilder(mAtm).setCreateTask(true).build();
+        final Task task3 = activity3.getTask();
+        mSupervisor.removeTask(task3, true /* killProcess */,
+                true /* removeFromRecents */,
+                ActivityTaskSupervisor.REMOVE_REASON_RECENT_TASK_TRIMMED, 10123,
+                Process.INVALID_PID, null);
+        assertEquals(ApplicationExitInfo.REASON_OTHER, task3.mRemovingReasonCode);
+        assertEquals(ApplicationExitInfo.SUBREASON_REMOVE_TASK, task3.mRemovingSubReasonCode);
     }
 }

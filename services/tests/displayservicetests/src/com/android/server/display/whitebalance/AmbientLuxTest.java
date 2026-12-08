@@ -23,6 +23,8 @@ import static com.android.server.display.utils.TestUtilsKt.createLastValueAmbien
 import static org.junit.Assert.assertEquals;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import android.content.res.TypedArray;
@@ -164,7 +166,6 @@ public final class AmbientLuxTest {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_WHITE_BALANCE_CONTROLLER_DDC_CONFIG)
     public void testCalculateAdjustedBrightnessNits() {
         doReturn(0.9f).when(mColorDisplayServiceInternalMock).getDisplayWhiteBalanceLuminance();
         DisplayWhiteBalanceController controller =
@@ -175,7 +176,6 @@ public final class AmbientLuxTest {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_WHITE_BALANCE_CONTROLLER_DDC_CONFIG)
     public void testNoSpline() throws Exception {
         setBrightnesses();
         setBiases();
@@ -195,7 +195,6 @@ public final class AmbientLuxTest {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_WHITE_BALANCE_CONTROLLER_DDC_CONFIG)
     public void testSpline_OneSegment() throws Exception {
         final float lowerBrightness = 10.0f;
         final float upperBrightness = 50.0f;
@@ -225,7 +224,6 @@ public final class AmbientLuxTest {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_WHITE_BALANCE_CONTROLLER_DDC_CONFIG)
     public void testSpline_TwoSegments() throws Exception {
         final float brightness0 = 10.0f;
         final float brightness1 = 50.0f;
@@ -268,7 +266,6 @@ public final class AmbientLuxTest {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_WHITE_BALANCE_CONTROLLER_DDC_CONFIG)
     public void testSpline_VerticalSegment() throws Exception {
         final float lowerBrightness = 10.0f;
         final float upperBrightness = 10.0f;
@@ -291,7 +288,6 @@ public final class AmbientLuxTest {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_WHITE_BALANCE_CONTROLLER_DDC_CONFIG)
     public void testSpline_InvalidEndBias() throws Exception {
         setBrightnesses(10.0f, 1000.0f);
         setBiases(0.0f, 2.0f);
@@ -311,7 +307,6 @@ public final class AmbientLuxTest {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_WHITE_BALANCE_CONTROLLER_DDC_CONFIG)
     public void testSpline_InvalidBeginBias() throws Exception {
         setBrightnesses(10.0f, 1000.0f);
         setBiases(0.1f, 1.0f);
@@ -331,7 +326,6 @@ public final class AmbientLuxTest {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_WHITE_BALANCE_CONTROLLER_DDC_CONFIG)
     public void testSpline_OneSegmentHighLight() throws Exception {
         final float lowerBrightness = 10.0f;
         final float upperBrightness = 50.0f;
@@ -362,7 +356,6 @@ public final class AmbientLuxTest {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_WHITE_BALANCE_CONTROLLER_DDC_CONFIG)
     public void testSpline_TwoSegmentsHighLight() throws Exception {
         final float brightness0 = 10.0f;
         final float brightness1 = 50.0f;
@@ -407,7 +400,52 @@ public final class AmbientLuxTest {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_WHITE_BALANCE_CONTROLLER_DDC_CONFIG)
+    @EnableFlags(Flags.FLAG_WHITE_BALANCE_CONTROLLER_HIGHLIGHT_DISABLED)
+    public void testHighLightAmbientDisabled() throws Exception {
+        TestableResources testableResources = mTestableContext.getOrCreateTestableResources();
+        final float lowerBrightness = 10000.0f;
+        final float upperBrightness = 20000.0f;
+        setHighLightBrightnesses(lowerBrightness, upperBrightness);
+        setHighLightBiases(0.0f, 1.0f);
+
+        testableResources.addOverride(
+                R.bool.config_displayWhiteBalanceHighLightAmbientDisabled, false);
+        {
+            DisplayWhiteBalanceController controller =
+                    DisplayWhiteBalanceFactory.create(mHandler, mSensorManagerMock,
+                            mTestableContext.getResources(), mDisplayDeviceConfigMock);
+            setEstimatedColorTemperature(controller, 8000.0f);
+            controller.mBrightnessFilter = createLastValueAmbientFilter();
+
+            setEstimatedBrightnessAndUpdate(controller, 25000.0f);
+            verify(mColorDisplayServiceInternalMock, org.mockito.Mockito.never())
+                    .setDisplayWhiteBalanceAllowed(false);
+        }
+
+        org.mockito.Mockito.clearInvocations(mColorDisplayServiceInternalMock);
+
+        testableResources.addOverride(
+                R.bool.config_displayWhiteBalanceHighLightAmbientDisabled, true);
+        {
+            DisplayWhiteBalanceController controller =
+                    DisplayWhiteBalanceFactory.create(mHandler, mSensorManagerMock,
+                            mTestableContext.getResources(), mDisplayDeviceConfigMock);
+
+            setEstimatedColorTemperature(controller, 8000.0f);
+            controller.mBrightnessFilter = createLastValueAmbientFilter();
+
+            setEstimatedBrightnessAndUpdate(controller, 25000.0f);
+            verify(mColorDisplayServiceInternalMock, times(1)).setDisplayWhiteBalanceAllowed(false);
+
+            setEstimatedBrightnessAndUpdate(controller, 30000.0f);
+            verify(mColorDisplayServiceInternalMock, times(1)).setDisplayWhiteBalanceAllowed(false);
+
+            setEstimatedBrightnessAndUpdate(controller, 5000.0f);
+            verify(mColorDisplayServiceInternalMock, times(1)).setDisplayWhiteBalanceAllowed(true);
+        }
+    }
+
+    @Test
     public void testSpline_InvalidCombinations() throws Exception {
         setBrightnesses(100.0f, 200.0f);
         setBiases(0.0f, 1.0f);
@@ -429,7 +467,6 @@ public final class AmbientLuxTest {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_WHITE_BALANCE_CONTROLLER_DDC_CONFIG)
     public void testStrongMode() {
         final float lowerBrightness = 10.0f;
         final float upperBrightness = 50.0f;
@@ -468,7 +505,6 @@ public final class AmbientLuxTest {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_WHITE_BALANCE_CONTROLLER_DDC_CONFIG)
     public void testLowLight_DefaultAmbient() throws Exception {
         final float lowerBrightness = 10.0f;
         final float upperBrightness = 50.0f;
@@ -482,7 +518,7 @@ public final class AmbientLuxTest {
         setEstimatedColorTemperature(controller, ambientColorTemperature);
         controller.mBrightnessFilter = createLastValueAmbientFilter();
 
-        for (float t = 0.0f; t <= 1.0f; t += 0.1f) {
+        for (float t = 0.1f; t <= 1.0f; t += 0.1f) {
             setEstimatedBrightnessAndUpdate(controller,
                     mix(lowerBrightness, upperBrightness, t));
             assertEquals(controller.mPendingAmbientColorTemperature, ambientColorTemperature,
@@ -490,14 +526,15 @@ public final class AmbientLuxTest {
         }
 
         setEstimatedBrightnessAndUpdate(controller, 0.0f);
-        assertEquals(controller.mPendingAmbientColorTemperature, ambientColorTemperature, 0.001);
+        assertEquals(controller.mPendingAmbientColorTemperature,
+                LOW_LIGHT_AMBIENT_COLOR_TEMPERATURE, 0.001);
 
         setEstimatedBrightnessAndUpdate(controller, upperBrightness + 1.0f);
-        assertEquals(controller.mPendingAmbientColorTemperature, ambientColorTemperature, 0.001);
+        assertEquals(controller.mPendingAmbientColorTemperature,
+                LOW_LIGHT_AMBIENT_COLOR_TEMPERATURE, 0.001);
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_WHITE_BALANCE_CONTROLLER_DDC_CONFIG)
     public void testWhiteBalance_updateWithEmptyFilter() throws Exception {
         setAmbientColorTemperatures(5300.0f, 6000.0f, 7000.0f, 8000.0f);
         setDisplayColorTemperatures(6300.0f, 6400.0f, 6850.0f, 7450.0f);

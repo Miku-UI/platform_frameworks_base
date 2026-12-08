@@ -17,8 +17,11 @@
 package com.android.wm.shell.recents;
 
 import static android.app.WindowConfiguration.ACTIVITY_TYPE_HOME;
+import static android.app.WindowConfiguration.ACTIVITY_TYPE_RECENTS;
 import static android.app.WindowConfiguration.ACTIVITY_TYPE_STANDARD;
 import static android.app.WindowConfiguration.WINDOWING_MODE_FREEFORM;
+import static android.app.WindowConfiguration.WINDOWING_MODE_FULLSCREEN;
+import static android.view.Display.DEFAULT_DISPLAY;
 import static android.view.WindowManager.TRANSIT_CHANGE;
 import static android.view.WindowManager.TRANSIT_CLOSE;
 import static android.view.WindowManager.TRANSIT_OPEN;
@@ -26,6 +29,7 @@ import static android.view.WindowManager.TRANSIT_SLEEP;
 import static android.view.WindowManager.TRANSIT_TO_BACK;
 import static android.view.WindowManager.TRANSIT_TO_FRONT;
 import static android.window.TransitionInfo.FLAG_CHANGED_INTERACTIVE;
+import static android.window.TransitionInfo.FLAG_TRANSLUCENT;
 import static android.window.WindowContainerTransaction.Change.CHANGE_FORCE_NO_PIP;
 
 import static com.android.wm.shell.Flags.FLAG_ADD_ONE_OFF_HANDLER_LEASHES;
@@ -45,7 +49,10 @@ import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.notNull;
+import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
@@ -66,7 +73,9 @@ import android.os.Binder;
 import android.os.Bundle;
 import android.os.IBinder;
 import android.os.UserManager;
+import android.platform.test.annotations.DisableFlags;
 import android.platform.test.annotations.EnableFlags;
+import android.view.RemoteAnimationTarget;
 import android.view.SurfaceControl;
 import android.window.TransitionInfo;
 import android.window.WindowContainerToken;
@@ -80,6 +89,7 @@ import com.android.internal.os.IResultReceiver;
 import com.android.internal.policy.DesktopModeCompatPolicy;
 import com.android.testing.wm.util.StubTransaction;
 import com.android.testing.wm.util.TransitionInfoBuilder;
+import com.android.window.flags.Flags;
 import com.android.wm.shell.RootTaskDisplayAreaOrganizer;
 import com.android.wm.shell.ShellTaskOrganizer;
 import com.android.wm.shell.ShellTestCase;
@@ -94,11 +104,12 @@ import com.android.wm.shell.desktopmode.data.DesktopRepository;
 import com.android.wm.shell.desktopmode.multidesks.DesksOrganizer;
 import com.android.wm.shell.recents.RecentsTransitionHandler.RecentsMixedHandler;
 import com.android.wm.shell.shared.R;
+import com.android.wm.shell.shared.desktopmode.DesktopState;
 import com.android.wm.shell.shared.desktopmode.FakeDesktopState;
 import com.android.wm.shell.sysui.ShellCommandHandler;
 import com.android.wm.shell.sysui.ShellController;
 import com.android.wm.shell.sysui.ShellInit;
-import com.android.wm.shell.transition.HomeTransitionObserver;
+import com.android.wm.shell.transition.FocusTransitionObserver;
 import com.android.wm.shell.transition.TransitionLeashManager;
 import com.android.wm.shell.transition.Transitions;
 
@@ -107,6 +118,7 @@ import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 
@@ -161,6 +173,14 @@ public class RecentsTransitionHandlerTest extends ShellTestCase {
     @Mock private Resources mConnectedDisplayResources;
     @Mock private BubbleHelper mBubbleHelper;
     @Mock private DesktopModeCompatPolicy mDesktopModeCompatPolicy;
+    @Mock
+    private FocusTransitionObserver mFocusTransitionObserver;
+    @Mock
+    private LayerPropertyTargetHelperFactory mLayerPropertyTargetHelperFactory;
+    @Mock
+    private LayerPropertyTargetHelper mLayerPropertyTargetHelper;
+    @Mock
+    private DesktopState mDesktopState;
     private ShellTaskOrganizer mShellTaskOrganizer;
     private RecentTasksController mRecentTasksController;
     private RecentTasksController mRecentTasksControllerReal;
@@ -176,6 +196,8 @@ public class RecentsTransitionHandlerTest extends ShellTestCase {
         desktopState.setCanEnterDesktopMode(true);
 
         mMocksInit = MockitoAnnotations.openMocks(this);
+
+        when(mDesktopState.shouldShowHomeBehindDesktop(anyInt())).thenReturn(false);
 
         mMainExecutor = new TestShellExecutor();
         when(mContext.getPackageManager()).thenReturn(mock(PackageManager.class));
@@ -200,10 +222,13 @@ public class RecentsTransitionHandlerTest extends ShellTestCase {
         when(mDesktopUserRepositories.getCurrent()).thenReturn(mDesktopRepository);
         when(mDesktopUserRepositories.getProfile(userId)).thenReturn(mDesktopRepository);
         when(mDesktopRepository.getUserId()).thenReturn(userId);
+        when(mLayerPropertyTargetHelperFactory.createHelper(notNull()))
+                .thenReturn(mLayerPropertyTargetHelper);
         mRecentTasksControllerReal = new RecentTasksController(mContext, mShellInit,
                 mShellController, mShellCommandHandler, mTaskStackListener, mActivityTaskManager,
                 Optional.of(mDesktopUserRepositories), mTaskStackTransitionObserver,
-                mMainExecutor, desktopState, mDesktopModeCompatPolicy);
+                mMainExecutor, desktopState, mDesktopModeCompatPolicy,
+                mFocusTransitionObserver, mLayerPropertyTargetHelperFactory);
         mRecentTasksController = spy(mRecentTasksControllerReal);
         mShellTaskOrganizer = new ShellTaskOrganizer(mShellInit, mShellCommandHandler,
                 mRootTaskDisplayAreaOrganizer, null /* sizeCompatUI */, Optional.empty(),
@@ -211,8 +236,8 @@ public class RecentsTransitionHandlerTest extends ShellTestCase {
 
         doReturn(mMainExecutor).when(mTransitions).getMainExecutor();
         mRecentsTransitionHandler = new RecentsTransitionHandler(mShellInit, mShellTaskOrganizer,
-                mTransitions, mRecentTasksController, mock(HomeTransitionObserver.class),
-                mDisplayController, mDesksOrganizer, mBubbleHelper);
+                mTransitions, mRecentTasksController,
+                mDisplayController, mDesksOrganizer, mBubbleHelper, mDesktopState);
         // By default use a mock finish transaction since we are sending transitions that don't have
         // real surface controls
         mRecentsTransitionHandler.setFinishTransactionSupplier(
@@ -245,6 +270,53 @@ public class RecentsTransitionHandlerTest extends ShellTestCase {
         verify(runner2, never()).onAnimationStart(any(), any(), any(), any(), any(), any());
 
         assertNull(mRecentsTransitionHandler.findController(transition1));
+    }
+
+    @Test
+    @EnableFlags(com.android.window.flags.Flags.FLAG_RECORD_SNAPSHOT_UNDER_TRANSLUCENT)
+    public void testStartAnimation_capturesSnapshotUnderTranslucentPausingTask() {
+        mRecentsTransitionHandler = spy(mRecentsTransitionHandler);
+        doNothing().when(mRecentsTransitionHandler).takeTaskSnapshot(anyInt());
+        final int underTranslucentTaskId = 11;
+
+        final IBinder transition = startRecentsTransition(/* synthetic= */ false);
+
+        final TransitionInfo.Change homeChange = createTaskChange(
+                ACTIVITY_TYPE_HOME, TRANSIT_TO_FRONT, 1 /* taskId */, 0 /* flags */);
+        final TransitionInfo.Change translucentChange = createTaskChange(
+                ACTIVITY_TYPE_STANDARD, TRANSIT_TO_BACK, 10 /* taskId */, FLAG_TRANSLUCENT);
+        final TransitionInfo.Change underlyingChange = createTaskChange(ACTIVITY_TYPE_STANDARD,
+                TRANSIT_TO_BACK, underTranslucentTaskId /* taskId */, 0 /* flags */);
+
+        final TransitionInfo info = new TransitionInfoBuilder(TRANSIT_START_RECENTS_TRANSITION)
+                .addChange(homeChange)
+                .addChange(translucentChange)
+                .addChange(underlyingChange)
+                .build();
+
+        mRecentsTransitionHandler.startAnimation(
+                transition, info, new StubTransaction(), new StubTransaction(),
+                mock(Transitions.TransitionFinishCallback.class));
+        mMainExecutor.flushAll();
+
+        // Verify snapshot is captured for underlyingTask (taskId 11) and not translucentTask (10)
+        verify(mRecentsTransitionHandler).takeTaskSnapshot(eq(underTranslucentTaskId));
+    }
+
+    private TransitionInfo.Change createTaskChange(int activityType, int mode, int taskId,
+            int flags) {
+        final ActivityManager.RunningTaskInfo taskInfo = new TestRunningTaskInfoBuilder()
+                .setActivityType(activityType)
+                .setTopActivityType(activityType)
+                .setWindowingMode(WINDOWING_MODE_FULLSCREEN)
+                .build();
+        taskInfo.taskId = taskId;
+        final TransitionInfo.Change change = new TransitionInfo.Change(
+                taskInfo.token, new SurfaceControl());
+        change.setMode(mode);
+        change.setFlags(flags);
+        change.setTaskInfo(taskInfo);
+        return change;
     }
 
     @Test
@@ -315,6 +387,24 @@ public class RecentsTransitionHandlerTest extends ShellTestCase {
         mMainExecutor.flushAll();
 
         verify(startT).setAlpha(controller.getLeashMapForTesting().get(homeLeash), 0);
+    }
+
+    @Test
+    public void testStartAnimation_doesNotHideHomeTask_whenHomeBehindDesk() {
+        when(mDesktopState.shouldShowHomeBehindDesktop(anyInt())).thenReturn(true);
+
+        final IBinder transition = startRecentsTransition(/* synthetic= */ false);
+        RecentsTransitionHandler.RecentsController controller =
+                mRecentsTransitionHandler.findController(transition);
+        SurfaceControl.Transaction startT = mock(SurfaceControl.Transaction.class);
+        SurfaceControl homeLeash = new SurfaceControl();
+
+        mRecentsTransitionHandler.startAnimation(
+                transition, createTransitionInfo(homeLeash), startT, new StubTransaction(),
+                mock(Transitions.TransitionFinishCallback.class));
+        mMainExecutor.flushAll();
+
+        verify(startT, never()).setAlpha(controller.getLeashMapForTesting().get(homeLeash), 0);
     }
 
     @Test
@@ -392,14 +482,17 @@ public class RecentsTransitionHandlerTest extends ShellTestCase {
                 transition, createTransitionInfo(), new StubTransaction(), new StubTransaction(),
                 mock(Transitions.TransitionFinishCallback.class));
 
+        final SurfaceControl.Transaction startT = mock(SurfaceControl.Transaction.class);
         mRecentsTransitionHandler.findController(transition).merge(
                 mergeTransitionInfo,
-                new StubTransaction(),
+                startT,
                 new StubTransaction(),
                 mock(Transitions.TransitionFinishCallback.class));
         mMainExecutor.flushAll();
 
-        verify(animationRunner).onTasksAppeared(
+        InOrder inOrder = inOrder(startT, animationRunner);
+        inOrder.verify(startT).apply();
+        inOrder.verify(animationRunner).onTasksAppeared(
                 /* appearedTargets= */ any(), eq(mergeTransitionInfo));
     }
 
@@ -457,10 +550,49 @@ public class RecentsTransitionHandlerTest extends ShellTestCase {
                 mergeTransitionInfo, startT, finishT, finishCallback);
         mMainExecutor.flushAll();
 
-        verify(mTransitionLeashManager, never()).setUpLeashes(any(), any(), any(), any());
-        verify(mTransitionLeashManager, never()).detachLeashes(any(), any(), any());
+        verify(mTransitionLeashManager, never())
+                .setUpLeashes(any(), eq(mergeTransitionInfo), any(), any());
+        verify(mTransitionLeashManager, never())
+                .detachLeashes(any(), eq(mergeTransitionInfo), any());
         // Verify that we've merged
         verify(finishCallback).onTransitionFinished(any());
+    }
+
+    @EnableFlags(FLAG_ADD_ONE_OFF_HANDLER_LEASHES)
+    @Test
+    public void testMerge_endRecentsTransition_mergesStartTransactionIntoFinishTransaction()
+            throws Exception {
+        final IRecentsAnimationRunner animationRunner = mock(IRecentsAnimationRunner.class);
+        final IBinder transition = startRecentsTransition(/* synthetic= */ false, animationRunner);
+        final SurfaceControl.Transaction initialStartT = new StubTransaction();
+        final SurfaceControl.Transaction initialFinishT = mock(SurfaceControl.Transaction.class);
+        final Transitions.TransitionFinishCallback initialFinishCB =
+                mock(Transitions.TransitionFinishCallback.class);
+
+        mRecentsTransitionHandler.startAnimation(
+                transition, createTransitionInfo(), initialStartT, initialFinishT, initialFinishCB);
+        mRecentsTransitionHandler.findController(transition).finish(/* toHome= */ false,
+                false /* sendUserLeaveHint */, mock(IResultReceiver.class));
+        mMainExecutor.flushAll();
+
+        // Merge the end recents transition
+        final TransitionInfo mergeTransitionInfo =
+                new TransitionInfoBuilder(TRANSIT_END_RECENTS_TRANSITION)
+                        .addChange(TRANSIT_OPEN, new TestRunningTaskInfoBuilder().build())
+                        .build();
+        final SurfaceControl.Transaction mergeStartT = mock(SurfaceControl.Transaction.class);
+        final SurfaceControl.Transaction mergeFinishT = mock(SurfaceControl.Transaction.class);
+        final Transitions.TransitionFinishCallback mergeFinishCallback =
+                mock(Transitions.TransitionFinishCallback.class);
+
+        mRecentsTransitionHandler.findController(transition).merge(
+                mergeTransitionInfo, mergeStartT, mergeFinishT, mergeFinishCallback);
+        mMainExecutor.flushAll();
+
+        // Verify startT is not applied directly, but merged into initial finishT
+        verify(mergeStartT, never()).apply();
+        verify(initialFinishT).merge(mergeStartT);
+        verify(mergeFinishCallback).onTransitionFinished(any());
     }
 
     @EnableFlags(FLAG_ADD_ONE_OFF_HANDLER_LEASHES)
@@ -488,13 +620,102 @@ public class RecentsTransitionHandlerTest extends ShellTestCase {
                 mergeTransitionInfo, startT, finishT, finishCallback);
         mMainExecutor.flushAll();
 
-        verify(mTransitionLeashManager, never()).setUpLeashes(any(), any(), any(), any());
-        verify(mTransitionLeashManager, never()).detachLeashes(any(), any(), any());
+        verify(mTransitionLeashManager, never())
+                .setUpLeashes(any(), eq(mergeTransitionInfo), any(), any());
+        verify(mTransitionLeashManager, never())
+                .detachLeashes(any(), eq(mergeTransitionInfo), any());
         // Verify that we've cleaned up the original transition
         assertNull(mRecentsTransitionHandler.findController(transition));
     }
 
     @Test
+    @EnableFlags(Flags.FLAG_ENABLE_RECT_MAXIMIZED_WINDOWS)
+    public void testStartAnimation_populatesCornerRadiusOnTargets() throws Exception {
+        final IRecentsAnimationRunner animationRunner = mock(IRecentsAnimationRunner.class);
+        final IBinder transition = startRecentsTransition(/* synthetic= */ false, animationRunner);
+        final TransitionInfo info = createTransitionInfo();
+        final ActivityManager.RunningTaskInfo homeTaskInfo = info.getChanges().get(0).getTaskInfo();
+        final ActivityManager.RunningTaskInfo appTaskInfo = info.getChanges().get(1).getTaskInfo();
+
+        final float homeCornerRadius = 0f;
+        final float appCornerRadius = 10f;
+        // Stub the corner radius for both tasks
+        when(mLayerPropertyTargetHelper.getCornerRadius(homeTaskInfo.taskId))
+                .thenReturn(homeCornerRadius);
+        when(mLayerPropertyTargetHelper.getCornerRadius(appTaskInfo.taskId))
+                .thenReturn(appCornerRadius);
+
+        mRecentsTransitionHandler.startAnimation(
+                transition, info, new StubTransaction(), new StubTransaction(),
+                mock(Transitions.TransitionFinishCallback.class));
+        mMainExecutor.flushAll();
+
+        // Verify that the corner radius was populated on the targets
+        final ArgumentCaptor<RemoteAnimationTarget[]> appsCaptor =
+                ArgumentCaptor.forClass(RemoteAnimationTarget[].class);
+        final ArgumentCaptor<RemoteAnimationTarget[]> wallpapersCaptor =
+                ArgumentCaptor.forClass(RemoteAnimationTarget[].class);
+        verify(animationRunner).onAnimationStart(any(), appsCaptor.capture(),
+                wallpapersCaptor.capture(), any(), any(), any());
+
+        boolean foundHome = false;
+        boolean foundApp = false;
+        for (RemoteAnimationTarget target : appsCaptor.getValue()) {
+            if (target.taskId == homeTaskInfo.taskId) {
+                assertThat(target.cornerRadius).isEqualTo(homeCornerRadius);
+                foundHome = true;
+            } else if (target.taskId == appTaskInfo.taskId) {
+                assertThat(target.cornerRadius).isEqualTo(appCornerRadius);
+                foundApp = true;
+            }
+        }
+        assertTrue(foundHome);
+        assertTrue(foundApp);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ENABLE_RECT_MAXIMIZED_WINDOWS)
+    public void testMerge_populatesCornerRadiusOnTargets() throws Exception {
+        final IRecentsAnimationRunner animationRunner = mock(IRecentsAnimationRunner.class);
+        final IBinder transition = startRecentsTransition(/* synthetic= */ false, animationRunner);
+        mRecentsTransitionHandler.startAnimation(
+                transition, createTransitionInfo(), new StubTransaction(), new StubTransaction(),
+                mock(Transitions.TransitionFinishCallback.class));
+        mMainExecutor.flushAll();
+
+        // Merge a new transition with a leaf task
+        ActivityManager.RunningTaskInfo leafTaskInfo = new TestRunningTaskInfoBuilder().build();
+        TransitionInfo mergeTransitionInfo = new TransitionInfoBuilder(TRANSIT_OPEN)
+                .addChange(TRANSIT_OPEN, leafTaskInfo)
+                .build();
+
+        // Stub the corner radius for the merged task
+        final float cornerRadius = 30f;
+        when(mLayerPropertyTargetHelper.getCornerRadius(leafTaskInfo.taskId))
+                .thenReturn(cornerRadius);
+
+        mRecentsTransitionHandler.findController(transition).merge(
+                mergeTransitionInfo, new StubTransaction(), mock(SurfaceControl.Transaction.class),
+                mock(Transitions.TransitionFinishCallback.class));
+        mMainExecutor.flushAll();
+
+        // Verify that the corner radius was populated on the appeared targets
+        final ArgumentCaptor<RemoteAnimationTarget[]> appearedCaptor =
+                ArgumentCaptor.forClass(RemoteAnimationTarget[].class);
+        verify(animationRunner).onTasksAppeared(appearedCaptor.capture(), any());
+
+        boolean foundLeaf = false;
+        for (RemoteAnimationTarget target : appearedCaptor.getValue()) {
+            if (target.taskId == leafTaskInfo.taskId) {
+                assertThat(target.cornerRadius).isEqualTo(cornerRadius);
+                foundLeaf = true;
+            }
+        }
+        assertTrue(foundLeaf);
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_ENABLE_RECT_MAXIMIZED_WINDOWS)
     public void testMergeAndFinish_openingFreeformTasks_setsCornerRadius() {
         ActivityManager.RunningTaskInfo freeformTask =
                 new TestRunningTaskInfoBuilder().setWindowingMode(WINDOWING_MODE_FREEFORM).build();
@@ -522,6 +743,7 @@ public class RecentsTransitionHandlerTest extends ShellTestCase {
     }
 
     @Test
+    @DisableFlags(Flags.FLAG_ENABLE_RECT_MAXIMIZED_WINDOWS)
     public void testFinish_returningToFreeformTasks_setsCornerRadius() {
         ActivityManager.RunningTaskInfo freeformTask =
                 new TestRunningTaskInfoBuilder().setWindowingMode(WINDOWING_MODE_FREEFORM).build();
@@ -546,6 +768,7 @@ public class RecentsTransitionHandlerTest extends ShellTestCase {
     }
 
     @Test
+    @DisableFlags(Flags.FLAG_ENABLE_RECT_MAXIMIZED_WINDOWS)
     public void testFinish_returningToFreeformTasks_setsCornerRadiusOnConnectedDisplay() {
         ActivityManager.RunningTaskInfo freeformTask =
                 new TestRunningTaskInfoBuilder().setWindowingMode(
@@ -568,6 +791,30 @@ public class RecentsTransitionHandlerTest extends ShellTestCase {
 
 
         verify(finishT).setCornerRadius(leash, FREEFORM_TASK_CORNER_RADIUS_ON_CD);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ENABLE_RECT_MAXIMIZED_WINDOWS)
+    public void testFinish_returningToFreeformTasks_setsCornerRadiusToFinish() {
+        ActivityManager.RunningTaskInfo freeformTask =
+                new TestRunningTaskInfoBuilder().setWindowingMode(WINDOWING_MODE_FREEFORM).build();
+        TransitionInfo transitionInfo = new TransitionInfoBuilder(TRANSIT_CLOSE)
+                .addChange(TRANSIT_CLOSE, freeformTask)
+                .build();
+        final IBinder transition = startRecentsTransition(/* synthetic= */ false);
+        SurfaceControl.Transaction finishT = mock(SurfaceControl.Transaction.class);
+        mRecentsTransitionHandler.setFinishTransactionSupplier(() -> finishT);
+        mRecentsTransitionHandler.startAnimation(
+                transition, transitionInfo, new StubTransaction(),
+                new StubTransaction(),
+                mock(Transitions.TransitionFinishCallback.class));
+
+        mRecentsTransitionHandler.findController(transition).finish(/* toHome= */ false,
+                false /* sendUserLeaveHint */, mock(IResultReceiver.class));
+        mMainExecutor.flushAll();
+
+        verify(mLayerPropertyTargetHelper)
+                .setCornerRadiusToFinishTransaction(freeformTask.taskId, finishT);
     }
 
     @Test
@@ -673,6 +920,7 @@ public class RecentsTransitionHandlerTest extends ShellTestCase {
         startTransitionAndMergeThenVerifyCanceled(mergeTransitionInfo, true /* useLeashes */);
     }
 
+    @EnableFlags(FLAG_ADD_ONE_OFF_HANDLER_LEASHES)
     @Test
     public void testMerge_cancelToHome_onUnmergedTransition() throws Exception {
         ActivityManager.RunningTaskInfo taskInfo = new TestRunningTaskInfoBuilder().setTaskId(
@@ -908,6 +1156,103 @@ public class RecentsTransitionHandlerTest extends ShellTestCase {
         assertNull(mRecentsTransitionHandler.findController(transition));
     }
 
+    @Test
+    @EnableFlags(FLAG_ADD_ONE_OFF_HANDLER_LEASHES)
+    public void testMerge_reparentsWallpapersToTransitionRoot_twice() throws Exception {
+        final IRecentsAnimationRunner animationRunner = mock(IRecentsAnimationRunner.class);
+        final IBinder transition = startRecentsTransition(/* synthetic= */ false, animationRunner);
+
+        final SurfaceControl wallpaperLeash1 = mock(SurfaceControl.class);
+        final WindowContainerToken token1 = mock(WindowContainerToken.class);
+        final TransitionInfo.Change wallpaperChange1 =
+                new TransitionInfo.Change(token1, wallpaperLeash1);
+        wallpaperChange1.setFlags(TransitionInfo.FLAG_IS_WALLPAPER);
+
+        final SurfaceControl wallpaperLeash2 = mock(SurfaceControl.class);
+        final WindowContainerToken token2 = mock(WindowContainerToken.class);
+        final TransitionInfo.Change wallpaperChange2 =
+                new TransitionInfo.Change(token2, wallpaperLeash2);
+        wallpaperChange2.setFlags(TransitionInfo.FLAG_IS_WALLPAPER);
+
+        final SurfaceControl wallpaperLeash3 = mock(SurfaceControl.class);
+        final WindowContainerToken token3 = mock(WindowContainerToken.class);
+        final TransitionInfo.Change wallpaperChange3 =
+                new TransitionInfo.Change(token3, wallpaperLeash3);
+        wallpaperChange3.setFlags(TransitionInfo.FLAG_IS_WALLPAPER);
+
+        final TransitionInfo startInfo = createTransitionInfo();
+        mRecentsTransitionHandler.startAnimation(
+                transition, startInfo, new StubTransaction(), new StubTransaction(),
+                mock(Transitions.TransitionFinishCallback.class));
+
+        // First merge: Wallpapers 1 and 2
+        final TransitionInfo mergeInfo1 = new TransitionInfoBuilder(TRANSIT_OPEN)
+                .addChange(wallpaperChange1)
+                .addChange(wallpaperChange2)
+                .build();
+        final SurfaceControl.Transaction startT1 = mock(SurfaceControl.Transaction.class);
+        mRecentsTransitionHandler.findController(transition).merge(
+                mergeInfo1, startT1, new StubTransaction(),
+                mock(Transitions.TransitionFinishCallback.class));
+
+        final TransitionInfo.Change wpChange2_merge2 = new TransitionInfo.Change(
+                token2, wallpaperLeash2);
+        wpChange2_merge2.setFlags(TransitionInfo.FLAG_IS_WALLPAPER);
+        final TransitionInfo.Change wpChange3_merge2 = new TransitionInfo.Change(
+                token3, wallpaperLeash3);
+        wpChange3_merge2.setFlags(TransitionInfo.FLAG_IS_WALLPAPER);
+        final TransitionInfo mergeInfo2 = new TransitionInfoBuilder(TRANSIT_OPEN)
+                .addChange(wpChange2_merge2)
+                .addChange(wpChange3_merge2)
+                .build();
+        final SurfaceControl.Transaction startT2 = mock(SurfaceControl.Transaction.class);
+        mRecentsTransitionHandler.findController(transition).merge(
+                mergeInfo2, startT2, new StubTransaction(),
+                mock(Transitions.TransitionFinishCallback.class));
+
+        // All 3 wallpapers should be reparented to the root leash and assigned unique z-orders
+        final SurfaceControl rootLeash = startInfo.getRoot(0).getLeash();
+        verify(startT2).reparent(wallpaperLeash2, rootLeash);
+        verify(startT2).setLayer(wallpaperLeash2, Integer.MIN_VALUE + 1000);
+
+        verify(startT2).reparent(wallpaperLeash3, rootLeash);
+        verify(startT2).setLayer(wallpaperLeash3, Integer.MIN_VALUE + 1000 - 1);
+
+        verify(startT2).reparent(wallpaperLeash1, rootLeash);
+        verify(startT2).setLayer(wallpaperLeash1, Integer.MIN_VALUE + 1000 - 2);
+    }
+
+    @Test
+    public void testOnTransitionReady_withDefaultTransitionInfo_cancelsSyntheticTransition() {
+        final IBinder transition = startRecentsTransition(/* synthetic= */ true);
+        TransitionInfo info = createTransitionInfo();
+
+        mRecentsTransitionHandler.startAnimation(
+                transition, info, new StubTransaction(), new StubTransaction(),
+                mock(Transitions.TransitionFinishCallback.class));
+
+        assertThat(mRecentsTransitionHandler.findController(transition)).isNotNull();
+
+        mRecentsTransitionHandler.onTransitionReady(
+                transition, info, new StubTransaction(), new StubTransaction());
+
+        assertThat(mRecentsTransitionHandler.findController(transition)).isNull();
+    }
+
+    @Test
+    public void testOnTransitionReady_withNoStartedAnimation_doesNothing() {
+        final IBinder transition = startRecentsTransition(/* synthetic= */ true);
+        // Empty transition info with no changes
+        TransitionInfo info = new TransitionInfoBuilder(TRANSIT_START_RECENTS_TRANSITION).build();
+
+        assertThat(mRecentsTransitionHandler.findController(transition)).isNotNull();
+
+        mRecentsTransitionHandler.onTransitionReady(
+                transition, info, new StubTransaction(), new StubTransaction());
+
+        assertThat(mRecentsTransitionHandler.findController(transition)).isNotNull();
+    }
+
     private void startTransitionAndMergeThenVerifyCanceled(
             TransitionInfo mergeTransition, boolean useLeashes)
             throws Exception {
@@ -933,13 +1278,172 @@ public class RecentsTransitionHandlerTest extends ShellTestCase {
             assertThat(excludedCaptor.getValue()).isEmpty();
             verify(mTransitionLeashManager).detachLeashes(transition, mergeTransition, startT);
         } else {
-            verify(mTransitionLeashManager, never()).setUpLeashes(any(), any(), any(), any());
-            verify(mTransitionLeashManager, never()).detachLeashes(any(), any(), any());
+            verify(mTransitionLeashManager,
+                    never()).setUpLeashes(any(), eq(mergeTransition), any(), any());
+            verify(mTransitionLeashManager,
+                    never()).detachLeashes(any(), eq(mergeTransition), any());
         }
         // Verify that the runner was notified and that the cancel immediately took effect (and the
         // transition is finished)
         verify(animationRunner).onAnimationCanceled(any(), any());
         assertThat(mRecentsTransitionHandler.findController(transition)).isNull();
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_FIX_FOCUS_TOP_TASK_LEAK)
+    public void setInputConsumerEnabled_startsTransitToFrontTransition() {
+        final IBinder transition = startRecentsTransition(/* synthetic= */ false);
+        mRecentsTransitionHandler.startAnimation(
+                transition, createTransitionInfo(), new StubTransaction(), new StubTransaction(),
+                mock(Transitions.TransitionFinishCallback.class));
+        mMainExecutor.flushAll();
+        final RecentsTransitionHandler.RecentsController controller =
+                mRecentsTransitionHandler.findController(transition);
+        assertNotNull(controller);
+
+        controller.setInputConsumerEnabled(true);
+        mMainExecutor.flushAll();
+
+        final ArgumentCaptor<WindowContainerTransaction> wctCaptor =
+                ArgumentCaptor.forClass(WindowContainerTransaction.class);
+        verify(mTransitions).startTransition(eq(TRANSIT_TO_FRONT), wctCaptor.capture(), any());
+        final WindowContainerTransaction wct = wctCaptor.getValue();
+        assertNotNull(wct);
+        assertThat(wct.getHierarchyOps()).hasSize(1);
+        final WindowContainerTransaction.HierarchyOp hop = wct.getHierarchyOps().get(0);
+        assertThat(hop.getType())
+                .isEqualTo(WindowContainerTransaction.HierarchyOp.HIERARCHY_OP_TYPE_FOCUS_TOP_TASK);
+        assertThat(hop.getDisplayId()).isEqualTo(DEFAULT_DISPLAY);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_FIX_FOCUS_TOP_TASK_LEAK)
+    public void merge_focusOnlyTransition_targetsRecents_consumesTransition() throws Exception {
+        final IRecentsAnimationRunner animationRunner = mock(IRecentsAnimationRunner.class);
+        final IBinder transition = startRecentsTransition(/* synthetic= */ false, animationRunner);
+        mRecentsTransitionHandler.startAnimation(
+                transition, createTransitionInfo(), new StubTransaction(), new StubTransaction(),
+                mock(Transitions.TransitionFinishCallback.class));
+
+        final ActivityManager.RunningTaskInfo taskInfo = new TestRunningTaskInfoBuilder()
+                .setActivityType(ACTIVITY_TYPE_HOME).build();
+        final TransitionInfo.Change change = new TransitionInfo.Change(
+                taskInfo.token, new SurfaceControl());
+        change.setMode(TRANSIT_CHANGE);
+        change.setTaskInfo(taskInfo);
+        final TransitionInfo focusInfo = new TransitionInfoBuilder(TRANSIT_TO_FRONT)
+                .addChange(change).build();
+
+        final Transitions.TransitionFinishCallback mergeFinishCallback =
+                mock(Transitions.TransitionFinishCallback.class);
+        mRecentsTransitionHandler.findController(transition).merge(
+                focusInfo,
+                new StubTransaction(),
+                new StubTransaction(),
+                mergeFinishCallback);
+        mMainExecutor.flushAll();
+
+        verify(animationRunner, never()).onAnimationCanceled(any(), any());
+        assertThat(mRecentsTransitionHandler.findController(transition)).isNotNull();
+        verify(mergeFinishCallback).onTransitionFinished(any());
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_FIX_FOCUS_TOP_TASK_LEAK)
+    public void merge_focusOnlyTransition_targetsFallbackRecents_consumesTransition()
+            throws Exception {
+        final IRecentsAnimationRunner animationRunner = mock(IRecentsAnimationRunner.class);
+        final IBinder transition = startRecentsTransition(/* synthetic= */ false, animationRunner);
+        mRecentsTransitionHandler.startAnimation(
+                transition, createTransitionInfo(), new StubTransaction(), new StubTransaction(),
+                mock(Transitions.TransitionFinishCallback.class));
+
+        final ActivityManager.RunningTaskInfo taskInfo = new TestRunningTaskInfoBuilder()
+                .setActivityType(ACTIVITY_TYPE_RECENTS).build();
+        final TransitionInfo.Change change = new TransitionInfo.Change(
+                taskInfo.token, new SurfaceControl());
+        change.setMode(TRANSIT_CHANGE);
+        change.setTaskInfo(taskInfo);
+        final TransitionInfo focusInfo = new TransitionInfoBuilder(TRANSIT_TO_FRONT)
+                .addChange(change).build();
+
+        final Transitions.TransitionFinishCallback mergeFinishCallback =
+                mock(Transitions.TransitionFinishCallback.class);
+        mRecentsTransitionHandler.findController(transition).merge(
+                focusInfo,
+                new StubTransaction(),
+                new StubTransaction(),
+                mergeFinishCallback);
+        mMainExecutor.flushAll();
+
+        verify(animationRunner, never()).onAnimationCanceled(any(), any());
+        assertThat(mRecentsTransitionHandler.findController(transition)).isNotNull();
+        verify(mergeFinishCallback).onTransitionFinished(any());
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_FIX_FOCUS_TOP_TASK_LEAK)
+    public void merge_focusOnlyTransition_targetsParticipatingApp_consumesTransition()
+            throws Exception {
+        final IRecentsAnimationRunner animationRunner = mock(IRecentsAnimationRunner.class);
+        final IBinder transition = startRecentsTransition(/* synthetic= */ false, animationRunner);
+        final TransitionInfo startInfo = createTransitionInfo();
+        final ActivityManager.RunningTaskInfo appTask = startInfo.getChanges().get(1).getTaskInfo();
+        mRecentsTransitionHandler.startAnimation(
+                transition, startInfo, new StubTransaction(), new StubTransaction(),
+                mock(Transitions.TransitionFinishCallback.class));
+
+        final TransitionInfo.Change change = new TransitionInfo.Change(
+                appTask.token, new SurfaceControl());
+        change.setMode(TRANSIT_CHANGE);
+        change.setTaskInfo(appTask);
+        final TransitionInfo focusInfo = new TransitionInfoBuilder(TRANSIT_TO_FRONT)
+                .addChange(change).build();
+
+        final Transitions.TransitionFinishCallback mergeFinishCallback =
+                mock(Transitions.TransitionFinishCallback.class);
+        mRecentsTransitionHandler.findController(transition).merge(
+                focusInfo,
+                new StubTransaction(),
+                new StubTransaction(),
+                mergeFinishCallback);
+        mMainExecutor.flushAll();
+
+        verify(animationRunner, never()).onAnimationCanceled(any(), any());
+        assertThat(mRecentsTransitionHandler.findController(transition)).isNotNull();
+        verify(mergeFinishCallback).onTransitionFinished(any());
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_FIX_FOCUS_TOP_TASK_LEAK)
+    public void merge_focusOnlyTransition_doNotTargetRecents_refusesTransition() throws Exception {
+        final IRecentsAnimationRunner animationRunner = mock(IRecentsAnimationRunner.class);
+        final IBinder transition = startRecentsTransition(/* synthetic= */ false, animationRunner);
+        mRecentsTransitionHandler.startAnimation(
+                transition, createTransitionInfo(), new StubTransaction(), new StubTransaction(),
+                mock(Transitions.TransitionFinishCallback.class));
+
+        final ActivityManager.RunningTaskInfo taskInfo = new TestRunningTaskInfoBuilder()
+                .setActivityType(ACTIVITY_TYPE_STANDARD).build();
+        final TransitionInfo.Change change = new TransitionInfo.Change(
+                taskInfo.token, new SurfaceControl());
+        change.setMode(TRANSIT_CHANGE);
+        change.setTaskInfo(taskInfo);
+        final TransitionInfo focusInfo = new TransitionInfoBuilder(TRANSIT_TO_FRONT)
+                .addChange(change).build();
+
+        final Transitions.TransitionFinishCallback mergeFinishCallback =
+                mock(Transitions.TransitionFinishCallback.class);
+        mRecentsTransitionHandler.findController(transition).merge(
+                focusInfo,
+                new StubTransaction(),
+                new StubTransaction(),
+                mergeFinishCallback);
+        mMainExecutor.flushAll();
+
+        verify(animationRunner, never()).onAnimationCanceled(any(), any());
+        assertThat(mRecentsTransitionHandler.findController(transition)).isNotNull();
+        verify(mergeFinishCallback, never()).onTransitionFinished(any());
     }
 
     private IBinder startRecentsTransition(boolean synthetic) {

@@ -19,6 +19,7 @@ package android.service.personalcontext.hint;
 import static java.util.Objects.requireNonNull;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.SystemApi;
@@ -30,10 +31,21 @@ import android.service.personalcontext.Token;
 /**
  * A hint that stores arbitrary data in a {@link Bundle}. Should only be used if there is no
  * appropriate hint type already defined.
- * @hide
+ *
+ * <p>Publishing a {@link BundleHint} requires the
+ * {@link android.Manifest.permission#PERSONAL_CONTEXT_PUBLISH_HINTS} permission.
+ *
+ * @see android.service.personalcontext.PersonalContextManager for a description of the personal
+ * context service and the role that hints play in it.
+ *
+ * @deprecated BundleHint was defined to support OEM customization without needing API changes,
+ *             but was never sent by the system. With the understander API being opened to
+ *             third-party applications, inputs for understanding need to be understandable by
+ *             any understander, so strongly-typed hints are used instead.
  */
 @SystemApi
-@FlaggedApi(Flags.FLAG_ENABLE_PERSONAL_CONTEXT_SERVICE)
+@Deprecated
+@FlaggedApi(Flags.FLAG_PUBLIC_APIS)
 public final class BundleHint extends ContextHint {
     private static final String KEY_DATA = "data";
     private static final String KEY_TYPE = "type";
@@ -51,23 +63,34 @@ public final class BundleHint extends ContextHint {
     BundleHint(@NonNull ConstructorParams baseParams, @NonNull Bundle bundle) {
         this(
                 baseParams,
-                requireNonNull(bundle.getBundle(KEY_DATA)),
-                requireNonNull(bundle.getString(KEY_TYPE)));
+                requireNonNull(bundle.getString(KEY_TYPE)),
+                requireNonNull(bundle.getBundle(KEY_DATA)));
     }
 
-    private BundleHint(
-            @NonNull ConstructorParams baseParams,
-            @NonNull Bundle data,
-            @NonNull String typeName) {
+    @Hide
+    public BundleHint(
+            @NonNull ConstructorParams baseParams, @NonNull String typeName, @NonNull Bundle data) {
         super(baseParams);
         mDataBundle = data;
         mHintTypeName = typeName;
     }
 
-    /** @hide */
+    /** Internal constructor only for use by {@link ContextHint#readFromParcel}. */
+    BundleHint(@NonNull ConstructorParams baseParams, @NonNull Parcel src) {
+        this(
+                baseParams,
+                requireNonNull(src.readString()),
+                requireNonNull(src.readParcelable(null, Bundle.class)));
+    }
+
+    @Override
+    void writeImplementationDataToParcel(@NonNull Parcel dest, int flags) {
+        dest.writeString(mHintTypeName);
+        dest.writeParcelable(mDataBundle, flags);
+    }
     @Override
     @HintType
-    public int getHintType() {
+    int getHintType() {
         return HINT_TYPE_BUNDLE;
     }
 
@@ -100,7 +123,7 @@ public final class BundleHint extends ContextHint {
         return super.toString() + ";" + getHintTypeName();
     }
 
-    /** @hide */
+    @Hide
     @Override
     public void writeToSignatureParcel(@NonNull Parcel dest) {
         dest.writeString(mHintTypeName);
@@ -108,8 +131,14 @@ public final class BundleHint extends ContextHint {
 
     /**
      * Builder used to create a {@link BundleHint}.
+     *
+     * @deprecated BundleHint was defined to support OEM customization without needing API changes,
+     *             but was never sent by the system. With the understander API being opened to
+     *             third-party applications, inputs for understanding need to be understandable by
+     *             any understander, so strongly-typed hints are used instead.
      */
-    @FlaggedApi(Flags.FLAG_ENABLE_PERSONAL_CONTEXT_SERVICE)
+    @FlaggedApi(Flags.FLAG_PUBLIC_APIS)
+    @Deprecated
     public static final class Builder {
         private final ConstructorParams.Builder mBaseBuilder = new ConstructorParams.Builder();
         private final Bundle mBundle = new Bundle();
@@ -138,7 +167,9 @@ public final class BundleHint extends ContextHint {
          * Adds a token to the resulting {@link BundleHint}.
          *
          * @param token the token to add
+         * @deprecated Token class is no longer used
          */
+        @Deprecated
         @NonNull
         public Builder addToken(@NonNull Token token) {
             mBaseBuilder.addToken(token);
@@ -161,7 +192,7 @@ public final class BundleHint extends ContextHint {
          */
         @NonNull
         public BundleHint build() {
-            return new BundleHint(mBaseBuilder.build(), mBundle, mHintTypeName);
+            return new BundleHint(mBaseBuilder.build(), mHintTypeName, mBundle);
         }
     }
 }

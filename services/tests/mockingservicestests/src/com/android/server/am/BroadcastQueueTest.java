@@ -23,6 +23,7 @@ import static android.app.ActivityManagerInternal.OOM_ADJ_REASON_START_RECEIVER;
 import static android.os.UserHandle.USER_SYSTEM;
 
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.doReturn;
+import static com.android.internal.util.FrameworkStatsLog.SELF_BROADCAST_REDIRECTED;
 import static com.android.server.am.ActivityManagerDebugConfig.LOG_WRITER_INFO;
 import static com.android.server.am.BroadcastProcessQueue.reasonToString;
 import static com.android.server.am.BroadcastQueueImpl.ENFORCE_ENQUEUED_BROADCAST_LIMITS_FOR_SENDER;
@@ -49,10 +50,10 @@ import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
-import static org.mockito.ArgumentMatchers.same;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -76,18 +77,17 @@ import android.content.ComponentName;
 import android.content.IIntentReceiver;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
-import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.os.Binder;
 import android.os.Bundle;
 import android.os.DeadObjectException;
 import android.os.IBinder;
 import android.os.PowerExemptionManager;
+import android.os.RemoteException;
 import android.os.SystemClock;
 import android.os.UserHandle;
 import android.platform.test.annotations.DisableFlags;
 import android.platform.test.annotations.EnableFlags;
-import android.platform.test.annotations.RequiresFlagsEnabled;
 import android.util.ArrayMap;
 import android.util.Log;
 import android.util.Pair;
@@ -97,6 +97,7 @@ import androidx.test.filters.MediumTest;
 import androidx.test.platform.app.InstrumentationRegistry;
 
 import com.android.dx.mockito.inline.extended.ExtendedMockito;
+import com.android.internal.util.FrameworkStatsLog;
 import com.android.server.am.psc.MockUtils;
 import com.android.server.am.psc.ProcessImportanceAssert;
 import com.android.server.am.psc.ProcessImportanceExpectations;
@@ -120,6 +121,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 import java.util.function.UnaryOperator;
 
 /**
@@ -129,6 +131,12 @@ import java.util.function.UnaryOperator;
 @SuppressWarnings("GuardedBy")
 public class BroadcastQueueTest extends BaseBroadcastQueueTest {
     private static final String TAG = "BroadcastQueueTest";
+
+    /**
+     * Default timeout for {@link #waitUntil(String, BooleanSupplier)} to wait for a condition
+     * to become true.
+     */
+    private static final long WAIT_UNTIL_TIMEOUT_MS = 2000;
 
     /**
      * A process with a running receiver should be unfrozen and have an elevated importance for
@@ -270,6 +278,7 @@ public class BroadcastQueueTest extends BaseBroadcastQueueTest {
         }).when(mAms).registerUidObserver(any(), anyInt(),
                 eq(ActivityManager.PROCESS_STATE_TOP), any());
 
+        mEmptyHistory = spy(mEmptyHistory);
         mQueue = new BroadcastQueueImpl(mAms, mHandlerThread.getThreadHandler(),
                 mConstants, mConstants, mSkipPolicy, mEmptyHistory);
         mAms.setBroadcastQueueForTest(mQueue);
@@ -280,9 +289,8 @@ public class BroadcastQueueTest extends BaseBroadcastQueueTest {
         mConstants.TIMEOUT = 200;
         mConstants.ALLOW_BG_ACTIVITY_START_TIMEOUT = 0;
         mConstants.PENDING_COLD_START_CHECK_INTERVAL_MILLIS = 500;
-        mConstants.MAX_FROZEN_OUTGOING_BROADCASTS = 10;
         mConstants.PENDING_COLD_START_ABANDON_TIMEOUT_MILLIS = 2000;
-        mConstants.MAX_PENDING_BROADCASTS_PER_SENDER_UID = 100;
+        mConstants.MAX_PENDING_BROADCASTS_PER_SENDER_PROCESS = 100;
     }
 
     @After
@@ -532,6 +540,7 @@ public class BroadcastQueueTest extends BaseBroadcastQueueTest {
                 callerApp.getPid(), callerApp.info.uid, false, null, null, null, null,
                 AppOpsManager.OP_NONE, options, receivers, callerApp, resultTo,
                 Activity.RESULT_OK, null, resultExtras, ordered, false, false, userId,
+                callerApp.info.uid, callerApp.info.uid,
                 BackgroundStartPrivileges.NONE, false, null, PROCESS_STATE_UNKNOWN,
                 mPlatformCompat);
     }
@@ -611,13 +620,44 @@ public class BroadcastQueueTest extends BaseBroadcastQueueTest {
      * idle, and then re-pause the handler.
      */
     private void waitForIdle() throws Exception {
-        mLooper.release();
-        mQueue.waitForIdle(LOG_WRITER_INFO);
-        final CountDownLatch latch = new CountDownLatch(1);
-        mHandlerThread.getThreadHandler().post(latch::countDown);
-        latch.await();
-        mLooper = Objects.requireNonNull(InstrumentationRegistry.getInstrumentation()
-                .acquireLooperManager(mHandlerThread.getLooper()));
+        releaseLooper();
+        try {
+            mQueue.waitForIdle(LOG_WRITER_INFO);
+            final CountDownLatch latch = new CountDownLatch(1);
+            mHandlerThread.getThreadHandler().post(latch::countDown);
+            latch.await();
+        } finally {
+            mLooper = Objects.requireNonNull(InstrumentationRegistry.getInstrumentation()
+                    .acquireLooperManager(mHandlerThread.getLooper()));
+        }
+    }
+
+    /**
+     * Un-pause our handler to wait for a condition to be true, and then re-pause the handler.
+     */
+    private void waitForEvent(String desc, BooleanSupplier condition) {
+        releaseLooper();
+        try {
+            waitUntil(desc, condition);
+        } finally {
+            mLooper = Objects.requireNonNull(InstrumentationRegistry.getInstrumentation()
+                    .acquireLooperManager(mHandlerThread.getLooper()));
+        }
+    }
+
+    /**
+     * Waits until a condition is true or times out.
+     */
+    private void waitUntil(String desc, BooleanSupplier condition) {
+        final long timeoutMs = SystemClock.uptimeMillis() + WAIT_UNTIL_TIMEOUT_MS;
+        final long sleepMs = WAIT_UNTIL_TIMEOUT_MS / 100;
+        while (SystemClock.uptimeMillis() < timeoutMs) {
+            if (condition.getAsBoolean()) {
+                return;
+            }
+            SystemClock.sleep(sleepMs);
+        }
+        fail("Timed out waiting for " + desc);
     }
 
     private void verifyScheduleReceiver(ProcessRecord app, Intent intent) throws Exception {
@@ -884,10 +924,6 @@ public class BroadcastQueueTest extends BaseBroadcastQueueTest {
             // Confirm that we added package to process
             verify(receiverApp, atLeastOnce()).addPackage(eq(receiverApp.info.packageName),
                     anyLong(), any());
-
-            // Confirm that we've reported package as being used
-            verify(mAms, atLeastOnce()).notifyPackageUse(eq(receiverApp.info.packageName),
-                    eq(PackageManager.NOTIFY_PACKAGE_USE_BROADCAST_RECEIVER));
 
             // Confirm that we unstopped manifest receivers
             verify(mAms.mPackageManagerInt, atLeastOnce()).notifyComponentUsed(
@@ -1630,6 +1666,171 @@ public class BroadcastQueueTest extends BaseBroadcastQueueTest {
         mQueue.finishReceiverLocked(app, Activity.RESULT_OK, null, null, false, false);
     }
 
+    /**
+     * Verify that a process attempting to finish a broadcast is ignored if it's
+     * no longer the active process for that queue.
+     */
+    @Test
+    @EnableFlags(Flags.FLAG_VALIDATE_BROADCAST_FINISH_RECEIVER_CALLER)
+    public void testFinishReceiver_mismatchedProcess() throws Exception {
+        final ProcessRecord callerApp = new ActiveProcBuilder(PACKAGE_RED).build();
+        final ProcessRecord oldApp = new ActiveProcBuilder(PACKAGE_GREEN)
+                .setBehavior(ProcessBehavior.WEDGE)
+                .build();
+
+        final Intent airplane = new Intent(Intent.ACTION_AIRPLANE_MODE_CHANGED);
+        final BroadcastRecord airplaneRecord = makeBroadcastRecord(airplane, callerApp,
+                List.of(makeManifestReceiver(PACKAGE_GREEN, CLASS_GREEN)));
+        try {
+            enqueueBroadcast(airplaneRecord);
+            waitForEvent("dispatch of " + airplane, () ->
+                    airplaneRecord.getDeliveryState(0) == BroadcastRecord.DELIVERY_SCHEDULED);
+
+            // Kill the process and cleanup while it's handling the broadcast
+            oldApp.killLocked(TAG, ApplicationExitInfo.REASON_OTHER, true);
+            mQueue.onApplicationCleanupLocked(oldApp);
+
+            // Enqueue another broadcast to PACKAGE_GREEN, which should trigger a cold start
+            // because the previous process is dead.
+            final Intent timezone = new Intent(Intent.ACTION_TIMEZONE_CHANGED);
+            final BroadcastRecord timezoneRecord = makeBroadcastRecord(timezone, callerApp,
+                    List.of(makeManifestReceiver(PACKAGE_GREEN, CLASS_GREEN)));
+            enqueueBroadcast(timezoneRecord);
+            waitForEvent("dispatch of " + timezone, () ->
+                    timezoneRecord.getDeliveryState(0) == BroadcastRecord.DELIVERY_SCHEDULED);
+
+            final BroadcastProcessQueue queue = ((BroadcastQueueImpl) mQueue)
+                    .getProcessQueue(PACKAGE_GREEN, getUidForPackage(PACKAGE_GREEN));
+            final ProcessRecord newApp = queue.app;
+            assertNotEquals(oldApp, newApp);
+            assertTrue(queue.isActive());
+
+            // Simulate finishReceiver from the dead process
+            assertFalse(mQueue.finishReceiverLocked(oldApp, Activity.RESULT_OK, null, null,
+                    false, false));
+
+            // Queue should still be active for the new process
+            assertTrue(queue.isActive());
+            assertNotNull(queue.getActive());
+            verifyScheduleReceiver(newApp, timezone);
+        } finally {
+            waitForIdle();
+        }
+    }
+
+    /**
+     * Verify that when a new process instance attaches to a queue that is already
+     * associated with a different (old) process instance, the old process is cleaned up
+     * and the active broadcast on it is failed.
+     */
+    @Test
+    @EnableFlags(Flags.FLAG_CLEANUP_ORPHANED_QUEUES_ON_ATTACHED)
+    public void testProcessReplacementWhileActive() throws Exception {
+        final ProcessRecord callerApp = new ActiveProcBuilder(PACKAGE_RED).build();
+        final ProcessRecord oldApp = new ActiveProcBuilder(PACKAGE_GREEN)
+                .setBehavior(ProcessBehavior.WEDGE)
+                .build();
+
+        final Intent airplane = new Intent(Intent.ACTION_AIRPLANE_MODE_CHANGED);
+        final BroadcastRecord airplaneRecord = makeBroadcastRecord(airplane, callerApp,
+                List.of(makeManifestReceiver(PACKAGE_GREEN, CLASS_GREEN)));
+        try {
+            enqueueBroadcast(airplaneRecord);
+            waitForEvent("dispatch of " + airplane, () ->
+                    airplaneRecord.getDeliveryState(0) == BroadcastRecord.DELIVERY_SCHEDULED);
+
+            final BroadcastProcessQueue queue = ((BroadcastQueueImpl) mQueue)
+                    .getProcessQueue(PACKAGE_GREEN, getUidForPackage(PACKAGE_GREEN));
+            assertEquals(oldApp, queue.app);
+            assertTrue(queue.isActive());
+
+            // Kill the old process (removes it from active processes)
+            // but DO NOT call onApplicationCleanupLocked yet.
+            oldApp.killLocked(TAG, ApplicationExitInfo.REASON_OTHER, true);
+
+            // Create a new process record for the restarted process
+            final ProcessRecord newApp = new ActiveProcBuilder(PACKAGE_GREEN)
+                    .setBehavior(ProcessBehavior.NORMAL)
+                    .build();
+
+            // Simulate the new process attaching.
+            // This should trigger the cleanup of the old process because it is replacing it.
+            mQueue.onApplicationAttachedLocked(newApp);
+
+            // Verify that the queue's process is now the new app
+            assertEquals(newApp, queue.app);
+
+            // Verify that the active broadcast (which was on oldApp) was finished as failed
+            // because of the replacement cleanup.
+            assertEquals(BroadcastRecord.DELIVERY_FAILURE, airplaneRecord.getDeliveryState(0));
+
+            // Since it was finished, the queue should no longer be active
+            assertFalse(queue.isActive());
+
+            // Now call cleanup for the old app (which was delayed).
+            // It should be a no-op now.
+            mQueue.onApplicationCleanupLocked(oldApp);
+
+            // Verify everything is still clean
+            assertFalse(queue.isActive());
+            assertEquals(newApp, queue.app);
+
+        } finally {
+            waitForIdle();
+        }
+    }
+
+    /**
+     * Verify that when the flag is disabled, process replacement does not trigger cleanup of the
+     * old process, and the queue remains active with the pending broadcast.
+     */
+    @Test
+    @DisableFlags(Flags.FLAG_CLEANUP_ORPHANED_QUEUES_ON_ATTACHED)
+    public void testProcessReplacementWhileActive_flagDisabled() throws Exception {
+        final ProcessRecord callerApp = new ActiveProcBuilder(PACKAGE_RED).build();
+        final ProcessRecord oldApp = new ActiveProcBuilder(PACKAGE_GREEN)
+                .setBehavior(ProcessBehavior.WEDGE)
+                .build();
+
+        final Intent airplane = new Intent(Intent.ACTION_AIRPLANE_MODE_CHANGED);
+        final BroadcastRecord airplaneRecord = makeBroadcastRecord(airplane, callerApp,
+                List.of(makeManifestReceiver(PACKAGE_GREEN, CLASS_GREEN)));
+        try {
+            enqueueBroadcast(airplaneRecord);
+            waitForEvent("dispatch of " + airplane, () ->
+                    airplaneRecord.getDeliveryState(0) == BroadcastRecord.DELIVERY_SCHEDULED);
+
+            final BroadcastProcessQueue queue = ((BroadcastQueueImpl) mQueue)
+                    .getProcessQueue(PACKAGE_GREEN, getUidForPackage(PACKAGE_GREEN));
+            assertEquals(oldApp, queue.app);
+            assertTrue(queue.isActive());
+
+            // Kill the old process
+            oldApp.killLocked(TAG, ApplicationExitInfo.REASON_OTHER, true);
+
+            // Create a new process record for the restarted process
+            final ProcessRecord newApp = new ActiveProcBuilder(PACKAGE_GREEN)
+                    .setBehavior(ProcessBehavior.NORMAL)
+                    .build();
+
+            // Simulate the new process attaching.
+            // With flag disabled, this should NOT trigger cleanup of the old process.
+            mQueue.onApplicationAttachedLocked(newApp);
+
+            // Verify that the queue's process is now the new app
+            assertEquals(newApp, queue.app);
+
+            // Verify that the active broadcast was NOT finished
+            assertEquals(BroadcastRecord.DELIVERY_SCHEDULED, airplaneRecord.getDeliveryState(0));
+
+            // Queue should still be active because the broadcast was not finished
+            assertTrue(queue.isActive());
+
+        } finally {
+            waitForIdle();
+        }
+    }
+
     @Test
     public void testBackgroundActivityStarts() throws Exception {
         final ProcessRecord callerApp = new ActiveProcBuilder(PACKAGE_RED).build();
@@ -2146,7 +2347,7 @@ public class BroadcastQueueTest extends BaseBroadcastQueueTest {
         assertFalse(mQueue.isBeyondBarrierLocked(afterFirst));
         assertFalse(mQueue.isBeyondBarrierLocked(afterSecond));
 
-        mLooper.release();
+        releaseLooper();
 
         mQueue.waitForBarrier(LOG_WRITER_INFO);
         assertTrue(mQueue.isBeyondBarrierLocked(afterFirst));
@@ -2179,7 +2380,7 @@ public class BroadcastQueueTest extends BaseBroadcastQueueTest {
         assertFalse(mQueue.isDispatchedLocked(timeTick));
         assertFalse(mQueue.isDispatchedLocked(timezone));
 
-        mLooper.release();
+        releaseLooper();
 
         mQueue.waitForDispatched(timeTick, LOG_WRITER_INFO);
         assertTrue(mQueue.isDispatchedLocked(timeTick));
@@ -2571,14 +2772,13 @@ public class BroadcastQueueTest extends BaseBroadcastQueueTest {
                 .isGreaterThan(getReceiverScheduledTime(prioritizedRecord, receiverBlue));
     }
 
-    @EnableFlags(Flags.FLAG_LIMIT_PENDING_BROADCASTS_PER_SENDER_UID)
     @Test
     public void testEnqueueBroadcast_killAppWithTooManyEnqueuedBroadcasts() throws Exception {
         final ProcessRecord callerApp = new ActiveProcBuilder(PACKAGE_GREEN).build();
         ExtendedMockito.doNothing().when(callerApp).killLocked(anyString(),
                 anyInt(), anyInt(), anyBoolean());
         final ArrayList<BroadcastRecord> enqueuedBroadcasts = new ArrayList();
-        for (int i = 0; i <= mConstants.MAX_PENDING_BROADCASTS_PER_SENDER_UID; ++i) {
+        for (int i = 0; i <= mConstants.MAX_PENDING_BROADCASTS_PER_SENDER_PROCESS; ++i) {
             final BroadcastRecord timeTickRecord = new BroadcastRecordBuilder()
                     .setIntentAction(Intent.ACTION_TIME_TICK)
                     .setReceivers(List.of(makeManifestReceiver(PACKAGE_RED, CLASS_RED)))
@@ -2611,12 +2811,11 @@ public class BroadcastQueueTest extends BaseBroadcastQueueTest {
         }
     }
 
-    @EnableFlags(Flags.FLAG_LIMIT_PENDING_BROADCASTS_PER_SENDER_UID)
     @Test
     public void testEnqueueBroadcast_killOnlyOffendingProcessWithTooManyEnqueuedBroadcasts()
             throws Exception {
         mConstants.EXCESSIVE_PENDING_BROADCASTS =
-                mConstants.MAX_PENDING_BROADCASTS_PER_SENDER_UID * 2;
+                mConstants.MAX_PENDING_BROADCASTS_PER_SENDER_PROCESS * 2;
         final ProcessRecord callerApp1 = new ActiveProcBuilder(PACKAGE_GREEN)
                 .setProcessName(PROCESS_GREEN)
                 .build();
@@ -2626,7 +2825,7 @@ public class BroadcastQueueTest extends BaseBroadcastQueueTest {
 
         // App1 enqueues broadcasts up to the limit
         final ArrayList<BroadcastRecord> enqueuedBroadcasts = new ArrayList();
-        for (int i = 0; i < mConstants.MAX_PENDING_BROADCASTS_PER_SENDER_UID; ++i) {
+        for (int i = 0; i < mConstants.MAX_PENDING_BROADCASTS_PER_SENDER_PROCESS; ++i) {
             final BroadcastRecord timeTickRecord = new BroadcastRecordBuilder()
                     .setIntentAction(Intent.ACTION_TIME_TICK)
                     .setReceivers(List.of(makeManifestReceiver(PACKAGE_RED, CLASS_RED)))
@@ -2682,16 +2881,15 @@ public class BroadcastQueueTest extends BaseBroadcastQueueTest {
         assertEquals(BroadcastRecord.DELIVERY_DELIVERED, recordFromSecondProc.getDeliveryState(0));
     }
 
-    @EnableFlags(Flags.FLAG_LIMIT_PENDING_BROADCASTS_PER_SENDER_UID)
     @Test
     public void testEnqueueBroadcast_countPersistsAcrossProcessRestarts() throws Exception {
         mConstants.EXCESSIVE_PENDING_BROADCASTS =
-                mConstants.MAX_PENDING_BROADCASTS_PER_SENDER_UID * 2;
+                mConstants.MAX_PENDING_BROADCASTS_PER_SENDER_PROCESS * 2;
         final ProcessRecord callerAppOld = new ActiveProcBuilder(PACKAGE_GREEN).build();
 
         // Old process enqueues broadcasts up to the limit
         final ArrayList<BroadcastRecord> enqueuedBroadcasts = new ArrayList();
-        for (int i = 0; i < mConstants.MAX_PENDING_BROADCASTS_PER_SENDER_UID; ++i) {
+        for (int i = 0; i < mConstants.MAX_PENDING_BROADCASTS_PER_SENDER_PROCESS; ++i) {
             final BroadcastRecord r = new BroadcastRecordBuilder()
                     .setIntentAction(Intent.ACTION_TIME_TICK)
                     .setReceivers(List.of(makeManifestReceiver(PACKAGE_RED, CLASS_RED)))
@@ -2735,7 +2933,6 @@ public class BroadcastQueueTest extends BaseBroadcastQueueTest {
         }
     }
 
-    @EnableFlags(Flags.FLAG_LIMIT_PENDING_BROADCASTS_PER_SENDER_UID)
     @Test
     public void testEnqueueBroadcast_killAppWithTooManyEnqueuedBroadcasts_withChangeIdDisabled()
             throws Exception {
@@ -2743,12 +2940,12 @@ public class BroadcastQueueTest extends BaseBroadcastQueueTest {
                 eq(ENFORCE_ENQUEUED_BROADCAST_LIMITS_FOR_SENDER), any(ApplicationInfo.class));
 
         mConstants.EXCESSIVE_PENDING_BROADCASTS =
-                mConstants.MAX_PENDING_BROADCASTS_PER_SENDER_UID * 2;
+                mConstants.MAX_PENDING_BROADCASTS_PER_SENDER_PROCESS * 2;
         final ProcessRecord callerApp = new ActiveProcBuilder(PACKAGE_GREEN).build();
         ExtendedMockito.doNothing().when(callerApp).killLocked(anyString(),
                 anyInt(), anyInt(), anyBoolean());
         final Intent timeTick = new Intent(Intent.ACTION_TIME_TICK);
-        for (int i = 0; i <= mConstants.MAX_PENDING_BROADCASTS_PER_SENDER_UID; ++i) {
+        for (int i = 0; i <= mConstants.MAX_PENDING_BROADCASTS_PER_SENDER_PROCESS; ++i) {
             final BroadcastRecord timeTickRecord = new BroadcastRecordBuilder()
                     .setIntent(timeTick)
                     .setReceivers(List.of(makeManifestReceiver(PACKAGE_RED, CLASS_RED)))
@@ -2766,40 +2963,7 @@ public class BroadcastQueueTest extends BaseBroadcastQueueTest {
         final ProcessRecord receiverRedApp = mAms.getProcessRecordLocked(PACKAGE_RED,
                 getUidForPackage(PACKAGE_RED));
         assertNotNull(receiverRedApp);
-        verifyScheduleReceiver(times(mConstants.MAX_PENDING_BROADCASTS_PER_SENDER_UID + 1),
-                receiverRedApp, timeTick);
-    }
-
-    @DisableFlags(Flags.FLAG_LIMIT_PENDING_BROADCASTS_PER_SENDER_UID)
-    @Test
-    public void testEnqueueBroadcast_killAppWithTooManyEnqueuedBroadcasts_flagDisabled()
-            throws Exception {
-        mConstants.EXCESSIVE_PENDING_BROADCASTS =
-                mConstants.MAX_PENDING_BROADCASTS_PER_SENDER_UID * 2;
-        final ProcessRecord callerApp = new ActiveProcBuilder(PACKAGE_GREEN).build();
-        ExtendedMockito.doNothing().when(callerApp).killLocked(anyString(),
-                anyInt(), anyInt(), anyBoolean());
-        final Intent timeTick = new Intent(Intent.ACTION_TIME_TICK);
-        for (int i = 0; i <= mConstants.MAX_PENDING_BROADCASTS_PER_SENDER_UID; ++i) {
-            final BroadcastRecord timeTickRecord = new BroadcastRecordBuilder()
-                    .setIntent(timeTick)
-                    .setReceivers(List.of(makeManifestReceiver(PACKAGE_RED, CLASS_RED)))
-                    .setCallerApp(callerApp)
-                    .setCallingUid(callerApp.uid)
-                    .setCallerPackage(callerApp.info.packageName)
-                    .build();
-            timeTickRecord.enqueueTime = SystemClock.uptimeMillis();
-            enqueueBroadcast(timeTickRecord);
-        }
-        waitForIdle();
-        verify(callerApp, times(0)).killLocked(anyString(),
-                anyInt(),
-                anyInt(),
-                anyBoolean());
-        final ProcessRecord receiverRedApp = mAms.getProcessRecordLocked(PACKAGE_RED,
-                getUidForPackage(PACKAGE_RED));
-        assertNotNull(receiverRedApp);
-        verifyScheduleReceiver(times(mConstants.MAX_PENDING_BROADCASTS_PER_SENDER_UID + 1),
+        verifyScheduleReceiver(times(mConstants.MAX_PENDING_BROADCASTS_PER_SENDER_PROCESS + 1),
                 receiverRedApp, timeTick);
     }
 
@@ -2807,12 +2971,12 @@ public class BroadcastQueueTest extends BaseBroadcastQueueTest {
     public void testEnqueueBroadcast_doNotKillCoreUidWithTooManyEnqueuedBroadcast()
             throws Exception {
         mConstants.EXCESSIVE_PENDING_BROADCASTS =
-                mConstants.MAX_PENDING_BROADCASTS_PER_SENDER_UID * 2;
+                mConstants.MAX_PENDING_BROADCASTS_PER_SENDER_PROCESS * 2;
         final ProcessRecord systemCallerApp = new ActiveProcBuilder(PACKAGE_ANDROID).build();
         ExtendedMockito.doNothing().when(systemCallerApp).killLocked(anyString(),
                 anyInt(), anyInt(), anyBoolean());
         final Intent timeTick = new Intent(Intent.ACTION_TIME_TICK);
-        for (int i = 0; i <= mConstants.MAX_PENDING_BROADCASTS_PER_SENDER_UID; ++i) {
+        for (int i = 0; i <= mConstants.MAX_PENDING_BROADCASTS_PER_SENDER_PROCESS; ++i) {
             final BroadcastRecord timeTickRecord = new BroadcastRecordBuilder()
                     .setIntent(timeTick)
                     .setReceivers(List.of(makeManifestReceiver(PACKAGE_RED, CLASS_RED)))
@@ -2830,70 +2994,10 @@ public class BroadcastQueueTest extends BaseBroadcastQueueTest {
         final ProcessRecord receiverRedApp = mAms.getProcessRecordLocked(PACKAGE_RED,
                 getUidForPackage(PACKAGE_RED));
         assertNotNull(receiverRedApp);
-        verifyScheduleReceiver(times(mConstants.MAX_PENDING_BROADCASTS_PER_SENDER_UID + 1),
+        verifyScheduleReceiver(times(mConstants.MAX_PENDING_BROADCASTS_PER_SENDER_PROCESS + 1),
                 receiverRedApp, timeTick);
     }
 
-    @Test
-    @RequiresFlagsEnabled(Flags.FLAG_DEFER_OUTGOING_BROADCASTS)
-    public void testDeferOutgoingBroadcasts() throws Exception {
-        final ProcessRecord callerApp = new ActiveProcBuilder(PACKAGE_RED).build();
-        setProcessFreezable(callerApp, true /* pendingFreeze */, false /* frozen */);
-        mQueue.onProcessFreezableChangedLocked(callerApp);
-        waitForIdle();
-
-        final ProcessRecord receiverGreenApp = new ActiveProcBuilder(PACKAGE_GREEN).build();
-        final ProcessRecord receiverBlueApp = new ActiveProcBuilder(PACKAGE_BLUE).build();
-        final Intent timeTick = new Intent(Intent.ACTION_TIME_TICK);
-        enqueueBroadcast(makeBroadcastRecord(timeTick, callerApp, List.of(
-                makeRegisteredReceiver(receiverGreenApp),
-                makeManifestReceiver(PACKAGE_BLUE, CLASS_BLUE),
-                makeManifestReceiver(PACKAGE_YELLOW, CLASS_YELLOW))));
-        // Verify that we invoke the call to freeze the caller app.
-        verify(mAms.getCachedAppOptimizer()).freezeAppAsyncImmediateLSP(callerApp);
-
-        waitForIdle();
-        verifyScheduleRegisteredReceiver(never(), receiverGreenApp, timeTick);
-        verifyScheduleReceiver(never(), receiverBlueApp, timeTick);
-        assertNull(mAms.getProcessRecordLocked(PACKAGE_YELLOW, getUidForPackage(PACKAGE_GREEN)));
-
-        setProcessFreezable(callerApp, false /* pendingFreeze */, false /* frozen */);
-        mQueue.onProcessFreezableChangedLocked(callerApp);
-        waitForIdle();
-
-        verifyScheduleRegisteredReceiver(times(1), receiverGreenApp, timeTick);
-        verifyScheduleReceiver(times(1), receiverBlueApp, timeTick);
-        final ProcessRecord receiverYellowApp = mAms.getProcessRecordLocked(PACKAGE_YELLOW,
-                getUidForPackage(PACKAGE_YELLOW));
-        verifyScheduleReceiver(times(1), receiverYellowApp, timeTick);
-    }
-
-    @Test
-    @RequiresFlagsEnabled(Flags.FLAG_DEFER_OUTGOING_BROADCASTS)
-    public void testKillProcess_excessiveOutgoingBroadcastsWhileCached() throws Exception {
-        final ProcessRecord callerApp = new ActiveProcBuilder(PACKAGE_RED).build();
-        setProcessFreezable(callerApp, true /* pendingFreeze */, false /* frozen */);
-        waitForIdle();
-
-        final int count = mConstants.MAX_FROZEN_OUTGOING_BROADCASTS + 1;
-        for (int i = 0; i < count; ++i) {
-            final Intent timeTick = new Intent(Intent.ACTION_TIME_TICK + "_" + i);
-            enqueueBroadcast(makeBroadcastRecord(timeTick, callerApp, List.of(
-                    makeManifestReceiver(PACKAGE_BLUE, CLASS_BLUE))));
-        }
-        // Verify that we invoke the call to freeze the caller app.
-        verify(mAms.getCachedAppOptimizer(), atLeastOnce()).freezeAppAsyncImmediateLSP(callerApp);
-
-        // Verify that the caller process is killed
-        assertTrue(callerApp.isKilled());
-        verify(mProcessList).noteAppKill(same(callerApp),
-                eq(ApplicationExitInfo.REASON_OTHER),
-                eq(ApplicationExitInfo.SUBREASON_EXCESSIVE_OUTGOING_BROADCASTS_WHILE_CACHED),
-                any(String.class));
-
-        waitForIdle();
-        assertNull(mAms.getProcessRecordLocked(PACKAGE_BLUE, getUidForPackage(PACKAGE_BLUE)));
-    }
 
     @Test
     public void testBroadcastAppStartInfoReported() throws Exception {
@@ -2966,7 +3070,8 @@ public class BroadcastQueueTest extends BaseBroadcastQueueTest {
         // Create a broadcast record with a manifest receiver.
         final Intent intent = new Intent(Intent.ACTION_TIME_TICK);
         final Object receiver = makeManifestReceiver(PACKAGE_GREEN, CLASS_GREEN);
-        final BroadcastRecord record = makeBroadcastRecord(intent, app, List.of(receiver));
+        final ProcessRecord callerApp = new ActiveProcBuilder(PACKAGE_ORANGE).build();
+        final BroadcastRecord record = makeBroadcastRecord(intent, callerApp, List.of(receiver));
 
         // Spy on the record to mock getReceiverIntent().
         final BroadcastRecord recordSpy = spy(record);
@@ -2986,5 +3091,145 @@ public class BroadcastQueueTest extends BaseBroadcastQueueTest {
         // We can also verify that the receiver was not scheduled on the app thread.
         verify(thread, times(0)).scheduleReceiver(any(), any(), any(), anyInt(),
                 any(), any(), anyBoolean(), anyBoolean(), anyInt(), anyInt(), anyInt(), any());
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_DOWNGRADE_SELF_BROADCASTS)
+    public void testSelfBroadcast_Redirected() throws Exception {
+        final ProcessRecord app = new ActiveProcBuilder(PACKAGE_RED).build();
+        final IApplicationThread thread = app.getOnewayThread();
+
+        final Intent intent = new Intent(Intent.ACTION_TIME_TICK);
+        final BroadcastFilter receiver = makeRegisteredReceiver(app);
+
+        enqueueBroadcast(makeBroadcastRecord(intent, app, List.of(receiver)));
+
+        waitForIdle();
+
+        // Verify that it was redirected to the client-side queue
+        verify(thread).scheduleSelfBroadcast(any());
+
+        // Verify that the normal queue delivery path was bypassed
+        verify(thread, never()).scheduleRegisteredReceiver(any(), any(), anyInt(), any(), any(),
+                anyBoolean(), anyBoolean(), anyBoolean(), anyInt(), anyInt(), anyInt(), any());
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_DOWNGRADE_SELF_BROADCASTS)
+    public void testSelfBroadcast_Redirected_LogsEvent() throws Exception {
+        final ProcessRecord app = new ActiveProcBuilder(PACKAGE_RED).build();
+
+        final Intent intent = new Intent(Intent.ACTION_TIME_TICK);
+        final BroadcastFilter reg1 = makeRegisteredReceiver(app);
+        final BroadcastFilter reg2 = makeRegisteredReceiver(app);
+        final BroadcastFilter reg3 = makeRegisteredReceiver(app);
+        final ResolveInfo manifest1 = makeManifestReceiver(app.info.packageName, app.processName,
+                CLASS_RED, UserHandle.USER_SYSTEM);
+        final ResolveInfo manifest2 = makeManifestReceiver(app.info.packageName, app.processName,
+                CLASS_GREEN, UserHandle.USER_SYSTEM);
+
+        enqueueBroadcast(makeBroadcastRecord(intent, app,
+                List.of(reg1, reg2, reg3, manifest1, manifest2)));
+
+        waitForIdle();
+
+        // Verify that the redirection event was logged
+        ExtendedMockito.verify(() -> FrameworkStatsLog.write(
+                eq(SELF_BROADCAST_REDIRECTED),
+                eq(app.uid), // uid
+                eq(Intent.ACTION_TIME_TICK), // action
+                anyInt(), // broadcastType
+                anyInt(), // deliveryGroupPolicy
+                anyInt(), // intentFlags
+                anyInt(), // procState
+                eq(app.processName), // processName
+                eq(2), // numManifestReceivers
+                eq(3) // numRegisteredReceivers
+        ));
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_DOWNGRADE_SELF_BROADCASTS)
+    public void testSelfBroadcast_DifferentProcess_Registered_NotRedirected() throws Exception {
+        final ProcessRecord senderApp = new ActiveProcBuilder(PACKAGE_RED).build();
+        final ProcessRecord receiverApp = new ActiveProcBuilder(PACKAGE_RED)
+                .setProcessName(PROCESS_RED)
+                .build();
+
+        final IApplicationThread senderThread = senderApp.getOnewayThread();
+        final IApplicationThread receiverThread = receiverApp.getOnewayThread();
+
+        final Intent intent = new Intent(Intent.ACTION_TIME_TICK);
+        final BroadcastFilter receiver = makeRegisteredReceiver(receiverApp);
+
+        enqueueBroadcast(makeBroadcastRecord(intent, senderApp, List.of(receiver)));
+
+        waitForIdle();
+
+        // Verify that it was NOT redirected to the sender's client-side queue
+        verify(senderThread, never()).scheduleSelfBroadcast(any());
+
+        // Verify that it went through the normal queue delivery path to the receiver's process
+        verify(receiverThread).scheduleRegisteredReceiver(any(), any(), anyInt(), any(), any(),
+                anyBoolean(), anyBoolean(), anyBoolean(), anyInt(), anyInt(), anyInt(), any());
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_DOWNGRADE_SELF_BROADCASTS)
+    public void testSelfBroadcast_DifferentProcess_Manifest_NotRedirected() throws Exception {
+        final ProcessRecord senderApp = new ActiveProcBuilder(PACKAGE_RED).build();
+        final ProcessRecord receiverApp = new ActiveProcBuilder(PACKAGE_RED)
+                .setProcessName(PROCESS_RED)
+                .build();
+
+        final IApplicationThread senderThread = senderApp.getOnewayThread();
+
+        final Intent intent = new Intent(Intent.ACTION_TIMEZONE_CHANGED);
+        final ResolveInfo receiver = makeManifestReceiver(PACKAGE_RED, PROCESS_RED,
+                CLASS_RED, UserHandle.USER_SYSTEM);
+
+        enqueueBroadcast(makeBroadcastRecord(intent, senderApp, List.of(receiver)));
+
+        waitForIdle();
+
+        // Verify that it was NOT redirected to the sender's client-side queue
+        verify(senderThread, never()).scheduleSelfBroadcast(any());
+
+        // Verify that it went through the normal queue delivery path to the receiver's process
+        verifyScheduleReceiver(receiverApp, intent);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_DOWNGRADE_SELF_BROADCASTS)
+    public void testSelfBroadcast_LoggedToHistory() throws Exception {
+        final ProcessRecord app = new ActiveProcBuilder(PACKAGE_RED).build();
+        final Intent intent = new Intent(Intent.ACTION_TIME_TICK);
+        final BroadcastFilter receiver = makeRegisteredReceiver(app);
+
+        final BroadcastRecord record = makeBroadcastRecord(intent, app, List.of(receiver));
+        enqueueBroadcast(record);
+
+        waitForIdle();
+
+        verify(mEmptyHistory).addSelfBroadcastToHistoryLocked(eq(record));
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_DOWNGRADE_SELF_BROADCASTS)
+    public void testSelfBroadcast_RemoteException_LoggedAsFailureToHistory() throws Exception {
+        final ProcessRecord app = new ActiveProcBuilder(PACKAGE_RED).build();
+        final IApplicationThread thread = app.getOnewayThread();
+        doThrow(new RemoteException("Binder overflow")).when(thread).scheduleSelfBroadcast(any());
+
+        final Intent intent = new Intent(Intent.ACTION_TIME_TICK);
+        final BroadcastFilter receiver = makeRegisteredReceiver(app);
+        final BroadcastRecord record = makeBroadcastRecord(intent, app, List.of(receiver));
+
+        enqueueBroadcast(record);
+        waitForIdle();
+
+        assertThat(record.getDeliveryState(0)).isEqualTo(BroadcastRecord.DELIVERY_FAILURE);
+        assertThat(record.finishTime).isGreaterThan(0L);
+        verify(mEmptyHistory).addSelfBroadcastToHistoryLocked(eq(record));
     }
 }

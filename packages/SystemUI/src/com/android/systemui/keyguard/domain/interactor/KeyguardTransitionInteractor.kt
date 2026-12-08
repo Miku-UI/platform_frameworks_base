@@ -28,9 +28,11 @@ import com.android.app.tracing.coroutines.traceCoroutine
 import com.android.compose.animation.scene.ContentKey
 import com.android.compose.animation.scene.ObservableTransitionState
 import com.android.compose.animation.scene.SceneKey
+import com.android.systemui.Flags
 import com.android.systemui.Flags.keyguardTransitionForceFinishOnScreenOff
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
+import com.android.systemui.dagger.qualifiers.Main
 import com.android.systemui.keyguard.data.repository.KeyguardTransitionRepository
 import com.android.systemui.keyguard.shared.model.Edge
 import com.android.systemui.keyguard.shared.model.KeyguardState
@@ -40,9 +42,10 @@ import com.android.systemui.keyguard.shared.model.TransitionState
 import com.android.systemui.keyguard.shared.model.TransitionStep
 import com.android.systemui.power.domain.interactor.PowerInteractor
 import com.android.systemui.power.shared.model.ScreenPowerState
-import com.android.systemui.scene.domain.interactor.SceneInteractor
+import com.android.systemui.scene.domain.interactor.LegacySceneInteractor
 import com.android.systemui.scene.shared.flag.SceneContainerFlag
 import com.android.systemui.scene.shared.model.Scenes
+import com.android.systemui.util.compose.state.SnapshotFlowBuilder
 import com.android.systemui.util.kotlin.WithPrev
 import com.android.systemui.util.kotlin.mapDirect
 import com.android.systemui.util.kotlin.pairwise
@@ -73,8 +76,9 @@ class KeyguardTransitionInteractor
 constructor(
     @Application val scope: CoroutineScope,
     private val repository: KeyguardTransitionRepository,
-    private val sceneInteractor: SceneInteractor,
+    private val sceneInteractor: LegacySceneInteractor,
     private val powerInteractor: PowerInteractor,
+    @Main private val snapshotFlowBuilder: SnapshotFlowBuilder,
 ) {
     private val transitionMap = mutableMapOf<Edge.StateToState, MutableSharedFlow<TransitionStep>>()
 
@@ -326,8 +330,11 @@ constructor(
             // this condition to not filter out the STARTED and FINISHED step of the "artificially"
             // reversed B -> A transition.
             val belongsToInstantReversedTransition =
-                sceneInteractor.topmostContent.value == toContent &&
-                    sceneTransitionPair.value.previousValue.isTransitioning(toContent, fromContent)
+                if (Flags.bouncerTransitionStateToSnapshotflow()) {
+                    sceneInteractor.topmostContentAsState == toContent
+                } else {
+                    sceneInteractor.topmostContent.value == toContent
+                } && sceneTransitionPair.value.previousValue.isTransitioning(toContent, fromContent)
 
             // We can't compare the terminal step with the current sceneTransition because
             // a) STL has no guarantee that it will settle in Idle() when finished/canceled
@@ -336,7 +343,11 @@ constructor(
             val terminalStepBelongsToPreviousTransition =
                 (step.transitionState == TransitionState.FINISHED ||
                     step.transitionState == TransitionState.CANCELED) &&
-                    sceneTransitionPair.value.previousValue.isTransitioning(fromContent, toContent)
+                    (sceneTransitionPair.value.previousValue.isTransitioning(
+                        fromContent,
+                        toContent,
+                    ) ||
+                        sceneInteractor.transitionStateFlow.value.isTransitioning(from = toContent))
 
             return@filterTraced isTransitioningBetweenLockscreenStates ||
                 isSnapToBetweenDesiredScenes ||
@@ -690,15 +701,48 @@ constructor(
             .distinctUntilChanged()
     }
 
+    /** Whether we've FINISHED a transition to a scene or KeyguardState. */
     fun isFinishedIn(
         content: ContentKey,
         stateWithoutSceneContainer: KeyguardState,
     ): Flow<Boolean> {
         return if (SceneContainerFlag.isEnabled) {
-                combine(sceneInteractor.topmostContent, sceneInteractor.transitionStateFlow) {
-                    topmostContent,
-                    state ->
-                    topmostContent == content || state.isTransitioning(from = content)
+                if (Flags.bouncerTransitionStateToSnapshotflow()) {
+                    snapshotFlowBuilder.snapshotFlow {
+                        val state = sceneInteractor.transitionState
+                        val topmost = sceneInteractor.topmostContentAsState
+                        topmost == content || state.isIdle(content)
+                    }
+                } else {
+                    combine(sceneInteractor.topmostContent, sceneInteractor.transitionStateFlow) {
+                        topmostContent,
+                        state ->
+                        topmostContent == content || state.isIdle(content)
+                    }
+                }
+            } else {
+                isFinishedIn(stateWithoutSceneContainer)
+            }
+            .distinctUntilChanged()
+    }
+
+    fun isFinishingFrom(
+        content: ContentKey,
+        stateWithoutSceneContainer: KeyguardState,
+    ): Flow<Boolean> {
+        return if (SceneContainerFlag.isEnabled) {
+                if (Flags.bouncerTransitionStateToSnapshotflow()) {
+                    snapshotFlowBuilder.snapshotFlow {
+                        val state = sceneInteractor.transitionState
+                        val topmost = sceneInteractor.topmostContentAsState
+                        topmost == content || state.isTransitioning(from = content)
+                    }
+                } else {
+                    combine(sceneInteractor.topmostContent, sceneInteractor.transitionStateFlow) {
+                        topmostContent,
+                        state ->
+                        topmostContent == content || state.isTransitioning(from = content)
+                    }
                 }
             } else {
                 isFinishedIn(stateWithoutSceneContainer)

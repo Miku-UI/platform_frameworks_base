@@ -22,23 +22,27 @@ import android.provider.Settings
 import com.android.internal.logging.InstanceId
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.dagger.qualifiers.Background
+import com.android.systemui.deviceentry.domain.interactor.DeviceUnlockedInteractor
 import com.android.systemui.media.controls.data.model.MediaSortKeyModel
 import com.android.systemui.media.controls.shared.areIconsEqual
 import com.android.systemui.media.controls.shared.model.MediaData
 import com.android.systemui.media.remedia.data.model.UpdateArtInfoModel
+import com.android.systemui.util.kotlin.collectDirect
 import com.android.systemui.util.settings.SecureSettings
 import com.android.systemui.util.settings.SettingsProxyExt.observerFlow
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -48,6 +52,7 @@ abstract class MediaPipelineRepository(
     @Application applicationScope: CoroutineScope,
     @Background private val backgroundDispatcher: CoroutineDispatcher,
     private val secureSettings: SecureSettings,
+    deviceUnlockedInteractor: DeviceUnlockedInteractor,
 ) {
 
     protected val mutableUserEntries: MutableStateFlow<Map<InstanceId, MediaData>> =
@@ -60,7 +65,16 @@ abstract class MediaPipelineRepository(
 
     private val mutableAllowMediaPlayerOnLockscreen = MutableStateFlow(true)
     val allowMediaPlayerOnLockscreen: StateFlow<Boolean> =
-        mutableAllowMediaPlayerOnLockscreen.asStateFlow()
+        combine(mutableAllowMediaPlayerOnLockscreen, deviceUnlockedInteractor.isInLockdown) {
+                allowOnLockscreen,
+                isInLockdown ->
+                allowOnLockscreen && !isInLockdown
+            }
+            .stateIn(
+                scope = applicationScope,
+                started = SharingStarted.Eagerly,
+                initialValue = true,
+            )
 
     protected val comparator =
         compareByDescending<MediaSortKeyModel> {
@@ -99,12 +113,12 @@ abstract class MediaPipelineRepository(
     }
 
     /** @return the old existing media data. */
-    open fun addCurrentUserMediaEntry(data: MediaData): UpdateArtInfoModel? {
+    open fun addCurrentUserMediaEntry(data: MediaData): MediaData? {
         val entries = LinkedHashMap<InstanceId, MediaData>(mutableUserEntries.value)
         val existing = mutableUserEntries.value[data.instanceId]
         entries[data.instanceId] = data
         mutableUserEntries.value = entries
-        return existing?.let { getUpdateInfoModel(it, data) }
+        return existing
     }
 
     /**
@@ -140,11 +154,13 @@ abstract class MediaPipelineRepository(
 
     abstract fun clearCurrentUserMedia()
 
-    private fun getUpdateInfoModel(old: MediaData, new: MediaData): UpdateArtInfoModel {
-        return UpdateArtInfoModel(
-            isBackgroundUpdated = !areIconsEqual(applicationContext, new.artwork, old.artwork),
-            isAppIconUpdated = !areIconsEqual(applicationContext, new.appIcon, old.appIcon),
-        )
+    protected suspend fun getUpdateInfoModel(old: MediaData, new: MediaData): UpdateArtInfoModel {
+        return withContext(backgroundDispatcher) {
+            UpdateArtInfoModel(
+                isBackgroundUpdated = !areIconsEqual(applicationContext, new.artwork, old.artwork),
+                isAppIconUpdated = !areIconsEqual(applicationContext, new.appIcon, old.appIcon),
+            )
+        }
     }
 
     private fun listenForLockscreenSettingChanges(scope: CoroutineScope): Job {
@@ -155,7 +171,7 @@ abstract class MediaPipelineRepository(
                 .map { getMediaLockScreenSetting() }
                 .distinctUntilChanged()
                 .flowOn(backgroundDispatcher)
-                .collectLatest { mutableAllowMediaPlayerOnLockscreen.value = it }
+                .collectDirect { mutableAllowMediaPlayerOnLockscreen.value = it }
         }
     }
 

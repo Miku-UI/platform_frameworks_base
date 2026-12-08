@@ -16,7 +16,10 @@
 
 package com.android.wm.shell.scenarios
 
+import android.app.ActivityOptions
 import android.app.Instrumentation
+import android.app.WindowConfiguration.WINDOWING_MODE_FREEFORM
+import android.app.WindowConfiguration.WINDOWING_MODE_FULLSCREEN
 import android.tools.NavBar
 import android.tools.Rotation
 import android.tools.traces.parsers.WindowManagerStateHelper
@@ -53,19 +56,28 @@ abstract class SwitchBetweenDesktopAndFullScreenViaOverview(
     @Before
     fun setup() {
         // Set up apps
-        mailApp.launchViaIntent(wmHelper)
-
-        testApp.enterDesktopMode(wmHelper, device)
+        mailApp.launchViaIntent(
+            wmHelper,
+            options =
+                ActivityOptions.makeBasic().apply {
+                    launchWindowingMode = WINDOWING_MODE_FULLSCREEN
+                },
+        )
+        testApp.launchViaIntent(
+            wmHelper,
+            options =
+                ActivityOptions.makeBasic().apply { launchWindowingMode = WINDOWING_MODE_FREEFORM },
+        )
     }
 
     @Test
     open fun triggerViaOverview() {
-        tapl.launchedAppState.switchToOverview().apply { flingForward() }.currentTask.open()
+        Utils.switchToOverview(tapl, wmHelper).apply { flingForward() }.currentTask.open()
         wmHelper.StateSyncBuilder().withFullScreenApp(mailApp).waitForAndVerify()
     }
 
     @After
     fun teardown() {
-        testApp.exit(wmHelper)
+        testApp.exit()
     }
 }

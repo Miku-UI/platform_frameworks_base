@@ -21,6 +21,7 @@ import android.app.AutomaticZenRule
 import android.app.PendingIntent
 import android.bluetooth.BluetoothProfile
 import android.content.Context
+import android.content.testableContext
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.view.Display.TYPE_EXTERNAL
@@ -29,9 +30,9 @@ import com.android.settingslib.notification.modes.TestModeBuilder
 import com.android.settingslib.volume.shared.model.RingerMode
 import com.android.systemui.display.data.repository.display
 import com.android.systemui.display.data.repository.displayRepository
+import com.android.systemui.display.data.repository.displaySubcomponentPerDisplayRepository
 import com.android.systemui.kosmos.Kosmos
 import com.android.systemui.kosmos.audio.audioManager
-import com.android.systemui.statusbar.systemstatusicons.domain.interactor.SystemStatusIconBlocklistInteractor
 import com.android.systemui.statusbar.getCommandQueueCallback
 import com.android.systemui.statusbar.pipeline.airplane.data.repository.airplaneModeRepository
 import com.android.systemui.statusbar.pipeline.mobile.domain.interactor.fakeMobileIconsInteractor
@@ -51,28 +52,33 @@ import com.android.systemui.statusbar.policy.profile.data.repository.managedProf
 import com.android.systemui.statusbar.policy.profile.shared.model.ProfileInfo
 import com.android.systemui.statusbar.policy.vpn.data.repository.vpnRepository
 import com.android.systemui.statusbar.policy.vpn.shared.model.VpnState
-import com.android.systemui.statusbar.systemstatusicons.airplane.ui.viewmodel.airplaneModeIconViewModelFactory
-import com.android.systemui.statusbar.systemstatusicons.alarm.ui.viewmodel.nextAlarmIconViewModelFactory
-import com.android.systemui.statusbar.systemstatusicons.bluetooth.ui.viewmodel.bluetoothIconViewModelFactory
-import com.android.systemui.statusbar.systemstatusicons.connecteddisplay.ui.viewmodel.connectedDisplayIconViewModelFactory
+import com.android.systemui.statusbar.systemstatusicons.airplane.ui.viewmodel.airplaneModeIconViewModel
+import com.android.systemui.statusbar.systemstatusicons.alarm.ui.viewmodel.nextAlarmIconViewModel
+import com.android.systemui.statusbar.systemstatusicons.bluetooth.ui.viewmodel.bluetoothIconViewModel
+import com.android.systemui.statusbar.systemstatusicons.connecteddisplay.ui.viewmodel.connectedDisplayIconViewModel
 import com.android.systemui.statusbar.systemstatusicons.data.repository.ExternalSystemStatusIconRepositoryHelper.createStatusBarIcon
-import com.android.systemui.statusbar.systemstatusicons.datasaver.ui.viewmodel.dataSaverIconViewModelFactory
-import com.android.systemui.statusbar.systemstatusicons.devicesatellite.ui.viewmodel.deviceBasedSatelliteIconViewModelFactory
+import com.android.systemui.statusbar.systemstatusicons.datasaver.ui.viewmodel.dataSaverIconViewModel
+import com.android.systemui.statusbar.systemstatusicons.devicesatellite.ui.viewmodel.deviceBasedSatelliteIconViewModel
+import com.android.systemui.statusbar.systemstatusicons.domain.interactor.SystemStatusIconBlocklistInteractor
 import com.android.systemui.statusbar.systemstatusicons.domain.interactor.externalSystemStatusIconInteractor
-import com.android.systemui.statusbar.systemstatusicons.ethernet.ui.viewmodel.ethernetIconViewModelFactory
-import com.android.systemui.statusbar.systemstatusicons.headset.ui.viewmodel.headsetIconViewModelFactory
-import com.android.systemui.statusbar.systemstatusicons.hotspot.ui.viewmodel.hotspotIconViewModelFactory
-import com.android.systemui.statusbar.systemstatusicons.mobile.ui.viewmodel.mobileSystemStatusIconsViewModelFactory
-import com.android.systemui.statusbar.systemstatusicons.profile.ui.viewmodel.managedProfileIconViewModelFactory
-import com.android.systemui.statusbar.systemstatusicons.ringer.ui.viewmodel.muteIconViewModelFactory
-import com.android.systemui.statusbar.systemstatusicons.ringer.ui.viewmodel.vibrateIconViewModelFactory
-import com.android.systemui.statusbar.systemstatusicons.tty.ui.viewmodel.ttyIconViewModelFactory
-import com.android.systemui.statusbar.systemstatusicons.vpn.ui.viewmodel.vpnIconViewModelFactory
-import com.android.systemui.statusbar.systemstatusicons.wifi.ui.viewmodel.wifiIconViewModelFactory
-import com.android.systemui.statusbar.systemstatusicons.zenmode.ui.viewmodel.zenModeIconViewModelFactory
+import com.android.systemui.statusbar.systemstatusicons.ethernet.ui.viewmodel.ethernetIconViewModel
+import com.android.systemui.statusbar.systemstatusicons.headset.ui.viewmodel.headsetIconViewModel
+import com.android.systemui.statusbar.systemstatusicons.hotspot.ui.viewmodel.hotspotIconViewModel
+import com.android.systemui.statusbar.systemstatusicons.mobile.ui.viewmodel.mobileSystemStatusIconsViewModel
+import com.android.systemui.statusbar.systemstatusicons.profile.ui.viewmodel.managedProfileIconViewModel
+import com.android.systemui.statusbar.systemstatusicons.ringer.ui.viewmodel.muteIconViewModel
+import com.android.systemui.statusbar.systemstatusicons.ringer.ui.viewmodel.vibrateIconViewModel
+import com.android.systemui.statusbar.systemstatusicons.shared.SharedSystemStatusIconCache
+import com.android.systemui.statusbar.systemstatusicons.tty.ui.viewmodel.ttyIconViewModel
+import com.android.systemui.statusbar.systemstatusicons.vpn.ui.viewmodel.vpnIconViewModel
+import com.android.systemui.statusbar.systemstatusicons.wifi.ui.viewmodel.wifiIconViewModel
+import com.android.systemui.statusbar.systemstatusicons.zenmode.ui.viewmodel.zenModeIconViewModel
 import com.android.systemui.volume.data.repository.fakeAudioRepository
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
+
+val Kosmos.sharedSystemStatusIconCache by
+    Kosmos.Fixture { SharedSystemStatusIconCache(testableContext) }
 
 val Kosmos.systemStatusIconsViewModelFactory by
     Kosmos.Fixture {
@@ -82,29 +88,28 @@ val Kosmos.systemStatusIconsViewModelFactory by
                 systemStatusIconBlocklistInteractor: SystemStatusIconBlocklistInteractor,
             ): SystemStatusIconsViewModelImpl =
                 SystemStatusIconsViewModelImpl(
+                    perDisplaySubcomponentRepository = displaySubcomponentPerDisplayRepository,
                     context = context,
                     systemStatusIconBlocklistInteractor = systemStatusIconBlocklistInteractor,
                     orderedIconSlotNamesInteractor = orderedIconSlotNamesInteractor,
                     externalSystemStatusIconInteractor = externalSystemStatusIconInteractor,
-                    airplaneModeIconViewModelFactory = airplaneModeIconViewModelFactory,
-                    bluetoothIconViewModelFactory = bluetoothIconViewModelFactory,
-                    connectedDisplayIconViewModelFactory = connectedDisplayIconViewModelFactory,
-                    dataSaverIconViewModelFactory = dataSaverIconViewModelFactory,
-                    deviceBasedSatelliteIconViewModelFactory =
-                        deviceBasedSatelliteIconViewModelFactory,
-                    ethernetIconViewModelFactory = ethernetIconViewModelFactory,
-                    headsetIconsViewModelFactory = headsetIconViewModelFactory,
-                    hotspotIconViewModelFactory = hotspotIconViewModelFactory,
-                    managedProfileIconViewModelFactory = managedProfileIconViewModelFactory,
-                    mobileSystemStatusIconsViewModelFactory =
-                        mobileSystemStatusIconsViewModelFactory,
-                    muteIconViewModelFactory = muteIconViewModelFactory,
-                    nextAlarmIconViewModelFactory = nextAlarmIconViewModelFactory,
-                    ttyIconViewModelFactory = ttyIconViewModelFactory,
-                    vibrateIconViewModelFactory = vibrateIconViewModelFactory,
-                    vpnIconViewModelFactory = vpnIconViewModelFactory,
-                    wifiIconViewModelFactory = wifiIconViewModelFactory,
-                    zenModeIconViewModelFactory = zenModeIconViewModelFactory,
+                    airplaneModeIconViewModel = airplaneModeIconViewModel,
+                    bluetoothIconViewModel = bluetoothIconViewModel,
+                    connectedDisplayIconViewModel = connectedDisplayIconViewModel,
+                    dataSaverIconViewModel = dataSaverIconViewModel,
+                    deviceBasedSatelliteIconViewModel = deviceBasedSatelliteIconViewModel,
+                    ethernetIconViewModel = ethernetIconViewModel,
+                    headsetIconViewModel = headsetIconViewModel,
+                    hotspotIconViewModel = hotspotIconViewModel,
+                    managedProfileIconViewModel = managedProfileIconViewModel,
+                    mobileSystemStatusIconsViewModel = mobileSystemStatusIconsViewModel,
+                    muteIconViewModel = muteIconViewModel,
+                    nextAlarmIconViewModel = nextAlarmIconViewModel,
+                    ttyIconViewModel = ttyIconViewModel,
+                    vibrateIconViewModel = vibrateIconViewModel,
+                    vpnIconViewModel = vpnIconViewModel,
+                    wifiIconViewModel = wifiIconViewModel,
+                    zenModeIconViewModel = zenModeIconViewModel,
                 )
         }
     }
@@ -187,7 +192,10 @@ object SystemStatusIconsViewModelHelper {
         managedProfileRepository.currentProfileInfo.value =
             ProfileInfo(
                 userId = 10,
-                iconResId = com.android.internal.R.drawable.stat_sys_managed_profile_status,
+                iconDrawable =
+                    testableContext.getDrawable(
+                        com.android.internal.R.drawable.stat_sys_managed_profile_status
+                    ),
                 contentDescription = "Work profile",
             )
     }

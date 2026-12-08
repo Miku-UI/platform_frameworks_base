@@ -20,6 +20,7 @@ import static android.app.ActivityTaskManager.INVALID_TASK_ID;
 import static android.app.WindowConfiguration.ACTIVITY_TYPE_HOME;
 import static android.app.WindowConfiguration.ACTIVITY_TYPE_RECENTS;
 import static android.app.WindowConfiguration.WINDOWING_MODE_FULLSCREEN;
+import static android.app.WindowConfiguration.WINDOWING_MODE_PINNED;
 import static android.view.Display.DEFAULT_DISPLAY;
 import static android.view.Display.INVALID_DISPLAY;
 import static android.view.WindowManager.KEYGUARD_VISIBILITY_TRANSIT_FLAGS;
@@ -30,19 +31,21 @@ import static android.view.WindowManager.TRANSIT_OPEN;
 import static android.view.WindowManager.TRANSIT_PIP;
 import static android.view.WindowManager.TRANSIT_SLEEP;
 import static android.view.WindowManager.TRANSIT_TO_BACK;
+import static android.view.WindowManager.TRANSIT_TO_FRONT;
 import static android.window.TransitionInfo.FLAG_MOVED_TO_TOP;
 import static android.window.TransitionInfo.FLAG_TRANSLUCENT;
 
+import static com.android.window.flags.Flags.enableRectMaximizedWindows;
+import static com.android.wm.shell.Flags.addOneOffHandlerLeashes;
+import static com.android.wm.shell.Flags.enablePipOnAnyAppSwitch;
 import static com.android.wm.shell.recents.RecentsTransitionStateListener.TRANSITION_STATE_ANIMATING;
 import static com.android.wm.shell.recents.RecentsTransitionStateListener.TRANSITION_STATE_NOT_RUNNING;
-import static com.android.wm.shell.recents.RecentsTransitionStateListener.TRANSITION_STATE_REQUESTED;
 import static com.android.wm.shell.shared.ShellSharedConstants.KEY_EXTRA_SHELL_CAN_HAND_OFF_ANIMATION;
 import static com.android.wm.shell.shared.split.SplitBounds.KEY_EXTRA_SPLIT_BOUNDS;
 import static com.android.wm.shell.transition.Transitions.TRANSIT_END_RECENTS_TRANSITION;
 import static com.android.wm.shell.transition.Transitions.TRANSIT_PIP_BOUNDS_CHANGE;
 import static com.android.wm.shell.transition.Transitions.TRANSIT_REMOVE_PIP;
 import static com.android.wm.shell.transition.Transitions.TRANSIT_START_RECENTS_TRANSITION;
-import static com.android.wm.shell.Flags.addOneOffHandlerLeashes;
 
 import android.annotation.Nullable;
 import android.annotation.SuppressLint;
@@ -88,15 +91,16 @@ import com.android.wm.shell.desktopmode.multidesks.DesksOrganizer;
 import com.android.wm.shell.protolog.ShellProtoLogGroup;
 import com.android.wm.shell.shared.R;
 import com.android.wm.shell.shared.TransitionUtil;
+import com.android.wm.shell.shared.desktopmode.DesktopState;
 import com.android.wm.shell.shared.pip.PipFlags;
 import com.android.wm.shell.sysui.ShellInit;
-import com.android.wm.shell.transition.HomeTransitionObserver;
 import com.android.wm.shell.transition.Transitions;
 
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
@@ -129,29 +133,29 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
      */
     private final ArrayList<RecentsMixedHandler> mMixers = new ArrayList<>();
 
-    private final HomeTransitionObserver mHomeTransitionObserver;
     private @Nullable Color mBackgroundColor;
     private final DisplayController mDisplayController;
     private final DesksOrganizer mDesksOrganizer;
     private final BubbleHelper mBubbleHelper;
+    private final DesktopState mDesktopState;
 
     public RecentsTransitionHandler(
             @NonNull ShellInit shellInit,
             @NonNull ShellTaskOrganizer shellTaskOrganizer,
             @NonNull Transitions transitions,
             @Nullable RecentTasksController recentTasksController,
-            @NonNull HomeTransitionObserver homeTransitionObserver,
             @NonNull DisplayController displayController,
             @NonNull DesksOrganizer desksOrganizer,
-            @NonNull BubbleHelper bubbleHelper) {
+            @NonNull BubbleHelper bubbleHelper,
+            @NonNull DesktopState desktopState) {
         mShellTaskOrganizer = shellTaskOrganizer;
         mTransitions = transitions;
         mExecutor = transitions.getMainExecutor();
         mRecentTasksController = recentTasksController;
-        mHomeTransitionObserver = homeTransitionObserver;
         mDisplayController = displayController;
         mDesksOrganizer = desksOrganizer;
         mBubbleHelper = bubbleHelper;
+        mDesktopState = desktopState;
         if (recentTasksController == null) return;
         shellInit.addInitCallback(this::onInit, this);
     }
@@ -175,6 +179,11 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
     /** Adds the callback for receiving the state change of transition. */
     public void addTransitionStateListener(RecentsTransitionStateListener listener) {
         mStateListeners.add(listener);
+    }
+
+    /** Removes the callback for receiving the state change of transition. */
+    public void removeTransitionStateListener(RecentsTransitionStateListener listener) {
+        mStateListeners.remove(listener);
     }
 
     /**
@@ -232,7 +241,11 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
         }
 
         for (int i = 0; i < mStateListeners.size(); i++) {
-            mStateListeners.get(i).onTransitionStateChanged(TRANSITION_STATE_REQUESTED, displayId);
+            mStateListeners.get(i).onTransitionStateChanged(
+                    isSyntheticRequest
+                            ? RecentsTransitionStateListener.TRANSITION_STATE_REQUESTED_SYNTHETIC
+                            : RecentsTransitionStateListener.TRANSITION_STATE_REQUESTED,
+                    displayId);
         }
         if (isSyntheticRequest) {
             transition = startSyntheticRecentsTransition(listener, displayId);
@@ -252,7 +265,8 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
                 "RecentsTransitionHandler.startSyntheticRecentsTransition");
 
         // Create a new synthetic transition and start it immediately
-        final RecentsController controller = new RecentsController(listener, displayId);
+        final RecentsController controller = new RecentsController(listener, displayId,
+                mDesktopState);
         controller.startSyntheticTransition(displayId);
         mControllers.add(controller);
         return SYNTHETIC_TRANSITION;
@@ -290,7 +304,8 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
             setTransitionForMixer.accept(transition);
         }
 
-        final RecentsController controller = new RecentsController(listener, displayId);
+        final RecentsController controller = new RecentsController(listener, displayId,
+                mDesktopState);
         if (transition != null) {
             controller.setTransition(transition);
             mControllers.add(controller);
@@ -307,8 +322,16 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
             // Ignore if there is no running recents transition
             return null;
         }
-        final RecentsController controller = mControllers.get(mControllers.size() - 1);
-        controller.handleMidTransitionRequest(request);
+        if (com.android.graphics.surfaceflinger.flags.Flags.modesetMultiDisplay()) {
+            // Notify all active controllers about an incoming transition request
+            for (int i = 0; i < mControllers.size(); i++) {
+                final RecentsController controller = mControllers.get(i);
+                controller.handleMidTransitionRequest(request);
+            }
+        } else {
+            final RecentsController controller = mControllers.get(mControllers.size() - 1);
+            controller.handleMidTransitionRequest(request);
+        }
         return null;
     }
 
@@ -360,7 +383,7 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
                     "RecentsTransitionHandler.startAnimation: failed to start animation");
             return false;
         }
-        Transitions.setRunningRemoteTransitionDelegate(transition);
+        Transitions.setRunningRemoteTransitionDelegate(transition, animApp);
         return true;
     }
 
@@ -398,9 +421,33 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
             @NonNull SurfaceControl.Transaction startTransaction,
             @NonNull SurfaceControl.Transaction finishTransaction) {
         RecentsController controller = findController(SYNTHETIC_TRANSITION);
-        if (controller != null) {
+        TransitionInfo transitionInfo = controller == null ? null : controller.mInfo;
+        List<TransitionInfo.Change> changes =
+                transitionInfo == null ? null : transitionInfo.getChanges();
+        if (changes != null && !changes.isEmpty()) {
             // Cancel the existing synthetic transition if there is one
             controller.cancel("incoming_transition");
+        }
+    }
+
+    @VisibleForTesting
+    void takeTaskSnapshot(int taskId) {
+        TaskSnapshot ts = null;
+        try {
+            ts = TaskSnapshotManager.getInstance().getTaskSnapshot(
+                    taskId, TaskSnapshotManager.RESOLUTION_HIGH);
+            if (ts != null) {
+                return;
+            }
+            ts = TaskSnapshotManager.getInstance().takeTaskSnapshot(
+                    taskId, true /* updateCache */);
+        } catch (RemoteException e) {
+            Slog.w(TAG, "Failed to take task snapshot for task=" + taskId, e);
+        } finally {
+            // Shell doesn't need task snapshot, but ask Core to capture snapshot.
+            if (ts != null) {
+                ts.closeBuffer();
+            }
         }
     }
 
@@ -417,16 +464,20 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
         private SurfaceControl.Transaction mFinishTransaction = null;
 
         /**
+         * Used to keep track of wallpapers in the current transition, to avoid adding leashes to
+         * the same wallpaper twice.
+         */
+        private final ArrayList<TransitionInfo.Change> mParticipantWallpapers = new ArrayList<>();
+
+        /**
          * States for each of the tasks participating in active transitions. This map is populated
          * before we assign each task to the opening, pausing, and closing lists, when leashes
          * have not been created yet. Once the leash manager creates one-off leashes, the
          * {@link TransitionInfo} object loses its references to the original surfaces. We store
          * them here so we have the references when we populate the opening, pausing, and closing
          * lists, and can correctly apply the finish transactions to them.
-         *
-         *
          */
-        private HashMap<WindowContainerToken, TaskState> mTaskStates = new HashMap<>();
+        private final HashMap<WindowContainerToken, TaskState> mTaskStates = new HashMap<>();
 
         /**
          * List of tasks that we are switching away from via this transition, ordered from top most
@@ -476,6 +527,14 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
         /** The user chose a new task to switch to and the animation is animating to it. */
         private static final int STATE_NEW_TASK = 1;
 
+        /**
+         * Z order for wallpapers during recents transitions. Must sit below
+         * {@link com.android.quickstep.util.TaskViewSimulator}'s baseLayer when mDrawsBelowRecents
+         * is true (which starts at Integer.MIN_VALUE + 2000), while leaving room for multiple
+         * layers.
+         */
+        private static final int WALLPAPER_Z = Integer.MIN_VALUE + 1000;
+
         /** The latest state that the recents animation is operating in. */
         private int mState = STATE_NORMAL;
 
@@ -492,10 +551,13 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
 
         // When we have canceled the transition and are waiting for Launcher to handle & report back
         private boolean mAwaitingCancelCompletion;
+        private final DesktopState mDesktopState;
 
-        RecentsController(IRecentsAnimationRunner listener, int displayId) {
+        RecentsController(IRecentsAnimationRunner listener, int displayId,
+                @NonNull DesktopState desktopState) {
             mInstanceId = System.identityHashCode(this);
             mDisplayId = displayId;
+            mDesktopState = desktopState;
             mListener = listener;
             mDeathHandler = () -> {
                 mExecutor.execute(() -> {
@@ -626,6 +688,33 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
         }
 
         /**
+         * Captures task snapshots for any pausing task located beneath a translucent pausing task
+         * so that Recents overview displays an up-to-date thumbnail.
+         */
+        private void captureSnapshotsUnderTranslucentPausingTasks() {
+            if (!com.android.window.flags.Flags.recordSnapshotUnderTranslucent()
+                    || mPausingTasks == null || mPausingTasks.size() <= 1) {
+                return;
+            }
+            boolean hasTopFullscreenTranslucent = false;
+            for (int i = 0; i < mPausingTasks.size(); ++i) {
+                final TaskState state = mPausingTasks.get(i);
+                if (!hasTopFullscreenTranslucent && state.mIsTranslucent && state.mTaskInfo != null
+                        && state.mTaskInfo.getWindowingMode() == WINDOWING_MODE_FULLSCREEN) {
+                    hasTopFullscreenTranslucent = true;
+                    continue;
+                }
+                if (hasTopFullscreenTranslucent) {
+                    ProtoLog.v(ShellProtoLogGroup.WM_SHELL_RECENTS_TRANSITION,
+                            "[%d] RecentsController: capturing snapshot for task=%d under"
+                                    + " translucent task",
+                            mInstanceId, state.mTaskInfo.taskId);
+                    takeTaskSnapshot(state.mTaskInfo.taskId);
+                }
+            }
+        }
+
+        /**
          * Sends a cancel message to the recents animation.
          */
         private boolean sendCancel(@Nullable int[] taskIds,
@@ -666,6 +755,7 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
             }
             mFinishTransaction = null;
             mAwaitingCancelCompletion = false;
+            mParticipantWallpapers.clear();
             mTaskStates.clear();
             mPausingTasks = null;
             mPausingDeskId = -1;
@@ -824,21 +914,26 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
                 return false;
             }
 
+            mInfo = info;
             Transitions.TransitionFinishCallback wrappedCallback = finishCB;
             if (addOneOffHandlerLeashes()) {
                 // First create states for each task in the transition capturing the original info.
                 // This is necessary so we still have access to the original surface internally,
                 // when finishing.
+                final HashSet<TransitionInfo.Change> excluded = new HashSet<>();
                 for (TransitionInfo.Change change : info.getChanges()) {
-                    if (change.getTaskInfo() != null) {
+                    if (TransitionUtil.isWallpaper(change)) {
+                        excluded.add(change);
+                    } else if (change.getTaskInfo() != null) {
                         mTaskStates.put(change.getContainer(), new TaskState(change, null));
                     }
                 }
+                reparentWallpapersToTransitionRoot(info, t);
 
                 // Provide handler-specific leashes to make sure that animations remain contained to
                 // the scope of ownership of the handler. This is only necessary because we are
                 // handing the animation off to a remote, over which we have no control.
-                mTransitions.getLeashManager().setUpLeashes(mTransition, info, t);
+                mTransitions.getLeashManager().setUpLeashes(mTransition, info, t, excluded);
 
                 // Cache the token here so we still have a reference to it in case it gets reset
                 // before the callback is invoked.
@@ -849,7 +944,6 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
                 };
             }
 
-            mInfo = info;
             mFinishCB = wrappedCallback;
             mFinishTransaction = finishT;
             mPausingTasks = new ArrayList<>();
@@ -893,6 +987,7 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
                     // start by putting everything into the "below" layer space.
                     final RemoteAnimationTarget target = TransitionUtil.newTarget(change,
                             belowLayers - i, info, t, mLeashMap);
+                    addCornerRadiusToRemoteAnimationTarget(target, taskInfo);
                     apps.add(target);
                     if (TransitionUtil.isClosingType(change.getMode())) {
                         mPausingTasks.add(updateTaskState(change, target.leash));
@@ -923,13 +1018,15 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
                         // the pausing apps.
                         t.setLayer(target.leash, layer);
                     } else if (taskInfo != null && taskInfo.topActivityType == ACTIVITY_TYPE_HOME) {
-                        ProtoLog.v(ShellProtoLogGroup.WM_SHELL_RECENTS_TRANSITION,
-                                "  hiding home taskId=%d", taskInfo.taskId);
-                        // Hide the Home task (Launcher) so that it doesn't cause a flicker by
-                        // appearing before the animation itself starts.
-                        // TODO: b/399160023 remove this when we stop using transition-type
-                        //  checks in transition utils.
-                        t.setAlpha(target.leash, 0f);
+                        if (!mDesktopState.shouldShowHomeBehindDesktop(mDisplayId)) {
+                            ProtoLog.v(ShellProtoLogGroup.WM_SHELL_RECENTS_TRANSITION,
+                                    "  hiding home taskId=%d", taskInfo.taskId);
+                            // Hide the Home task (Launcher) so that it doesn't cause a flicker by
+                            // appearing before the animation itself starts.
+                            // TODO: b/399160023 remove this when we stop using transition-type
+                            //  checks in transition utils.
+                            t.setAlpha(target.leash, 0f);
+                        }
                     } else if (TransitionUtil.isOpeningType(change.getMode())) {
                         ProtoLog.v(ShellProtoLogGroup.WM_SHELL_RECENTS_TRANSITION,
                                 "  adding opening leaf taskId=%d", taskInfo.taskId);
@@ -984,6 +1081,9 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
             t.apply();
 
             mTakeoverHandler = mTransitions.getHandlerForTakeover(mTransition, info);
+
+            // Ensure underlying tasks below a translucent task have cached snapshots for Recents
+            captureSnapshotsUnderTranslucentPausingTasks();
 
             Bundle b = new Bundle(2 /*capacity*/);
             b.putParcelable(KEY_EXTRA_SPLIT_BOUNDS,
@@ -1069,11 +1169,16 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
          * Updates this controller when a new transition is requested mid-recents transition.
          */
         void handleMidTransitionRequest(TransitionRequestInfo request) {
-            // TODO: b/448471638 - support multiple display changes
             if (request.getType() == TRANSIT_CHANGE && request.getDisplayChanges() != null
-                            && !request.getDisplayChanges().isEmpty()) {
-                final TransitionRequestInfo.DisplayChange dispChange = request.getDisplayChanges()
-                        .getFirst();
+                    && !request.getDisplayChanges().isEmpty()) {
+                TransitionRequestInfo.DisplayChange dispChange;
+                if (com.android.graphics.surfaceflinger.flags.Flags.modesetMultiDisplay()) {
+                    dispChange = request.getDisplayChangeForDisplay(mDisplayId);
+                    if (dispChange == null) return;
+                } else {
+                    dispChange = request.getDisplayChanges().getFirst();
+                }
+
                 if (dispChange.getStartRotation() != dispChange.getEndRotation()) {
                     ProtoLog.v(ShellProtoLogGroup.WM_SHELL_RECENTS_TRANSITION,
                             "[%d] RecentsController.prepareForMerge: "
@@ -1111,7 +1216,12 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
                 ProtoLog.v(ShellProtoLogGroup.WM_SHELL_RECENTS_TRANSITION,
                         "[%d] RecentsController.merge: TRANSIT_END_RECENTS_TRANSITION",
                         mInstanceId);
-                consumeMerge(info, startT, finishT, finishCallback);
+                // To satisfy the transitions contract we need to apply start tx, but in the
+                // the correct order (ie. after the finish tx of the started/last-merged
+                // transition, but before this merged transition's finish tx), so we can merge
+                // this into the latest finish tx before that is updated.
+                mFinishTransaction.merge(startT);
+                consumeMerge(null /* startT */, finishT, finishCallback, null /* action */);
                 return;
             } else if (mPendingFinishTransition != null) {
                 // This transition is interrupting a pending finish that was already sent, so
@@ -1139,7 +1249,38 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
                 // Cancel the merge if transition is resizing/removing PiP; PiP is always on top.
                 refuseMerge(startT, () -> cancel(
                         true /* toHome */, mWillFinishToHome /* withScreenshots */,
-                                "transit_remove_pip") /* action */);
+                        "transit_remove_pip") /* action */);
+                return;
+            }
+
+            if (com.android.window.flags.Flags.fixFocusTopTaskLeak()
+                    && TransitionUtil.isFocusOnlyTransition(info)) {
+                final TransitionInfo.Change change = info.getChanges().getFirst();
+                final ActivityManager.RunningTaskInfo taskInfo = change.getTaskInfo();
+
+                // Consume focus only-change when this is a focus only transition that targets
+                // recents/home or a task participating in the current recents transition.
+                final boolean isParticipatingTarget = taskInfo != null
+                        && (TransitionUtil.isHomeOrRecentsTask(taskInfo)
+                        || mTaskStates.containsKey(change.getContainer())
+                        || (mPausingTasks != null
+                                && TaskState.indexOf(mPausingTasks, change) >= 0)
+                        || (mOpeningTasks != null
+                                && TaskState.indexOf(mOpeningTasks, change) >= 0));
+
+                if (isParticipatingTarget) {
+                    ProtoLog.v(ShellProtoLogGroup.WM_SHELL_RECENTS_TRANSITION,
+                            "[%d] RecentsController.merge: absorb stationary focus shift",
+                            mInstanceId);
+                    consumeMerge(startT, finishT, finishCallback, null /* action */);
+                    return;
+                }
+
+                ProtoLog.v(ShellProtoLogGroup.WM_SHELL_RECENTS_TRANSITION,
+                        "[%d] RecentsController.merge: refuse merge stationary focus shift",
+                        mInstanceId);
+                // Do not accept when something else has gained focus.
+                refuseMerge(startT, null /* action */);
                 return;
             }
 
@@ -1153,21 +1294,25 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
 
             Transitions.TransitionFinishCallback wrappedCallback = finishCallback;
             if (addOneOffHandlerLeashes()) {
-                // First figure out which tasks were already part of the transition, so we can
+                // First figure out which changes were already part of the transition, so we can
                 // exclude them from the leash creation as they already have leashes. Then create
-                // new states for each new task in the transition capturing the original info. This
-                // is necessary so we still have access to the original surface internally, when
-                // finishing.
+                // new states for each new change in the transition capturing the original info.
+                // This is necessary so we still have access to the original surface internally,
+                // when finishing.
                 final HashSet<TransitionInfo.Change> excluded = new HashSet<>();
                 for (TransitionInfo.Change change : info.getChanges()) {
-                    if (mTaskStates.containsKey(change.getContainer())) {
+                    if (TransitionUtil.isWallpaper(change)
+                            || mTaskStates.containsKey(change.getContainer())) {
                         excluded.add(change);
-                        continue;
-                    }
-                    if (change.getTaskInfo() != null) {
+                    } else if (change.getTaskInfo() != null) {
                         mTaskStates.put(change.getContainer(), new TaskState(change, null));
                     }
                 }
+
+                // Reparent wallpapers to the transition root. Wallpapers are excluded from the
+                // leash creation in setUpLeashes, but they still need to be parented correctly
+                // within the transition hierarchy to ensure they are visible.
+                reparentWallpapersToTransitionRoot(info, startT);
 
                 // Provide handler-specific leashes to make sure that animations remain contained to
                 // the scope of ownership of the handler. This is only necessary because we are
@@ -1208,7 +1353,8 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
                     // when they are collapsing. Bubbles handle their own transition and can't be
                     // merged.
                     refuseMerge(startT,
-                            () -> cancel("task #" + taskInfo.taskId + " is bubble") /* action */);
+                            () -> cancel(/* toHome= */ true, /* withScreenshots= */ true,
+                                    "task #" + taskInfo.taskId + " is bubble"));
                     return;
                 }
                 if (taskInfo != null
@@ -1284,6 +1430,7 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
                         closingTasks.add(change);
                     }
                 } else if (change.getMode() == TRANSIT_CHANGE) {
+
                     // Finish recents animation if the display is changed, so the default
                     // transition handler can play the animation such as rotation effect.
                     if (change.hasFlags(TransitionInfo.FLAG_IS_DISPLAY)
@@ -1303,10 +1450,17 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
                         // Check if the changing app is moving to top and fullscreen. This handles
                         // the case where we moved from desktop to recents and launching a desktop
                         // task in fullscreen.
-                        if ((change.getFlags() & FLAG_MOVED_TO_TOP) != 0
+                        boolean isOpeningTask = (change.getFlags() & FLAG_MOVED_TO_TOP) != 0
                                 && taskInfo != null
-                                && taskInfo.getWindowingMode()
-                                == WINDOWING_MODE_FULLSCREEN) {
+                                && taskInfo.getWindowingMode() == WINDOWING_MODE_FULLSCREEN;
+                        if (enablePipOnAnyAppSwitch()
+                                && taskInfo != null
+                                && taskInfo.getWindowingMode() == WINDOWING_MODE_PINNED) {
+                            // Support moving a Task from PiP to full-screen mode when it's
+                            // selected from Overview or QuickSwitch.
+                            isOpeningTask = true;
+                        }
+                        if (isOpeningTask) {
                             ProtoLog.v(ShellProtoLogGroup.WM_SHELL_RECENTS_TRANSITION,
                                     "[%d]   Moving task to fullscreen", mInstanceId);
                             if (openingTasks == null) {
@@ -1340,10 +1494,12 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
 
                 hasTaskChanges |= hasInterestingTaskChanges;
             }
-            if (hasChangingApp && foundRecentsClosing) {
+            if (!enablePipOnAnyAppSwitch() && hasChangingApp && foundRecentsClosing) {
                 // This happens when a visible app is expanding (usually PiP). In this case,
                 // that transition probably has a special-purpose animation, so finish recents
                 // now and let it do its animation (since recents is going to be occluded).
+                // In case that enablePipOnAnyAppSwitch is enabled, the Task in PiP mode is brought
+                // TO_FRONT, and we explicitly bypass this path to allow Recents to finish.
                 refuseMerge(startT, () -> {
                     sendCancelWithSnapshots();
                     mExecutor.executeDelayed(
@@ -1430,8 +1586,10 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
                     if (pausingIdx >= 0) {
                         // Something is showing/opening a previously-pausing app.
                         if (isLeaf) {
-                            appearedTargets.add(TransitionUtil.newTarget(
-                                    change, layer, mPausingTasks.get(pausingIdx).mLeash));
+                            final RemoteAnimationTarget target = TransitionUtil.newTarget(
+                                    change, layer, mPausingTasks.get(pausingIdx).mLeash);
+                            addCornerRadiusToRemoteAnimationTarget(target, change.getTaskInfo());
+                            appearedTargets.add(target);
                             // In multi-desk mode, we can have a root task which the leaf tasks are
                             // relative to, but if both the root and leaf are a part of the
                             // transition then Transitions#setupStartState() will incorrectly apply
@@ -1454,6 +1612,7 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
                         // We are receiving new opening leaf tasks, so convert to onTasksAppeared.
                         final RemoteAnimationTarget target = TransitionUtil.newTarget(
                                 change, layer, info, startT, mLeashMap);
+                        addCornerRadiusToRemoteAnimationTarget(target, change.getTaskInfo());
                         appearedTargets.add(target);
                         // reparent into the original `mInfo` since that's where we are animating.
                         final TransitionInfo.Root root = TransitionUtil.getRootFor(change, mInfo);
@@ -1476,7 +1635,8 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
                         }
                         mOpeningTasks.add(updateTaskState(change, target.leash));
                         final boolean childOfOpeningPausedDesk = openingPausedDeskId != -1
-                                && mDesksOrganizer.getDeskAtEnd(change) == openingPausedDeskId;
+                                && Objects.equals(
+                                mDesksOrganizer.getDeskAtEnd(change), openingPausedDeskId);
                         ProtoLog.v(ShellProtoLogGroup.WM_SHELL_RECENTS_TRANSITION,
                                 "  opening new leaf taskId=%d wasClosing=%b "
                                         + "childOfOpeningPausedDesk=%b",
@@ -1526,17 +1686,24 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
                 return;
             }
 
+            final Runnable notifyAppearedTargets;
             // Notify Launcher of the new opening tasks if necessary
             if (appearedTargets != null) {
-                try {
-                    ProtoLog.v(ShellProtoLogGroup.WM_SHELL_RECENTS_TRANSITION,
-                            "[%d] RecentsController.merge: calling onTasksAppeared", mInstanceId);
-                    final RemoteAnimationTarget[] targets = appearedTargets.toArray(
-                            new RemoteAnimationTarget[0]);
-                    mListener.onTasksAppeared(targets, info);
-                } catch (RemoteException e) {
-                    Slog.e(TAG, "Error sending appeared tasks to recents animation", e);
-                }
+                final ArrayList<RemoteAnimationTarget> finalAppearedTargets = appearedTargets;
+                notifyAppearedTargets = () -> {
+                    try {
+                        ProtoLog.v(ShellProtoLogGroup.WM_SHELL_RECENTS_TRANSITION,
+                                "[%d] RecentsController.merge: calling onTasksAppeared",
+                                mInstanceId);
+                        final RemoteAnimationTarget[] targets = finalAppearedTargets.toArray(
+                                new RemoteAnimationTarget[0]);
+                        mListener.onTasksAppeared(targets, info);
+                    } catch (RemoteException e) {
+                        Slog.e(TAG, "Error sending appeared tasks to recents animation", e);
+                    }
+                };
+            } else {
+                notifyAppearedTargets = null;
             }
 
             // At this point, we are accepting the merge. Note that this has to be called at the end
@@ -1544,23 +1711,32 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
             // can trigger subsequent queued transitions to run, including a transition that
             // finishes the recents transition (so we can't rely on referencing any recents
             // controller state after merging).
-            consumeMerge(info, startT, finishT, wrappedCallback);
+            consumeMerge(startT, finishT, wrappedCallback, notifyAppearedTargets);
         }
 
         /**
          * Consumes the merge of the other given transition.
          */
-        private void consumeMerge(TransitionInfo info, SurfaceControl.Transaction startT,
-                SurfaceControl.Transaction finishT,
-                Transitions.TransitionFinishCallback finishCallback) {
+        private void consumeMerge(@Nullable SurfaceControl.Transaction startT,
+                @NonNull SurfaceControl.Transaction finishT,
+                @NonNull Transitions.TransitionFinishCallback finishCallback,
+                @Nullable Runnable action) {
             ProtoLog.v(ShellProtoLogGroup.WM_SHELL_RECENTS_TRANSITION,
-                    "[%d] RecentsController.merge: consuming merge",
-                    mInstanceId);
+                    "[%d] RecentsController.merge: consuming merge", mInstanceId);
 
-            startT.apply();
+            // Apply the start transaction before running any actions related to the merge
+            if (startT != null) {
+                startT.apply();
+            }
+
             // Since we're accepting the merge, update the finish transaction so that changes via
             // that transaction will be applied on top of those of the merged transitions
             mFinishTransaction = finishT;
+
+            // Run necessary actions and notify transitions we are merging
+            if (action != null) {
+                action.run();
+            }
             finishCallback.onTransitionFinished(null /* wct */);
         }
 
@@ -1601,6 +1777,16 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
             }
         }
 
+        private void addCornerRadiusToRemoteAnimationTarget(
+                RemoteAnimationTarget target, @Nullable ActivityManager.RunningTaskInfo info) {
+            if (mRecentTasksController == null || info == null) {
+                return;
+            }
+            target.cornerRadius = mRecentTasksController
+                    .getDeskLayerPropertyTargetHelper()
+                    .getCornerRadius(info.taskId);
+        }
+
         @Override
         public void setInputConsumerEnabled(boolean enabled) {
             mExecutor.execute(() -> {
@@ -1620,7 +1806,13 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
                     ProtoLog.v(ShellProtoLogGroup.WM_SHELL_RECENTS_TRANSITION,
                             "[%d] RecentsController.setInputConsumerEnabled: set focus to recents",
                             mInstanceId);
-                    ActivityTaskManager.getService().focusTopTask(displayId);
+                    if (com.android.window.flags.Flags.fixFocusTopTaskLeak()) {
+                        final WindowContainerTransaction wct = new WindowContainerTransaction();
+                        wct.focusTopTask(displayId);
+                        mTransitions.startTransition(TRANSIT_TO_FRONT, wct, null);
+                    } else {
+                        ActivityTaskManager.getService().focusTopTask(displayId);
+                    }
                 } catch (RemoteException e) {
                     Slog.e(TAG, "Failed to set focused task", e);
                 }
@@ -1646,6 +1838,47 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
         public void finish(boolean toHome, boolean sendUserLeaveHint, IResultReceiver finishCb) {
             mExecutor.execute(() -> finishInner(toHome, sendUserLeaveHint, finishCb,
                     "requested"));
+        }
+
+        /**
+         * Reparent wallpapers to avoid having wrong visibility inherited from the transition root
+         */
+        private void reparentWallpapersToTransitionRoot(TransitionInfo info,
+                SurfaceControl.Transaction t) {
+            final TransitionInfo targetInfo = mInfo != null ? mInfo : info;
+            for (int i = info.getChanges().size() - 1; i >= 0; --i) {
+                TransitionInfo.Change change = info.getChanges().get(i);
+                if (TransitionUtil.isWallpaper(change)) {
+                    int changeDisplayId = change.getEndDisplayId() != INVALID_DISPLAY
+                            ? change.getEndDisplayId()
+                            : change.getStartDisplayId();
+                    if (targetInfo.findRootIndex(changeDisplayId) != -1) {
+                        mParticipantWallpapers.removeIf(
+                                x -> Objects.equals(change.getContainer(), x.getContainer())
+                                        || Objects.equals(change.getLeash(), x.getLeash()));
+
+                        mParticipantWallpapers.add(0, change);
+                    }
+                }
+            }
+
+            for (int i = 0; i < mParticipantWallpapers.size(); ++i) {
+                TransitionInfo.Change wallpaperChange = mParticipantWallpapers.get(i);
+                int changeDisplayId = wallpaperChange.getEndDisplayId() != INVALID_DISPLAY
+                        ? wallpaperChange.getEndDisplayId()
+                        : wallpaperChange.getStartDisplayId();
+                int rootIndex = targetInfo.findRootIndex(changeDisplayId);
+                if (rootIndex != -1) {
+                    SurfaceControl rootLeash = targetInfo.getRoot(rootIndex).getLeash();
+                    t.reparent(wallpaperChange.getLeash(), rootLeash);
+                    t.show(wallpaperChange.getLeash());
+                    final int layer = WALLPAPER_Z - i;
+                    t.setLayer(wallpaperChange.getLeash(), layer);
+                    ProtoLog.v(ShellProtoLogGroup.WM_SHELL_RECENTS_TRANSITION,
+                            "  reparenting wallpaper %s to layer %d",
+                            wallpaperChange.toString(), layer);
+                }
+            }
         }
 
         /**
@@ -1807,7 +2040,11 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
                 // The general case: committing to recents, going home, or switching tasks.
                 cleanUpTasksOnFinish(wct, t, sendUserLeaveHint);
 
-                if (mPipTransaction != null && sendUserLeaveHint) {
+                // mPipTransaction gets set only on swipe-to-enter-pip gesture
+                // TODO(b/549273441) Set mPipTransaction upon Quick Switch gesture.
+                if ((mPipTransaction != null
+                        || (enablePipOnAnyAppSwitch() && mPipTask != null))
+                        && sendUserLeaveHint) {
                     SurfaceControl pipLeash = null;
                     TransitionInfo.Change pipChange = null;
                     if (mPipTask != null) {
@@ -1851,7 +2088,9 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
                                 mPipTransaction, mPipTask, mPipTaskId);
                     } else {
                         t.show(pipLeash);
-                        PictureInPictureSurfaceTransaction.apply(mPipTransaction, pipLeash, t);
+                        if (mPipTransaction != null) {
+                            PictureInPictureSurfaceTransaction.apply(mPipTransaction, pipLeash, t);
+                        }
                         ProtoLog.v(ShellProtoLogGroup.WM_SHELL_RECENTS_TRANSITION,
                                 "RecentsController.finishInner: PiP transaction %s merged",
                                 mPipTransaction);
@@ -1955,11 +2194,22 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
                 Context context,
                 SurfaceControl.Transaction t,
                 List<TaskState> tasks) {
+            if (enableRectMaximizedWindows() && mRecentTasksController == null) {
+                ProtoLog.i(ShellProtoLogGroup.WM_SHELL_RECENTS_TRANSITION,
+                        "Not setting freeform corner radius. mRecentTasksController is null.");
+                return;
+            }
             for (int i = 0; i < tasks.size(); ++i) {
                 TaskState task = tasks.get(i);
                 if (task.mTaskInfo != null && task.mTaskInfo.isFreeform()) {
-                    int cornerRadius = getCornerRadius(context, task.mTaskInfo.displayId);
-                    t.setCornerRadius(task.mTaskSurface, cornerRadius);
+                    if (enableRectMaximizedWindows()) {
+                        final LayerPropertyTargetHelper helper =
+                                mRecentTasksController.getDeskLayerPropertyTargetHelper();
+                        helper.setCornerRadiusToFinishTransaction(task.mTaskInfo.taskId, t);
+                    } else {
+                        int cornerRadius = getCornerRadius(context, task.mTaskInfo.displayId);
+                        t.setCornerRadius(task.mTaskSurface, cornerRadius);
+                    }
                 }
             }
         }
@@ -2121,7 +2371,7 @@ public class RecentsTransitionHandler implements Transitions.TransitionHandler,
         /** True when the task is translucent.  */
         final boolean mIsTranslucent;
 
-        /** The (local) animation-leash created for this task. Only non-null for leafs. */
+        /** The (local) animation-leash created for this task. Only non-null for leaves. */
         @Nullable
         SurfaceControl mLeash;
 

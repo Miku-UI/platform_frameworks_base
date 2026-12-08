@@ -34,15 +34,15 @@ import android.util.MathUtils;
 import android.util.Slog;
 import android.view.Display;
 import android.view.MotionEvent;
+import android.view.accessibility.AccessibilityManager;
 
 import com.android.internal.accessibility.util.AccessibilityStatsLogUtils;
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.server.accessibility.AccessibilityTraceManager;
 import com.android.server.accessibility.EventStreamTransformation;
+import com.android.server.accessibility.Flags;
 import com.android.server.accessibility.gestures.MultiTap;
 import com.android.server.accessibility.gestures.MultiTapAndHold;
-
-import java.util.List;
 
 /**
  * This class handles window magnification in response to touch events and shortcut.
@@ -54,10 +54,10 @@ import java.util.List;
  *   {@link #onTripleTap(MotionEvent)}.
  *   <li> 2. Toggle Window magnification by tapping shortcut. It is triggered via
  *   {@link #notifyShortcutTriggered()}.
- *   <li> When the window magnifier is visible, pinching with any number of additional fingers
+ *   <li> When window magnification is visible, pinching with any number of additional fingers
  *   would adjust the magnification scale .<strong>Note</strong> that this operation is valid only
  *   when at least one finger is in the window.
- *   <li> When the window magnifier is visible, to do scrolling to move the window magnifier,
+ *   <li> When window magnification is visible, to do scrolling to move the magnification window,
  *   the user can use two or more fingers and at least one of them is inside the window.
  *   <br><strong>Note</strong> that the offset of this callback is opposed to moving direction.
  *  The operation becomes invalid after performing scaling operation until all fingers are
@@ -187,10 +187,10 @@ public class WindowMagnificationGestureHandler extends MagnificationGestureHandl
         return Settings.Secure.ACCESSIBILITY_MAGNIFICATION_MODE_WINDOW;
     }
 
-    private void enableWindowMagnifier(float centerX, float centerY,
+    private void enableWindowMagnification(float centerX, float centerY,
             @MagnificationConnectionManager.WindowPosition int windowPosition) {
         if (DEBUG_ALL) {
-            Slog.i(mTag, "enableWindowMagnifier :"
+            Slog.i(mTag, "enableWindowMagnification :"
                     + centerX + ", " + centerY + ", " + windowPosition);
         }
 
@@ -201,19 +201,19 @@ public class WindowMagnificationGestureHandler extends MagnificationGestureHandl
                 mDisplayId, scale, centerX, centerY, windowPosition);
     }
 
-    private void disableWindowMagnifier() {
+    private void disableWindowMagnification() {
         if (DEBUG_ALL) {
-            Slog.i(mTag, "disableWindowMagnifier()");
+            Slog.i(mTag, "disableWindowMagnification()");
         }
         mMagnificationConnectionManager.disableWindowMagnification(mDisplayId, false);
     }
 
     private void toggleMagnification(float centerX, float centerY,
             @MagnificationConnectionManager.WindowPosition int windowPosition) {
-        if (mMagnificationConnectionManager.isWindowMagnifierEnabled(mDisplayId)) {
-            disableWindowMagnifier();
+        if (mMagnificationConnectionManager.isWindowMagnificationEnabled(mDisplayId)) {
+            disableWindowMagnification();
         } else {
-            enableWindowMagnifier(centerX, centerY, windowPosition);
+            enableWindowMagnification(centerX, centerY, windowPosition);
         }
     }
 
@@ -231,8 +231,8 @@ public class WindowMagnificationGestureHandler extends MagnificationGestureHandl
             Slog.i(mTag, "onTripleTapAndHold()");
         }
         mViewportDraggingState.mEnabledBeforeDrag =
-                mMagnificationConnectionManager.isWindowMagnifierEnabled(mDisplayId);
-        enableWindowMagnifier(up.getX(), up.getY(),
+                mMagnificationConnectionManager.isWindowMagnificationEnabled(mDisplayId);
+        enableWindowMagnification(up.getX(), up.getY(),
                 MagnificationConnectionManager.WINDOW_POSITION_AT_TOP_LEFT);
         mTripleTapAndHoldStartedTime = SystemClock.uptimeMillis();
         transitionTo(mViewportDraggingState);
@@ -441,7 +441,7 @@ public class WindowMagnificationGestureHandler extends MagnificationGestureHandl
 
     /**
      * This class handles motion events in a duration to determine if the user is going to
-     * manipulate the window magnifier or want to interact with current UI. The rule of leaving
+     * manipulate window magnification or want to interact with current UI. The rule of leaving
      * this state is as follows:
      * <ol>
      *   <li> If {@link MagnificationGestureMatcher#GESTURE_TWO_FINGERS_DOWN_OR_SWIPE} is detected,
@@ -457,12 +457,15 @@ public class WindowMagnificationGestureHandler extends MagnificationGestureHandl
         private final MagnificationGesturesObserver mGesturesObserver;
 
         DetectingState(@UiContext Context context) {
+            boolean cancelOnExtraTap = Flags.enableMagnificationSkipTripleTapOnFourthTap()
+                    && mDetectSingleFingerTripleTap;
             final MultiTap multiTap = new MultiTap(context,
                     mDetectSingleFingerTripleTap ? 3 : 1,
                     mDetectSingleFingerTripleTap
                             ? MagnificationGestureMatcher.GESTURE_TRIPLE_TAP
                             : MagnificationGestureMatcher.GESTURE_SINGLE_TAP,
                     MagnificationGestureMatcher.getMagnificationMultiTapTimeout(mContext),
+                    /* cancelOnExtraTap= */ cancelOnExtraTap,
                     null);
             final MultiTapAndHold multiTapAndHold = new MultiTapAndHold(context,
                     mDetectSingleFingerTripleTap ? 3 : 1,
@@ -492,20 +495,38 @@ public class WindowMagnificationGestureHandler extends MagnificationGestureHandl
 
         @Override
         public boolean shouldStopDetection(MotionEvent motionEvent) {
-            return !mMagnificationConnectionManager.isWindowMagnifierEnabled(mDisplayId)
-                    && !mDetectSingleFingerTripleTap;
+            if (!mMagnificationConnectionManager.isWindowMagnificationEnabled(mDisplayId)
+                    && !mDetectSingleFingerTripleTap) {
+                return true;
+            }
+
+            if (Flags.enableMagnificationSkipTripleTapOnImeAndPanel()) {
+                final int x = (int) motionEvent.getX();
+                final int y = (int) motionEvent.getY();
+                if (mMagnificationConnectionManager.navBarRegionContains(mDisplayId, x, y)
+                        || mMagnificationConnectionManager.imeRegionContains(mDisplayId, x, y)) {
+                    return true;
+                }
+            }
+
+            if (Flags.enableMagnificationSkipTripleTapOnKeyguard()
+                    && tripleTapExclusionRegionContains(motionEvent.getX(), motionEvent.getY())) {
+                return true;
+            }
+
+            return false;
         }
 
         @Override
         public void onGestureCompleted(int gestureId, long lastDownEventTime,
-                List<MotionEventInfo> delayedEventQueue,
+                MotionEventInfo delayedEventQueue,
                 MotionEvent motionEvent) {
             if (DEBUG_DETECTING) {
                 Slog.d(mTag, "onGestureDetected : gesture = "
                         + MagnificationGestureMatcher.gestureIdToString(
                         gestureId));
-                Slog.d(mTag,
-                        "onGestureDetected : delayedEventQueue = " + delayedEventQueue);
+                Slog.d(mTag, "onGestureDetected : delayedEventQueue = "
+                        + MotionEventInfo.dumpToString(delayedEventQueue));
             }
             if (gestureId == MagnificationGestureMatcher.GESTURE_TWO_FINGERS_DOWN_OR_SWIPE
                     && mMagnificationConnectionManager
@@ -524,11 +545,11 @@ public class WindowMagnificationGestureHandler extends MagnificationGestureHandl
 
         @Override
         public void onGestureCancelled(long lastDownEventTime,
-                List<MotionEventInfo> delayedEventQueue,
+                MotionEventInfo delayedEventQueue,
                 MotionEvent motionEvent) {
             if (DEBUG_DETECTING) {
-                Slog.d(mTag,
-                        "onGestureCancelled : delayedEventQueue = " + delayedEventQueue);
+                Slog.d(mTag, "onGestureCancelled : delayedEventQueue = "
+                        + MotionEventInfo.dumpToString(delayedEventQueue));
             }
             mMotionEventDispatcherDelegate.sendDelayedMotionEvents(delayedEventQueue,
                     lastDownEventTime);
@@ -556,5 +577,16 @@ public class WindowMagnificationGestureHandler extends MagnificationGestureHandl
                 + ", mMagnificationConnectionManager=" + mMagnificationConnectionManager
                 + ", mDisplayId=" + mDisplayId
                 + '}';
+    }
+
+    @Override
+    protected boolean tripleTapExclusionRegionContains(float x, float y) {
+        if (mMagnificationConnectionManager != null) {
+            return mMagnificationConnectionManager.magnificationGestureExclusionRegionContains(
+                    mDisplayId,
+                    AccessibilityManager.MAGNIFICATION_GESTURE_EXCLUSION_TYPE_KEYGUARD_PIN,
+                    (int) x, (int) y);
+        }
+        return false;
     }
 }

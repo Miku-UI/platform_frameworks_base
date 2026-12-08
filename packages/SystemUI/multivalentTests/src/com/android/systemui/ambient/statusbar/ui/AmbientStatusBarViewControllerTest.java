@@ -22,6 +22,7 @@ import static android.app.StatusBarManager.WINDOW_STATE_SHOWING;
 import static com.google.common.truth.Truth.assertThat;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
@@ -35,10 +36,12 @@ import android.app.ActivityManager;
 import android.app.AlarmManager;
 import android.content.Context;
 import android.content.res.Resources;
+import android.graphics.Insets;
 import android.hardware.SensorPrivacyManager;
 import android.provider.Settings;
 import android.testing.TestableLooper;
 import android.view.View;
+import android.view.ViewTreeObserver;
 
 import androidx.compose.ui.platform.ComposeView;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
@@ -58,8 +61,10 @@ import com.android.systemui.privacy.PrivacyItemController;
 import com.android.systemui.privacy.PrivacyType;
 import com.android.systemui.res.R;
 import com.android.systemui.settings.UserTracker;
+import com.android.systemui.statusbar.layout.StatusBarContentInsetsProvider;
 import com.android.systemui.statusbar.notification.icon.ui.viewbinder.ConnectedDisplaysStatusBarNotificationIconViewStore;
 import com.android.systemui.statusbar.pipeline.wifi.data.repository.FakeWifiRepository;
+import com.android.systemui.statusbar.pipeline.wifi.shared.model.WifiNetworkModel;
 import com.android.systemui.statusbar.policy.IndividualSensorPrivacyController;
 import com.android.systemui.statusbar.policy.NextAlarmController;
 import com.android.systemui.statusbar.policy.ZenModeController;
@@ -105,6 +110,8 @@ public class AmbientStatusBarViewControllerTest extends SysuiTestCase {
     DreamOverlayNotificationCountProvider mDreamOverlayNotificationCountProvider;
     @Mock
     StatusBarWindowStateController mStatusBarWindowStateController;
+    @Mock
+    StatusBarContentInsetsProvider mStatusBarContentInsetsProvider;
     @Mock private SystemUIDisplaySubcomponent mSystemUIDisplaySubcomponent;
     @Mock
     private PerDisplayRepository<SystemUIDisplaySubcomponent> mPerDisplaySubcomponentRepository;
@@ -143,15 +150,22 @@ public class AmbientStatusBarViewControllerTest extends SysuiTestCase {
     @Before
     public void setup() {
         MockitoAnnotations.initMocks(this);
+        mKosmos.useUnconfinedTestDispatcher();
 
         when(mResources.getString(R.string.dream_overlay_status_bar_notification_indicator))
                 .thenReturn(NOTIFICATION_INDICATOR_FORMATTER_STRING);
         doCallRealMethod().when(mView).setVisibility(anyInt());
         doCallRealMethod().when(mView).getVisibility();
+        when(mView.isAttachedToWindow()).thenReturn(true);
+        when(mView.getViewTreeObserver()).thenReturn(Mockito.mock(ViewTreeObserver.class));
         when(mUserTracker.getUserId()).thenReturn(ActivityManager.getCurrentUser());
 
         when(mSystemUIDisplaySubcomponent.getStatusBarWindowStateController())
                 .thenReturn(mStatusBarWindowStateController);
+        when(mSystemUIDisplaySubcomponent.getStatusBarContentInsetsProvider())
+                .thenReturn(mStatusBarContentInsetsProvider);
+        when(mStatusBarContentInsetsProvider.getStatusBarContentInsetsForCurrentRotation())
+                .thenReturn(Insets.NONE);
         when(mPerDisplaySubcomponentRepository.getOrDefault(anyInt()))
                 .thenReturn(mSystemUIDisplaySubcomponent);
         when(mView.getContext()).thenReturn(getContext());
@@ -191,12 +205,16 @@ public class AmbientStatusBarViewControllerTest extends SysuiTestCase {
         verify(mDreamOverlayStatusBarItemsProvider).addCallback(any());
         verify(mDreamOverlayStateController).addCallback(any());
         verify(mPrivacyItemController).addCallback(any());
+        verify(mStatusBarContentInsetsProvider).addCallback(any());
     }
 
     @Test
     public void testWifiIconShownWhenWifiUnavailable() {
+        when(mResources.getBoolean(R.bool.config_showDreamOverlayWifiStatus)).thenReturn(true);
         mController.onViewAttached();
-        mController.updateWifiUnavailableStatusIcon(false);
+        mWifiRepository.setWifiNetwork(new WifiNetworkModel.Inactive(null));
+        TestableLooper.get(this).processAllMessages();
+
 
         verify(mView).showIcon(
                 AmbientStatusBarView.STATUS_ICON_WIFI_UNAVAILABLE, true, null);
@@ -280,11 +298,31 @@ public class AmbientStatusBarViewControllerTest extends SysuiTestCase {
 
     @Test
     public void testWifiIconHiddenWhenWifiAvailable() {
+        when(mResources.getBoolean(R.bool.config_showDreamOverlayWifiStatus)).thenReturn(true);
         mController.onViewAttached();
-        mController.updateWifiUnavailableStatusIcon(true);
+        mWifiRepository.setWifiNetwork(
+                WifiNetworkModel.Active.of(
+                        /* showExclamation= */ false,
+                        /* level= */ 0,
+                        /* ssid= */ null,
+                        /* hotspotDeviceType= */ WifiNetworkModel.HotspotDeviceType.NONE));
+        TestableLooper.get(this).processAllMessages();
+
 
         verify(mView).showIcon(
                 AmbientStatusBarView.STATUS_ICON_WIFI_UNAVAILABLE, false, null);
+    }
+
+    @Test
+    public void testWifiIconHiddenWhenWifiUnavailableAndConfigDisabled() {
+        when(mResources.getBoolean(R.bool.config_showDreamOverlayWifiStatus)).thenReturn(false);
+        mController.onViewAttached();
+        mWifiRepository.setWifiNetwork(new WifiNetworkModel.Inactive(null));
+        TestableLooper.get(this).processAllMessages();
+
+
+        verify(mView, never()).showIcon(
+                eq(AmbientStatusBarView.STATUS_ICON_WIFI_UNAVAILABLE), anyBoolean(), any());
     }
 
     @Test
@@ -421,6 +459,20 @@ public class AmbientStatusBarViewControllerTest extends SysuiTestCase {
         verify(mDreamOverlayNotificationCountProvider).removeCallback(any());
         verify(mDreamOverlayStatusBarItemsProvider).removeCallback(any());
         verify(mDreamOverlayStateController).removeCallback(any());
+        verify(mStatusBarContentInsetsProvider).removeCallback(any());
+    }
+
+    @Test
+    public void testUpdatePaddingsSetsViewPaddingFromInsetsProvider() {
+        final Insets insets = Insets.of(15, 0, 25, 0);
+        when(mStatusBarContentInsetsProvider.getStatusBarContentInsetsForCurrentRotation())
+                .thenReturn(insets);
+        when(mView.getPaddingTop()).thenReturn(5);
+        when(mView.getPaddingBottom()).thenReturn(5);
+
+        mController.onViewAttached();
+
+        verify(mView).setPadding(15, 5, 25, 5);
     }
 
     @Test

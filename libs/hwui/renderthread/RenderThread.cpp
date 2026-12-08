@@ -97,19 +97,21 @@ void RenderThread::frameCallback(int64_t vsyncId, int64_t frameDeadline, int64_t
             }
 
             const auto callbacksDuration = estimateCallbacksExpectedDuration();
-            // If the estimate is greater than the time we have left, assume this is due
-            // to the previous frame transiently taking longer than it should and give the
-            // UI thread a chance to produce this frame.
-            if (callbacksDuration > timeUntilDeadline) {
-                return defaultRunAt;
-            }
-            return (frameTimeTimePoint + (timeUntilDeadline - callbacksDuration));
+            const auto calculatedRunAt =
+                    frameTimeTimePoint + (timeUntilDeadline - callbacksDuration);
+            // Clamp so runAt is never earlier than defaultRunAt, ensuring the UI thread
+            // is always given at least the default time window to produce a frame.
+            return std::max(defaultRunAt, calculatedRunAt);
         }();
 
         ATRACE_FORMAT_INSTANT("queue mFrameCallbackTask to run after %.2fms",
                               toFloatMillis(runAt - SteadyClock::now()).count());
-        queue().postAt(toNsecs_t(runAt.time_since_epoch()).count(),
-                       [this]() { dispatchFrameCallbacks(); });
+        const auto generation = mFrameCallbackGeneration;
+        queue().postAt(toNsecs_t(runAt.time_since_epoch()).count(), [this, generation]() {
+            if (generation == mFrameCallbackGeneration) {
+                dispatchFrameCallbacks();
+            }
+        });
     }
 }
 
@@ -187,6 +189,7 @@ RenderThread::RenderThread()
         , mVsyncSource(nullptr)
         , mVsyncRequested(false)
         , mFrameCallbackTaskPending(false)
+        , mFrameCallbackGeneration(0)
         , mRenderState(nullptr)
         , mEglManager(nullptr)
         , mFunctorManager(WebViewFunctorManager::instance())
@@ -259,7 +262,10 @@ void RenderThread::requireVkContext() {
     if (vulkanManager().hasVkContext() && mGrContext) {
         return;
     }
-    mVkManager->initialize();
+    if (!mVkManager->initialize()) {
+        LOG_ALWAYS_FATAL("Failed to initialize Vulkan: %s",
+                         VulkanManager::getInitFailedReason().c_str());
+    }
     GrContextOptions options;
     initGrContextOptions(options);
     auto vkDriverVersion = mVkManager->getDriverVersion();
@@ -318,7 +324,14 @@ void RenderThread::dumpGraphicsMemory(int fd, bool includeProfileData) {
 
     String8 cachesOutput;
     mCacheManager->dumpMemoryUsage(cachesOutput, mRenderState);
-    dprintf(fd, "\nPipeline=%s\n%s", pipelineToString(), cachesOutput.c_str());
+    dprintf(fd, "\nPipeline=%s\n", pipelineToString());
+    if (Properties::getRenderPipelineType() == RenderPipelineType::SkiaGL) {
+        const std::string& vkError = VulkanManager::getInitFailedReason();
+        if (!vkError.empty()) {
+            dprintf(fd, "Vulkan initialization failed: %s\n", vkError.c_str());
+        }
+    }
+    dprintf(fd, "%s", cachesOutput.c_str());
     for (auto&& context : mCacheManager->mCanvasContexts) {
         context->visitAllRenderNodes([&](const RenderNode& node) {
             if (node.isTextureView()) {
@@ -397,6 +410,19 @@ void RenderThread::dispatchFrameCallbacks() {
              it++) {
             (*it)->doFrame();
         }
+    }
+}
+
+void RenderThread::runFrameCallbackImmediately(IFrameCallback* callback) {
+    bool erased = mFrameCallbacks.erase(callback);
+    erased |= mPendingRegistrationFrameCallbacks.erase(callback);
+    if (erased) {
+        if (mFrameCallbacks.empty()) {
+            mFrameCallbackTaskPending = false;
+            mFrameCallbackGeneration++;
+        }
+        requestVsync();
+        callback->doFrame();
     }
 }
 

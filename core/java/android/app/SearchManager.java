@@ -16,9 +16,18 @@
 
 package android.app;
 
+import android.Manifest;
+import android.annotation.CallbackExecutor;
+import android.annotation.FlaggedApi;
+import android.annotation.Hide;
+import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.annotation.RequiresPermission;
+import android.annotation.SuppressLint;
 import android.annotation.SystemApi;
 import android.annotation.SystemService;
+import android.annotation.UserHandleAware;
+import android.annotation.UserIdInt;
 import android.compat.annotation.UnsupportedAppUsage;
 import android.content.ActivityNotFoundException;
 import android.content.ComponentName;
@@ -31,17 +40,25 @@ import android.content.res.Configuration;
 import android.database.Cursor;
 import android.graphics.Rect;
 import android.net.Uri;
+import android.os.Binder;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.RemoteException;
 import android.os.ServiceManager;
 import android.os.ServiceManager.ServiceNotFoundException;
+import android.os.UserHandle;
+import android.permission.flags.Flags;
 import android.text.TextUtils;
+import android.util.ArrayMap;
 import android.util.Log;
+import android.util.SparseArray;
 import android.view.KeyEvent;
 
 import java.util.List;
+import java.util.Objects;
+import java.util.concurrent.Executor;
+import java.util.function.Consumer;
 
 /**
  * This class provides access to the system search services.
@@ -118,9 +135,8 @@ public class SearchManager
      * content.Intent.getBundleExtra(SEARCH_MODE)} to get the search mode used
      * to launch the intent.
      * The only current value for this is {@link #MODE_GLOBAL_SEARCH_SUGGESTION}.
-     *
-     * @hide
      */
+    @Hide
     public final static String SEARCH_MODE = "search_mode";
 
     /**
@@ -521,19 +537,24 @@ public class SearchManager
             = "android.search.action.SETTINGS_CHANGED";
 
     /**
+     * Intent action for starting the choice screen in the setup wizard.
+     */
+    @Hide
+    public static final String INTENT_ACTION_CHOICE_SCREEN = "android.search.action.CHOICE_SCREEN";
+
+    /**
      * This means that context is voice, and therefore the SearchDialog should
      * continue showing the microphone until the user indicates that they do
      * not want to re-speak (e.g. by typing).
-     *
-     * @hide
      */
+    @Hide
     public final static String CONTEXT_IS_VOICE = "android.search.CONTEXT_IS_VOICE";
 
     /**
      * This means that the voice icon should not be shown at all, because the
      * current search engine does not support voice search.
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage
     public final static String DISABLE_VOICE_SEARCH
             = "android.search.DISABLE_VOICE_SEARCH";
@@ -542,6 +563,11 @@ public class SearchManager
      * Reference to the shared system search service.
      */
     private final ISearchManager mService;
+
+    private final Object mLock = new Object();
+    private final SparseArray<ArrayMap<Consumer<UserHandle>,
+            IOnSearchEngineRoleAvailabilityChangedListener>>
+            mSearchEngineRoleListeners = new SparseArray<>();
 
     private final Context mContext;
 
@@ -613,9 +639,8 @@ public class SearchManager
     /**
      * As {@link #startSearch(String, boolean, ComponentName, Bundle, boolean)} but including
      * source bounds for the global search intent.
-     *
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage
     public void startSearch(String initialQuery,
                             boolean selectInitialQuery,
@@ -687,9 +712,8 @@ public class SearchManager
     /**
      * Returns a list of installed apps that handle the global search
      * intent.
-     *
-     * @hide
      */
+    @Hide
     public List<ResolveInfo> getGlobalSearchActivities() {
         try {
             return mService.getGlobalSearchActivities();
@@ -715,9 +739,8 @@ public class SearchManager
      * @return The name of the default activity for web searches. This activity
      *         can be used to get web search suggestions. Returns {@code null} if
      *         there is no default web search activity.
-     *
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage
     public ComponentName getWebSearchActivity() {
         try {
@@ -776,9 +799,8 @@ public class SearchManager
      * This is provided primarily for application test purposes.
      *
      * @return Returns true if the search UI is currently displayed.
-     *
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     public boolean isVisible() {
         return mSearchDialog == null? false : mSearchDialog.isShowing();
@@ -873,9 +895,8 @@ public class SearchManager
      * @param searchable Information about how to get the suggestions.
      * @param query The search text entered (so far).
      * @return a cursor with suggestions, or <code>null</null> the suggestion query failed.
-     *
-     * @hide because SearchableInfo is not part of the API.
      */
+    @Hide
     @UnsupportedAppUsage
     public Cursor getSuggestions(SearchableInfo searchable, String query) {
         return getSuggestions(searchable, query, -1);
@@ -889,9 +910,8 @@ public class SearchManager
      * @param limit The query limit to pass to the suggestion provider. This is advisory,
      *        the returned cursor may contain more rows. Pass {@code -1} for no limit.
      * @return a cursor with suggestions, or <code>null</null> the suggestion query failed.
-     *
-     * @hide because SearchableInfo is not part of the API.
      */
+    @Hide
     @UnsupportedAppUsage
     public Cursor getSuggestions(SearchableInfo searchable, String query, int limit) {
         if (searchable == null) {
@@ -956,9 +976,8 @@ public class SearchManager
     /**
      * Gets an intent for launching installed assistant activity, or null if not available.
      * @return The assist intent.
-     *
-     * @hide
      */
+    @Hide
     public Intent getAssistIntent(boolean inclContext) {
         try {
             Intent intent = new Intent(Intent.ACTION_ASSIST);
@@ -982,8 +1001,6 @@ public class SearchManager
      *         {@link android.service.voice.VoiceInteractionSession#onShow VoiceInteractionSession}
      *         (or as {@link Intent#getExtras() extras} along
      *         {@link Intent#ACTION_ASSIST ACTION_ASSIST} for legacy assistants)
-     *
-     * @hide
      */
     @SystemApi
     public void launchAssist(@Nullable Bundle args) {
@@ -994,6 +1011,176 @@ public class SearchManager
             mService.launchAssist(mContext.getUserId(), args);
         } catch (RemoteException re) {
             throw re.rethrowFromSystemServer();
+        }
+    }
+
+    /**
+     * Set whether the search engine role is available.
+     *
+     * @param available a boolean value indicating whether the search engine role is available
+     */
+    @SystemApi
+    @RequiresPermission(Manifest.permission.MANAGE_DEFAULT_SEARCH_ENGINE)
+    @UserHandleAware
+    @FlaggedApi(Flags.FLAG_SEARCH_ENGINE_ROLE_ENABLED)
+    public void setSearchEngineRoleAvailable(boolean available) {
+        try {
+            mService.setSearchEngineRoleAvailable(available, mContext.getUserId());
+        } catch (RemoteException e) {
+            throw e.rethrowFromSystemServer();
+        }
+    }
+
+    /**
+     * Check whether the search engine role is available
+     *
+     * @return role availability
+     * @see #setSearchEngineRoleAvailable
+     */
+    @SystemApi
+    @RequiresPermission(Manifest.permission.MANAGE_ROLE_HOLDERS)
+    @UserHandleAware
+    @FlaggedApi(Flags.FLAG_SEARCH_ENGINE_ROLE_ENABLED)
+    public boolean isSearchEngineRoleAvailable() {
+        try {
+            return mService.isSearchEngineRoleAvailable(mContext.getUserId());
+        } catch (RemoteException e) {
+            throw e.rethrowFromSystemServer();
+        }
+    }
+
+    /**
+     * Return the package name of the default search engine user selected during setup wizard
+     *
+     * @return the package name of the default search engine
+     */
+    @SystemApi
+    @RequiresPermission(Manifest.permission.MANAGE_ROLE_HOLDERS)
+    @Nullable
+    @UserHandleAware
+    @FlaggedApi(Flags.FLAG_SEARCH_ENGINE_ROLE_ENABLED)
+    public String getUserSetupSearchEngineRoleHolder() {
+        try {
+            return mService.getUserSetupSearchEngineRoleHolder(mContext.getUserId());
+        } catch (RemoteException e) {
+            throw e.rethrowFromSystemServer();
+        }
+    }
+
+    /**
+     * Set role holder of the search engine role as selected by the user during setup wizard.
+     *
+     * @param packageName The name of the package as the search engine role holder
+     */
+    @SystemApi
+    @RequiresPermission(Manifest.permission.MANAGE_DEFAULT_SEARCH_ENGINE)
+    @UserHandleAware
+    @FlaggedApi(Flags.FLAG_SEARCH_ENGINE_ROLE_ENABLED)
+    public void setUserSetupSearchEngineRoleHolder(@Nullable String packageName) {
+        try {
+            mService.setUserSetupSearchEngineRoleHolder(packageName, mContext.getUserId());
+        } catch (RemoteException e) {
+            throw e.rethrowFromSystemServer();
+        }
+    }
+
+    /**
+     * Add a listener for changes in search engine role availability.
+     *
+     * @param user the user to add the listener for, or {@link UserHandle#USER_ALL} to listen to
+     *             changes for all the users
+     * @param executor the {@code Executor} to call the listener on.
+     * @param listener the listener to be added
+     */
+    @RequiresPermission(Manifest.permission.MANAGE_ROLE_HOLDERS)
+    @SuppressLint("UserHandle")
+    @SystemApi
+    @FlaggedApi(Flags.FLAG_SEARCH_ENGINE_ROLE_ENABLED)
+    public void addOnSearchEngineRoleAvailabilityChangedListenerAsUser(
+            @NonNull UserHandle user,
+            @CallbackExecutor @NonNull Executor executor,
+            @NonNull Consumer<UserHandle> listener) {
+        Objects.requireNonNull(user, "user cannot be null");
+        Objects.requireNonNull(executor, "executor cannot be null");
+        Objects.requireNonNull(listener, "listener cannot be null");
+
+        int userId = user.getIdentifier();
+        synchronized (mLock) {
+            ArrayMap<Consumer<UserHandle>,
+                    IOnSearchEngineRoleAvailabilityChangedListener> listeners =
+                    mSearchEngineRoleListeners.get(userId);
+            if (listeners == null) {
+                listeners = new ArrayMap<>();
+                mSearchEngineRoleListeners.put(userId, listeners);
+            } else {
+                if (listeners.containsKey(listener)) {
+                    return;
+                }
+            }
+            IOnSearchEngineRoleAvailabilityChangedListener.Stub listenerDelegate =
+                    new IOnSearchEngineRoleAvailabilityChangedListener.Stub() {
+                        @Override
+                        public void onSearchEngineRoleAvailabilityChanged(@UserIdInt int userId) {
+                            final long identity = Binder.clearCallingIdentity();
+                            try {
+                                executor.execute(
+                                        () -> listener.accept(UserHandle.of(userId)));
+                            } finally {
+                                Binder.restoreCallingIdentity(identity);
+                            }
+                        }
+                    };
+
+            try {
+                mService.addOnSearchEngineRoleAvailabilityChangedListener(listenerDelegate,
+                        userId);
+            } catch (RemoteException e) {
+                throw e.rethrowFromSystemServer();
+            }
+            listeners.put(listener, listenerDelegate);
+        }
+    }
+
+    /**
+     * Remove a listener for changes in search engine role availability.
+     *
+     * @param user the user to remove the listener for
+     * @param listener listener to remove
+     */
+    @RequiresPermission(Manifest.permission.MANAGE_ROLE_HOLDERS)
+    @SuppressLint("UserHandle")
+    @SystemApi
+    @FlaggedApi(Flags.FLAG_SEARCH_ENGINE_ROLE_ENABLED)
+    public void removeOnSearchEngineRoleAvailabilityChangedListenerAsUser(
+            @NonNull UserHandle user,
+            @NonNull Consumer<UserHandle> listener) {
+        Objects.requireNonNull(user, "user cannot be null");
+        Objects.requireNonNull(listener, "listener cannot be null");
+
+        int userId = user.getIdentifier();
+        synchronized (mLock) {
+            ArrayMap<Consumer<UserHandle>,
+                    IOnSearchEngineRoleAvailabilityChangedListener> listeners =
+                    mSearchEngineRoleListeners.get(userId);
+            if (listeners == null) {
+                return;
+            }
+            IOnSearchEngineRoleAvailabilityChangedListener listenerDelegate =
+                    listeners.get(listener);
+            if (listenerDelegate == null) {
+                return;
+            }
+
+            try {
+                mService.removeOnSearchEngineRoleAvailabilityChangedListener(listenerDelegate,
+                        userId);
+            } catch (RemoteException e) {
+                throw e.rethrowFromSystemServer();
+            }
+            listeners.remove(listener);
+            if (listeners.isEmpty()) {
+                mSearchEngineRoleListeners.remove(userId);
+            }
         }
     }
 }

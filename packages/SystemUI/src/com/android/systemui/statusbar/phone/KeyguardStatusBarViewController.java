@@ -93,6 +93,7 @@ import com.android.systemui.statusbar.policy.UserInfoController;
 import com.android.systemui.statusbar.systemstatusicons.SystemStatusIconsInCompose;
 import com.android.systemui.user.ui.viewmodel.StatusBarUserChipViewModel;
 import com.android.systemui.util.ViewController;
+import com.android.systemui.util.kotlin.DisposableHandles;
 import com.android.systemui.util.settings.SecureSettings;
 
 import dagger.Lazy;
@@ -100,6 +101,7 @@ import dagger.Lazy;
 import kotlin.Unit;
 
 import kotlinx.coroutines.CoroutineDispatcher;
+import kotlinx.coroutines.DisposableHandle;
 
 import java.io.PrintWriter;
 import java.util.ArrayList;
@@ -161,6 +163,7 @@ public class KeyguardStatusBarViewController extends ViewController<KeyguardStat
 
     @Nullable private ComposeView mBatteryComposeView;
     private ViewGroup mSystemIconsContainer;
+    @Nullable private DisposableHandle mHoverListenerDisposableHandle;
     private final StatusOverlayHoverListenerFactory mStatusOverlayHoverListenerFactory;
 
     private final ConfigurationController.ConfigurationListener mConfigurationListener =
@@ -342,6 +345,8 @@ public class KeyguardStatusBarViewController extends ViewController<KeyguardStat
      */
     private float mExplicitAlphaByCommunal = -1f;
 
+    private DisposableHandles mDisposeWhenDetached = new DisposableHandles();
+
     @Inject
     public KeyguardStatusBarViewController(
             @Main CoroutineDispatcher dispatcher,
@@ -491,6 +496,9 @@ public class KeyguardStatusBarViewController extends ViewController<KeyguardStat
         mSystemIconsContainer = mView.findViewById(R.id.system_icons);
         StatusOverlayHoverListener hoverListener = mStatusOverlayHoverListenerFactory
                 .createDarkAwareListener(mSystemIconsContainer, mView.darkChangeFlow());
+        if (hoverListener != null) {
+            mHoverListenerDisposableHandle = hoverListener.start();
+        }
         mSystemIconsContainer.setOnHoverListener(hoverListener);
         mView.setOnApplyWindowInsetsListener(
                 (view, windowInsets) -> mView.updateWindowInsets(windowInsets, insetsProvider()));
@@ -502,21 +510,27 @@ public class KeyguardStatusBarViewController extends ViewController<KeyguardStat
         updateUserSwitcher();
         onThemeChanged();
         if (!Flags.glanceableHubV2()) {
-            collectFlow(mView, mCommunalSceneInteractor.isCommunalVisible(), mCommunalConsumer,
-                    mCoroutineDispatcher);
-            collectFlow(mView, mLockscreenToHubTransitionViewModel.getStatusBarAlpha(),
-                    mToGlanceableHubStatusBarAlphaConsumer, mCoroutineDispatcher);
-            collectFlow(mView, mHubToLockscreenTransitionViewModel.getStatusBarAlpha(),
-                    mFromGlanceableHubStatusBarAlphaConsumer, mCoroutineDispatcher);
-            collectFlow(mView, mGoneToHubTransitionViewModel.getStatusBarAlpha(),
-                    mToGlanceableHubStatusBarAlphaConsumer, mCoroutineDispatcher);
+            mDisposeWhenDetached.add(
+                    collectFlow(mView, mCommunalSceneInteractor.isCommunalVisible(),
+                            mCommunalConsumer, mCoroutineDispatcher),
+                    collectFlow(mView, mLockscreenToHubTransitionViewModel.getStatusBarAlpha(),
+                            mToGlanceableHubStatusBarAlphaConsumer, mCoroutineDispatcher),
+                    collectFlow(mView, mHubToLockscreenTransitionViewModel.getStatusBarAlpha(),
+                            mFromGlanceableHubStatusBarAlphaConsumer, mCoroutineDispatcher),
+                    collectFlow(mView, mGoneToHubTransitionViewModel.getStatusBarAlpha(),
+                            mToGlanceableHubStatusBarAlphaConsumer, mCoroutineDispatcher)
+            );
         }
-        collectFlow(mView, mDreamViewModel.getStatusBarAlpha(),
-                this::setAlpha, mCoroutineDispatcher);
-        collectFlow(mView, mOccludedToLockscreenTransitionViewModel.getStatusBarAlpha(),
-                    (alpha) -> setAlpha(alpha), mCoroutineDispatcher);
+        mDisposeWhenDetached.add(
+                collectFlow(mView, mDreamViewModel.getStatusBarAlpha(),
+                        this::setAlpha, mCoroutineDispatcher),
+                collectFlow(mView, mOccludedToLockscreenTransitionViewModel.getStatusBarAlpha(),
+                            (alpha) -> setAlpha(alpha), mCoroutineDispatcher)
+        );
         if (Flags.bouncerUiRevamp()) {
-            collectFlow(mView, mKeyguardInteractor.primaryBouncerShowing, x -> updateViewState());
+            mDisposeWhenDetached.add(
+                    collectFlow(mView, mKeyguardInteractor.primaryBouncerShowing,
+                            x -> updateViewState()));
         }
         if (NewStatusBarIcons.isEnabled() && !SystemStatusIconsInCompose.isEnabled()) {
             if (!SceneContainerFlag.isEnabled()) {
@@ -543,6 +557,10 @@ public class KeyguardStatusBarViewController extends ViewController<KeyguardStat
     @Override
     protected void onViewDetached() {
         mSystemIconsContainer.setOnHoverListener(null);
+        if (mHoverListenerDisposableHandle != null) {
+            mHoverListenerDisposableHandle.dispose();
+            mHoverListenerDisposableHandle = null;
+        }
         mConfigurationController.removeCallback(mConfigurationListener);
         if (mAnimationScheduler != null) {
             mAnimationScheduler.removeCallback(mAnimationCallback);
@@ -561,6 +579,7 @@ public class KeyguardStatusBarViewController extends ViewController<KeyguardStat
                 mSystemIconsContainer.removeView(mBatteryComposeView);
             }
         }
+        mDisposeWhenDetached.dispose();
     }
 
     /** Should be called when the theme changes. */

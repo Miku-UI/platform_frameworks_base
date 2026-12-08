@@ -28,8 +28,6 @@ import java.util.Objects;
 /**
  * Params required to provision a multi-user managed device, see {@link
  * DevicePolicyManager#provisionMultiuserManagedDevice}.
- *
- * @hide
  */
 @SystemApi
 @FlaggedApi(Flags.FLAG_MULTI_USER_MANAGEMENT_DEVICE_PROVISIONING)
@@ -46,20 +44,13 @@ public final class MultiuserManagedDeviceProvisioningParams {
         return mTransportParams;
     }
 
-    /**
-     * Construct instance from the transport representation.
-     */
+    /** Construct instance from the transport representation. */
     private MultiuserManagedDeviceProvisioningParams(
             @NonNull MultiuserManagedDeviceProvisioningParamsTransport transportParams) {
         mTransportParams = transportParams;
     }
 
-
-    /**
-     * Builder class for {@link MultiuserManagedDeviceProvisioningParams} objects.
-     *
-     * @hide
-     */
+    /** Builder class for {@link MultiuserManagedDeviceProvisioningParams} objects. */
     @SystemApi
     @FlaggedApi(Flags.FLAG_MULTI_USER_MANAGEMENT_DEVICE_PROVISIONING)
     public static final class Builder {

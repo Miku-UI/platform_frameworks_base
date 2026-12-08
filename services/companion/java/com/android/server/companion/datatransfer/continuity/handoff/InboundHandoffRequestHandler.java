@@ -27,35 +27,51 @@ import android.annotation.NonNull;
 import android.app.HandoffActivityData;
 import android.app.IHandoffTaskDataReceiver;
 import android.os.Binder;
-import android.util.ArrayMap;
 import android.util.Slog;
+
 import com.android.server.LocalServices;
-import com.android.server.companion.datatransfer.continuity.connectivity.TaskContinuityMessenger;
-import com.android.server.companion.datatransfer.continuity.messages.HandoffActivityDataMessage;
-import com.android.server.companion.datatransfer.continuity.messages.HandoffRequestMessage;
-import com.android.server.companion.datatransfer.continuity.messages.HandoffRequestResultMessage;
+import com.android.server.companion.datatransfer.continuity.connectivity.SystemDataTransportMessenger;
+import com.android.server.companion.datatransfer.continuity.handoff.messages.HandoffActivityDataMessage;
+import com.android.server.companion.datatransfer.continuity.handoff.messages.HandoffRequestResultMessage;
 import com.android.server.companion.datatransfer.continuity.messages.TaskContinuityMessage;
 import com.android.server.wm.ActivityTaskManagerInternal;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Consumer;
 
 /**
- * Responsible for receiving handoff requests from other devices and passing back data needed to
- * reinflate the tasks on the remote device.
+ * Responsible for receiving a single handoff request from another device and passing back data
+ * needed to reinflate the task on the remote device.
  */
 public class InboundHandoffRequestHandler extends IHandoffTaskDataReceiver.Stub {
 
     private static final String TAG = InboundHandoffRequestHandler.class.getSimpleName();
 
-    // Map of task id to list of association ids that have a pending handoff request for that task.
-    private final ArrayMap<Integer, List<Integer>> mPendingHandoffRequests = new ArrayMap<>(0);
-    private final TaskContinuityMessenger mTaskContinuityMessenger;
-    private final ActivityTaskManagerInternal mActivityTaskManagerInternal;
+    private final int mAssociationId;
+    private final int mTaskId;
+    private final SystemDataTransportMessenger mSystemDataTransportMessenger;
+    private final Consumer<InboundHandoffRequestHandler> mOnFinished;
 
-    public InboundHandoffRequestHandler(@NonNull TaskContinuityMessenger taskContinuityMessenger) {
-        mActivityTaskManagerInternal = LocalServices.getService(ActivityTaskManagerInternal.class);
-        mTaskContinuityMessenger = Objects.requireNonNull(taskContinuityMessenger);
+    private boolean mIsFinished = false;
+
+    public InboundHandoffRequestHandler(
+            int associationId,
+            int taskId,
+            @NonNull SystemDataTransportMessenger systemDataTransportMessenger,
+            @NonNull Consumer<InboundHandoffRequestHandler> onFinished) {
+        mAssociationId = associationId;
+        mTaskId = taskId;
+        mSystemDataTransportMessenger = Objects.requireNonNull(systemDataTransportMessenger);
+        mOnFinished = Objects.requireNonNull(onFinished);
+    }
+
+    /** Starts the handoff request. */
+    public void start() {
+        Slog.i(TAG, "Requesting handoff data for task " + mTaskId);
+        LocalServices.getService(ActivityTaskManagerInternal.class)
+                .requestHandoffTaskData(mTaskId, this);
     }
 
     @Override
@@ -63,6 +79,16 @@ public class InboundHandoffRequestHandler extends IHandoffTaskDataReceiver.Stub 
             int taskId, List<HandoffActivityData> handoffActivityDataList) {
         final long ident = Binder.clearCallingIdentity();
         try {
+            synchronized (this) {
+                if (mIsFinished) {
+                    Slog.w(
+                            TAG,
+                            "onHandoffTaskDataRequestSucceeded called for already finished task "
+                                    + taskId);
+                    return;
+                }
+            }
+
             Slog.v(TAG, "onHandoffTaskDataRequestSucceeded for " + taskId);
             List<HandoffActivityDataMessage> handoffActivityDataMessages = new ArrayList<>();
             for (HandoffActivityData handoffActivityData : handoffActivityDataList) {
@@ -82,6 +108,16 @@ public class InboundHandoffRequestHandler extends IHandoffTaskDataReceiver.Stub 
     public void onHandoffTaskDataRequestFailed(int taskId, int errorCode) {
         final long ident = Binder.clearCallingIdentity();
         try {
+            synchronized (this) {
+                if (mIsFinished) {
+                    Slog.w(
+                            TAG,
+                            "onHandoffTaskDataRequestFailed called for already finished task "
+                                    + taskId);
+                    return;
+                }
+            }
+
             Slog.v(TAG, "onHandoffTaskDataRequestFailed for " + taskId);
             finishRequest(
                     new HandoffRequestResultMessage(
@@ -93,53 +129,19 @@ public class InboundHandoffRequestHandler extends IHandoffTaskDataReceiver.Stub 
         }
     }
 
-    public void onHandoffRequestMessageReceived(
-            int associationId, HandoffRequestMessage handoffRequestMessage) {
-
-        synchronized (mPendingHandoffRequests) {
-            if (mPendingHandoffRequests.containsKey(handoffRequestMessage.taskId())) {
-                // Add this request to the list of pending requests for this task.
-                mPendingHandoffRequests.get(handoffRequestMessage.taskId()).add(associationId);
-            } else {
-                // Track this as a new request.
-                List<Integer> associationIds = new ArrayList<>();
-                associationIds.add(associationId);
-                mPendingHandoffRequests.put(handoffRequestMessage.taskId(), associationIds);
-            }
-
-            Slog.i(TAG, "Requesting handoff data for task " + handoffRequestMessage.taskId());
-            mActivityTaskManagerInternal.requestHandoffTaskData(
-                    handoffRequestMessage.taskId(), this);
-        }
-    }
-
     private void finishRequest(HandoffRequestResultMessage handoffRequestResultMessage) {
-        synchronized (mPendingHandoffRequests) {
-            if (!mPendingHandoffRequests.containsKey(handoffRequestResultMessage.taskId())) {
-                Slog.w(
-                        TAG,
-                        "Received HandoffActivityData for task "
-                                + handoffRequestResultMessage.taskId()
-                                + ", but no pending request were found.");
+        synchronized (this) {
+            if (mIsFinished) {
                 return;
             }
-
-            List<Integer> associationIds =
-                    mPendingHandoffRequests.get(handoffRequestResultMessage.taskId());
-            mPendingHandoffRequests.remove(handoffRequestResultMessage.taskId());
-
-            int[] associationIdsArray = new int[associationIds.size()];
-            for (int i = 0; i < associationIds.size(); i++) {
-                associationIdsArray[i] = associationIds.get(i);
-            }
-
-            Slog.i(TAG, "Sending result message to " + associationIds.size() + " associations.");
-            mTaskContinuityMessenger.sendMessage(
-                    associationIdsArray,
-                    new TaskContinuityMessage.Builder()
-                            .setHandoffRequestResultMessage(handoffRequestResultMessage)
-                            .build());
+            mIsFinished = true;
         }
+
+        Slog.i(TAG, "Sending result message to association " + mAssociationId);
+        mSystemDataTransportMessenger.sendMessage(
+                mAssociationId,
+                new TaskContinuityMessage.Builder().setData(handoffRequestResultMessage).build());
+        mOnFinished.accept(this);
     }
 
     private static int getStatusCodeFromHandoffTaskDataReceiverCode(

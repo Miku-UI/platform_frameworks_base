@@ -49,6 +49,7 @@
 
 # allow invoking start-service using class name in both apex and services jar.
 -keep,allowoptimization,allowaccessmodification class com.android.server.ondeviceintelligence.OnDeviceIntelligenceManagerService { *; }
+-keep,allowoptimization,allowaccessmodification class com.android.server.safetyevaluator.SafetyEvaluatorManagerService { *; }
 
 # Keep all aconfig Flag class as they might be statically referenced by other packages
 # An merge or inlining could lead to missing dependencies that cause run time errors
@@ -84,6 +85,8 @@
 -keep,allowoptimization,allowaccessmodification class com.android.server.location.gnss.GnssPowerStats { *; }
 -keep,allowoptimization,allowaccessmodification class com.android.server.location.gnss.hal.GnssNative { *; }
 -keep,allowoptimization,allowaccessmodification class com.android.server.pm.PackageManagerShellCommandDataLoader { *; }
+-keep,allowoptimization,allowaccessmodification class com.android.server.power.stats.attribution.PowerAttributionService { *; }
+-keep,allowoptimization,allowaccessmodification class com.android.server.power.stats.attribution.PowerAttributionService$CpuEnergyAttributionStats { *; }
 -keep,allowoptimization,allowaccessmodification class com.android.server.sensors.SensorManagerInternal$RuntimeSensorCallback { *; }
 -keep,allowoptimization,allowaccessmodification class com.android.server.sensors.SensorManagerInternal$ProximityActiveListener { *; }
 -keep,allowoptimization,allowaccessmodification class com.android.server.sensors.SensorService { *; }
@@ -143,3 +146,6 @@
 -keep class com.google.android.submerge.** {
     *;
 }
+
+# Preserve trusttoken JNI APIs. These APIs include symbols references from JNI.
+-keep class com.google.android.security.trusttoken.** { *; }

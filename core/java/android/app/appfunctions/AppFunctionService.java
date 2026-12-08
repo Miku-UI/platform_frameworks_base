@@ -19,19 +19,16 @@ package android.app.appfunctions;
 import static android.Manifest.permission.BIND_APP_FUNCTION_SERVICE;
 import static android.app.appfunctions.AppFunctionManagerHelper.buildCancellationSignal;
 import static android.app.appfunctions.AppFunctionManagerHelper.executionExceptionToErrorCode;
-import static android.app.appfunctions.flags.Flags.FLAG_ENABLE_APP_FUNCTION_MANAGER;
 import static android.content.pm.PackageManager.PERMISSION_DENIED;
 
-import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.MainThread;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.SdkConstant;
 import android.app.Service;
-import android.app.appfunctions.flags.Flags;
 import android.content.Context;
 import android.content.Intent;
-import android.content.pm.SigningDetails;
 import android.content.pm.SigningInfo;
 import android.os.Binder;
 import android.os.CancellationSignal;
@@ -76,10 +73,14 @@ import android.util.Log;
  * </service>
  * }</pre>
  *
- * <p><b>Important:</b> Only one {@link AppFunctionService} implementation can be active in an app
- * at a time.
+ * <p>When the service is disabled, its functions are not returned by {@link
+ * AppFunctionManager#searchAppFunctions} and cannot be executed.
+ *
+ * <p><b>Important:</b> On Android versions before {@link
+ * android.os.Build.VERSION_CODES#CINNAMON_BUN} only one {@link AppFunctionService} implementation
+ * can be enabled in an app at a time, and having multiple implementations results in undefined
+ * behavior.
  */
-@FlaggedApi(FLAG_ENABLE_APP_FUNCTION_MANAGER)
 public abstract class AppFunctionService extends Service {
     private static final String TAG = "AppFunctionService";
 
@@ -95,9 +96,8 @@ public abstract class AppFunctionService extends Service {
 
     /**
      * Functional interface to represent the execution logic of an app function.
-     *
-     * @hide
      */
+    @Hide
     @FunctionalInterface
     public interface OnExecuteFunction {
         /**
@@ -113,7 +113,7 @@ public abstract class AppFunctionService extends Service {
                         OutcomeReceiver<ExecuteAppFunctionResponse, AppFunctionException> callback);
     }
 
-    /** @hide */
+    @Hide
     @NonNull
     public static Binder createBinder(
             @NonNull Context context, @NonNull OnExecuteFunction onExecuteFunction) {
@@ -154,21 +154,12 @@ public abstract class AppFunctionService extends Service {
                                                         }
                                                     };
                                     try {
-                                        if (Flags.enableAppFunctionPermissionV2()) {
-                                            onExecuteFunction.perform(
-                                                    request,
-                                                    /* callingPackage= */ "",
-                                                    /* callingPackageSigningInfo= */ new SigningInfo(),
-                                                    buildCancellationSignal(cancellationCallback),
-                                                    outcomeReceiver);
-                                        } else {
-                                            onExecuteFunction.perform(
-                                                    request,
-                                                    callingPackage,
-                                                    callingPackageSigningInfo,
-                                                    buildCancellationSignal(cancellationCallback),
-                                                    outcomeReceiver);
-                                        }
+                                        onExecuteFunction.perform(
+                                                request,
+                                                /* callingPackage= */ "",
+                                                /* callingPackageSigningInfo= */ new SigningInfo(),
+                                                buildCancellationSignal(cancellationCallback),
+                                                outcomeReceiver);
                                     } catch (Exception ex) {
                                         // Apps should handle exceptions. But if they don't, report
                                         // the

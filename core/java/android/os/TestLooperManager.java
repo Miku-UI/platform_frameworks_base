@@ -14,8 +14,10 @@
 
 package android.os;
 
-import android.annotation.FlaggedApi;
+
+import android.annotation.Hide;
 import android.annotation.Nullable;
+import android.annotation.RemovedFromApi;
 import android.util.ArraySet;
 
 import java.util.concurrent.CountDownLatch;
@@ -47,9 +49,7 @@ public class TestLooperManager {
 
     private boolean mReleased;
 
-    /**
-     * @hide
-     */
+    @Hide
     public TestLooperManager(Looper looper) {
         synchronized (sHeldLoopers) {
             if (sHeldLoopers.contains(looper)) {
@@ -77,7 +77,7 @@ public class TestLooperManager {
         return mQueue;
     }
 
-    /** @removed */
+    @RemovedFromApi
     @Deprecated
     public MessageQueue getQueue() {
         return getMessageQueue();
@@ -104,7 +104,7 @@ public class TestLooperManager {
      * <p>Callers should always call {@link #recycle(Message)} on the message when all interactions
      * with it have completed.
      */
-    @FlaggedApi(Flags.FLAG_MESSAGE_QUEUE_TESTABILITY)
+
     @Nullable
     public Message poll() {
         checkReleased();
@@ -118,7 +118,7 @@ public class TestLooperManager {
      * If the queue is empty, returns null.
      * This method never blocks.
      */
-    @FlaggedApi(Flags.FLAG_MESSAGE_QUEUE_TESTABILITY)
+
     @SuppressWarnings("AutoBoxing")  // box the primitive long, or return null to indicate no value
     @Nullable
     public Long peekWhen() {
@@ -130,7 +130,7 @@ public class TestLooperManager {
     /**
      * Checks whether the Looper is currently blocked on a sync barrier.
      */
-    @FlaggedApi(Flags.FLAG_MESSAGE_QUEUE_TESTABILITY)
+
     public boolean isBlockedOnSyncBarrier() {
         checkReleased();
         waitForLooperHolder();

@@ -32,8 +32,8 @@ import androidx.core.graphics.drawable.IconCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
 import com.android.dx.mockito.inline.extended.ExtendedMockito.spyOn
+import com.android.internal.logging.InstanceId
 import com.android.internal.logging.UiEventLogger
-import com.android.media.flags.Flags
 import com.android.systemui.SysuiTestCase
 import com.android.systemui.animation.DialogTransitionAnimator
 import com.android.systemui.animation.dialogTransitionAnimator
@@ -47,7 +47,9 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.kotlin.any
+import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.doReturn
+import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.stub
@@ -75,6 +77,7 @@ class MediaOutputDialogDelegateTest : SysuiTestCase() {
                 on { getColorScheme() } doReturn mockedColorScheme
                 on { getStopButtonStringRes() } doReturn
                     R.string.media_output_dialog_button_stop_casting
+                on { mediaSwitchingType } doReturn MediaSwitchingType.OUTPUT
             }
 
         val kosmos = testKosmos()
@@ -95,6 +98,15 @@ class MediaOutputDialogDelegateTest : SysuiTestCase() {
             )
 
         assertThat(mediaMetadataSectionLayout.isClickable).isFalse()
+        assertThat(mediaMetadataSectionLayout.isFocusable).isFalse()
+    }
+
+    @Test
+    fun shouldDismissOnShadeCollapse_returnsTrue() {
+        mediaOutputDialogDelegate = createDelegate()
+        val dialog = mediaOutputDialogDelegate.createDialog()
+
+        assertThat(dialog.shouldDismissOnShadeCollapse()).isTrue()
     }
 
     @Test
@@ -110,6 +122,28 @@ class MediaOutputDialogDelegateTest : SysuiTestCase() {
             )
 
         assertThat(mediaMetadataSectionLayout.isClickable).isTrue()
+        assertThat(mediaMetadataSectionLayout.isFocusable).isTrue()
+    }
+
+    @Test
+    fun onCreate_withoutPlaybackAndAppMetadata_metadataSectionNotFocusable() {
+        mediaSwitchingController.stub { on { getAppLaunchIntent() } doReturn null }
+
+        mediaOutputDialogDelegate = createDelegate(includePlaybackAndAppMetadata = false)
+        val dialog = mediaOutputDialogDelegate.createDialog()
+        mediaOutputDialogDelegate.onCreate(dialog, Bundle())
+        val mediaMetadataSectionLayout =
+            mediaOutputDialogDelegate.mDialogView.requireViewById<LinearLayout>(
+                R.id.media_metadata_section
+            )
+        val headerTitle =
+            mediaOutputDialogDelegate.mDialogView.requireViewById<TextView>(R.id.header_title)
+
+        assertThat(mediaMetadataSectionLayout.isFocusable).isFalse()
+        assertThat(mediaMetadataSectionLayout.isClickable).isFalse()
+
+        mediaOutputDialogDelegate.refresh()
+        assertThat(headerTitle.visibility).isEqualTo(View.GONE)
     }
 
     @Test
@@ -394,7 +428,10 @@ class MediaOutputDialogDelegateTest : SysuiTestCase() {
         mediaOutputDialogDelegate.onCreate(dialog, Bundle())
 
         verify(uiEventLogger)
-            .log(MediaOutputDialogDelegate.MediaOutputEvent.MEDIA_OUTPUT_DIALOG_SHOW)
+            .log(
+                eq(MediaOutputDialogDelegate.MediaOutputEvent.MEDIA_OUTPUT_DIALOG_SHOW),
+                anyOrNull(),
+            )
     }
 
     @Test
@@ -435,7 +472,6 @@ class MediaOutputDialogDelegateTest : SysuiTestCase() {
     }
 
     @Test
-    @RequiresFlagsEnabled(Flags.FLAG_ENABLE_MEDIA_OUTPUT_SWITCHER_ENTRY_POINT_THEMING)
     fun refresh_withoutUsingSystemColors_updatesColorScheme() {
         mediaOutputDialogDelegate = createDelegate(useSystemColors = false)
         val dialog = mediaOutputDialogDelegate.createDialog()
@@ -453,7 +489,6 @@ class MediaOutputDialogDelegateTest : SysuiTestCase() {
     }
 
     @Test
-    @RequiresFlagsEnabled(Flags.FLAG_ENABLE_MEDIA_OUTPUT_SWITCHER_ENTRY_POINT_THEMING)
     fun refresh_withUsingSystemColors_doesNotUpdateColorScheme() {
         mediaOutputDialogDelegate = createDelegate(useSystemColors = true)
         val dialog = mediaOutputDialogDelegate.createDialog()
@@ -470,13 +505,62 @@ class MediaOutputDialogDelegateTest : SysuiTestCase() {
         verify(mediaSwitchingController, never()).updateCurrentColorScheme(any(), any())
     }
 
-    private fun createDelegate(useSystemColors: Boolean = true): MediaOutputDialogDelegate =
+    @Test
+    fun shouldStashTaskbar_returnsFalse() {
+        mediaOutputDialogDelegate = createDelegate()
+        val dialog = mediaOutputDialogDelegate.createDialog()
+        assertThat(mediaOutputDialogDelegate.shouldStashTaskbar(dialog)).isFalse()
+    }
+
+    @Test
+    fun onCreate_mediaSwitchingTypeOutput_setsTitleToOutput() {
+        mediaSwitchingController.stub {
+            on { mediaSwitchingType } doReturn MediaSwitchingType.OUTPUT
+        }
+        mediaOutputDialogDelegate = createDelegate()
+        val dialog = mediaOutputDialogDelegate.createDialog()
+        mediaOutputDialogDelegate.onCreate(dialog, Bundle())
+
+        assertThat(dialog.window?.attributes?.title.toString())
+            .isEqualTo(mContext.getString(R.string.media_output_dialog_accessibility_title))
+    }
+
+    @Test
+    fun onCreate_mediaSwitchingTypeInput_setsTitleToInput() {
+        mediaSwitchingController.stub {
+            on { mediaSwitchingType } doReturn MediaSwitchingType.INPUT
+        }
+        mediaOutputDialogDelegate = createDelegate()
+        val dialog = mediaOutputDialogDelegate.createDialog()
+        mediaOutputDialogDelegate.onCreate(dialog, Bundle())
+
+        assertThat(dialog.window?.attributes?.title.toString())
+            .isEqualTo(mContext.getString(R.string.media_input_dialog_accessibility_title))
+    }
+
+    @Test
+    fun onCreate_mediaSwitchingTypeAll_setsTitleToOutputAndInput() {
+        mediaSwitchingController.stub { on { mediaSwitchingType } doReturn MediaSwitchingType.ALL }
+        mediaOutputDialogDelegate = createDelegate()
+        val dialog = mediaOutputDialogDelegate.createDialog()
+        mediaOutputDialogDelegate.onCreate(dialog, Bundle())
+
+        assertThat(dialog.window?.attributes?.title.toString())
+            .isEqualTo(
+                mContext.getString(R.string.media_output_and_input_dialog_accessibility_title)
+            )
+    }
+
+    private fun createDelegate(
+        useSystemColors: Boolean = true,
+        includePlaybackAndAppMetadata: Boolean = true,
+    ): MediaOutputDialogDelegate =
         MediaOutputDialogDelegate(
-            false,
             mediaSwitchingController,
-            true,
+            includePlaybackAndAppMetadata,
             null,
             useSystemColors,
+            InstanceId.fakeInstanceId(0),
             mContext,
             broadcastSender,
             uiEventLogger,

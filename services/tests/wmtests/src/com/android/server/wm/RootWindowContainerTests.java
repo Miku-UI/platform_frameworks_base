@@ -25,11 +25,13 @@ import static android.app.WindowConfiguration.WINDOWING_MODE_FULLSCREEN;
 import static android.app.WindowConfiguration.WINDOWING_MODE_MULTI_WINDOW;
 import static android.app.WindowConfiguration.WINDOWING_MODE_PINNED;
 import static android.view.Display.DEFAULT_DISPLAY;
+import static android.view.WindowManager.LayoutParams.TYPE_BASE_APPLICATION;
 import static android.window.DisplayAreaOrganizer.FEATURE_VENDOR_FIRST;
 
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.doNothing;
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.doReturn;
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.spyOn;
+import static com.android.hardware.input.Flags.FLAG_ENABLE_HID_API_INPUT_REPORTS;
 import static com.android.server.display.feature.flags.Flags.FLAG_ENABLE_DISPLAY_CONTENT_MODE_MANAGEMENT;
 import static com.android.server.wm.ActivityRecord.State.FINISHING;
 import static com.android.server.wm.ActivityRecord.State.PAUSED;
@@ -52,6 +54,7 @@ import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
@@ -65,29 +68,38 @@ import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
-import static org.testng.internal.junit.ArrayAsserts.assertArrayEquals;
+import static org.mockito.Mockito.when;
 
+import android.annotation.SuppressLint;
 import android.app.ActivityOptions;
 import android.app.WindowConfiguration;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.content.res.Configuration;
 import android.content.res.Resources;
 import android.graphics.Rect;
+import android.hardware.display.DisplayManager;
+import android.hardware.display.DisplayManagerInternal;
+import android.os.IBinder;
+import android.os.RemoteCallback;
 import android.os.RemoteException;
 import android.os.UserHandle;
 import android.platform.test.annotations.DisableFlags;
 import android.platform.test.annotations.EnableFlags;
 import android.platform.test.annotations.Presubmit;
 import android.util.Pair;
+import android.util.SparseArray;
 import android.view.DisplayInfo;
+import android.view.IFocusListener;
 
 import androidx.test.filters.MediumTest;
 
 import com.android.internal.app.ResolverActivity;
+import com.android.internal.os.BackgroundThread;
 import com.android.window.flags.Flags;
 
 import org.junit.Before;
@@ -115,27 +127,12 @@ public class RootWindowContainerTests extends WindowTestsBase {
     public void setUp() throws Exception {
         doNothing().when(mAtm).sleepIfNeededLocked();
         doNothing().when(mAtm).wakeIfNeededLocked();
+        // By default, simulate that the caller has permission to make focus listener tests pass
+        doReturn(PackageManager.PERMISSION_GRANTED).when(mWm.mContext)
+                .checkCallingPermission(android.Manifest.permission.MONITOR_INPUT);
     }
 
     @Test
-    @DisableFlags(Flags.FLAG_DISABLE_DISPLAY_FORCE_FREEFORM_ON_PC)
-    public void testUpdateDefaultTaskDisplayAreaWindowingModeOnSettingsRetrieved_freeform() {
-        assertEquals(WindowConfiguration.WINDOWING_MODE_FULLSCREEN,
-                mWm.getDefaultDisplayContentLocked().getDefaultTaskDisplayArea()
-                        .getWindowingMode());
-
-        mWm.mIsPc = true;
-        mWm.mAtmService.mSupportsFreeformWindowManagement = true;
-
-        mWm.mRoot.onSettingsRetrieved();
-
-        assertEquals(WindowConfiguration.WINDOWING_MODE_FREEFORM,
-                mWm.getDefaultDisplayContentLocked().getDefaultTaskDisplayArea()
-                        .getWindowingMode());
-    }
-
-    @Test
-    @EnableFlags(Flags.FLAG_DISABLE_DISPLAY_FORCE_FREEFORM_ON_PC)
     public void testUpdateDefaultTaskDisplayAreaWindowingModeOnSettingsRetrieved_fullscreen() {
         assertEquals(WindowConfiguration.WINDOWING_MODE_FULLSCREEN,
                 mWm.getDefaultDisplayContentLocked().getDefaultTaskDisplayArea()
@@ -305,6 +302,7 @@ public class RootWindowContainerTests extends WindowTestsBase {
     }
 
     @Test
+    @DisableFlags(Flags.FLAG_FREEFORM_DEPRECATION_ENABLED)
     public void testTaskLayerRankFreeform() {
         final Task[] freeformTasks = new Task[3];
         final WindowProcessController[] processes = new WindowProcessController[3];
@@ -329,11 +327,11 @@ public class RootWindowContainerTests extends WindowTestsBase {
         assertEquals(2, freeformTasks[1].mLayerRank);
         assertEquals(3, freeformTasks[0].mLayerRank);
         assertFalse("Top doesn't need perceptible hint", (processes[2].getActivityStateFlags()
-                & WindowProcessController.ACTIVITY_STATE_FLAG_PERCEPTIBLE_FREEFORM) != 0);
+                & ActivityStateFlags.ACTIVITY_STATE_FLAG_PERCEPTIBLE_FREE_RESIZE) != 0);
         assertTrue((processes[1].getActivityStateFlags()
-                & WindowProcessController.ACTIVITY_STATE_FLAG_PERCEPTIBLE_FREEFORM) != 0);
+                & ActivityStateFlags.ACTIVITY_STATE_FLAG_PERCEPTIBLE_FREE_RESIZE) != 0);
         assertTrue((processes[0].getActivityStateFlags()
-                & WindowProcessController.ACTIVITY_STATE_FLAG_PERCEPTIBLE_FREEFORM) != 0);
+                & ActivityStateFlags.ACTIVITY_STATE_FLAG_PERCEPTIBLE_FREE_RESIZE) != 0);
 
         // Make task2 occlude half of task0.
         clearInvocations(mAtm);
@@ -342,10 +340,95 @@ public class RootWindowContainerTests extends WindowTestsBase {
         // The process of task0 will demote from perceptible to visible.
         final int stateFlags0 = processes[0].getActivityStateFlags();
         assertTrue((stateFlags0
-                & WindowProcessController.ACTIVITY_STATE_FLAG_VISIBLE_MULTI_WINDOW_MODE) != 0);
+                & ActivityStateFlags.ACTIVITY_STATE_FLAG_VISIBLE_MULTI_WINDOW_MODE) != 0);
         assertFalse((stateFlags0
-                & WindowProcessController.ACTIVITY_STATE_FLAG_PERCEPTIBLE_FREEFORM) != 0);
+                & ActivityStateFlags.ACTIVITY_STATE_FLAG_PERCEPTIBLE_FREE_RESIZE) != 0);
         verify(mAtm).updateOomAdj();
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_FREEFORM_DEPRECATION_ENABLED)
+    public void testTaskLayerRankFreeResize() {
+        final Task parentRootTask = new TaskBuilder(mSupervisor)
+                .setCreatedByOrganizer(true)
+                .setWindowingMode(WINDOWING_MODE_MULTI_WINDOW)
+                .build();
+        parentRootTask.setCanLeafTasksResizeFreely(true);
+
+        final Task[] freeResizeTasks = new Task[3];
+        final WindowProcessController[] processes = new WindowProcessController[3];
+        for (int i = 0; i < freeResizeTasks.length; i++) {
+            freeResizeTasks[i] = new TaskBuilder(mSupervisor)
+                    .setParentTask(parentRootTask)
+                    .setCreateActivity(true).build();
+            final ActivityRecord r = freeResizeTasks[i].getTopMostActivity();
+            r.setState(RESUMED, "test");
+            processes[i] = r.app;
+        }
+        resizeDisplay(mDisplayContent, 2400, 2000);
+        // ---------
+        // | 2 | 1 |
+        // ---------
+        // | 0 |   |
+        // ---------
+        freeResizeTasks[2].setBounds(0, 0, 1000, 1000);
+        freeResizeTasks[1].setBounds(1000, 0, 2000, 1000);
+        freeResizeTasks[0].setBounds(0, 1000, 1000, 2000);
+        mRootWindowContainer.rankTaskLayers();
+        assertTrue("freeformDeprecationEnabled flag must be enabled",
+                Flags.freeformDeprecationEnabled());
+        assertTrue("parentRootTask mCreatedByOrganizer must be true",
+                parentRootTask.mCreatedByOrganizer);
+        assertTrue("Task 2 canResizeFreely must be true",
+                freeResizeTasks[2].canResizeFreely());
+        assertTrue("Task 1 canResizeFreely must be true",
+                freeResizeTasks[1].canResizeFreely());
+        assertTrue("Task 0 canResizeFreely must be true",
+                freeResizeTasks[0].canResizeFreely());
+        assertEquals(1, freeResizeTasks[2].mLayerRank);
+        assertEquals(2, freeResizeTasks[1].mLayerRank);
+        assertEquals(3, freeResizeTasks[0].mLayerRank);
+        assertFalse("Top doesn't need perceptible hint", (processes[2].getActivityStateFlags()
+                & ActivityStateFlags.ACTIVITY_STATE_FLAG_PERCEPTIBLE_FREE_RESIZE) != 0);
+        assertTrue((processes[1].getActivityStateFlags()
+                & ActivityStateFlags.ACTIVITY_STATE_FLAG_PERCEPTIBLE_FREE_RESIZE) != 0);
+        assertTrue((processes[0].getActivityStateFlags()
+                & ActivityStateFlags.ACTIVITY_STATE_FLAG_PERCEPTIBLE_FREE_RESIZE) != 0);
+
+        // Make task2 occlude half of task0.
+        clearInvocations(mAtm);
+        freeResizeTasks[2].setBounds(0, 0, 1000, 1500);
+        waitHandlerIdle(mWm.mH);
+        // The process of task0 will demote from perceptible to visible.
+        final int stateFlags0 = processes[0].getActivityStateFlags();
+        assertTrue((stateFlags0
+                & ActivityStateFlags.ACTIVITY_STATE_FLAG_VISIBLE_MULTI_WINDOW_MODE) != 0);
+        assertFalse((stateFlags0
+                & ActivityStateFlags.ACTIVITY_STATE_FLAG_PERCEPTIBLE_FREE_RESIZE) != 0);
+        verify(mAtm).updateOomAdj();
+    }
+
+    @Test
+    public void testRankTaskLayers_untrustedDisplay_rankedInvisible() {
+        // Create an untrusted display
+        final DisplayContent untrustedDisplay = new TestDisplayContent.Builder(mAtm,
+                1000 /* width */, 1500 /* height */)
+                .build();
+        doReturn(false).when(untrustedDisplay).isTrusted();
+
+        // Create a task on that display
+        final Task task = new TaskBuilder(mSupervisor)
+                .setDisplay(untrustedDisplay)
+                .setCreateActivity(true)
+                .build();
+        final ActivityRecord r = task.getTopMostActivity();
+        r.setState(RESUMED, "test");
+        task.setVisibleRequested(true);
+
+        mRootWindowContainer.rankTaskLayers();
+
+        // The task on untrusted display should be ranked as INVISIBLE
+        assertEquals(Task.LAYER_RANK_INVISIBLE, task.mLayerRank);
     }
 
     @Test
@@ -412,8 +495,35 @@ public class RootWindowContainerTests extends WindowTestsBase {
         assertTrue(proc.mHasEverAttached);
         assertTrue(mAtm.mStartingProcessActivities.isEmpty());
         mAtm.mStartingProcessActivities.add(activity);
-        mAtm.mInternal.onProcessRemoved(proc.mName, proc.mUid);
+        mAtm.mInternal.onProcessRemoved(proc);
         assertFalse(mAtm.mStartingProcessActivities.isEmpty());
+    }
+
+    @Test
+    public void testAttachApplicationWhenStartInBgCallbackPresent() {
+        final ActivityRecord activity = new ActivityBuilder(mAtm)
+                .setCreateTask(true).build();
+        activity.mPrewarming = true;
+        activity.setVisibleRequested(false);
+        activity.mStartInBgCompleteCallback = mock(RemoteCallback.class);
+        activity.detachFromProcess();
+
+        mAtm.startProcessAsync(activity, false /* knownToBeDead */,
+                true /* isTop */, "test" /* hostingType */);
+        assertEquals(1, mAtm.mStartingProcessActivities.size());
+
+        final WindowProcessController proc = mSystemServicesTestRule.addProcess(
+                activity.packageName, activity.processName,
+                6789 /* pid */, activity.info.applicationInfo.uid);
+        mAtm.mInternal.preBindApplication(proc, proc.mInfo);
+
+        try {
+            mRootWindowContainer.attachApplication(proc);
+            verify(mSupervisor).realStartActivityLocked(eq(activity), eq(proc),
+                    eq(false) /* canResume */, eq(false) /* checkConfig */);
+        } catch (RemoteException e) {
+            e.rethrowAsRuntimeException();
+        }
     }
 
     /**
@@ -1395,7 +1505,7 @@ public class RootWindowContainerTests extends WindowTestsBase {
 
     @Test
     public void testGetOrCreateRootTask_withPreferredRootTask_returnsPreferredRootTask() {
-        // Arrange: Create a preferred root task and set it in the launch parameters.
+        // Create a preferred root task and set it in the launch parameters.
         final Task preferredRootTask = new TaskBuilder(mSupervisor).build();
         final ActivityRecord activity = new ActivityBuilder(mAtm).build();
 
@@ -1403,7 +1513,6 @@ public class RootWindowContainerTests extends WindowTestsBase {
                 new LaunchParamsController.LaunchParams();
         launchParams.mPreferredRootTask = preferredRootTask;
 
-        // Act: Call the method under test.
         final Task resultTask = mRootWindowContainer.getOrCreateRootTask(
                 activity,
                 null /* options */,
@@ -1414,67 +1523,62 @@ public class RootWindowContainerTests extends WindowTestsBase {
                 0 /* launchFlags */,
                 0 /* originalCallerUid */);
 
-        // Assert: Verify that the returned task is the preferred one.
+        // Verify that the returned task is the preferred one.
         assertEquals(preferredRootTask, resultTask);
     }
 
     @Test
-    public void testSwitchUser_missingHomeRootTask() {
-        final Task fullscreenTask = mRootWindowContainer.getDefaultTaskDisplayArea().createRootTask(
-                WINDOWING_MODE_FULLSCREEN, ACTIVITY_TYPE_STANDARD, true /* onTop */);
-        doReturn(fullscreenTask).when(mRootWindowContainer).getTopDisplayFocusedRootTask();
+    public void testGetOrCreateRootTask_unattachedPreferredRootTask_ignoresPreferredRootTask() {
+        // Create a preferred root task and detach it.
+        final Task preferredRootTask = new TaskBuilder(mSupervisor).build();
+        preferredRootTask.removeImmediately();
 
-        final TaskDisplayArea taskDisplayArea = mRootWindowContainer.getDefaultTaskDisplayArea();
-        Task rootHomeTask = taskDisplayArea.getRootHomeTask();
-        if (rootHomeTask != null) {
-            rootHomeTask.removeImmediately();
-        }
-        assertNull(taskDisplayArea.getRootHomeTask());
+        final ActivityRecord activity = new ActivityBuilder(mAtm).build();
 
-        int currentUser = mRootWindowContainer.mCurrentUser;
-        int otherUser = currentUser + 1;
+        final LaunchParamsController.LaunchParams launchParams =
+                new LaunchParamsController.LaunchParams();
+        launchParams.mPreferredRootTask = preferredRootTask;
 
-        mRootWindowContainer.switchUser(otherUser, null);
+        final Task resultTask = mRootWindowContainer.getOrCreateRootTask(
+                activity,
+                null /* options */,
+                null /* candidateTask */,
+                null /* sourceTask */,
+                true /* onTop */,
+                launchParams,
+                0 /* launchFlags */,
+                0 /* originalCallerUid */);
 
-        assertNotNull(taskDisplayArea.getRootHomeTask());
-        assertEquals(taskDisplayArea.getTopRootTask(), taskDisplayArea.getRootHomeTask());
+        // Verify that the returned task is not the detached preferred one.
+        assertNotEquals(preferredRootTask, resultTask);
     }
 
     @Test
-    public void testSwitchUser_withVisibleRootTasks_storesAllVisibleRootTasksForCurrentUser() {
-        // Set up root tasks
-        final Task rootTask1 = mRootWindowContainer.getDefaultTaskDisplayArea().createRootTask(
-                WINDOWING_MODE_FULLSCREEN, ACTIVITY_TYPE_STANDARD, true /* onTop */);
-        final Task rootTask2 = mRootWindowContainer.getDefaultTaskDisplayArea().createRootTask(
-                WINDOWING_MODE_FREEFORM, ACTIVITY_TYPE_STANDARD, true /* onTop */);
-        final Task rootTask3 = mRootWindowContainer.getDefaultTaskDisplayArea().createRootTask(
-                WINDOWING_MODE_FREEFORM, ACTIVITY_TYPE_STANDARD, true /* onTop */);
-        doReturn(rootTask3).when(mRootWindowContainer).getTopDisplayFocusedRootTask();
+    public void testGetOrCreateRootTask_displayAreaKeepsNoTask_ignoresPreferredRootTask() {
+        // Create a preferred root task and set its display area to keep no task.
+        final Task preferredRootTask = new TaskBuilder(mSupervisor).build();
+        final TaskDisplayArea taskDisplayArea = preferredRootTask.getDisplayArea();
+        spyOn(taskDisplayArea);
+        doReturn(true).when(taskDisplayArea).shouldKeepNoTask();
 
-        // Set up child tasks inside root tasks and set some of them visible
-        final Task task1 = new TaskBuilder(mSupervisor).setOnTop(true).setParentTask(
-                rootTask1).build();
-        final Task task2 = new TaskBuilder(mSupervisor).setOnTop(true).setParentTask(
-                rootTask2).build();
-        final Task task3 = new TaskBuilder(mSupervisor).setOnTop(true).setParentTask(
-                rootTask3).build();
-        rootTask1.mUserId = mRootWindowContainer.mCurrentUser;
-        rootTask2.mUserId = mRootWindowContainer.mCurrentUser;
-        rootTask3.mUserId = mRootWindowContainer.mCurrentUser;
-        doReturn(false).when(task1).isVisible();
-        doReturn(true).when(task2).isVisible();
-        doReturn(true).when(task3).isVisible();
+        final ActivityRecord activity = new ActivityBuilder(mAtm).build();
 
-        // Switch to a different user
-        int currentUser = mRootWindowContainer.mCurrentUser;
-        int otherUser = currentUser + 1;
-        mRootWindowContainer.switchUser(otherUser, null);
+        final LaunchParamsController.LaunchParams launchParams =
+                new LaunchParamsController.LaunchParams();
+        launchParams.mPreferredRootTask = preferredRootTask;
 
-        // Verify that the previous user persists it's previous visible root tasks
-        assertArrayEquals(
-                new int[]{rootTask2.mTaskId, rootTask3.mTaskId},
-                mRootWindowContainer.mUserVisibleRootTasks.get(currentUser).toArray()
-        );
+        final Task resultTask = mRootWindowContainer.getOrCreateRootTask(
+                activity,
+                null /* options */,
+                null /* candidateTask */,
+                null /* sourceTask */,
+                true /* onTop */,
+                launchParams,
+                0 /* launchFlags */,
+                0 /* originalCallerUid */);
+
+        // Verify that the returned task is not the preferred one.
+        assertNotEquals(preferredRootTask, resultTask);
     }
 
     @Test
@@ -1505,6 +1609,53 @@ public class RootWindowContainerTests extends WindowTestsBase {
         clearInvocations(controller);
         mWm.mRoot.lockAllProfileTasks(profileUserId);
         verify(controller, never()).notifyTaskProfileLocked(any(), anyInt());
+    }
+
+    @EnableFlags(com.android.window.flags.Flags.FLAG_DEFAULT_HOME_ACTIVITY_TYPE_CLASSIFICATION)
+    @Test
+    public void testIsDefaultHome_cachedAndCleared() {
+        final ComponentName homeComponent = new ComponentName("com.test.home",
+                "com.test.home.HomeActivity");
+        final ActivityInfo aInfo = new ActivityInfo();
+        aInfo.packageName = homeComponent.getPackageName();
+        aInfo.name = homeComponent.getClassName();
+        aInfo.applicationInfo = new ApplicationInfo();
+        aInfo.applicationInfo.packageName = homeComponent.getPackageName();
+
+        spyOn(mWm.mRoot);
+        final ResolveInfo resolveInfo = new ResolveInfo();
+        resolveInfo.activityInfo = aInfo;
+        doReturn(resolveInfo).when(mSupervisor).resolveIntent(any(), any(), anyInt(),
+                anyLong(), anyInt(), anyInt());
+
+        final int userId = 0;
+        assertTrue(mWm.mRoot.isDefaultHome(homeComponent, userId));
+        verify(mWm.mRoot, times(1)).resolveHomeActivity(eq(userId), any());
+
+        // Subsequent call should hit cache without calling resolveHomeActivity again
+        assertTrue(mWm.mRoot.isDefaultHome(homeComponent, userId));
+        verify(mWm.mRoot, times(1)).resolveHomeActivity(eq(userId), any());
+
+        // Clear cache and verify re-resolution
+        mWm.mRoot.clearCachedDefaultHomeComponent(userId);
+        assertTrue(mWm.mRoot.isDefaultHome(homeComponent, userId));
+        verify(mWm.mRoot, times(2)).resolveHomeActivity(eq(userId), any());
+    }
+
+    @EnableFlags(com.android.window.flags.Flags.FLAG_DEFAULT_HOME_ACTIVITY_TYPE_CLASSIFICATION)
+    @Test
+    public void testIsDefaultHome_profileUser_notCached() {
+        final int profileUserId = 10;
+        final var ums = mWm.mAtmService.getUserManager();
+        doReturn(true).when(ums).isProfile(eq(profileUserId));
+
+        spyOn(mWm.mRoot);
+        final ComponentName homeComponent = new ComponentName("com.test.home",
+                "com.test.home.HomeActivity");
+        assertFalse(mWm.mRoot.isDefaultHome(homeComponent, profileUserId));
+        verify(mWm.mRoot, never()).resolveHomeActivity(anyInt(), any());
+
+        mWm.mRoot.clearCachedDefaultHomeComponent(profileUserId);
     }
 
     @EnableFlags(FLAG_ENABLE_DISPLAY_CONTENT_MODE_MANAGEMENT)
@@ -1672,7 +1823,6 @@ public class RootWindowContainerTests extends WindowTestsBase {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_HOME_ACTIVITY_ALWAYS_PRESENT)
     public void testStartHomeOnDisplaysWithNoHome() {
         mockResolveHomeActivity(true /* primaryHome */, false /* forceSystemProvided */);
         final ActivityInfo resolvedHomeInfo = getFakeHomeActivityInfo(true /* primaryHome */);
@@ -1710,7 +1860,6 @@ public class RootWindowContainerTests extends WindowTestsBase {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_HOME_ACTIVITY_ALWAYS_PRESENT)
     public void testNeedsHomeLaunchOnDisplay_noExistingHome() {
         final TestDisplayContent display = new TestDisplayContent.Builder(mAtm, 1000, 1500).build();
         final TaskDisplayArea taskDisplayArea = display.getDefaultTaskDisplayArea();
@@ -1722,7 +1871,6 @@ public class RootWindowContainerTests extends WindowTestsBase {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_HOME_ACTIVITY_ALWAYS_PRESENT)
     public void testNeedsHomeLaunchOnDisplay_withExistingHome_samePackage() {
         final TestDisplayContent display = new TestDisplayContent.Builder(mAtm, 1000, 1500).build();
         final TaskDisplayArea taskDisplayArea = display.getDefaultTaskDisplayArea();
@@ -1746,7 +1894,6 @@ public class RootWindowContainerTests extends WindowTestsBase {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_HOME_ACTIVITY_ALWAYS_PRESENT)
     public void testNeedsHomeLaunchOnDisplay_withExistingHome_differentPackage() {
         final TaskDisplayArea taskDisplayArea = mRootWindowContainer.getDefaultTaskDisplayArea();
         taskDisplayArea.getRootHomeTask().removeIfPossible();
@@ -1786,7 +1933,6 @@ public class RootWindowContainerTests extends WindowTestsBase {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_HOME_ACTIVITY_ALWAYS_PRESENT)
     public void testNeedsHomeLaunchOnDisplay_canHostHomeTaskFalse() {
         final TestDisplayContent display = new TestDisplayContent.Builder(mAtm, 1000, 1500).build();
         final TaskDisplayArea taskDisplayArea = display.getDefaultTaskDisplayArea();
@@ -1796,7 +1942,6 @@ public class RootWindowContainerTests extends WindowTestsBase {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_HOME_ACTIVITY_ALWAYS_PRESENT)
     public void testIsHomeAlwaysPresent_Allowed_returnsTrue() {
         final ActivityInfo aInfo = new ActivityInfo();
         aInfo.applicationInfo = new ApplicationInfo();
@@ -1808,7 +1953,6 @@ public class RootWindowContainerTests extends WindowTestsBase {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_HOME_ACTIVITY_ALWAYS_PRESENT)
     public void testIsHomeAlwaysPresent_Allowed_returnsFalse() {
         final ActivityInfo aInfo = new ActivityInfo();
         aInfo.applicationInfo = new ApplicationInfo();
@@ -1820,7 +1964,6 @@ public class RootWindowContainerTests extends WindowTestsBase {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_HOME_ACTIVITY_ALWAYS_PRESENT)
     public void testIsHomeAlwaysPresent_Allowed_packageNotFound() {
         final ActivityInfo aInfo = new ActivityInfo();
         aInfo.applicationInfo = new ApplicationInfo();
@@ -1952,6 +2095,668 @@ public class RootWindowContainerTests extends WindowTestsBase {
         aInfo.applicationInfo = new ApplicationInfo();
         aInfo.applicationInfo.packageName =
                 primaryHome ? "fakeHomePackage" : "fakeSecondaryHomePackage";
+        aInfo.packageName = aInfo.applicationInfo.packageName;
         return  aInfo;
+    }
+
+    @Test
+    public void testWindowManagerBrightnessOverride() {
+        final WindowState w = newWindowBuilder("window", TYPE_BASE_APPLICATION).build();
+        makeWindowVisibleAndDrawn(w);
+        clearInvocations(mWm.mDisplayManagerInternal);
+        w.mAttrs.screenBrightness = 50f;
+        w.mAttrs.screenBrightnessUnit = DisplayManager.BRIGHTNESS_UNIT_PERCENTAGE;
+
+        mWm.mRoot.performSurfacePlacement();
+        waitHandlerIdle(mWm.mH);
+
+        final ArgumentCaptor<SparseArray<DisplayManagerInternal.DisplayBrightnessOverrideRequest>>
+                captor = ArgumentCaptor.forClass(SparseArray.class);
+        verify(mWm.mDisplayManagerInternal).setScreenBrightnessOverrideFromWindowManager(
+                captor.capture());
+
+        final SparseArray<DisplayManagerInternal.DisplayBrightnessOverrideRequest> overrides =
+                captor.getValue();
+        assertNotNull(overrides);
+        assertEquals(1, overrides.size());
+        final DisplayManagerInternal.DisplayBrightnessOverrideRequest request = overrides.valueAt(
+                0);
+        assertEquals(w.getDisplayId(), overrides.keyAt(0));
+        assertEquals(50f, request.brightness(), 0f);
+        assertEquals(w.getWindowTag().toString(), request.tag().toString());
+        assertEquals(DisplayManager.BRIGHTNESS_UNIT_PERCENTAGE, request.brightnessUnit());
+    }
+
+    @Test
+    public void testWindowManagerBrightnessOverrideInvalidValue() {
+        final WindowState w = newWindowBuilder("window", TYPE_BASE_APPLICATION).build();
+        makeWindowVisibleAndDrawn(w);
+        clearInvocations(mWm.mDisplayManagerInternal);
+        w.mAttrs.screenBrightness = 150f; // Invalid for percentage
+        w.mAttrs.screenBrightnessUnit = DisplayManager.BRIGHTNESS_UNIT_PERCENTAGE;
+
+        mWm.mRoot.performSurfacePlacement();
+        waitHandlerIdle(mWm.mH);
+
+        final ArgumentCaptor<SparseArray<DisplayManagerInternal.DisplayBrightnessOverrideRequest>>
+                captor = ArgumentCaptor.forClass(SparseArray.class);
+        verify(mWm.mDisplayManagerInternal).setScreenBrightnessOverrideFromWindowManager(
+                captor.capture());
+
+        final SparseArray<DisplayManagerInternal.DisplayBrightnessOverrideRequest> overrides =
+                captor.getValue();
+        assertNotNull(overrides);
+        assertEquals(0, overrides.size());
+    }
+
+    @SuppressLint("WrongConstant")
+    @Test
+    public void testWindowManagerBrightnessOverrideInvalidUnit() {
+        final WindowState w = newWindowBuilder("window", TYPE_BASE_APPLICATION).build();
+        makeWindowVisibleAndDrawn(w);
+        clearInvocations(mWm.mDisplayManagerInternal);
+        w.mAttrs.screenBrightness = 150f;
+        w.mAttrs.screenBrightnessUnit = 900; // Invalid unit constant
+
+        mWm.mRoot.performSurfacePlacement();
+        waitHandlerIdle(mWm.mH);
+
+        final ArgumentCaptor<SparseArray<DisplayManagerInternal.DisplayBrightnessOverrideRequest>>
+                captor = ArgumentCaptor.forClass(SparseArray.class);
+        verify(mWm.mDisplayManagerInternal).setScreenBrightnessOverrideFromWindowManager(
+                captor.capture());
+
+        final SparseArray<DisplayManagerInternal.DisplayBrightnessOverrideRequest> overrides =
+                captor.getValue();
+        assertNotNull(overrides);
+        assertEquals(0, overrides.size());
+    }
+
+    @Test
+    @EnableFlags(com.android.window.flags.Flags.FLAG_KEYGUARD_DEFAULT_DISPLAY_ON_TOP)
+    public void testStartHomeOnDisplay_keyguardShowing_flagEnabled_secondaryNotOnTop() {
+        final TestDisplayContent secondDisplay =
+                new TestDisplayContent.Builder(mAtm, 1000, 1500).setSystemDecorations(true).build();
+
+        // Keyguard is showing on default display.
+        final KeyguardController keyguardController = mSupervisor.getKeyguardController();
+        spyOn(keyguardController);
+        doReturn(true).when(keyguardController).isKeyguardShowing(eq(DEFAULT_DISPLAY));
+
+        // Home activity starts on secondary display
+        final ActivityInfo aInfoSecondary = getFakeHomeActivityInfo(false /* primaryHome*/);
+        doReturn(aInfoSecondary).when(mRootWindowContainer).resolveHomeActivity(anyInt(), any());
+
+        doReturn(true)
+                .when(mRootWindowContainer)
+                .startHomeOnTaskDisplayArea(
+                        anyInt(), anyString(), any(), anyBoolean(), anyBoolean(), anyBoolean());
+
+        mRootWindowContainer.startHomeOnDisplay(0 /* userId */, "test", secondDisplay.mDisplayId);
+
+        // Verify that onTop == false was passed to startHomeOnTaskDisplayArea because it should not
+        // be on top of the display showing keyguard.
+        final TaskDisplayArea expectedTda = secondDisplay.getDefaultTaskDisplayArea();
+        verify(mRootWindowContainer)
+                .startHomeOnTaskDisplayArea(
+                        eq(0),
+                        anyString(),
+                        eq(expectedTda),
+                        anyBoolean(),
+                        anyBoolean(),
+                        eq(false) /* onTop */);
+    }
+
+    @Test
+    @EnableFlags(com.android.window.flags.Flags.FLAG_KEYGUARD_DEFAULT_DISPLAY_ON_TOP)
+    public void testStartHomeOnDisplay_keyguardNotShowing_flagEnabled_secondaryOnTop() {
+        final TestDisplayContent secondDisplay =
+                new TestDisplayContent.Builder(mAtm, 1000, 1500).setSystemDecorations(true).build();
+
+        // Keyguard is NOT showing on default display.
+        final KeyguardController keyguardController = mSupervisor.getKeyguardController();
+        spyOn(keyguardController);
+        doReturn(false).when(keyguardController).isKeyguardShowing(eq(DEFAULT_DISPLAY));
+
+        // Home activity starts on secondary display
+        final ActivityInfo aInfoSecondary = getFakeHomeActivityInfo(false /* primaryHome*/);
+        doReturn(aInfoSecondary).when(mRootWindowContainer).resolveHomeActivity(anyInt(), any());
+
+        doReturn(true)
+                .when(mRootWindowContainer)
+                .startHomeOnTaskDisplayArea(
+                        anyInt(), anyString(), any(), anyBoolean(), anyBoolean(), anyBoolean());
+
+        mRootWindowContainer.startHomeOnDisplay(0 /* userId */, "test", secondDisplay.mDisplayId);
+
+        // Verify that onTop == true was passed to startHomeOnTaskDisplayArea because it is the
+        // newest home activity launch.
+        final TaskDisplayArea expectedTda = secondDisplay.getDefaultTaskDisplayArea();
+        verify(mRootWindowContainer)
+                .startHomeOnTaskDisplayArea(
+                        eq(0),
+                        anyString(),
+                        eq(expectedTda),
+                        anyBoolean(),
+                        anyBoolean(),
+                        eq(true) /* onTop */);
+    }
+
+    @Test
+    @DisableFlags(com.android.window.flags.Flags.FLAG_KEYGUARD_DEFAULT_DISPLAY_ON_TOP)
+    public void testStartHomeOnDisplay_keyguardShowing_flagDisabled_secondaryOnTop() {
+        final TestDisplayContent secondDisplay =
+                new TestDisplayContent.Builder(mAtm, 1000, 1500).setSystemDecorations(true).build();
+
+        // Keyguard is showing on default display.
+        final KeyguardController keyguardController = mSupervisor.getKeyguardController();
+        spyOn(keyguardController);
+        doReturn(true).when(keyguardController).isKeyguardShowing(eq(DEFAULT_DISPLAY));
+
+        // Home activity starts on secondary display
+        final ActivityInfo aInfoSecondary = getFakeHomeActivityInfo(false /* primaryHome*/);
+        doReturn(aInfoSecondary).when(mRootWindowContainer).resolveHomeActivity(anyInt(), any());
+
+        doReturn(true)
+                .when(mRootWindowContainer)
+                .startHomeOnTaskDisplayArea(
+                        anyInt(), anyString(), any(), anyBoolean(), anyBoolean(), anyBoolean());
+
+        mRootWindowContainer.startHomeOnDisplay(0 /* userId */, "test", secondDisplay.mDisplayId);
+
+        // Verify that onTop == true was passed to startHomeOnTaskDisplayArea even though keyguard
+        // is being shown - this is legacy behavior without FLAG_KEYGUARD_DEFAULT_DISPLAY_ON_TOP.
+        final TaskDisplayArea expectedTda = secondDisplay.getDefaultTaskDisplayArea();
+        verify(mRootWindowContainer)
+                .startHomeOnTaskDisplayArea(
+                        eq(0),
+                        anyString(),
+                        eq(expectedTda),
+                        anyBoolean(),
+                        anyBoolean(),
+                        eq(true) /* onTop */);
+    }
+
+    @Test
+    public void testStartHomeOnDisplay_hsumUser0_secondaryNotOnTop() {
+        final TestDisplayContent secondDisplay =
+                new TestDisplayContent.Builder(mAtm, 1000, 1500).setSystemDecorations(true).build();
+
+        // HSUM and User 0
+        spyOn(mWm.mUmInternal);
+        doReturn(true).when(mWm.mUmInternal).isHeadlessSystemUserMode();
+
+        // Home activity starts on secondary display
+        final ActivityInfo aInfoSecondary = getFakeHomeActivityInfo(false /* primaryHome*/);
+        doReturn(aInfoSecondary).when(mRootWindowContainer).resolveHomeActivity(anyInt(), any());
+
+        doReturn(true)
+                .when(mRootWindowContainer)
+                .startHomeOnTaskDisplayArea(
+                        anyInt(), anyString(), any(), anyBoolean(), anyBoolean(), anyBoolean());
+
+        mRootWindowContainer.mCurrentUser = UserHandle.USER_SYSTEM;
+        mRootWindowContainer.startHomeOnDisplay(
+                UserHandle.USER_SYSTEM, "test", secondDisplay.mDisplayId);
+
+        // Verify that onTop == false was passed to startHomeOnTaskDisplayArea because it should not
+        // be on top for User 0 in HSUM (login screen).
+        final TaskDisplayArea expectedTda = secondDisplay.getDefaultTaskDisplayArea();
+        verify(mRootWindowContainer)
+                .startHomeOnTaskDisplayArea(
+                        eq(UserHandle.USER_SYSTEM),
+                        anyString(),
+                        eq(expectedTda),
+                        anyBoolean(),
+                        anyBoolean(),
+                        eq(false) /* onTop */);
+    }
+
+    @Test
+    public void testStartHomeOnDisplay_hsumNotUser0_secondaryOnTop() {
+        final TestDisplayContent secondDisplay =
+                new TestDisplayContent.Builder(mAtm, 1000, 1500).setSystemDecorations(true).build();
+
+        // HSUM but NOT User 0
+        spyOn(mWm.mUmInternal);
+        doReturn(true).when(mWm.mUmInternal).isHeadlessSystemUserMode();
+
+        // Keyguard is NOT showing
+        final KeyguardController keyguardController = mSupervisor.getKeyguardController();
+        spyOn(keyguardController);
+        doReturn(false).when(keyguardController).isKeyguardShowing(eq(DEFAULT_DISPLAY));
+
+        // Home activity starts on secondary display
+        final ActivityInfo aInfoSecondary = getFakeHomeActivityInfo(false /* primaryHome*/);
+        doReturn(aInfoSecondary).when(mRootWindowContainer).resolveHomeActivity(anyInt(), any());
+
+        doReturn(true)
+                .when(mRootWindowContainer)
+                .startHomeOnTaskDisplayArea(
+                        anyInt(), anyString(), any(), anyBoolean(), anyBoolean(), anyBoolean());
+
+        mRootWindowContainer.mCurrentUser = 10;
+        mRootWindowContainer.startHomeOnDisplay(10, "test", secondDisplay.mDisplayId);
+
+        // Verify that onTop == true
+        final TaskDisplayArea expectedTda = secondDisplay.getDefaultTaskDisplayArea();
+        verify(mRootWindowContainer)
+                .startHomeOnTaskDisplayArea(
+                        eq(10),
+                        anyString(),
+                        eq(expectedTda),
+                        anyBoolean(),
+                        anyBoolean(),
+                        eq(true) /* onTop */);
+    }
+
+    @Test
+    public void testStartHomeOnDisplay_notHsumUser0_secondaryOnTop() {
+        final TestDisplayContent secondDisplay =
+                new TestDisplayContent.Builder(mAtm, 1000, 1500).setSystemDecorations(true).build();
+
+        // NOT HSUM but User 0
+        spyOn(mWm.mUmInternal);
+        doReturn(false).when(mWm.mUmInternal).isHeadlessSystemUserMode();
+
+        // Keyguard is NOT showing
+        final KeyguardController keyguardController = mSupervisor.getKeyguardController();
+        spyOn(keyguardController);
+        doReturn(false).when(keyguardController).isKeyguardShowing(eq(DEFAULT_DISPLAY));
+
+        // Home activity starts on secondary display
+        final ActivityInfo aInfoSecondary = getFakeHomeActivityInfo(false /* primaryHome*/);
+        doReturn(aInfoSecondary).when(mRootWindowContainer).resolveHomeActivity(anyInt(), any());
+
+        doReturn(true)
+                .when(mRootWindowContainer)
+                .startHomeOnTaskDisplayArea(
+                        anyInt(), anyString(), any(), anyBoolean(), anyBoolean(), anyBoolean());
+
+        mRootWindowContainer.mCurrentUser = UserHandle.USER_SYSTEM;
+        mRootWindowContainer.startHomeOnDisplay(
+                UserHandle.USER_SYSTEM, "test", secondDisplay.mDisplayId);
+
+        // Verify that onTop == true
+        final TaskDisplayArea expectedTda = secondDisplay.getDefaultTaskDisplayArea();
+        verify(mRootWindowContainer)
+                .startHomeOnTaskDisplayArea(
+                        eq(UserHandle.USER_SYSTEM),
+                        anyString(),
+                        eq(expectedTda),
+                        anyBoolean(),
+                        anyBoolean(),
+                        eq(true) /* onTop */);
+    }
+
+    /**
+     * Verifies that when a secondary display gains focus and becomes the top focused display,
+     * the focus listener is notified of the new focused display ID.
+     */
+    @Test
+    @EnableFlags(FLAG_ENABLE_HID_API_INPUT_REPORTS)
+    public void testTopFocusedDisplayChange_notifiesListener()
+            throws Exception {
+        final IFocusListener mockListener = mock(IFocusListener.class);
+        final IBinder mockBinder = mock(IBinder.class);
+        when(mockListener.asBinder()).thenReturn(mockBinder);
+
+        mWm.mWindowManagerNativeService.registerFocusListener(mockListener);
+
+        try {
+            // Create a second display
+            final TestDisplayContent secondDisplay =
+                    addNewDisplayContentAt(DisplayContent.POSITION_TOP);
+            spyOn(secondDisplay);
+            // Prevent updateFocusedWindowLocked from overwriting mCurrentFocus on second display
+            doReturn(false).when(secondDisplay).updateFocusedWindowLocked(anyInt(), anyBoolean(),
+                    anyInt());
+
+            // Create a window on the second display
+            final WindowState window = newWindowBuilder("testWindow", TYPE_BASE_APPLICATION)
+                    .setDisplay(secondDisplay).build();
+            secondDisplay.mCurrentFocus = window;
+
+            // Trigger focus update
+            mRootWindowContainer.updateFocusedWindowLocked(
+                    WindowManagerService.UPDATE_FOCUS_NORMAL, true /* updateInputWindows */);
+            waitHandlerIdle(mWm.mH);
+            waitHandlerIdle(BackgroundThread.getHandler());
+
+            // Verify listener got notified about the new globally focused display
+            verify(mockListener).onFocusedDisplayChanged(secondDisplay.getDisplayId());
+        } finally {
+            // Clean up
+            mWm.mWindowManagerNativeService.unregisterFocusListener(mockListener);
+        }
+    }
+
+    /**
+     * Verifies that if no display has focus, the globally focused display falls back to
+     * the default display and the listener is notified.
+     */
+    @Test
+    @EnableFlags(FLAG_ENABLE_HID_API_INPUT_REPORTS)
+    public void testNoDisplayHasFocus_notifiesDefaultDisplay() throws Exception {
+        // Create second display with focus, so it starts as top focused
+        final TestDisplayContent secondDisplay =
+                addNewDisplayContentAt(DisplayContent.POSITION_TOP);
+        spyOn(secondDisplay);
+        doReturn(false).when(secondDisplay).updateFocusedWindowLocked(anyInt(), anyBoolean(),
+                anyInt());
+        final WindowState window = newWindowBuilder("testWindow", TYPE_BASE_APPLICATION)
+                .setDisplay(secondDisplay).build();
+        secondDisplay.mCurrentFocus = window;
+
+        // Ensure default display has no focus to force fallback when second display loses focus
+        mDefaultDisplay.mCurrentFocus = null;
+
+        // Trigger initial focus update to set mTopFocusedDisplayId to secondDisplay
+        mRootWindowContainer.updateFocusedWindowLocked(
+                WindowManagerService.UPDATE_FOCUS_NORMAL, true /* updateInputWindows */);
+
+        final IFocusListener mockListener = mock(IFocusListener.class);
+        final IBinder mockBinder = mock(IBinder.class);
+        when(mockListener.asBinder()).thenReturn(mockBinder);
+
+        // Register listener (will receive secondDisplay ID as initial state)
+        mWm.mWindowManagerNativeService.registerFocusListener(mockListener);
+
+        try {
+            waitHandlerIdle(mWm.mH);
+            waitHandlerIdle(BackgroundThread.getHandler());
+            verify(mockListener).onFocusedDisplayChanged(secondDisplay.getDisplayId());
+            reset(mockListener);
+
+            // Clear focus from second display
+            secondDisplay.mCurrentFocus = null;
+
+            // Trigger focus update -> should fallback to DEFAULT_DISPLAY
+            mRootWindowContainer.updateFocusedWindowLocked(
+                    WindowManagerService.UPDATE_FOCUS_NORMAL, true /* updateInputWindows */);
+            waitHandlerIdle(mWm.mH);
+            waitHandlerIdle(BackgroundThread.getHandler());
+
+            // Verify listener notified of DEFAULT_DISPLAY
+            verify(mockListener).onFocusedDisplayChanged(mDefaultDisplay.getDisplayId());
+        } finally {
+            mWm.mWindowManagerNativeService.unregisterFocusListener(mockListener);
+        }
+    }
+
+    /**
+     * Verifies that when multiple displays have focus, changing their Z-order redefines
+     * which display is the top focused one and notifies the listener.
+     */
+    @Test
+    @EnableFlags(FLAG_ENABLE_HID_API_INPUT_REPORTS)
+    public void testDisplayReordering_notifiesNewTopFocusedDisplay() throws Exception {
+        // Ensure default display has focus
+        spyOn(mDefaultDisplay);
+        doReturn(false).when(mDefaultDisplay).updateFocusedWindowLocked(anyInt(), anyBoolean(),
+                anyInt());
+        final WindowState window1 = newWindowBuilder("window1", TYPE_BASE_APPLICATION)
+                .setDisplay(mDefaultDisplay).build();
+        mDefaultDisplay.mCurrentFocus = window1;
+
+        // Create second display with focus at the bottom
+        final TestDisplayContent secondDisplay =
+                addNewDisplayContentAt(DisplayContent.POSITION_BOTTOM);
+        spyOn(secondDisplay);
+        doReturn(false).when(secondDisplay).updateFocusedWindowLocked(anyInt(), anyBoolean(),
+                anyInt());
+        final WindowState window2 = newWindowBuilder("window2", TYPE_BASE_APPLICATION)
+                .setDisplay(secondDisplay).build();
+        secondDisplay.mCurrentFocus = window2;
+
+        // Force second display back to bottom if window creation moved it to top
+        mRootWindowContainer.positionChildAt(DisplayContent.POSITION_BOTTOM, secondDisplay,
+                false /* includingParents */);
+
+        // Trigger initial focus update to set mTopFocusedDisplayId to mDefaultDisplay
+        mRootWindowContainer.updateFocusedWindowLocked(
+                WindowManagerService.UPDATE_FOCUS_NORMAL, true /* updateInputWindows */);
+
+        final IFocusListener mockListener = mock(IFocusListener.class);
+        final IBinder mockBinder = mock(IBinder.class);
+        when(mockListener.asBinder()).thenReturn(mockBinder);
+
+        // Register listener (will receive mDefaultDisplay ID as initial state)
+        mWm.mWindowManagerNativeService.registerFocusListener(mockListener);
+
+        try {
+            waitHandlerIdle(mWm.mH);
+            waitHandlerIdle(BackgroundThread.getHandler());
+            verify(mockListener).onFocusedDisplayChanged(mDefaultDisplay.getDisplayId());
+            reset(mockListener);
+
+            // Move second display to top
+            mRootWindowContainer.positionChildAt(DisplayContent.POSITION_TOP, secondDisplay,
+                    false /* includingParents */);
+
+            // Trigger focus update
+            mRootWindowContainer.updateFocusedWindowLocked(
+                    WindowManagerService.UPDATE_FOCUS_NORMAL, true /* updateInputWindows */);
+            waitHandlerIdle(mWm.mH);
+            waitHandlerIdle(BackgroundThread.getHandler());
+
+            // Verify listener notified of secondDisplay ID
+            verify(mockListener).onFocusedDisplayChanged(secondDisplay.getDisplayId());
+        } finally {
+            mWm.mWindowManagerNativeService.unregisterFocusListener(mockListener);
+        }
+    }
+
+    /**
+     * Verifies that when the top focused display is removed, the global focus falls back
+     * to the remaining display (usually default) and notifies the listener.
+     */
+    @Test
+    @EnableFlags(FLAG_ENABLE_HID_API_INPUT_REPORTS)
+    public void testFocusedDisplayRemoval_notifiesRemainingDisplay() throws Exception {
+        // Ensure default display has focus
+        spyOn(mDefaultDisplay);
+        doReturn(false).when(mDefaultDisplay).updateFocusedWindowLocked(anyInt(), anyBoolean(),
+                anyInt());
+        final WindowState window1 = newWindowBuilder("window1", TYPE_BASE_APPLICATION)
+                .setDisplay(mDefaultDisplay).build();
+        mDefaultDisplay.mCurrentFocus = window1;
+
+        // Create second display with focus at the top
+        final TestDisplayContent secondDisplay =
+                addNewDisplayContentAt(DisplayContent.POSITION_TOP);
+        spyOn(secondDisplay);
+        doReturn(false).when(secondDisplay).updateFocusedWindowLocked(anyInt(), anyBoolean(),
+                anyInt());
+        final WindowState window2 = newWindowBuilder("window2", TYPE_BASE_APPLICATION)
+                .setDisplay(secondDisplay).build();
+        secondDisplay.mCurrentFocus = window2;
+
+        // Trigger initial focus update to set mTopFocusedDisplayId to secondDisplay
+        mRootWindowContainer.updateFocusedWindowLocked(
+                WindowManagerService.UPDATE_FOCUS_NORMAL, true /* updateInputWindows */);
+
+        final IFocusListener mockListener = mock(IFocusListener.class);
+        final IBinder mockBinder = mock(IBinder.class);
+        when(mockListener.asBinder()).thenReturn(mockBinder);
+
+        // Register listener (will receive secondDisplay ID as initial state)
+        mWm.mWindowManagerNativeService.registerFocusListener(mockListener);
+
+        try {
+            waitHandlerIdle(mWm.mH);
+            waitHandlerIdle(BackgroundThread.getHandler());
+            verify(mockListener).onFocusedDisplayChanged(secondDisplay.getDisplayId());
+            reset(mockListener);
+
+            // Remove second display
+            secondDisplay.remove();
+
+            // Trigger focus update -> should fallback to mDefaultDisplay
+            mRootWindowContainer.updateFocusedWindowLocked(
+                    WindowManagerService.UPDATE_FOCUS_NORMAL, true /* updateInputWindows */);
+            waitHandlerIdle(mWm.mH);
+            waitHandlerIdle(BackgroundThread.getHandler());
+
+            // Verify listener notified of mDefaultDisplay ID
+            verify(mockListener).onFocusedDisplayChanged(mDefaultDisplay.getDisplayId());
+            // Verify focus loss on removed display
+            verify(mockListener).onFocusChanged(secondDisplay.getDisplayId(), -1, -1);
+        } finally {
+            mWm.mWindowManagerNativeService.unregisterFocusListener(mockListener);
+        }
+    }
+
+    @Test
+    @EnableFlags(com.android.window.flags.Flags.FLAG_KEYGUARD_DEFAULT_DISPLAY_ON_TOP)
+    public void testPositionChildAt_keyguard_withFlag_preventsSecondaryDisplayMoveToTop() {
+        final TestDisplayContent secondDisplay =
+                addNewDisplayContentAt(DisplayContent.POSITION_BOTTOM);
+
+        final KeyguardController keyguardController = mSupervisor.getKeyguardController();
+        spyOn(keyguardController);
+        doReturn(true).when(keyguardController).isKeyguardShowing(eq(DEFAULT_DISPLAY));
+
+        mRootWindowContainer.positionChildAt(
+                WindowContainer.POSITION_TOP, secondDisplay, false /* includingParents */);
+
+        // Verify that DEFAULT_DISPLAY remains on top and secondDisplay was blocked from moving to
+        // top.
+        assertEquals(mDisplayContent, mRootWindowContainer.getTopChild());
+    }
+
+    @Test
+    @EnableFlags(com.android.window.flags.Flags.FLAG_KEYGUARD_DEFAULT_DISPLAY_ON_TOP)
+    public void testPositionChildAt_noKeyguard_withFlag_allowsSecondaryDisplayMoveToTop() {
+        final TestDisplayContent secondDisplay =
+                addNewDisplayContentAt(DisplayContent.POSITION_BOTTOM);
+
+        final KeyguardController keyguardController = mSupervisor.getKeyguardController();
+        spyOn(keyguardController);
+        doReturn(false).when(keyguardController).isKeyguardShowing(eq(DEFAULT_DISPLAY));
+
+        mRootWindowContainer.positionChildAt(
+                WindowContainer.POSITION_TOP, secondDisplay, false /* includingParents */);
+
+        // Verify that secondDisplay moved to top when Keyguard is unlocked.
+        assertEquals(secondDisplay, mRootWindowContainer.getTopChild());
+    }
+
+    @Test
+    @DisableFlags(com.android.window.flags.Flags.FLAG_KEYGUARD_DEFAULT_DISPLAY_ON_TOP)
+    public void testPositionChildAt_keyguard_noFlag_allowsSecondaryDisplayMoveToTop() {
+        final TestDisplayContent secondDisplay =
+                addNewDisplayContentAt(DisplayContent.POSITION_BOTTOM);
+
+        final KeyguardController keyguardController = mSupervisor.getKeyguardController();
+        spyOn(keyguardController);
+        doReturn(true).when(keyguardController).isKeyguardShowing(eq(DEFAULT_DISPLAY));
+
+        mRootWindowContainer.positionChildAt(
+                WindowContainer.POSITION_TOP, secondDisplay, false /* includingParents */);
+
+        // Verify that secondDisplay moved to top when the flag is disabled.
+        assertEquals(secondDisplay, mRootWindowContainer.getTopChild());
+    }
+
+    @Test
+    @DisableFlags(com.android.window.flags.Flags.FLAG_KEYGUARD_DEFAULT_DISPLAY_ON_TOP)
+    public void testPositionChildAt_noKeyguard_noFlag_allowsSecondaryDisplayMoveToTop() {
+        final TestDisplayContent secondDisplay =
+                addNewDisplayContentAt(DisplayContent.POSITION_BOTTOM);
+
+        final KeyguardController keyguardController = mSupervisor.getKeyguardController();
+        spyOn(keyguardController);
+        doReturn(false).when(keyguardController).isKeyguardShowing(eq(DEFAULT_DISPLAY));
+
+        mRootWindowContainer.positionChildAt(
+                WindowContainer.POSITION_TOP, secondDisplay, false /* includingParents */);
+
+        // Verify that secondDisplay moved to top when the flag is disabled.
+        assertEquals(secondDisplay, mRootWindowContainer.getTopChild());
+    }
+
+    @Test
+    @EnableFlags(com.android.window.flags.Flags.FLAG_KEYGUARD_DEFAULT_DISPLAY_ON_TOP)
+    public void testUpdateFocusedWindowLocked_keyguard_withFlag_defaultDisplayRetainsFocus() {
+        final TestDisplayContent secondDisplay =
+                addNewDisplayContentAt(DisplayContent.POSITION_BOTTOM);
+        mDisplayContent.mCurrentFocus = null;
+        mDisplayContent.mFocusedApp = null;
+        secondDisplay.mCurrentFocus = null;
+        secondDisplay.mFocusedApp = mock(ActivityRecord.class);
+
+        final KeyguardController keyguardController = mSupervisor.getKeyguardController();
+        spyOn(keyguardController);
+        doReturn(true).when(keyguardController).isKeyguardShowing(eq(DEFAULT_DISPLAY));
+
+        mRootWindowContainer.updateFocusedWindowLocked(
+                WindowManagerService.UPDATE_FOCUS_NORMAL, true /* updateInputWindows */);
+
+        // Verify that the default display remains the top focused display.
+        assertEquals(mDisplayContent, mRootWindowContainer.getTopFocusedDisplayContent());
+    }
+
+    @Test
+    @EnableFlags(com.android.window.flags.Flags.FLAG_KEYGUARD_DEFAULT_DISPLAY_ON_TOP)
+    public void testUpdateFocusedWindowLocked_noKeyguard_withFlag_allowsSecondaryDisplayFocus() {
+        final TestDisplayContent secondDisplay =
+                addNewDisplayContentAt(DisplayContent.POSITION_BOTTOM);
+        mDisplayContent.mCurrentFocus = null;
+        mDisplayContent.mFocusedApp = null;
+        secondDisplay.mCurrentFocus = null;
+        secondDisplay.mFocusedApp = mock(ActivityRecord.class);
+
+        final KeyguardController keyguardController = mSupervisor.getKeyguardController();
+        spyOn(keyguardController);
+        doReturn(false).when(keyguardController).isKeyguardShowing(eq(DEFAULT_DISPLAY));
+
+        mRootWindowContainer.updateFocusedWindowLocked(
+                WindowManagerService.UPDATE_FOCUS_NORMAL, true /* updateInputWindows */);
+
+        // Verify that the secondary display becomes the top focused display when unlocked.
+        assertEquals(secondDisplay, mRootWindowContainer.getTopFocusedDisplayContent());
+    }
+
+    @Test
+    @DisableFlags(com.android.window.flags.Flags.FLAG_KEYGUARD_DEFAULT_DISPLAY_ON_TOP)
+    public void testUpdateFocusedWindowLocked_keyguard_noFlag_allowsSecondaryDisplayFocus() {
+        final TestDisplayContent secondDisplay =
+                addNewDisplayContentAt(DisplayContent.POSITION_BOTTOM);
+        mDisplayContent.mCurrentFocus = null;
+        mDisplayContent.mFocusedApp = null;
+        secondDisplay.mCurrentFocus = null;
+        secondDisplay.mFocusedApp = mock(ActivityRecord.class);
+
+        final KeyguardController keyguardController = mSupervisor.getKeyguardController();
+        spyOn(keyguardController);
+        doReturn(true).when(keyguardController).isKeyguardShowing(eq(DEFAULT_DISPLAY));
+
+        mRootWindowContainer.updateFocusedWindowLocked(
+                WindowManagerService.UPDATE_FOCUS_NORMAL, true /* updateInputWindows */);
+
+        // Verify that the secondary display becomes the top focused display when flag is disabled.
+        assertEquals(secondDisplay, mRootWindowContainer.getTopFocusedDisplayContent());
+    }
+
+    @Test
+    @DisableFlags(com.android.window.flags.Flags.FLAG_KEYGUARD_DEFAULT_DISPLAY_ON_TOP)
+    public void testUpdateFocusedWindowLocked_noKeyguard_noFlag_allowsSecondaryDisplayFocus() {
+        final TestDisplayContent secondDisplay =
+                addNewDisplayContentAt(DisplayContent.POSITION_BOTTOM);
+        mDisplayContent.mCurrentFocus = null;
+        mDisplayContent.mFocusedApp = null;
+        secondDisplay.mCurrentFocus = null;
+        secondDisplay.mFocusedApp = mock(ActivityRecord.class);
+
+        final KeyguardController keyguardController = mSupervisor.getKeyguardController();
+        spyOn(keyguardController);
+        doReturn(false).when(keyguardController).isKeyguardShowing(eq(DEFAULT_DISPLAY));
+
+        mRootWindowContainer.updateFocusedWindowLocked(
+                WindowManagerService.UPDATE_FOCUS_NORMAL, true /* updateInputWindows */);
+
+        // Verify that the secondary display becomes the top focused display when flag is disabled.
+        assertEquals(secondDisplay, mRootWindowContainer.getTopFocusedDisplayContent());
     }
 }

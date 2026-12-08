@@ -35,12 +35,10 @@ import com.android.settingslib.flags.Flags;
 public final class MetadataRequest implements Parcelable {
     private MetadataRequest() {}
 
-    /** @hide */
     @Override
     public void writeToParcel(@NonNull Parcel dest, int flags) {
     }
 
-    /** @hide */
     @Override
     public int describeContents() {
         return 0;

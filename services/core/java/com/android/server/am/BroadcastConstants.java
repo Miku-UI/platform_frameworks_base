@@ -18,6 +18,7 @@ package com.android.server.am;
 
 import static android.provider.DeviceConfig.NAMESPACE_ACTIVITY_MANAGER_NATIVE_BOOT;
 
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -39,6 +40,8 @@ import android.util.KeyValueListParser;
 import android.util.Slog;
 import android.util.TimeUtils;
 
+import com.android.internal.annotations.VisibleForTesting;
+
 import dalvik.annotation.optimization.NeverCompile;
 
 import java.lang.annotation.Retention;
@@ -50,6 +53,8 @@ import java.util.concurrent.TimeUnit;
  */
 public class BroadcastConstants {
     private static final String TAG = "BroadcastConstants";
+
+    static final boolean DEBUG_BROADCAST = ActivityManagerDebugConfig.DEBUG_ALL || false;
 
     // TODO: migrate remaining constants to be loaded from DeviceConfig
     // TODO: migrate fg/bg values into single constants instance
@@ -94,8 +99,8 @@ public class BroadcastConstants {
     /**
      * The list of DEFER_BOOT_COMPLETED_BROADCAST types.
      * If multiple flags are selected, all conditions must be met to defer the broadcast.
-     * @hide
      */
+    @Hide
     @IntDef(flag = true, prefix = { "DEFER_BOOT_COMPLETED_BROADCAST_" }, value = {
             DEFER_BOOT_COMPLETED_BROADCAST_NONE,
             DEFER_BOOT_COMPLETED_BROADCAST_ALL,
@@ -201,13 +206,18 @@ public class BroadcastConstants {
 
     /**
      * For {@link BroadcastQueueImpl}: Maximum number of pending
-     * broadcasts to hold for a UID before we start dropping new broadcasts.
+     * broadcasts to hold for a process before we start dropping new broadcasts.
+     *
+     * <p>Note: Although the queue limits broadcasts per sender process rather than per
+     * sender UID, the underlying DeviceConfig key string literal is left unchanged as
+     * {@code "bcast_max_pending_broadcasts_per_sender_uid"} to avoid breaking
+     * compatibility with server-side flagging.
      */
-    public int MAX_PENDING_BROADCASTS_PER_SENDER_UID =
-            DEFAULT_MAX_PENDING_BROADCASTS_PER_SENDER_UID;
-    private static final String KEY_MAX_PENDING_BROADCASTS_PER_SENDER_UID =
+    public int MAX_PENDING_BROADCASTS_PER_SENDER_PROCESS =
+            DEFAULT_MAX_PENDING_BROADCASTS_PER_SENDER_PROCESS;
+    private static final String KEY_MAX_PENDING_BROADCASTS_PER_SENDER_PROCESS =
             "bcast_max_pending_broadcasts_per_sender_uid";
-    private static final int DEFAULT_MAX_PENDING_BROADCASTS_PER_SENDER_UID = 10_000;
+    private static final int DEFAULT_MAX_PENDING_BROADCASTS_PER_SENDER_PROCESS = 10_000;
 
     /**
      * For {@link BroadcastQueueImpl}: Delay to apply to normal
@@ -259,16 +269,28 @@ public class BroadcastConstants {
      * historical broadcasts to retain for debugging purposes.
      */
     public int MAX_HISTORY_COMPLETE_SIZE = DEFAULT_MAX_HISTORY_COMPLETE_SIZE;
-    private static final String KEY_MAX_HISTORY_COMPLETE_SIZE = "bcast_max_history_complete_size";
+    @VisibleForTesting
+    static final String KEY_MAX_HISTORY_COMPLETE_SIZE = "bcast_max_history_complete_size";
     private static final int DEFAULT_MAX_HISTORY_COMPLETE_SIZE =
             ActivityManager.isLowRamDeviceStatic() ? 64 : 256;
+
+    /**
+     * For {@link BroadcastQueueImpl}: Maximum number of historical
+     * self-broadcasts to retain for debugging purposes.
+     */
+    public int MAX_SELF_BROADCAST_HISTORY = DEFAULT_MAX_SELF_BROADCAST_HISTORY;
+    @VisibleForTesting
+    static final String KEY_MAX_SELF_BROADCAST_HISTORY = "bcast_max_self_broadcast_history";
+    private static final int DEFAULT_MAX_SELF_BROADCAST_HISTORY =
+            DEFAULT_MAX_HISTORY_COMPLETE_SIZE / 2;
 
     /**
      * For {@link BroadcastQueueImpl}: Maximum number of summarized
      * historical broadcasts to retain for debugging purposes.
      */
     public int MAX_HISTORY_SUMMARY_SIZE = DEFAULT_MAX_HISTORY_SUMMARY_SIZE;
-    private static final String KEY_MAX_HISTORY_SUMMARY_SIZE = "bcast_max_history_summary_size";
+    @VisibleForTesting
+    static final String KEY_MAX_HISTORY_SUMMARY_SIZE = "bcast_max_history_summary_size";
     private static final int DEFAULT_MAX_HISTORY_SUMMARY_SIZE =
             ActivityManager.isLowRamDeviceStatic() ? 256 : 1024;
 
@@ -290,14 +312,6 @@ public class BroadcastConstants {
             "pending_cold_start_check_interval_millis";
     private static final long DEFAULT_PENDING_COLD_START_CHECK_INTERVAL_MILLIS = 30_000;
 
-    /**
-     * For {@link BroadcastQueueImpl}: Maximum number of outgoing broadcasts from a
-     * freezable process that will be allowed before killing the process.
-     */
-    public int MAX_FROZEN_OUTGOING_BROADCASTS = DEFAULT_MAX_FROZEN_OUTGOING_BROADCASTS;
-    private static final String KEY_MAX_FROZEN_OUTGOING_BROADCASTS =
-            "max_frozen_outgoing_broadcasts";
-    private static final int DEFAULT_MAX_FROZEN_OUTGOING_BROADCASTS = 32;
 
     /**
      * For {@link BroadcastQueueImpl}: Indicates how long after a process start was initiated,
@@ -318,6 +332,16 @@ public class BroadcastConstants {
     private static final String KEY_EXCESSIVE_PENDING_BROADCASTS =
             "excessive_pending_broadcasts";
     private static final int DEFAULT_EXCESSIVE_PENDING_BROADCASTS = 5000;
+
+    /**
+     * For {@link BroadcastHistory}: Threshold of pending broadcasts for triggering a
+     * FrameworkStatsLog event indicating a potential issue.
+     */
+    public int EXCESSIVE_PENDING_BROADCASTS_PER_SENDER_PROCESS =
+            DEFAULT_EXCESSIVE_PENDING_BROADCASTS_PER_SENDER_PROCESS;
+    private static final String KEY_EXCESSIVE_PENDING_BROADCASTS_PER_SENDER_PROCESS =
+            "excessive_pending_broadcasts_per_sender_process";
+    private static final int DEFAULT_EXCESSIVE_PENDING_BROADCASTS_PER_SENDER_PROCESS = 100;
 
     // Settings override tracking for this instance
     private String mSettingsKey;
@@ -422,7 +446,8 @@ public class BroadcastConstants {
      * Since our values are stored in a "native boot" namespace, we load them
      * directly from the system properties.
      */
-    private void updateDeviceConfigConstants(@NonNull Properties properties) {
+    @VisibleForTesting
+    void updateDeviceConfigConstants(@NonNull Properties properties) {
         synchronized (this) {
             MAX_RUNNING_PROCESS_QUEUES = getDeviceConfigInt(properties,
                     KEY_MAX_RUNNING_PROCESS_QUEUES,
@@ -448,9 +473,9 @@ public class BroadcastConstants {
             MAX_PENDING_BROADCASTS = getDeviceConfigInt(properties,
                     KEY_MAX_PENDING_BROADCASTS,
                     DEFAULT_MAX_PENDING_BROADCASTS);
-            MAX_PENDING_BROADCASTS_PER_SENDER_UID = getDeviceConfigInt(properties,
-                    KEY_MAX_PENDING_BROADCASTS_PER_SENDER_UID,
-                    DEFAULT_MAX_PENDING_BROADCASTS_PER_SENDER_UID);
+            MAX_PENDING_BROADCASTS_PER_SENDER_PROCESS = getDeviceConfigInt(properties,
+                    KEY_MAX_PENDING_BROADCASTS_PER_SENDER_PROCESS,
+                    DEFAULT_MAX_PENDING_BROADCASTS_PER_SENDER_PROCESS);
             DELAY_NORMAL_MILLIS = getDeviceConfigLong(properties,
                     KEY_DELAY_NORMAL_MILLIS,
                     DEFAULT_DELAY_NORMAL_MILLIS);
@@ -466,21 +491,21 @@ public class BroadcastConstants {
             DELAY_PERSISTENT_PROC_MILLIS = getDeviceConfigLong(properties,
                     KEY_DELAY_PERSISTENT_PROC_MILLIS,
                     DEFAULT_DELAY_PERSISTENT_PROC_MILLIS);
-            MAX_HISTORY_COMPLETE_SIZE = getDeviceConfigInt(properties,
+            MAX_HISTORY_COMPLETE_SIZE = Math.max(0, getDeviceConfigInt(properties,
                     KEY_MAX_HISTORY_COMPLETE_SIZE,
-                    DEFAULT_MAX_HISTORY_COMPLETE_SIZE);
-            MAX_HISTORY_SUMMARY_SIZE = getDeviceConfigInt(properties,
+                    DEFAULT_MAX_HISTORY_COMPLETE_SIZE));
+            MAX_SELF_BROADCAST_HISTORY = Math.max(0, getDeviceConfigInt(properties,
+                    KEY_MAX_SELF_BROADCAST_HISTORY,
+                    DEFAULT_MAX_SELF_BROADCAST_HISTORY));
+            MAX_HISTORY_SUMMARY_SIZE = Math.max(0, getDeviceConfigInt(properties,
                     KEY_MAX_HISTORY_SUMMARY_SIZE,
-                    DEFAULT_MAX_HISTORY_SUMMARY_SIZE);
+                    DEFAULT_MAX_HISTORY_SUMMARY_SIZE));
             CORE_DEFER_UNTIL_ACTIVE = getDeviceConfigBoolean(properties,
                     KEY_CORE_DEFER_UNTIL_ACTIVE,
                     DEFAULT_CORE_DEFER_UNTIL_ACTIVE);
             PENDING_COLD_START_CHECK_INTERVAL_MILLIS = getDeviceConfigLong(properties,
                     KEY_PENDING_COLD_START_CHECK_INTERVAL_MILLIS,
                     DEFAULT_PENDING_COLD_START_CHECK_INTERVAL_MILLIS);
-            MAX_FROZEN_OUTGOING_BROADCASTS = getDeviceConfigInt(properties,
-                    KEY_MAX_FROZEN_OUTGOING_BROADCASTS,
-                    DEFAULT_MAX_FROZEN_OUTGOING_BROADCASTS);
             PENDING_COLD_START_ABANDON_TIMEOUT_MILLIS = getDeviceConfigLong(properties,
                     KEY_PENDING_COLD_START_ABANDON_TIMEOUT_MILLIS,
                     DEFAULT_PENDING_COLD_START_ABANDON_TIMEOUT_MILLIS)
@@ -488,6 +513,9 @@ public class BroadcastConstants {
             EXCESSIVE_PENDING_BROADCASTS = getDeviceConfigInt(properties,
                     KEY_EXCESSIVE_PENDING_BROADCASTS,
                     DEFAULT_EXCESSIVE_PENDING_BROADCASTS);
+            EXCESSIVE_PENDING_BROADCASTS_PER_SENDER_PROCESS = getDeviceConfigInt(properties,
+                    KEY_EXCESSIVE_PENDING_BROADCASTS_PER_SENDER_PROCESS,
+                    DEFAULT_EXCESSIVE_PENDING_BROADCASTS_PER_SENDER_PROCESS);
         }
 
         // TODO: migrate BroadcastRecord to accept a BroadcastConstants
@@ -510,21 +538,24 @@ public class BroadcastConstants {
             case KEY_CORE_MAX_RUNNING_NON_BLOCKING_BROADCASTS ->
                     MAX_CORE_RUNNING_NON_BLOCKING_BROADCASTS;
             case KEY_MAX_PENDING_BROADCASTS -> MAX_PENDING_BROADCASTS;
-            case KEY_MAX_PENDING_BROADCASTS_PER_SENDER_UID -> MAX_PENDING_BROADCASTS_PER_SENDER_UID;
+            case KEY_MAX_PENDING_BROADCASTS_PER_SENDER_PROCESS ->
+                    MAX_PENDING_BROADCASTS_PER_SENDER_PROCESS;
             case KEY_DELAY_NORMAL_MILLIS -> DELAY_NORMAL_MILLIS;
             case KEY_DELAY_CACHED_MILLIS -> DELAY_CACHED_MILLIS;
             case KEY_DELAY_URGENT_MILLIS -> DELAY_URGENT_MILLIS;
             case KEY_DELAY_FOREGROUND_PROC_MILLIS -> DELAY_FOREGROUND_PROC_MILLIS;
             case KEY_DELAY_PERSISTENT_PROC_MILLIS -> DELAY_PERSISTENT_PROC_MILLIS;
             case KEY_MAX_HISTORY_COMPLETE_SIZE -> MAX_HISTORY_COMPLETE_SIZE;
+            case KEY_MAX_SELF_BROADCAST_HISTORY -> MAX_SELF_BROADCAST_HISTORY;
             case KEY_MAX_HISTORY_SUMMARY_SIZE -> MAX_HISTORY_SUMMARY_SIZE;
             case KEY_CORE_DEFER_UNTIL_ACTIVE -> CORE_DEFER_UNTIL_ACTIVE;
             case KEY_PENDING_COLD_START_CHECK_INTERVAL_MILLIS ->
                     PENDING_COLD_START_CHECK_INTERVAL_MILLIS;
-            case KEY_MAX_FROZEN_OUTGOING_BROADCASTS -> MAX_FROZEN_OUTGOING_BROADCASTS;
             case KEY_PENDING_COLD_START_ABANDON_TIMEOUT_MILLIS ->
                     PENDING_COLD_START_ABANDON_TIMEOUT_MILLIS;
             case KEY_EXCESSIVE_PENDING_BROADCASTS -> EXCESSIVE_PENDING_BROADCASTS;
+            case KEY_EXCESSIVE_PENDING_BROADCASTS_PER_SENDER_PROCESS ->
+                    EXCESSIVE_PENDING_BROADCASTS_PER_SENDER_PROCESS;
             default -> null;
         };
     }
@@ -558,8 +589,8 @@ public class BroadcastConstants {
             pw.print(KEY_CORE_MAX_RUNNING_NON_BLOCKING_BROADCASTS,
                     MAX_CORE_RUNNING_NON_BLOCKING_BROADCASTS).println();
             pw.print(KEY_MAX_PENDING_BROADCASTS, MAX_PENDING_BROADCASTS).println();
-            pw.print(KEY_MAX_PENDING_BROADCASTS_PER_SENDER_UID,
-                    MAX_PENDING_BROADCASTS_PER_SENDER_UID).println();
+            pw.print(KEY_MAX_PENDING_BROADCASTS_PER_SENDER_PROCESS,
+                    MAX_PENDING_BROADCASTS_PER_SENDER_PROCESS).println();
             pw.print(KEY_DELAY_NORMAL_MILLIS,
                     TimeUtils.formatDuration(DELAY_NORMAL_MILLIS)).println();
             pw.print(KEY_DELAY_CACHED_MILLIS,
@@ -571,6 +602,7 @@ public class BroadcastConstants {
             pw.print(KEY_DELAY_PERSISTENT_PROC_MILLIS,
                     TimeUtils.formatDuration(DELAY_PERSISTENT_PROC_MILLIS)).println();
             pw.print(KEY_MAX_HISTORY_COMPLETE_SIZE, MAX_HISTORY_COMPLETE_SIZE).println();
+            pw.print(KEY_MAX_SELF_BROADCAST_HISTORY, MAX_SELF_BROADCAST_HISTORY).println();
             pw.print(KEY_MAX_HISTORY_SUMMARY_SIZE, MAX_HISTORY_SUMMARY_SIZE).println();
             pw.print(KEY_MAX_CONSECUTIVE_URGENT_DISPATCHES,
                     MAX_CONSECUTIVE_URGENT_DISPATCHES).println();
@@ -580,11 +612,11 @@ public class BroadcastConstants {
                     CORE_DEFER_UNTIL_ACTIVE).println();
             pw.print(KEY_PENDING_COLD_START_CHECK_INTERVAL_MILLIS,
                     PENDING_COLD_START_CHECK_INTERVAL_MILLIS).println();
-            pw.print(KEY_MAX_FROZEN_OUTGOING_BROADCASTS,
-                    MAX_FROZEN_OUTGOING_BROADCASTS).println();
             pw.print(KEY_PENDING_COLD_START_ABANDON_TIMEOUT_MILLIS,
                     PENDING_COLD_START_ABANDON_TIMEOUT_MILLIS).println();
             pw.print(KEY_EXCESSIVE_PENDING_BROADCASTS, EXCESSIVE_PENDING_BROADCASTS).println();
+            pw.print(KEY_EXCESSIVE_PENDING_BROADCASTS_PER_SENDER_PROCESS,
+                    EXCESSIVE_PENDING_BROADCASTS_PER_SENDER_PROCESS).println();
             pw.decreaseIndent();
             pw.println();
         }

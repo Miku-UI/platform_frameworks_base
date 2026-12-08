@@ -33,19 +33,24 @@ import androidx.compose.animation.graphics.vector.AnimatedImageVector
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -57,21 +62,23 @@ import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.compose.animation.Expandable
 import com.android.compose.animation.rememberExpandableController
+import com.android.compose.animation.scene.ContentScope
 import com.android.compose.animation.scene.ElementContentScope
 import com.android.compose.animation.scene.ElementKey
 import com.android.compose.theme.LocalAndroidColorScheme
 import com.android.compose.ui.graphics.painter.rememberDrawablePainter
 import com.android.keyguard.logging.KeyguardQuickAffordancesLogger
-import com.android.systemui.Flags.enableLockscreenBlur
+import com.android.systemui.Flags.composeFocusRingsOnLockScreen
 import com.android.systemui.animation.Expandable
 import com.android.systemui.common.shared.model.ContentDescription.Companion.loadContentDescription
 import com.android.systemui.common.shared.model.Icon as SysUiIcon
@@ -83,16 +90,22 @@ import com.android.systemui.keyguard.ui.viewmodel.KeyguardQuickAffordancesCombin
 import com.android.systemui.plugins.FalsingManager
 import com.android.systemui.plugins.keyguard.ui.composable.elements.BaseLockscreenElement.ElementSource
 import com.android.systemui.plugins.keyguard.ui.composable.elements.LockscreenElement
+import com.android.systemui.plugins.keyguard.ui.composable.elements.LockscreenElementKeys
+import com.android.systemui.plugins.keyguard.ui.composable.elements.LockscreenElementKeys.Region
 import com.android.systemui.plugins.keyguard.ui.composable.elements.LockscreenElementKeys.Shortcuts
 import com.android.systemui.plugins.keyguard.ui.composable.elements.LockscreenElementProvider
 import com.android.systemui.plugins.keyguard.ui.composable.elements.LockscreenScope
 import com.android.systemui.res.R
 import com.android.systemui.shade.ShadeDisplayAware
+import com.android.systemui.shared.system.BlurUtils.isLockscreenBlurEnabled
 import com.android.systemui.statusbar.KeyguardIndicationController
 import com.android.systemui.statusbar.VibratorHelper
 import com.android.systemui.window.domain.interactor.WindowRootViewBlurInteractor
 import javax.inject.Inject
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filterNotNull
 import org.xmlpull.v1.XmlPullParser
 import org.xmlpull.v1.XmlPullParserException
 
@@ -100,7 +113,7 @@ import org.xmlpull.v1.XmlPullParserException
 class ShortcutElementProvider
 @Inject
 constructor(
-    @ShadeDisplayAware private val context: Context,
+    @param:ShadeDisplayAware private val context: Context,
     private val viewModel: KeyguardQuickAffordancesCombinedViewModel,
     private val indicationController: KeyguardIndicationController,
     private val falsingManager: FalsingManager,
@@ -117,6 +130,8 @@ constructor(
         )
     }
 
+    private val isLockscreenBlurEnabled = isLockscreenBlurEnabled()
+
     private inner class ShortcutElement(
         override val key: ElementKey,
         private val isStart: Boolean,
@@ -126,19 +141,21 @@ constructor(
 
         @Composable
         override fun LockscreenScope<ElementContentScope>.LockscreenElement() {
-            KeyguardShortcut(
-                viewModel = if (isStart) viewModel.startButton else viewModel.endButton,
-                alphaFlow = viewModel.transitionAlpha,
-                messageDisplayer = { indicationController.showTransientIndication(it) },
-            )
+            with(contentScope) {
+                KeyguardShortcut(
+                    viewModel = if (isStart) viewModel.startButton else viewModel.endButton,
+                    currentAlphaForBlurFlow = viewModel.currentAlphaForBlur,
+                    messageDisplayer = { indicationController.showTransientIndication(it) },
+                )
+            }
         }
     }
 
     // TODO b/450929769 convert flows here to hydratedState
     @Composable
-    private fun KeyguardShortcut(
+    private fun ContentScope.KeyguardShortcut(
         viewModel: Flow<KeyguardQuickAffordanceViewModel>,
-        alphaFlow: Flow<Float>,
+        currentAlphaForBlurFlow: MutableStateFlow<Float>,
         messageDisplayer: (Int) -> Unit,
         modifier: Modifier = Modifier,
     ) {
@@ -155,7 +172,22 @@ constructor(
             return
         }
 
-        onViewModelUpdated(quickAffordanceViewModel, hapticsViewModel)
+        if (isLockscreenBlurEnabled) {
+            LaunchedEffect(Unit) {
+                val shortcutFlow = snapshotFlow { Region.Lower.currentAlpha() }.filterNotNull()
+                val rootFlow =
+                    snapshotFlow { LockscreenElementKeys.Root.currentAlpha() }.filterNotNull()
+                combine(
+                        shortcutFlow,
+                        rootFlow,
+                        windowRootViewBlurInteractor.isBlurCurrentlySupported,
+                    ) { shortcutAlpha, rootAlpha, isBlurSupported ->
+                        if (isBlurSupported) shortcutAlpha * rootAlpha else 0f
+                    }
+                    .collect { alpha -> currentAlphaForBlurFlow.value = alpha }
+            }
+        }
+        OnViewModelUpdated(quickAffordanceViewModel, hapticsViewModel)
 
         // Responsible for the x positioning during the "shake" animation
         val xAnimation = remember { Animatable(Offset(0f, 0f), Offset.VectorConverter) }
@@ -173,7 +205,7 @@ constructor(
                 MaterialTheme.colorScheme.onSurface
             }
 
-        failureAnimation(triggerFailed, setTriggerFailed, hapticsViewModel, xAnimation)
+        FailureAnimation(triggerFailed, setTriggerFailed, hapticsViewModel, xAnimation)
 
         val scale by
             animateFloatAsState(
@@ -191,13 +223,19 @@ constructor(
                 label = "",
             )
 
-        val alpha by alphaFlow.collectAsStateWithLifecycle(initialValue = 1f)
-
         val painter =
             painterResource(
                 icon = quickAffordanceViewModel.icon,
                 atEnd = quickAffordanceViewModel.isActivated,
             )
+
+        val shortcutTapAction = {
+            messageDisplayer(R.string.keyguard_affordance_press_too_short)
+
+            setTriggerFailed(true)
+
+            logger.logQuickAffordanceTapped(quickAffordanceViewModel.configKey)
+        }
 
         if (painter == null) return
 
@@ -214,9 +252,16 @@ constructor(
                 modifier =
                     modifier
                         .semantics(mergeDescendants = true) {
-                            // This only overrides onClick for Accessibility
-                            onClick {
+                            // Describes that the button is long-clickable for accessibility, as
+                            // the custom touch handling interferes
+                            onLongClick {
                                 triggerQuickAffordance(quickAffordanceViewModel, expandable)
+                                true
+                            }
+                            onClick {
+                                // Intentionally do not check falsing here. If this action happens
+                                // repeatedly, we want falsing to eventually ignore touches.
+                                shortcutTapAction()
                                 true
                             }
                         }
@@ -224,13 +269,12 @@ constructor(
                             height = dimensionResource(R.dimen.keyguard_affordance_fixed_height),
                             width = dimensionResource(R.dimen.keyguard_affordance_fixed_width),
                         )
-                        .graphicsLayer(
-                            scaleX = scale,
-                            scaleY = scale,
-                            alpha = if (quickAffordanceViewModel.isDimmed) DIM_ALPHA else alpha,
-                            translationX = xAnimation.value.x,
-                        )
-                        .drawBlurBehind(quickAffordanceViewModel, alpha)
+                        .graphicsLayer {
+                            scaleX = scale
+                            scaleY = scale
+                            translationX = xAnimation.value.x
+                        }
+                        .drawBlurBehind(quickAffordanceViewModel, currentAlphaForBlurFlow)
                         .shortcutBackground(quickAffordanceViewModel)
                         .clickableShortcut(
                             expandable,
@@ -239,6 +283,7 @@ constructor(
                             setTriggerFailed,
                             messageDisplayer,
                             hapticsViewModel,
+                            shortcutTapAction,
                         )
                         .wrapContentSize(unbounded = true),
                 tint = foregroundTint,
@@ -247,7 +292,7 @@ constructor(
     }
 
     @Composable
-    private fun failureAnimation(
+    private fun FailureAnimation(
         triggerFailed: Boolean,
         setTriggerFailed: (Boolean) -> Unit,
         hapticsViewModel: KeyguardQuickAffordanceHapticViewModel,
@@ -287,19 +332,24 @@ constructor(
     @Composable
     private fun Modifier.drawBlurBehind(
         viewModel: KeyguardQuickAffordanceViewModel,
-        alpha: Float,
+        currentAlphaFlow: Flow<Float>,
     ): Modifier {
-        if (enableLockscreenBlur()) {
+        if (isLockscreenBlurEnabled) {
             val viewRootImpl = LocalView.current.viewRootImpl
             val drawable = remember {
-                viewRootImpl.createBackgroundBlurDrawable().apply { setBlurRadius(0) }
+                viewRootImpl.createBackgroundBlurDrawable().apply {
+                    setBlurRadius(0)
+                    setXfermode(null)
+                }
             }
+            DisposableEffect(Unit) { onDispose { drawable.setBlurRadius(0) } }
             val cornerRadius = dimensionResource(R.dimen.keyguard_affordance_fixed_height)
             val blurRadius = dimensionResource(R.dimen.keyguard_shortcuts_blur_radius)
             val isBlurSupported by
                 windowRootViewBlurInteractor.isBlurCurrentlySupported.collectAsStateWithLifecycle()
 
             if (isBlurSupported) {
+                val alpha by currentAlphaFlow.collectAsStateWithLifecycle(0f)
                 return drawBehind {
                     drawable.apply {
                         setBlurRadius(blurRadius.roundToPx())
@@ -334,7 +384,7 @@ constructor(
                 color =
                     if (viewModel.isActivated) {
                         MaterialTheme.colorScheme.primaryFixed
-                    } else if (enableLockscreenBlur() && isBlurSupported) {
+                    } else if (isLockscreenBlurEnabled && isBlurSupported) {
                         LocalAndroidColorScheme.current.surfaceEffect1
                     } else {
                         MaterialTheme.colorScheme.surfaceContainerHigh
@@ -357,7 +407,7 @@ constructor(
                 if (res == 0) {
                     return null
                 }
-                if (isAnimatedVectorDrawable(res, LocalContext.current.resources)) {
+                if (isAnimatedVectorDrawable(res, LocalResources.current)) {
                     rememberAnimatedVectorPainter(
                         AnimatedImageVector.animatedVectorResource(res),
                         !atEnd,
@@ -385,7 +435,7 @@ constructor(
     }
 
     @Composable
-    private fun onViewModelUpdated(
+    private fun OnViewModelUpdated(
         viewModel: KeyguardQuickAffordanceViewModel,
         hapticsViewModel: KeyguardQuickAffordanceHapticViewModel,
     ) {
@@ -403,6 +453,7 @@ constructor(
         setTriggerFailed: (Boolean) -> Unit,
         messageDisplayer: (Int) -> Unit,
         hapticsViewModel: KeyguardQuickAffordanceHapticViewModel,
+        shortcutTapAction: () -> Unit,
     ): Modifier {
         var isTouchInput = true
 
@@ -418,6 +469,7 @@ constructor(
                                     PointerEventType.Press -> {
                                         setPressed(true)
                                     }
+
                                     PointerEventType.Release -> {
                                         // Trigger quick affordance if the pointer type is
                                         // anything besides touch
@@ -433,6 +485,7 @@ constructor(
 
                                         setPressed(false)
                                     }
+
                                     PointerEventType.Exit,
                                     PointerEventType.Scroll -> {
                                         setPressed(false)
@@ -449,11 +502,7 @@ constructor(
                         onTap = {
                             // Intentionally do not check falsing here. If this action happens
                             // repeatedly, we want falsing to eventually ignore touches.
-                            messageDisplayer(R.string.keyguard_affordance_press_too_short)
-
-                            setTriggerFailed(true)
-
-                            logger.logQuickAffordanceTapped(quickAffordanceViewModel.configKey)
+                            shortcutTapAction()
                         },
                         onLongPress = {
                             if (
@@ -470,10 +519,20 @@ constructor(
                     )
                 }
         } else {
-            this.clickable {
+            val onClick = {
                 if (!falsingManager.isFalseTap(FalsingManager.LOW_PENALTY)) {
                     triggerQuickAffordance(quickAffordanceViewModel, expandable)
                 }
+            }
+            if (composeFocusRingsOnLockScreen()) {
+                this.clip(CircleShape)
+                    .clickable(
+                        onClick = onClick,
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = ripple(focusRingShape = CircleShape),
+                    )
+            } else {
+                this.clickable(onClick = onClick)
             }
         }
     }

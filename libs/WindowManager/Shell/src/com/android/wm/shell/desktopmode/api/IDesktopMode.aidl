@@ -21,9 +21,11 @@ import android.app.PendingIntent;
 import android.os.Bundle;
 import android.window.RemoteTransition;
 import com.android.wm.shell.desktopmode.IDesktopTaskListener;
+import com.android.wm.shell.desktopmode.api.ITaskbarIconPositionLocator;
 import com.android.wm.shell.shared.desktopmode.DesktopModeTransitionSource;
 import com.android.wm.shell.shared.desktopmode.DesktopTaskToFrontReason;
 import com.android.wm.shell.desktopmode.IMoveToDesktopCallback;
+import com.android.wm.shell.desktopmode.IMoveToDeskCallback;
 
 /**
  * Interface that is exposed to remote callers to manipulate desktop mode features.
@@ -94,6 +96,11 @@ interface IDesktopMode {
     */
     oneway void onSplitSelectAnimationStarted(in int taskId);
 
+    /**
+     * Callback to notify shell that split selection has become active.
+     */
+    oneway void onSplitSelectionActive(in int displayId);
+
     /** Set listener that will receive callbacks about updates to desktop tasks */
     oneway void setTaskListener(IDesktopTaskListener listener);
 
@@ -101,6 +108,11 @@ interface IDesktopMode {
     void moveToDesktop(int taskId, in DesktopModeTransitionSource transitionSource,
                         in @nullable RemoteTransition remoteTransition,
                         in @nullable IMoveToDesktopCallback callback);
+
+    /** Moves a task to a specific desk. */
+    oneway void moveToDesk(
+        int taskId, int deskId, in DesktopModeTransitionSource transitionSource,
+        in @nullable IMoveToDeskCallback callback);
 
     /**
      * Removes the default desktop on the given display.
@@ -113,5 +125,8 @@ interface IDesktopMode {
     void moveToExternalDisplay(int taskId, in DesktopModeTransitionSource transitionSource);
 
     /** Start a transition when launching an intent in desktop mode */
-    void startLaunchIntentTransition(in PendingIntent pendingIntent, in Bundle options, in int displayId);
+    void startLaunchIntentTransition(in @nullable PendingIntent pendingIntent, in @nullable Bundle options, in int displayId);
+
+    /** Set callback that locates positions for icons on the Taskbar. */
+    void setTaskbarIconPositionLocator(ITaskbarIconPositionLocator taskbarIconPositionLocator);
 }

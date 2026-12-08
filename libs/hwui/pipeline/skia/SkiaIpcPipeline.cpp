@@ -13,9 +13,19 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
+
 #include "pipeline/skia/SkiaIpcPipeline.h"
 
-#include <android/ipcrenderbuffer/IPCRecordingCanvas.h>
+#include "DeviceInfo.h"
+#include "LightingInfo.h"
+#include "Properties.h"
+#include "RenderNodeDrawable.h"
+#include "renderthread/Frame.h"
+#include "utils/Color.h"
+
+#undef LOG_TAG
+#define LOG_TAG "HWUI_OOPR"
+#include <android/ipcrenderbuffer/OoprClient.h>
 #include <com_android_graphics_libgui_flags.h>
 #include <gui/TraceUtils.h>
 #include <include/core/SkImage.h>
@@ -26,13 +36,6 @@
 #include <cstddef>
 #include <optional>
 
-#include "DeviceInfo.h"
-#include "LightingInfo.h"
-#include "RenderNodeDrawable.h"
-#include "hwui/OutOfProcessRendering.h"
-#include "renderthread/Frame.h"
-#include "utils/Color.h"
-
 using namespace android::uirenderer::renderthread;
 namespace android {
 namespace uirenderer {
@@ -40,9 +43,8 @@ namespace skiapipeline {
 
 SkiaIpcPipeline::SkiaIpcPipeline(renderthread::RenderThread& thread)
         : SkiaPipeline(thread), mOoprClient(OoprClient::getInstance()) {
-    mIPCRecordingCanvas = std::make_shared<IPCRecordingCanvas>(mOoprClient->getIPCResourceCache());
-    mApplyToken = sp<BBinder>::make();
-    mOoprClient->enableOutOfProcessRendering();
+    mIPCRecordingCanvas = std::make_shared<IPCRecordingCanvas>(*mOoprClient);
+    mApplyToken = SurfaceComposerClient::Transaction::getDefaultApplyToken();
 
     mCallbackHandler = std::make_shared<CallbackHandler>();
     mCallbackHandler->pipeline = this;
@@ -84,6 +86,9 @@ void SkiaIpcPipeline::setSurfaceControl(const sp<SurfaceControl>& surfaceControl
                                         mOoprClient->getDefaultRenderResourceToken())
                 .setRenderCommandBuffer(surfaceControl,
                                         mIPCRecordingCanvas->getRenderCommandBufferProducer())
+                .setFlags(surfaceControl, layer_state_t::eEnableBackpressure,
+                          layer_state_t::eEnableBackpressure)
+                .setApplyToken(mApplyToken)
                 .apply();
     }
     mSurfaceControl = surfaceControl;
@@ -101,11 +106,11 @@ void SkiaIpcPipeline::renderLayersImpl(const LayerUpdateQueue& layers, bool opaq
             continue;
         }
 
-        SkSurface* layerSurface = layerNode->getLayerSurface();
-
         IPCRecordingCanvas* layerCanvas = mIPCRecordingCanvas.get();
 
-        layerCanvas->beginRenderTarget(layerNode->getOoprResources()->getBuffer()->getId());
+        // BEWARE! Beginning a render target redirects all contained commands
+        // to the PreDraw list
+        layerCanvas->beginRenderTarget(layerNode->getOoprNodeHandle());
 
         {
             SkAutoCanvasRestore saver(layerCanvas, true);
@@ -117,8 +122,8 @@ void SkiaIpcPipeline::renderLayersImpl(const LayerUpdateQueue& layers, bool opaq
 
         layerCanvas->endRenderTarget();
 
-        sk_sp<SkImage> layerImage = layerSurface->makeImageSnapshot();
-        layerNode->getOoprResources()->registerSnapshot(layerImage);
+        SkSurface* layerSurface = layerNode->getLayerSurface();
+        mOoprClient->bindNodeSurface(layerNode->uniqueId(), layerSurface);
 
         layerNode->getSkiaLayer()->hasRenderedSinceRepaint = false;
     }
@@ -129,20 +134,22 @@ void SkiaIpcPipeline::renderLayersImpl(const LayerUpdateQueue& layers, bool opaq
 bool SkiaIpcPipeline::createOrUpdateLayer(RenderNode* node,
                                           const DamageAccumulator& damageAccumulator,
                                           ErrorHandler* errorHandler) {
-    if (node->getLayerSurface() && node->getLayerSurface()->width() == node->getWidth() &&
-        node->getLayerSurface()->height() == node->getHeight()) {
-        return false;
-    }
+    // compute the size of the surface (i.e. texture) to be allocated for this layer
+    const int surfaceWidth = ceilf(node->getWidth() / float(LAYER_SIZE)) * LAYER_SIZE;
+    const int surfaceHeight = ceilf(node->getHeight() / float(LAYER_SIZE)) * LAYER_SIZE;
 
-    auto result = mOoprClient->createLayerSurface(node->getWidth(), node->getHeight(),
-                                                  mRenderThread.getGrContext());
-    if (!result.surface) {
-        return false;
-    }
+    SkSurface* layer = node->getLayerSurface();
+    if (!layer || layer->width() != surfaceWidth || layer->height() != surfaceHeight) {
+        auto surface =
+                mOoprClient->setNodeSurface(node->getOoprNodeHandle(), surfaceWidth, surfaceHeight);
+        if (!surface) {
+            return false;
+        }
 
-    node->setLayerSurface(std::move(result.surface));
-    node->getOoprResources() = std::move(result.resources);
-    return true;
+        node->setLayerSurface(std::move(surface));
+        return true;
+    }
+    return false;
 }
 
 MakeCurrentResult SkiaIpcPipeline::makeCurrent() {
@@ -161,29 +168,26 @@ IRenderPipeline::DrawResult SkiaIpcPipeline::draw(
         const std::vector<sp<RenderNode>>& renderNodes, FrameInfoVisualizer* profiler,
         const HardwareBufferRenderParams& bufferParams, std::mutex& profilerLock) {
     std::function<void(SurfaceComposerClient::Transaction*)> transactionReadyCallback;
-    LightingInfo::updateLighting(lightGeometry, lightInfo);
-    SkCanvas* canvas = mIPCRecordingCanvas.get();
+    IPCRecordingCanvas* canvas = mIPCRecordingCanvas.get();
     ATRACE_CALL();
 
-    if (!mIPCRecordingCanvas->canRecord()) {
-        IRenderPipeline::DrawResult result;
-        result.success = false;
-        return result;
+    if (!canvas->startRecording(mWidth, mHeight)) {
+        return IRenderPipeline::DrawResult{.success = false};
     }
 
-    // This should be the size plummed down from ViewRoot instead.
-    mIPCRecordingCanvas->storeSize(mWidth, mHeight);
-    // draw all layers up front
-    mIPCRecordingCanvas->startRecording();
+    mOoprClient->flushToCanvasAndBuildTransaction(canvas, mOoprTransaction);
 
     renderLayersImpl(*layerUpdateQueue, opaque);
     layerUpdateQueue->clear();
-    renderFrameImpl(dirty, renderNodes, opaque, contentDrawBounds, canvas, SkMatrix::I());
 
-    // Send queued bitmaps registrations (e.g. created during this frame)
-    mOoprClient->sendPendingBitmapRegistrations(mIPCRecordingCanvas->getRenderCommandBuffer());
+    mOoprClient->flushToCanvasAndBuildTransaction(canvas, mOoprTransaction);
 
-    mIPCRecordingCanvas->endRecording();
+    renderFrameImpl(dirty, renderNodes, true, contentDrawBounds, canvas, SkMatrix::I());
+
+    mOoprClient->flushToCanvasAndBuildTransaction(canvas, mOoprTransaction);
+
+    canvas->endRecording();
+    mCurrentFrameId = canvas->getRenderCommandBufferProducer()->getProducerFrameId();
 
     return {true, IRenderPipeline::DrawResult::kUnknownTime, android::base::unique_fd{}};
 }
@@ -255,9 +259,14 @@ bool SkiaIpcPipeline::swapBuffers(const Frame& frame, IRenderPipeline::DrawResul
         handler->onTransactionCompleted(latchTime, presentFence, stats);
     };
 
+    if (!mOoprTransaction.empty()) {
+        pendingTransactions.addOoprTransaction(std::move(mOoprTransaction));
+        mOoprTransaction = {};
+    }
+
     {
         std::lock_guard<std::mutex> lg(mLock);
-        mergePendingTransactions(&pendingTransactions, getFrameNumber());
+        mergePendingTransactions(&pendingTransactions, mCurrentFrameId);
         syncCallback = mTransactionReadyCallback;
         syncTransaction = mSyncTransaction;
 
@@ -266,7 +275,7 @@ bool SkiaIpcPipeline::swapBuffers(const Frame& frame, IRenderPipeline::DrawResul
 
         mFrameEventIndex = (mFrameEventIndex + 1) % kFrameEventsSize;
         FrameEvents* events = &mFrameEvents[mFrameEventIndex];
-        events->frameNumber = getFrameNumber();
+        events->frameNumber = mCurrentFrameId;
         events->postedTime = systemTime();
         events->requestedPresentTime = 0;
         events->valid = true;
@@ -284,13 +293,14 @@ bool SkiaIpcPipeline::swapBuffers(const Frame& frame, IRenderPipeline::DrawResul
     }
 
     if (syncTransaction != nullptr) {
-        syncTransaction->setRenderCommandBufferFrameId(mSurfaceControl, getFrameNumber());
+        syncTransaction->setRenderCommandBufferFrameId(mSurfaceControl, mCurrentFrameId);
+        syncTransaction->setApplyToken(mApplyToken);
         syncTransaction->addTransactionCompletedCallback(callbackThunk, nullptr);
         syncTransaction->merge(std::move(pendingTransactions));
         syncCallback(syncTransaction);
     } else {
         SurfaceComposerClient::Transaction transaction;
-        transaction.setRenderCommandBufferFrameId(mSurfaceControl, getFrameNumber());
+        transaction.setRenderCommandBufferFrameId(mSurfaceControl, mCurrentFrameId);
         transaction.addTransactionCompletedCallback(callbackThunk, nullptr);
         transaction.merge(std::move(pendingTransactions));
         transaction.setApplyToken(mApplyToken);
@@ -307,8 +317,8 @@ void SkiaIpcPipeline::mergeWithNextTransaction(SurfaceComposerClient::Transactio
                                                uint64_t frameNumber) {
     std::lock_guard<std::mutex> lg(mLock);
     // BLASTBufferQueue uses mLastAcquiredFrameNumber...are we off by one here?
-    if (getFrameNumber() >= frameNumber) {
-        t->apply();
+    if (getFrameNumber() > frameNumber) {
+        t->setApplyToken(mApplyToken).apply();
     } else {
         mPendingTransactions.emplace_back(frameNumber, *t);
         t->clear();
@@ -398,7 +408,7 @@ bool SkiaIpcPipeline::mergePendingTransactions(SurfaceComposerClient::Transactio
 }
 
 uint64_t SkiaIpcPipeline::getFrameNumber() {
-    return mIPCRecordingCanvas->getRenderCommandBufferProducer()->getFrameNumber();
+    return mCurrentFrameId;
 }
 
 int SkiaIpcPipeline::getFrameTimestamps(uint64_t frameNumber, nsecs_t* outRequestedPresentTime,
@@ -458,6 +468,7 @@ void SkiaIpcPipeline::setFrameTimelineInfo(const struct ANativeWindowFrameTimeli
     ftlInfo.vsyncResyncedJitterNanos = info.vsyncResyncedJitterNanos;
     ftlInfo.dequeueBufferDurationNanos = info.dequeueBufferDurationNanos;
     ftlInfo.animationTime = info.animationTime;
+    ftlInfo.animationCounter = info.animationCounter;
     mPendingFrameTimelines.emplace(info.frameNumber, ftlInfo);
 }
 

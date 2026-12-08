@@ -16,6 +16,7 @@
 
 package android.security.keystore2;
 
+import android.annotation.Hide;
 import android.hardware.security.keymint.Algorithm;
 import android.hardware.security.keymint.KeyParameter;
 import android.hardware.security.keymint.KeyPurpose;
@@ -33,6 +34,7 @@ import java.security.ProviderException;
 import java.security.PublicKey;
 import java.security.SecureRandom;
 import java.security.interfaces.ECKey;
+import java.security.interfaces.XECKey;
 import java.security.spec.AlgorithmParameterSpec;
 import java.util.ArrayList;
 import java.util.List;
@@ -44,9 +46,8 @@ import javax.crypto.spec.SecretKeySpec;
 
 /**
  * {@link KeyAgreementSpi} which provides an ECDH implementation backed by Android KeyStore.
- *
- * @hide
  */
+@Hide
 public class AndroidKeyStoreKeyAgreementSpi extends KeyAgreementSpi
         implements KeyStoreCryptoOperation {
 
@@ -54,9 +55,8 @@ public class AndroidKeyStoreKeyAgreementSpi extends KeyAgreementSpi
 
     /**
      * ECDH implementation.
-     *
-     * @hide
      */
+    @Hide
     public static class ECDH extends AndroidKeyStoreKeyAgreementSpi {
         public ECDH() {
             super(Algorithm.EC);
@@ -65,9 +65,8 @@ public class AndroidKeyStoreKeyAgreementSpi extends KeyAgreementSpi
 
     /**
      * X25519 key agreement support.
-     *
-     * @hide
      */
+    @Hide
     public static class XDH extends AndroidKeyStoreKeyAgreementSpi {
         public XDH() {
             super(Algorithm.EC);
@@ -134,13 +133,7 @@ public class AndroidKeyStoreKeyAgreementSpi extends KeyAgreementSpi
             throw new InvalidKeyException("key == null");
         } else if (!(key instanceof PublicKey)) {
             throw new InvalidKeyException("Only public keys supported. Key: " + key);
-        } else if (mKey instanceof ECKey && !(key instanceof ECKey)
-                /*&& !(mKey instanceof XECKey && key instanceof XECKey)*/) {
-        /* TODO This condition is temporary modified, because OpenSSL implementation does not
-         * implement OpenSSLX25519PublicKey from XECKey interface (b/214203951).
-         * This change has to revert once conscrypt implements OpenSSLX25519PublicKey from
-         * XECKey interface.
-         */
+        } else if (mKey instanceof ECKey && !(key instanceof ECKey)) {
             throw new InvalidKeyException(
                     "Public and Private key should be of the same type.");
         } else if (mKey instanceof ECKey
@@ -148,6 +141,19 @@ public class AndroidKeyStoreKeyAgreementSpi extends KeyAgreementSpi
                 .equals(((ECKey) mKey).getParams().getCurve())) {
             throw new InvalidKeyException(
                     "Public and Private key parameters should be same.");
+        } else if (mKey instanceof XECKey && !(mKey.getAlgorithm().equals(key.getAlgorithm()))) {
+            // The check for X25519 should be based on the key class XECKey, like for ECKey: if the
+            // private key is an XECKey, the public key must also be an XECKey. However, this check
+            // would only pass for AndroidKeyStore X25519 public keys since Conscrypt X25519 public
+            // keys don't implement XECKey. The next best option is to compare the algorithm names,
+            // since both AndroidKeyStore and Conscrypt X25519 public keys use the standard
+            // algorithm name from JEP 324 ("XDH").
+            throw new InvalidKeyException(
+                    "X25519 public key algorithm ("
+                            + key.getAlgorithm()
+                            + ") should be the same as the private key algorithm ("
+                            + mKey.getAlgorithm()
+                            + ")");
         } else if (!lastPhase) {
             throw new IllegalStateException(
                     "Only one other party supported. lastPhase must be set to true.");

@@ -16,6 +16,7 @@
 
 package android.view.inputmethod;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.TestApi;
@@ -25,9 +26,9 @@ import android.os.IBinder;
 
 /**
  * A {@link HandwritingGesture} that can be {@link CancellationSignal#cancel() cancelled}.
- * @hide
  */
 @TestApi
+@android.ravenwood.annotation.RavenwoodKeepWholeClass
 public abstract class CancellableHandwritingGesture extends HandwritingGesture {
     @NonNull
     CancellationSignal mCancellationSignal;
@@ -38,7 +39,6 @@ public abstract class CancellableHandwritingGesture extends HandwritingGesture {
 
     /**
      * Set {@link CancellationSignal} for testing only.
-     * @hide
      */
     @TestApi
     public void setCancellationSignal(@NonNull CancellationSignal cancellationSignal) {
@@ -52,8 +52,8 @@ public abstract class CancellableHandwritingGesture extends HandwritingGesture {
 
     /**
      * Unbeam cancellation token.
-     * @hide
      */
+    @Hide
     public void unbeamCancellationSignal(@NonNull CancellationSignalBeamer.Receiver receiver) {
         if (mCancellationSignalToken != null) {
             mCancellationSignal = receiver.unbeam(mCancellationSignalToken);

@@ -17,8 +17,12 @@
 package com.android.wm.shell.desktopmode
 
 import android.animation.Animator
+import android.animation.Keyframe
+import android.animation.PropertyValuesHolder
 import android.animation.RectEvaluator
 import android.animation.ValueAnimator
+import android.app.ActivityTaskManager.INVALID_TASK_ID
+import android.content.Context
 import android.graphics.Rect
 import android.os.IBinder
 import android.view.Choreographer
@@ -28,12 +32,17 @@ import android.window.TransitionInfo
 import android.window.TransitionRequestInfo
 import android.window.WindowContainerTransaction
 import androidx.core.animation.addListener
+import com.android.internal.annotations.VisibleForTesting
 import com.android.internal.jank.Cuj
 import com.android.internal.jank.InteractionJankMonitor
 import com.android.internal.protolog.ProtoLog
+import com.android.window.flags.Flags
 import com.android.wm.shell.desktopmode.DesktopModeTransitionTypes.TRANSIT_DESKTOP_MODE_TOGGLE_RESIZE
+import com.android.wm.shell.desktopmode.animation.DesktopModeAnimationConfig
+import com.android.wm.shell.desktopmode.animation.VeilLessResizeAnimationHelper
 import com.android.wm.shell.protolog.ShellProtoLogGroup.WM_SHELL_DESKTOP_MODE
 import com.android.wm.shell.shared.animation.Interpolators
+import com.android.wm.shell.shared.desktopmode.DesktopConfig
 import com.android.wm.shell.transition.Transitions
 import com.android.wm.shell.windowdecor.OnTaskResizeAnimationListener
 import java.util.Optional
@@ -41,47 +50,76 @@ import java.util.function.Supplier
 
 /** Handles the animation of quick resizing of desktop tasks. */
 class ToggleResizeDesktopTaskTransitionHandler(
+    private val context: Context,
+    private val animationConfig: DesktopModeAnimationConfig,
     private val transitions: Transitions,
     private val transactionSupplier: Supplier<SurfaceControl.Transaction>,
     private val interactionJankMonitor: InteractionJankMonitor,
     private val desktopTasksTransitionObserver: Optional<DesktopTasksTransitionObserver>,
+    private val desktopConfig: DesktopConfig,
 ) : Transitions.TransitionHandler {
 
     private val rectEvaluator = RectEvaluator(Rect())
     private lateinit var onTaskResizeAnimationListener: OnTaskResizeAnimationListener
 
-    private var boundsAnimator: Animator? = null
-    private var initialBounds: Rect? = null
-    private var callback: (() -> Unit)? = null
+    private val boundsAnimators = mutableMapOf<Int, Animator>()
+
+    private val pendingTransitionSpecs = mutableMapOf<IBinder, PendingTransitionSpec>()
+
+    private data class PendingTransitionSpec(
+        val taskId: Int,
+        val initialBounds: Rect?,
+        val callback: (() -> Unit)?,
+        val onAnimationStartCallback: ((Int, SurfaceControl.Transaction) -> Unit)?,
+    )
 
     constructor(
+        context: Context,
+        animationConfig: DesktopModeAnimationConfig,
         transitions: Transitions,
         interactionJankMonitor: InteractionJankMonitor,
         desktopTasksTransitionObserver: Optional<DesktopTasksTransitionObserver>,
+        desktopConfig: DesktopConfig,
     ) : this(
+        context,
+        animationConfig,
         transitions,
         Supplier { SurfaceControl.Transaction() },
         interactionJankMonitor,
         desktopTasksTransitionObserver,
+        desktopConfig,
     )
+
+    @VisibleForTesting
+    fun setPendingTransitionForTest(transition: IBinder, taskId: Int) {
+        pendingTransitionSpecs[transition] = PendingTransitionSpec(taskId, null, null, null)
+    }
 
     /**
      * Starts a quick resize transition.
      *
      * @param wct WindowContainerTransaction that will update core about the task changes applied
+     * @param taskId the ID of the task being resized
      * @param taskLeashBounds current bounds of the task leash (Note: not guaranteed to be the
      *   bounds of the actual task). This is provided so that the animation resizing can begin where
      *   the task leash currently is for smoother UX.
      */
     fun startTransition(
         wct: WindowContainerTransaction,
+        taskId: Int,
         taskLeashBounds: Rect? = null,
         callback: (() -> Unit)? = null,
         isUserResize: Boolean = false,
+        onAnimationStartCallback: ((Int, SurfaceControl.Transaction) -> Unit)? = null,
     ) {
         val t = transitions.startTransition(TRANSIT_DESKTOP_MODE_TOGGLE_RESIZE, wct, this)
-        initialBounds = taskLeashBounds
-        this.callback = callback
+        pendingTransitionSpecs[t] =
+            PendingTransitionSpec(
+                taskId = taskId,
+                initialBounds = taskLeashBounds,
+                callback = callback,
+                onAnimationStartCallback = onAnimationStartCallback,
+            )
         if (isUserResize) {
             desktopTasksTransitionObserver.ifPresent { it.addPendingUserBoundsChangeTransition(t) }
         }
@@ -98,38 +136,79 @@ class ToggleResizeDesktopTaskTransitionHandler(
         finishTransaction: SurfaceControl.Transaction,
         finishCallback: Transitions.TransitionFinishCallback,
     ): Boolean {
-        val change = findRelevantChange(info) ?: return false
+        val transitionSpec = pendingTransitionSpecs.remove(transition)
+        val targetTaskId = transitionSpec?.taskId ?: return false
+        val change = findRelevantChange(info, targetTaskId) ?: return false
         val leash = change.leash
-        val taskId = checkNotNull(change.taskInfo).taskId
-        val startBounds = initialBounds ?: change.startAbsBounds
+        val taskInfo = checkNotNull(change.taskInfo)
+        val taskId = taskInfo.taskId
+        val startBounds = transitionSpec.initialBounds ?: change.startAbsBounds
         val endBounds = change.endAbsBounds
 
         val tx = transactionSupplier.get()
-        boundsAnimator?.cancel()
-        boundsAnimator =
-            ValueAnimator.ofObject(rectEvaluator, startBounds, endBounds)
-                .setDuration(RESIZE_DURATION_MS)
+        boundsAnimators.remove(taskId)?.cancel()
+
+        val isVeilLess = isVeilLessResizeAnimationEnabled(taskInfo, desktopConfig)
+        val snapshot = change.snapshot
+        val veilLessHelper =
+            if (isVeilLess && snapshot != null) {
+                val isScaleUp =
+                    endBounds.width() * endBounds.height() >
+                        startBounds.width() * startBounds.height()
+                VeilLessResizeAnimationHelper(
+                        context,
+                        leash,
+                        snapshot,
+                        isScaleUp,
+                        taskInfo,
+                        animationConfig,
+                    )
+                    .apply { start(startTransaction, startBounds) }
+            } else {
+                null
+            }
+
+        val surfaceControlPropertyValuesHolder =
+            onTaskResizeAnimationListener.onAnimationCreate(taskId, startBounds, endBounds)
+
+        val transitionCallback = transitionSpec.callback
+        var startCallback = transitionSpec.onAnimationStartCallback
+        if (Flags.enableTaskVisibilityDuringVeiledResize()) {
+            startCallback?.invoke(taskId, startTransaction)
+            startCallback = null
+        }
+
+        startTransaction
+            .setPosition(leash, startBounds.left.toFloat(), startBounds.top.toFloat())
+            .setWindowCrop(leash, startBounds.width(), startBounds.height())
+            .show(leash)
+        onTaskResizeAnimationListener.onAnimationStart(change, startTransaction, startBounds)
+        startTransaction.apply()
+
+        val boundsHolder =
+            PropertyValuesHolder.ofKeyframe(
+                    BOUNDS_PROPERTY,
+                    Keyframe.ofObject(0f, startBounds),
+                    Keyframe.ofObject(1f, endBounds).apply {
+                        // Note: Keyframe interpolators are compounded with the base animator
+                        // interpolator. The base animator must be set to LINEAR for this to
+                        // behave as pure EMPHASIZED.
+                        interpolator = Interpolators.EMPHASIZED
+                    },
+                )
+                .apply { setEvaluator(rectEvaluator) }
+        val holders =
+            if (surfaceControlPropertyValuesHolder == null) arrayOf(boundsHolder)
+            else arrayOf(boundsHolder, surfaceControlPropertyValuesHolder.propertyValuesHolder)
+        val animator =
+            ValueAnimator.ofPropertyValuesHolder(*holders)
+                .setDuration(animationConfig.getToggleResizeDuration(taskInfo.displayId))
                 .apply {
+                    // Use a linear interpolator as the base so that keyframe-level interpolators
+                    // do not get compounded with the default AccelerateDecelerateInterpolator of
+                    // ValueAnimator.
+                    interpolator = Interpolators.LINEAR
                     addListener(
-                        onStart = {
-                            startTransaction
-                                .setPosition(
-                                    leash,
-                                    startBounds.left.toFloat(),
-                                    startBounds.top.toFloat(),
-                                )
-                                .setWindowCrop(leash, startBounds.width(), startBounds.height())
-                                .show(leash)
-                            val applied =
-                                onTaskResizeAnimationListener.onAnimationStart(
-                                    taskId,
-                                    startTransaction,
-                                    startBounds,
-                                )
-                            if (!applied) {
-                                startTransaction.apply()
-                            }
-                        },
                         onEnd = {
                             finishTransaction
                                 .setPosition(
@@ -139,32 +218,59 @@ class ToggleResizeDesktopTaskTransitionHandler(
                                 )
                                 .setWindowCrop(leash, endBounds.width(), endBounds.height())
                                 .show(leash)
-                            onTaskResizeAnimationListener.onAnimationEnd(taskId)
-                            finishCallback.onTransitionFinished(null)
-                            initialBounds = null
-                            boundsAnimator = null
+                            veilLessHelper?.cleanUp(finishTransaction)
+
                             interactionJankMonitor.end(Cuj.CUJ_DESKTOP_MODE_MAXIMIZE_WINDOW)
                             interactionJankMonitor.end(Cuj.CUJ_DESKTOP_MODE_UNMAXIMIZE_WINDOW)
                             interactionJankMonitor.end(Cuj.CUJ_DESKTOP_MODE_SNAP_RESIZE)
-                            callback?.invoke()
-                            callback = null
-                        },
+
+                            onTaskResizeAnimationListener.onAnimationEnd(taskId)
+                            finishCallback.onTransitionFinished(null)
+                            val isLatestAnimator = boundsAnimators[taskId] === this
+                            if (isLatestAnimator) {
+                                boundsAnimators.remove(taskId)
+                            }
+                            if (isLatestAnimator) {
+                                transitionCallback?.invoke()
+                            }
+                        }
                     )
                     addUpdateListener { anim ->
-                        val rect = anim.animatedValue as Rect
+                        val rect = anim.getAnimatedValue(BOUNDS_PROPERTY) as Rect
                         tx.setPosition(leash, rect.left.toFloat(), rect.top.toFloat())
                             .setWindowCrop(leash, rect.width(), rect.height())
                             .show(leash)
                             .setFrameTimeline(Choreographer.getInstance().getVsyncId())
-                        val applied = onTaskResizeAnimationListener.onBoundsChange(taskId, tx, rect)
-                        if (!applied) {
-                            tx.apply()
+                        surfaceControlPropertyValuesHolder?.let {
+                            val propertyName = it.propertyValuesHolder.propertyName
+                            val value = anim.getAnimatedValue(propertyName)
+                            it.propertyUpdater.invoke(tx, propertyName, value)
                         }
+
+                        // Calculate the fraction based on EMPHASIZED because EMPHASIZED is used
+                        // as the keyframe interpolator for the boundsHolder.
+                        val interpolatedFraction =
+                            Interpolators.EMPHASIZED.getInterpolation(anim.animatedFraction)
+                        veilLessHelper?.update(tx, interpolatedFraction, rect)
+
+                        onTaskResizeAnimationListener.onBoundsChange(taskId, tx, rect)
+                        tx.apply()
                     }
-                    interpolator = Interpolators.EMPHASIZED
-                    start()
                 }
+        boundsAnimators[taskId] = animator
+        animator.start()
         return true
+    }
+
+    override fun onTransitionConsumed(
+        transition: IBinder,
+        aborted: Boolean,
+        finishTransaction: SurfaceControl.Transaction?,
+    ) {
+        val spec = pendingTransitionSpecs.remove(transition)
+        if (spec != null) {
+            onTaskResizeAnimationListener.onTransitionConsumed(spec.taskId)
+        }
     }
 
     override fun handleRequest(
@@ -174,13 +280,23 @@ class ToggleResizeDesktopTaskTransitionHandler(
         return null
     }
 
-    private fun findRelevantChange(info: TransitionInfo): TransitionInfo.Change? {
+    private fun findRelevantChange(
+        info: TransitionInfo,
+        taskIdToAnimate: Int,
+    ): TransitionInfo.Change? {
         val matchingChanges =
             info.changes.filter { c ->
-                !isWallpaper(c) && isValidTaskChange(c) && c.mode == TRANSIT_CHANGE
+                !isWallpaper(c) &&
+                    isValidTaskChange(c) &&
+                    c.mode == TRANSIT_CHANGE &&
+                    c.taskInfo?.taskId == taskIdToAnimate
             }
         if (matchingChanges.size != 1) {
-            logE("Expected 1 relevant change but found: %d", matchingChanges.size)
+            ProtoLog.e(
+                WM_SHELL_DESKTOP_MODE,
+                "Expected 1 relevant change but found: %d",
+                matchingChanges.size,
+            )
             return null
         }
         return matchingChanges.first()
@@ -190,16 +306,26 @@ class ToggleResizeDesktopTaskTransitionHandler(
         (change.flags and TransitionInfo.FLAG_IS_WALLPAPER) != 0
 
     private fun isValidTaskChange(change: TransitionInfo.Change): Boolean =
-        change.taskInfo != null && change.taskInfo?.taskId != -1
+        change.taskInfo != null && change.taskInfo?.taskId != INVALID_TASK_ID
 
-    // TODO(b/478792808): Remove suppression
-    @SuppressWarnings("ProtoLogNonConstantFormat")
-    private fun logE(msg: String, vararg arguments: Any?) {
-        ProtoLog.e(WM_SHELL_DESKTOP_MODE, "%s: $msg", TAG, *arguments)
-    }
+    /**
+     * Returns whether the task with the given [taskId] is currently undergoing a toggle-resize
+     * (maximize/restore/snap) transition.
+     *
+     * This checks both [pendingTransitionSpecs] (for the preparation phase before the animation
+     * starts) and [boundsAnimators] (for the active animation phase) to cover the entire lifetime
+     * of the transition.
+     */
+    fun isTransitioning(taskId: Int): Boolean =
+        if (Flags.deferWindowDecorRelayoutDuringToggleResize()) {
+            pendingTransitionSpecs.values.any { it.taskId == taskId } ||
+                boundsAnimators.containsKey(taskId)
+        } else {
+            false
+        }
 
     companion object {
-        private const val RESIZE_DURATION_MS = 300L
         private const val TAG = "ToggleResizeDesktopTaskTransitionHandler"
+        private const val BOUNDS_PROPERTY = "bounds"
     }
 }

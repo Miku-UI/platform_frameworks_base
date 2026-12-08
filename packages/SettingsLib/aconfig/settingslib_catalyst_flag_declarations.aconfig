@@ -7,3 +7,31 @@ flag {
     description: "Flag using the key parameters in parameterized screens"
     bug: "446923903"
 }
+
+flag {
+    name: "settings_catalyst_infra_update_26q4"
+    namespace: "android_settings"
+    description: "Flag for API First core infra update"
+    bug: "483615178"
+}
+
+flag {
+    name: "settings_api_history_logging"
+    namespace: "android_settings"
+    description: "Flag for recording API set operation history"
+    bug: "372979111"
+}
+
+flag {
+    name: "settings_catalyst_api_26q4"
+    namespace: "android_settings"
+    description: "Enables the Catalyst V2 framework API for remote settings integration."
+    bug: "504772537"
+}
+
+flag {
+    name: "settings_catalyst_api_27q2"
+    namespace: "android_settings"
+    description: "Enables updates on the Catalyst for settings integration."
+    bug: "534265827"
+}

@@ -29,6 +29,9 @@
     <!-- Animation duration for PIP when exiting. -->
     <integer name="config_pipExitAnimationDuration">250</integer>
 
+    <!-- Animation duration for PIP when exiting into Desktop. -->
+    <integer name="config_pipExitToDesktopAnimationDuration">300</integer>
+
     <!-- Animation duration for resizing of PIP. -->
     <integer name="config_pipResizeAnimationDuration">425</integer>
 
@@ -207,4 +210,10 @@
     <string name="config_gameControlsIntentReceiverPackage" translatable="false"/>
     <string name="config_gameControlsIntentAction" translatable="false"/>
     <string name="config_gameControlsOptOutMetadataKey" translatable="false"/>
+
+    <!-- Determines whether Home Screen Peeking supports multiple displays. -->
+    <bool name="config_desktopHomeScreenPeekMultiDisplay">false</bool>
+
+    <!-- Base intent packages allowed to override app header resources using TaskDescription. -->
+    <string-array name="config_windowDecorTaskDescriptionAllowlist"/>
 </resources>

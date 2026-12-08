@@ -18,18 +18,24 @@ package com.android.wm.shell.fullscreen
 
 import android.app.ActivityManager
 import android.app.KeyguardManager
+import android.app.WindowConfiguration.WINDOWING_MODE_FULLSCREEN
+import android.app.WindowConfiguration.WINDOWING_MODE_UNDEFINED
 import android.content.Context
+import android.graphics.Rect
+import android.os.IBinder
 import android.util.ArrayMap
 import android.view.Display.DEFAULT_DISPLAY
 import android.view.WindowManager.TRANSIT_CHANGE
 import android.window.DisplayAreaInfo
 import android.window.WindowContainerTransaction
+import com.android.internal.annotations.VisibleForTesting
 import com.android.internal.protolog.ProtoLog
 import com.android.window.flags.Flags
 import com.android.wm.shell.RootTaskDisplayAreaOrganizer
 import com.android.wm.shell.ShellTaskOrganizer
 import com.android.wm.shell.common.DisplayController
 import com.android.wm.shell.common.DisplayController.OnDisplaysChangedListener
+import com.android.wm.shell.desktopmode.desktopfirst.DesktopDisplayModeController
 import com.android.wm.shell.protolog.ShellProtoLogGroup.WM_SHELL_DESKTOP_MODE
 import com.android.wm.shell.recents.RecentTasksController
 import com.android.wm.shell.shared.desktopmode.DesktopState
@@ -39,6 +45,7 @@ import com.android.wm.shell.sysui.ShellController
 import com.android.wm.shell.sysui.ShellInit
 import com.android.wm.shell.sysui.UserChangeListener
 import com.android.wm.shell.transition.Transitions
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.Optional
 
 /**
@@ -57,13 +64,22 @@ class FullscreenReconnectHandler(
     private val desktopState: DesktopState,
     private val splitScreenController: Optional<SplitScreenController>,
     private val shellController: ShellController,
+    private val desktopDisplayModeController: Optional<DesktopDisplayModeController>,
     shellInit: ShellInit,
-) : KeyguardChangeListener, UserChangeListener, OnDisplaysChangedListener {
+) :
+    KeyguardChangeListener,
+    UserChangeListener,
+    OnDisplaysChangedListener,
+    Transitions.TransitionObserver {
     // Mapping of display uniqueIds to displayId. Used to match a disconnected
     // displayId to its uniqueId since we will not be able to fetch it after disconnect.
     private val uniqueIdByDisplayId = mutableMapOf<Int, String>()
 
     private val preservedDisplaysByUser = ArrayMap<Int, PreservedDisplayRepository>()
+
+    // Pending reconnect transitions mapped display being reconnected for that
+    // particular transition. Used to inform listeners of when reconnect transitions are complete.
+    @VisibleForTesting val pendingTransitionsToDisplayId = mutableMapOf<IBinder, Int>()
 
     private val rootTaskDisplayAreaListener =
         object : RootTaskDisplayAreaOrganizer.RootTaskDisplayAreaListener {
@@ -76,6 +92,30 @@ class FullscreenReconnectHandler(
             }
         }
 
+    /** Listener interface for display reconnect events. */
+    interface OnDisplayReconnectListener {
+        /** Called when a display reconnect transition is requested to start. */
+        fun onDisplayReconnectRequested(displayId: Int, wct: WindowContainerTransaction)
+
+        /** Called when the above requested transition is executed. */
+        fun onDisplayReconnectApplied(transition: IBinder, displayId: Int)
+
+        /** Called when the above requested transition is aborted. */
+        fun onDisplayReconnectAborted(displayId: Int)
+    }
+
+    private val onDisplayReconnectListeners = CopyOnWriteArrayList<OnDisplayReconnectListener>()
+
+    /** Registers a listener that is interested in display reconnect events. */
+    fun addOnDisplayReconnectListener(listener: OnDisplayReconnectListener) {
+        onDisplayReconnectListeners.add(listener)
+    }
+
+    /** Remove a listener that was registered above. */
+    fun removeOnDisplayReconnectListener(listener: OnDisplayReconnectListener) {
+        onDisplayReconnectListeners.remove(listener)
+    }
+
     init {
         shellInit.addInitCallback({ onInit() }, this)
     }
@@ -84,15 +124,17 @@ class FullscreenReconnectHandler(
         displayController.addDisplayWindowListener(this)
         shellController.addKeyguardChangeListener(this)
         shellController.addUserChangeListener(this)
+        transitions.registerObserver(this)
     }
 
     /**
      * Store a fullscreen task for a specific display and user on display disconnect; will be used
      * to restore a fullscreen task to a reconnected display with the same uniqueId.
      */
-    fun preserveTask(taskId: Int, displayId: Int, userId: Int, isTop: Boolean) {
+    fun preserveTask(taskId: Int, displayId: Int, userId: Int, isVisible: Boolean) {
         val uniqueDisplayId = uniqueIdByDisplayId[displayId] ?: return
-        logV(
+        ProtoLog.v(
+            WM_SHELL_DESKTOP_MODE,
             "preserveTask: taskId=%d, uniqueDisplayId=%s, userId=%d",
             taskId,
             uniqueDisplayId,
@@ -105,11 +147,12 @@ class FullscreenReconnectHandler(
                 PreservedDisplay(uniqueDisplayId = uniqueDisplayId, tasks = mutableListOf())
             }
         preservedDisplay.tasks.add(taskId)
-        if (isTop) preservedDisplay.topTaskId = taskId
+        if (isVisible) preservedDisplay.visibleTaskId = taskId
     }
 
     private fun handlePotentialReconnect(displayId: Int, userId: Int, reason: String) {
-        logV(
+        ProtoLog.v(
+            WM_SHELL_DESKTOP_MODE,
             "handlePotentialReconnect: displayId=%d, userId=%d, reason=%s",
             displayId,
             userId,
@@ -117,16 +160,36 @@ class FullscreenReconnectHandler(
         )
         // Reconnect is handled on keyguard unlock, so don't proceed if locked.
         if (keyguardManager.isKeyguardLocked) {
-            logV("handlePotentialReconnect: Keyguard is locked; aborting.")
+            ProtoLog.v(
+                WM_SHELL_DESKTOP_MODE,
+                "handlePotentialReconnect: Keyguard is locked; aborting.",
+            )
             return
         }
 
-        val uniqueDisplayId = displayController.getDisplay(displayId)?.uniqueId ?: return
+       if (displayId == DEFAULT_DISPLAY) {
+           ProtoLog.v(
+               WM_SHELL_DESKTOP_MODE,
+               "Reconnect on DEFAULT_DISPLAY not supported.",
+           )
+           return
+       }
+        val display = displayController.getDisplay(displayId) ?: return
+        if (!display.canHostTasks()) {
+            ProtoLog.v(
+                WM_SHELL_DESKTOP_MODE,
+                "handlePotentialReconnect: displayId=%d cannot host tasks; aborting.",
+                displayId,
+            )
+            return
+        }
+        val uniqueDisplayId = display.uniqueId ?: return
         // To ensure one-time restoration, remove the preserved display data.
         val preservedDisplay =
             preservedDisplaysByUser[userId]?.preservedDisplaysByUniqueId?.remove(uniqueDisplayId)
         if (preservedDisplay == null) {
-            logV(
+            ProtoLog.v(
+                WM_SHELL_DESKTOP_MODE,
                 "handlePotentialReconnect: No preserved display found for " +
                     "uniqueDisplayId=%s; aborting.",
                 uniqueDisplayId,
@@ -136,14 +199,17 @@ class FullscreenReconnectHandler(
 
         // Check for the feature flag after confirming there's a display to restore.
         if (!Flags.enableDisplayDisconnectFullscreen()) {
-            logV("handlePotentialReconnect: Reconnect not supported; aborting.")
+            ProtoLog.v(
+                WM_SHELL_DESKTOP_MODE,
+                "handlePotentialReconnect: Reconnect not supported; aborting.",
+            )
             return
         }
 
         val tasksToExclude = getRestoreIneligibleTasks().map { it.taskId }.toSet()
         preservedDisplay.tasks.removeIf { taskId -> taskId in tasksToExclude }
         if (preservedDisplay.tasks.isEmpty()) {
-            logV("handlePotentialReconnect: No tasks to restore.")
+            ProtoLog.v(WM_SHELL_DESKTOP_MODE, "handlePotentialReconnect: No tasks to restore.")
             return
         }
 
@@ -168,21 +234,55 @@ class FullscreenReconnectHandler(
     }
 
     private fun restoreDisplay(displayId: Int, preservedDisplay: PreservedDisplay) {
-        logV("restoreDisplay: displayId=%d, preservedDisplay=%s", displayId, preservedDisplay)
+        ProtoLog.v(
+            WM_SHELL_DESKTOP_MODE,
+            "restoreDisplay: displayId=%d, preservedDisplay=%s",
+            displayId,
+            preservedDisplay,
+        )
         val displayAreaInfo = rootTaskDisplayAreaOrganizer.getDisplayAreaInfo(displayId) ?: return
         val wct = WindowContainerTransaction()
+        onDisplayReconnectListeners.forEach { it.onDisplayReconnectRequested(displayId, wct) }
+        val isReparentDisplayDesktopFirst =
+            desktopDisplayModeController.orElse(null)?.isDisplayDesktopFirstOrPending(displayId)
+                ?: false
         for (taskId in preservedDisplay.tasks) {
             val task =
                 shellTaskOrganizer.getRunningTaskInfo(taskId)
                     ?: recentTasksController?.findTaskInBackground(taskId)
                     ?: continue
+            val targetWindowingMode =
+                if (isReparentDisplayDesktopFirst) {
+                    WINDOWING_MODE_FULLSCREEN
+                } else {
+                    WINDOWING_MODE_UNDEFINED
+                }
+            wct.setWindowingMode(task.token, targetWindowingMode)
+            wct.setBounds(task.token, Rect())
             wct.reparent(
                 task.token,
                 displayAreaInfo.token,
-                /* onTop= */ preservedDisplay.topTaskId == taskId,
+                /* onTop= */ preservedDisplay.visibleTaskId == taskId,
             )
         }
-        transitions.startTransition(TRANSIT_CHANGE, wct, null)
+        val transition = transitions.startTransition(TRANSIT_CHANGE, wct, null)
+        pendingTransitionsToDisplayId[transition] = displayId
+    }
+
+    override fun onTransitionFinished(transition: IBinder, aborted: Boolean) {
+        val displayId = pendingTransitionsToDisplayId.remove(transition) ?: return
+        onDisplayReconnectListeners.forEach {
+            if (aborted) {
+                it.onDisplayReconnectAborted(displayId)
+            } else {
+                it.onDisplayReconnectApplied(transition, displayId)
+            }
+        }
+    }
+
+    override fun onTransitionMerged(merged: IBinder, playing: IBinder) {
+        val displayId = pendingTransitionsToDisplayId.remove(merged) ?: return
+        onDisplayReconnectListeners.forEach { it.onDisplayReconnectApplied(merged, displayId) }
     }
 
     override fun onKeyguardVisibilityChanged(
@@ -211,31 +311,35 @@ class FullscreenReconnectHandler(
     override fun onDisplayAdded(displayId: Int) {
         rootTaskDisplayAreaOrganizer.registerListener(displayId, rootTaskDisplayAreaListener)
         displayController.getDisplay(displayId)?.uniqueId?.let { uniqueId ->
-            logV("onDisplayAdded: displayId=%d, uniqueId=%s", displayId, uniqueId)
+            ProtoLog.v(
+                WM_SHELL_DESKTOP_MODE,
+                "onDisplayAdded: displayId=%d, uniqueId=%s",
+                displayId,
+                uniqueId,
+            )
             uniqueIdByDisplayId[displayId] = uniqueId
         }
     }
 
     override fun onDisplayRemoved(displayId: Int) {
         val uniqueId = uniqueIdByDisplayId.remove(displayId)
-        logV("onDisplayRemoved: displayId=%d, uniqueId=%s", displayId, uniqueId)
+        ProtoLog.v(
+            WM_SHELL_DESKTOP_MODE,
+            "onDisplayRemoved: displayId=%d, uniqueId=%s",
+            displayId,
+            uniqueId,
+        )
     }
 
     private data class PreservedDisplay(
         val uniqueDisplayId: String,
         val tasks: MutableList<Int>,
-        var topTaskId: Int? = null,
+        var visibleTaskId: Int? = null,
     )
 
     private data class PreservedDisplayRepository(
         val preservedDisplaysByUniqueId: MutableMap<String, PreservedDisplay> = mutableMapOf()
     )
-
-    // TODO(b/478792808): Remove suppression
-    @SuppressWarnings("ProtoLogNonConstantFormat")
-    private fun logV(msg: String, vararg arguments: Any?) {
-        ProtoLog.v(WM_SHELL_DESKTOP_MODE, "%s: $msg", TAG, *arguments)
-    }
 
     private companion object {
         private const val TAG = "FullscreenReconnectHandler"

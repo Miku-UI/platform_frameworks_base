@@ -30,9 +30,9 @@ import static com.android.internal.widget.LockPatternUtils.CREDENTIAL_TYPE_PASSW
 import static com.android.internal.widget.LockPatternUtils.CREDENTIAL_TYPE_PATTERN;
 import static com.android.internal.widget.LockPatternUtils.CREDENTIAL_TYPE_PIN;
 
-/**
- * @hide
- */
+import android.annotation.Hide;
+
+@Hide
 public class PasswordPolicy {
     public static final int DEF_MINIMUM_LENGTH = 0;
     public static final int DEF_MINIMUM_LETTERS = 1;

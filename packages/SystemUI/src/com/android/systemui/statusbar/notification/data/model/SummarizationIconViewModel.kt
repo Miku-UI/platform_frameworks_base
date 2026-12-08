@@ -16,8 +16,7 @@
 
 package com.android.systemui.statusbar.notification.data.model
 
-import android.graphics.drawable.Animatable2
-import android.graphics.drawable.AnimatedVectorDrawable
+import android.graphics.drawable.Animatable
 import android.graphics.drawable.Drawable
 import android.util.Log
 import com.android.systemui.dagger.SysUISingleton
@@ -39,32 +38,35 @@ constructor(
 
     fun onTriggered(entryKeys: List<String>) {
         entryKeys.forEach { entryKey ->
-            val drawable: AnimatedVectorDrawable? = getDrawableForEntry(entryKey)
+            val drawable: Drawable? = getDrawableForEntry(entryKey)
 
-            when (repository.animationHistory.get(entryKey)) {
-                AnimationState.HAS_ANIMATED -> {
-                    if (DEBUG) Log.d(TAG, "Unexpectedly already done")
-                }
-                AnimationState.NEEDS_ANIMATION -> {
-                    if (drawable != null && !drawable.isRunning) {
-                        drawable.registerAnimationCallback(
-                            object : Animatable2.AnimationCallback() {
-                                override fun onAnimationEnd(drawable: Drawable?) {
-                                    interactor.onTriggered(entryKey)
-                                }
-                            }
-                        )
-                        drawable.start()
+            if (drawable is Animatable) {
+                when (repository.animationHistory.get(entryKey)) {
+                    AnimationState.HAS_ANIMATED -> {
+                        if (DEBUG) Log.d(TAG, "Animation unexpectedly already done for $entryKey")
+                    }
+                    AnimationState.NEEDS_ANIMATION -> {
+                        if (!drawable.isRunning) {
+                            drawable.start()
+                            interactor.onTriggered(entryKey)
+                        } else {
+                            if (DEBUG) Log.d(TAG, "Skip $entryKey: Animation already running")
+                        }
+                    }
+                    null -> {
+                        if (DEBUG) Log.d(TAG, "Missing animation state for $entryKey")
                     }
                 }
-                null -> {
-                    if (DEBUG) Log.d(TAG, "Missing animation state for $entryKey")
+            } else {
+                interactor.onSkipped(entryKey)
+                if (DEBUG) {
+                    Log.d(TAG, "Drawable missing or not Animatable for $entryKey")
                 }
             }
         }
     }
 
-    private fun getDrawableForEntry(entryKey: String): AnimatedVectorDrawable? {
+    private fun getDrawableForEntry(entryKey: String): Drawable? {
         return repository.drawables[entryKey]
     }
 

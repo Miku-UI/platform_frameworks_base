@@ -34,6 +34,7 @@ import static com.android.server.am.psc.Constants.CACHED_APP_MIN_ADJ;
 import static com.android.server.am.psc.Constants.HOME_APP_ADJ;
 
 import android.annotation.NonNull;
+import android.app.ActivityManager;
 import android.app.ActivityManagerInternal;
 import android.app.ActivityThread;
 import android.app.ForegroundServiceTypePolicy;
@@ -106,15 +107,11 @@ final class ActivityManagerConstants extends ContentObserver {
     private static final String KEY_POWER_CHECK_MAX_CPU_2 = "power_check_max_cpu_2";
     private static final String KEY_POWER_CHECK_MAX_CPU_3 = "power_check_max_cpu_3";
     private static final String KEY_POWER_CHECK_MAX_CPU_4 = "power_check_max_cpu_4";
-    /** Used for all apps on R and earlier versions. */
-    private static final String KEY_SERVICE_USAGE_INTERACTION_TIME_PRE_S =
-            "service_usage_interaction_time";
-    private static final String KEY_SERVICE_USAGE_INTERACTION_TIME_POST_S =
+    /** Applies to all apps. Value is preserved for compatibility with any hardcoded strings */
+    private static final String KEY_SERVICE_USAGE_INTERACTION_TIME =
             "service_usage_interaction_time_post_s";
-    /** Used for all apps on R and earlier versions. */
-    private static final String KEY_USAGE_STATS_INTERACTION_INTERVAL_PRE_S =
-            "usage_stats_interaction_interval";
-    private static final String KEY_USAGE_STATS_INTERACTION_INTERVAL_POST_S =
+    /** Applies to all apps. Value is preserved for compatibility with any hardcoded strings */
+    private static final String KEY_USAGE_STATS_INTERACTION_INTERVAL =
             "usage_stats_interaction_interval_post_s";
     private static final String KEY_IMPERCEPTIBLE_KILL_EXEMPT_PACKAGES =
             "imperceptible_kill_exempt_packages";
@@ -123,6 +120,7 @@ final class ActivityManagerConstants extends ContentObserver {
     static final String KEY_SERVICE_RESTART_DURATION = "service_restart_duration";
     static final String KEY_SERVICE_RESET_RUN_DURATION = "service_reset_run_duration";
     static final String KEY_SERVICE_RESTART_DURATION_FACTOR = "service_restart_duration_factor";
+    static final String KEY_SERVICE_RESTART_DURATION_JITTER = "service_restart_duration_jitter";
     static final String KEY_SERVICE_MIN_RESTART_TIME_BETWEEN = "service_min_restart_time_between";
     static final String KEY_MAX_SERVICE_INACTIVITY = "service_max_inactivity";
     static final String KEY_BG_START_TIMEOUT = "service_bg_start_timeout";
@@ -177,11 +175,6 @@ final class ActivityManagerConstants extends ContentObserver {
     static final String KEY_TIERED_CACHED_ADJ_UI_TIER_SIZE = "tiered_cached_adj_ui_tier_size";
 
     /**
-     * Whether or not to enable the batching of OOM adjuster calls to LMKD
-     */
-    static final String KEY_ENABLE_BATCHING_OOM_ADJ = "enable_batching_oom_adj";
-
-    /**
      * How long to wait before scheduling another follow-up oomAdjuster update for time based state.
      */
     static final String KEY_FOLLOW_UP_OOMADJ_UPDATE_WAIT_DURATION =
@@ -219,13 +212,12 @@ final class ActivityManagerConstants extends ContentObserver {
     private static final int DEFAULT_POWER_CHECK_MAX_CPU_2 = 25;
     private static final int DEFAULT_POWER_CHECK_MAX_CPU_3 = 10;
     private static final int DEFAULT_POWER_CHECK_MAX_CPU_4 = 2;
-    private static final long DEFAULT_SERVICE_USAGE_INTERACTION_TIME_PRE_S = 30 * 60 * 1000;
-    private static final long DEFAULT_SERVICE_USAGE_INTERACTION_TIME_POST_S = 60 * 1000;
-    private static final long DEFAULT_USAGE_STATS_INTERACTION_INTERVAL_PRE_S = 2 * 60 * 60 * 1000;
-    private static final long DEFAULT_USAGE_STATS_INTERACTION_INTERVAL_POST_S = 10 * 60 * 1000;
+    private static final long DEFAULT_SERVICE_USAGE_INTERACTION_TIME = 60 * 1000;
+    private static final long DEFAULT_USAGE_STATS_INTERACTION_INTERVAL = 10 * 60 * 1000;
     private static final long DEFAULT_SERVICE_RESTART_DURATION = 1*1000;
     private static final long DEFAULT_SERVICE_RESET_RUN_DURATION = 60*1000;
     private static final int DEFAULT_SERVICE_RESTART_DURATION_FACTOR = 4;
+    private static final int DEFAULT_SERVICE_RESTART_DURATION_JITTER = 500;
     private static final long DEFAULT_SERVICE_MIN_RESTART_TIME_BETWEEN = 10*1000;
     private static final long DEFAULT_MAX_SERVICE_INACTIVITY = 30*60*1000;
     private static final long DEFAULT_BG_START_TIMEOUT = 15*1000;
@@ -263,11 +255,6 @@ final class ActivityManagerConstants extends ContentObserver {
     private static final long DEFAULT_TIERED_CACHED_ADJ_DECAY_TIME = 60 * 1000;
     private static final int TIERED_CACHED_ADJ_MAX_UI_TIER_SIZE = 50;
     private final int mDefaultTieredCachedAdjUiTierSize;
-
-    /**
-     * The default value to {@link #KEY_ENABLE_BATCHING_OOM_ADJ}.
-     */
-    private static final boolean DEFAULT_ENABLE_BATCHING_OOM_ADJ = true;
 
     /**
      * The default value to {@link #KEY_FOLLOW_UP_OOMADJ_UPDATE_WAIT_DURATION}.
@@ -561,23 +548,11 @@ final class ActivityManagerConstants extends ContentObserver {
 
     // This is the amount of time an app needs to be running a foreground service before
     // we will consider it to be doing interaction for usage stats.
-    // Only used for apps targeting pre-S versions.
-    long SERVICE_USAGE_INTERACTION_TIME_PRE_S = DEFAULT_SERVICE_USAGE_INTERACTION_TIME_PRE_S;
-
-    // This is the amount of time an app needs to be running a foreground service before
-    // we will consider it to be doing interaction for usage stats.
-    // Only used for apps targeting versions S and above.
-    long SERVICE_USAGE_INTERACTION_TIME_POST_S = DEFAULT_SERVICE_USAGE_INTERACTION_TIME_POST_S;
+    long SERVICE_USAGE_INTERACTION_TIME = DEFAULT_SERVICE_USAGE_INTERACTION_TIME;
 
     // Maximum amount of time we will allow to elapse before re-reporting usage stats
     // interaction with foreground processes.
-    // Only used for apps targeting pre-S versions.
-    long USAGE_STATS_INTERACTION_INTERVAL_PRE_S = DEFAULT_USAGE_STATS_INTERACTION_INTERVAL_PRE_S;
-
-    // Maximum amount of time we will allow to elapse before re-reporting usage stats
-    // interaction with foreground processes.
-    // Only used for apps targeting versions S and above.
-    long USAGE_STATS_INTERACTION_INTERVAL_POST_S = DEFAULT_USAGE_STATS_INTERACTION_INTERVAL_POST_S;
+    long USAGE_STATS_INTERACTION_INTERVAL = DEFAULT_USAGE_STATS_INTERACTION_INTERVAL;
 
     // How long a service needs to be running until restarting its process
     // is no longer considered to be a relaunch of the service.
@@ -590,6 +565,9 @@ final class ActivityManagerConstants extends ContentObserver {
     // Multiplying factor to increase restart duration time by, for each time
     // a service is killed before it has run for SERVICE_RESET_RUN_DURATION.
     public int SERVICE_RESTART_DURATION_FACTOR = DEFAULT_SERVICE_RESTART_DURATION_FACTOR;
+
+    // A random jitter in milliseconds to apply to the restart delay to prevent thundering herd
+    public int SERVICE_RESTART_DURATION_JITTER = DEFAULT_SERVICE_RESTART_DURATION_JITTER;
 
     // The minimum amount of time between restarting services that we allow.
     // That is, when multiple services are restarting, we won't allow each
@@ -894,6 +872,7 @@ final class ActivityManagerConstants extends ContentObserver {
 
     private int mOverrideMaxCachedProcesses = -1;
     private final int mCustomizedMaxCachedProcesses;
+    private final int mCustomizedMaxEmptyProcesses;
 
     // The maximum number of cached processes we will keep around before killing them.
     // NOTE: this constant is *only* a control to not let us go too crazy with
@@ -1166,9 +1145,6 @@ final class ActivityManagerConstants extends ContentObserver {
 
     /** @see #KEY_TIERED_CACHED_ADJ_UI_TIER_SIZE */
     public int TIERED_CACHED_ADJ_UI_TIER_SIZE;
-
-    /** @see #KEY_ENABLE_BATCHING_OOM_ADJ */
-    private boolean mEnableBatchingOomAdj;
 
     /** @see #KEY_FOLLOW_UP_OOMADJ_UPDATE_WAIT_DURATION */
     public long FOLLOW_UP_OOMADJ_UPDATE_WAIT_DURATION =
@@ -1481,16 +1457,10 @@ final class ActivityManagerConstants extends ContentObserver {
                 .map(ComponentName::unflattenFromString).collect(Collectors.toSet()));
         mCustomizedMaxCachedProcesses = context.getResources().getInteger(
                 com.android.internal.R.integer.config_customizedMaxCachedProcesses);
+        mCustomizedMaxEmptyProcesses = context.getResources().getInteger(
+                com.android.internal.R.integer.config_customizedMaxEmptyProcesses);
         CUR_MAX_CACHED_PROCESSES = mCustomizedMaxCachedProcesses;
-        CUR_MAX_EMPTY_PROCESSES = computeEmptyProcessLimit(CUR_MAX_CACHED_PROCESSES);
-
-        final int rawMaxEmptyProcesses = computeEmptyProcessLimit(
-                Integer.min(CUR_MAX_CACHED_PROCESSES, MAX_CACHED_PROCESSES));
-        CUR_TRIM_EMPTY_PROCESSES = rawMaxEmptyProcesses / 2;
-        CUR_TRIM_CACHED_PROCESSES = (Integer.min(CUR_MAX_CACHED_PROCESSES, MAX_CACHED_PROCESSES)
-                    - rawMaxEmptyProcesses) / 3;
-        mEnableBatchingOomAdj = getDeviceConfigBoolean(KEY_ENABLE_BATCHING_OOM_ADJ,
-                DEFAULT_ENABLE_BATCHING_OOM_ADJ);
+        updateMaxEmptyProcessLimits();
         mDefaultDisableAppProfilerPssProfiling = context.getResources().getBoolean(
                 R.bool.config_am_disablePssProfiling);
         APP_PROFILER_PSS_PROFILING_DISABLED = mDefaultDisableAppProfilerPssProfiling;
@@ -1686,24 +1656,18 @@ final class ActivityManagerConstants extends ContentObserver {
                     DEFAULT_POWER_CHECK_MAX_CPU_3);
             POWER_CHECK_MAX_CPU_4 = mParser.getInt(KEY_POWER_CHECK_MAX_CPU_4,
                     DEFAULT_POWER_CHECK_MAX_CPU_4);
-            SERVICE_USAGE_INTERACTION_TIME_PRE_S = mParser.getLong(
-                    KEY_SERVICE_USAGE_INTERACTION_TIME_PRE_S,
-                    DEFAULT_SERVICE_USAGE_INTERACTION_TIME_PRE_S);
-            SERVICE_USAGE_INTERACTION_TIME_POST_S = mParser.getLong(
-                    KEY_SERVICE_USAGE_INTERACTION_TIME_POST_S,
-                    DEFAULT_SERVICE_USAGE_INTERACTION_TIME_POST_S);
-            USAGE_STATS_INTERACTION_INTERVAL_PRE_S = mParser.getLong(
-                    KEY_USAGE_STATS_INTERACTION_INTERVAL_PRE_S,
-                    DEFAULT_USAGE_STATS_INTERACTION_INTERVAL_PRE_S);
-            USAGE_STATS_INTERACTION_INTERVAL_POST_S = mParser.getLong(
-                    KEY_USAGE_STATS_INTERACTION_INTERVAL_POST_S,
-                    DEFAULT_USAGE_STATS_INTERACTION_INTERVAL_POST_S);
+            SERVICE_USAGE_INTERACTION_TIME = mParser.getLong(KEY_SERVICE_USAGE_INTERACTION_TIME,
+                    DEFAULT_SERVICE_USAGE_INTERACTION_TIME);
+            USAGE_STATS_INTERACTION_INTERVAL = mParser.getLong(KEY_USAGE_STATS_INTERACTION_INTERVAL,
+                    DEFAULT_USAGE_STATS_INTERACTION_INTERVAL);
             SERVICE_RESTART_DURATION = mParser.getLong(KEY_SERVICE_RESTART_DURATION,
                     DEFAULT_SERVICE_RESTART_DURATION);
             SERVICE_RESET_RUN_DURATION = mParser.getLong(KEY_SERVICE_RESET_RUN_DURATION,
                     DEFAULT_SERVICE_RESET_RUN_DURATION);
             SERVICE_RESTART_DURATION_FACTOR = mParser.getInt(KEY_SERVICE_RESTART_DURATION_FACTOR,
                     DEFAULT_SERVICE_RESTART_DURATION_FACTOR);
+            SERVICE_RESTART_DURATION_JITTER = mParser.getInt(KEY_SERVICE_RESTART_DURATION_JITTER,
+                    DEFAULT_SERVICE_RESTART_DURATION_JITTER);
             SERVICE_MIN_RESTART_TIME_BETWEEN = mParser.getLong(KEY_SERVICE_MIN_RESTART_TIME_BETWEEN,
                     DEFAULT_SERVICE_MIN_RESTART_TIME_BETWEEN);
             mMaxServiceInactivity = mParser.getLong(KEY_MAX_SERVICE_INACTIVITY,
@@ -2142,20 +2106,30 @@ final class ActivityManagerConstants extends ContentObserver {
                     "Unable to parse flag for max_cached_processes: " + maxCachedProcessesFlag, e);
             CUR_MAX_CACHED_PROCESSES = mCustomizedMaxCachedProcesses;
         }
-        CUR_MAX_EMPTY_PROCESSES = computeEmptyProcessLimit(CUR_MAX_CACHED_PROCESSES);
-
-        // Note the trim levels do NOT depend on the override process limit, we want
-        // to consider the same level the point where we do trimming regardless of any
-        // additional enforced limit.
-        final int rawMaxEmptyProcesses = computeEmptyProcessLimit(
-                Integer.min(CUR_MAX_CACHED_PROCESSES, MAX_CACHED_PROCESSES));
-        CUR_TRIM_EMPTY_PROCESSES = computeTrimEmptyApps(rawMaxEmptyProcesses);
-        CUR_TRIM_CACHED_PROCESSES = (Integer.min(CUR_MAX_CACHED_PROCESSES, MAX_CACHED_PROCESSES)
-                    - rawMaxEmptyProcesses) / 3;
+        updateMaxEmptyProcessLimits();
 
         mService.mProcessStateController.setCurMaxCachedProcesses(CUR_MAX_CACHED_PROCESSES);
         mService.mProcessStateController.setCurMaxEmptyProcesses(CUR_MAX_EMPTY_PROCESSES);
         mService.mProcessStateController.setCurTrimEmptyProcesses(CUR_TRIM_EMPTY_PROCESSES);
+    }
+
+    private void updateMaxEmptyProcessLimits() {
+        CUR_MAX_EMPTY_PROCESSES = computeEmptyProcessLimit(CUR_MAX_CACHED_PROCESSES);
+        if (android.app.Flags.customEmptyProcessLimit()
+                && ActivityManager.isLowRamDeviceStatic()) {
+            CUR_MAX_EMPTY_PROCESSES = Integer.min(
+                    mCustomizedMaxEmptyProcesses, CUR_MAX_EMPTY_PROCESSES);
+        }
+
+        int rawMaxEmptyProcesses = computeEmptyProcessLimit(
+                Integer.min(CUR_MAX_CACHED_PROCESSES, MAX_CACHED_PROCESSES));
+        if (android.app.Flags.customEmptyProcessLimit()
+                && ActivityManager.isLowRamDeviceStatic()) {
+            rawMaxEmptyProcesses = Integer.min(mCustomizedMaxEmptyProcesses, rawMaxEmptyProcesses);
+        }
+        CUR_TRIM_EMPTY_PROCESSES = computeTrimEmptyApps(rawMaxEmptyProcesses);
+        CUR_TRIM_CACHED_PROCESSES = (Integer.min(CUR_MAX_CACHED_PROCESSES, MAX_CACHED_PROCESSES)
+                    - rawMaxEmptyProcesses) / 3;
     }
 
     private void updateProactiveKillsEnabled() {
@@ -2443,8 +2417,9 @@ final class ActivityManagerConstants extends ContentObserver {
         oomConstants.mNoKillCachedProcessesPostBootCompletedDurationMillis =
                 mNoKillCachedProcessesPostBootCompletedDurationMillis;
         oomConstants.mFreezerCutoffAdj = mFreezerCutoffAdj;
-        oomConstants.mEnableBatchingOomAdj = mEnableBatchingOomAdj;
         oomConstants.mFollowUpOomadjUpdateWaitDuration = FOLLOW_UP_OOMADJ_UPDATE_WAIT_DURATION;
+        oomConstants.mApwsEnabled = mService.mContext.getResources().getBoolean(
+                com.android.internal.R.bool.config_enableWearActivityPrewarmingService);
 
         return oomConstants;
     }
@@ -2490,20 +2465,18 @@ final class ActivityManagerConstants extends ContentObserver {
         pw.println(POWER_CHECK_MAX_CPU_3);
         pw.print("  "); pw.print(KEY_POWER_CHECK_MAX_CPU_4); pw.print("=");
         pw.println(POWER_CHECK_MAX_CPU_4);
-        pw.print("  "); pw.print(KEY_SERVICE_USAGE_INTERACTION_TIME_PRE_S); pw.print("=");
-        pw.println(SERVICE_USAGE_INTERACTION_TIME_PRE_S);
-        pw.print("  "); pw.print(KEY_SERVICE_USAGE_INTERACTION_TIME_POST_S); pw.print("=");
-        pw.println(SERVICE_USAGE_INTERACTION_TIME_POST_S);
-        pw.print("  "); pw.print(KEY_USAGE_STATS_INTERACTION_INTERVAL_PRE_S); pw.print("=");
-        pw.println(USAGE_STATS_INTERACTION_INTERVAL_PRE_S);
-        pw.print("  "); pw.print(KEY_USAGE_STATS_INTERACTION_INTERVAL_POST_S); pw.print("=");
-        pw.println(USAGE_STATS_INTERACTION_INTERVAL_POST_S);
+        pw.print("  "); pw.print(KEY_SERVICE_USAGE_INTERACTION_TIME); pw.print("=");
+        pw.println(SERVICE_USAGE_INTERACTION_TIME);
+        pw.print("  "); pw.print(KEY_USAGE_STATS_INTERACTION_INTERVAL); pw.print("=");
+        pw.println(USAGE_STATS_INTERACTION_INTERVAL);
         pw.print("  "); pw.print(KEY_SERVICE_RESTART_DURATION); pw.print("=");
         pw.println(SERVICE_RESTART_DURATION);
         pw.print("  "); pw.print(KEY_SERVICE_RESET_RUN_DURATION); pw.print("=");
         pw.println(SERVICE_RESET_RUN_DURATION);
         pw.print("  "); pw.print(KEY_SERVICE_RESTART_DURATION_FACTOR); pw.print("=");
         pw.println(SERVICE_RESTART_DURATION_FACTOR);
+        pw.print("  "); pw.print(KEY_SERVICE_RESTART_DURATION_JITTER); pw.print("=");
+        pw.println(SERVICE_RESTART_DURATION_JITTER);
         pw.print("  "); pw.print(KEY_SERVICE_MIN_RESTART_TIME_BETWEEN); pw.print("=");
         pw.println(SERVICE_MIN_RESTART_TIME_BETWEEN);
         pw.print("  "); pw.print(KEY_MAX_SERVICE_INACTIVITY); pw.print("=");
@@ -2657,14 +2630,12 @@ final class ActivityManagerConstants extends ContentObserver {
         pw.print("  "); pw.print(KEY_MAX_PREVIOUS_TIME);
         pw.print("="); pw.println(mMaxPreviousTime);
 
-        pw.print("  "); pw.print(KEY_ENABLE_BATCHING_OOM_ADJ);
-        pw.print("="); pw.println(mEnableBatchingOomAdj);
-
         pw.println();
         if (mOverrideMaxCachedProcesses >= 0) {
             pw.print("  mOverrideMaxCachedProcesses="); pw.println(mOverrideMaxCachedProcesses);
         }
         pw.print("  mCustomizedMaxCachedProcesses="); pw.println(mCustomizedMaxCachedProcesses);
+        pw.print("  mCustomizedMaxEmptyProcesses="); pw.println(mCustomizedMaxEmptyProcesses);
         pw.print("  CUR_MAX_CACHED_PROCESSES="); pw.println(CUR_MAX_CACHED_PROCESSES);
         pw.print("  CUR_MAX_EMPTY_PROCESSES="); pw.println(CUR_MAX_EMPTY_PROCESSES);
         pw.print("  CUR_TRIM_EMPTY_PROCESSES="); pw.println(CUR_TRIM_EMPTY_PROCESSES);

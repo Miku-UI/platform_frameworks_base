@@ -16,7 +16,6 @@
 
 package com.android.systemui.screencapture.record.largescreen.ui.compose
 
-import android.platform.test.annotations.DisableFlags
 import android.platform.test.annotations.EnableFlags
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -53,7 +52,7 @@ class PreCaptureToolbarTest : SysuiTestCase() {
 
     @get:Rule val composeTestRule = createComposeRule()
 
-    @Mock private lateinit var mockOnCaptureTypeSelectedCallback: (ScreenCaptureType) -> Unit
+    @Mock private lateinit var mockOnCaptureTypeClickedCallback: (ScreenCaptureType) -> Unit
     @Mock private lateinit var mockOnCaptureRegionSelectedCallback: (ScreenCaptureRegion) -> Unit
     @Mock private lateinit var mockOnCloseClick: () -> Unit
 
@@ -69,15 +68,14 @@ class PreCaptureToolbarTest : SysuiTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_LARGE_SCREEN_SCREENSHOT_APP_WINDOW)
-    fun appWindowButton_whenFlagIsEnabled_isDisplayed_andHasCorrectContentDescription() =
+    fun appWindowButton_isDisplayed_andHasCorrectContentDescription() =
         kosmos.runTest {
             composeTestRule.setContent {
                 PreCaptureToolbar(
                     viewModel = viewModel,
                     selectedCaptureType = ScreenCaptureType.SCREENSHOT,
                     selectedCaptureRegion = ScreenCaptureRegion.FULLSCREEN,
-                    onCaptureTypeSelected = {},
+                    onCaptureTypeClicked = {},
                     onCaptureRegionSelected = {},
                     onCloseClick = {},
                 )
@@ -93,35 +91,14 @@ class PreCaptureToolbarTest : SysuiTestCase() {
         }
 
     @Test
-    @DisableFlags(Flags.FLAG_LARGE_SCREEN_SCREENSHOT_APP_WINDOW)
-    fun appWindowButton_whenFlagIsDisabled_isNotDisplayed() =
+    fun recordButton_isDisplayed_andHasCorrectContentDescription() =
         kosmos.runTest {
             composeTestRule.setContent {
                 PreCaptureToolbar(
                     viewModel = viewModel,
                     selectedCaptureType = ScreenCaptureType.SCREENSHOT,
                     selectedCaptureRegion = ScreenCaptureRegion.FULLSCREEN,
-                    onCaptureTypeSelected = {},
-                    onCaptureRegionSelected = {},
-                    onCloseClick = {},
-                )
-            }
-
-            val buttonDescription =
-                context.getString(R.string.screen_capture_toolbar_app_window_button_screenshot_a11y)
-            composeTestRule.onNodeWithContentDescription(buttonDescription).assertDoesNotExist()
-        }
-
-    @Test
-    @EnableFlags(Flags.FLAG_LARGE_SCREEN_RECORDING)
-    fun recordButton_whenFlagIsEnabled_isDisplayed_andHasCorrectContentDescription() =
-        kosmos.runTest {
-            composeTestRule.setContent {
-                PreCaptureToolbar(
-                    viewModel = viewModel,
-                    selectedCaptureType = ScreenCaptureType.SCREENSHOT,
-                    selectedCaptureRegion = ScreenCaptureRegion.FULLSCREEN,
-                    onCaptureTypeSelected = {},
+                    onCaptureTypeClicked = {},
                     onCaptureRegionSelected = {},
                     onCloseClick = {},
                 )
@@ -136,34 +113,14 @@ class PreCaptureToolbarTest : SysuiTestCase() {
         }
 
     @Test
-    @DisableFlags(Flags.FLAG_LARGE_SCREEN_RECORDING)
-    fun recordButton_whenFlagIsDisabled_isNotDisplayed() =
+    fun settingsButton_isDisplayed_andHasCorrectContentDescription() =
         kosmos.runTest {
             composeTestRule.setContent {
                 PreCaptureToolbar(
                     viewModel = viewModel,
                     selectedCaptureType = ScreenCaptureType.SCREENSHOT,
                     selectedCaptureRegion = ScreenCaptureRegion.FULLSCREEN,
-                    onCaptureTypeSelected = {},
-                    onCaptureRegionSelected = {},
-                    onCloseClick = {},
-                )
-            }
-
-            val buttonDescription = context.getString(R.string.screen_capture_toolbar_record_button)
-            composeTestRule.onNodeWithContentDescription(buttonDescription).assertIsNotDisplayed()
-        }
-
-    @Test
-    @EnableFlags(Flags.FLAG_LARGE_SCREEN_RECORDING)
-    fun settingsButton_whenFlagIsEnabled_isDisplayed_andHasCorrectContentDescription() =
-        kosmos.runTest {
-            composeTestRule.setContent {
-                PreCaptureToolbar(
-                    viewModel = viewModel,
-                    selectedCaptureType = ScreenCaptureType.SCREENSHOT,
-                    selectedCaptureRegion = ScreenCaptureRegion.FULLSCREEN,
-                    onCaptureTypeSelected = {},
+                    onCaptureTypeClicked = {},
                     onCaptureRegionSelected = {},
                     onCloseClick = {},
                 )
@@ -179,27 +136,6 @@ class PreCaptureToolbarTest : SysuiTestCase() {
         }
 
     @Test
-    @DisableFlags(Flags.FLAG_LARGE_SCREEN_RECORDING)
-    fun settingsButton_whenFlagIsDisabled_isNotDisplayed() =
-        kosmos.runTest {
-            composeTestRule.setContent {
-                PreCaptureToolbar(
-                    viewModel = viewModel,
-                    selectedCaptureType = ScreenCaptureType.SCREENSHOT,
-                    selectedCaptureRegion = ScreenCaptureRegion.FULLSCREEN,
-                    onCaptureTypeSelected = {},
-                    onCaptureRegionSelected = {},
-                    onCloseClick = {},
-                )
-            }
-
-            val buttonDescription =
-                context.getString(R.string.screen_capture_toolbar_settings_button_a11y)
-            composeTestRule.onNodeWithContentDescription(buttonDescription).assertDoesNotExist()
-        }
-
-    @Test
-    @EnableFlags(Flags.FLAG_LARGE_SCREEN_RECORDING)
     fun regionScreenShotButton_whenScreenCaptureTypeIsScreenshot_andHasCorrectContentDescription() =
         kosmos.runTest {
             composeTestRule.setContent {
@@ -207,7 +143,7 @@ class PreCaptureToolbarTest : SysuiTestCase() {
                     viewModel = viewModel,
                     selectedCaptureType = ScreenCaptureType.SCREENSHOT,
                     selectedCaptureRegion = ScreenCaptureRegion.PARTIAL,
-                    onCaptureTypeSelected = {},
+                    onCaptureTypeClicked = {},
                     onCaptureRegionSelected = {},
                     onCloseClick = {},
                 )
@@ -219,7 +155,7 @@ class PreCaptureToolbarTest : SysuiTestCase() {
         }
 
     @Test
-    @EnableFlags(Flags.FLAG_LARGE_SCREEN_RECORDING, Flags.FLAG_LARGE_SCREEN_REGION_RECORDING)
+    @EnableFlags(Flags.FLAG_LARGE_SCREEN_REGION_RECORDING)
     fun regionRecordButton_whenScreenCaptureTypeIsRecord_andHasCorrectContentDescription() =
         kosmos.runTest {
             composeTestRule.setContent {
@@ -227,7 +163,7 @@ class PreCaptureToolbarTest : SysuiTestCase() {
                     viewModel = viewModel,
                     selectedCaptureType = ScreenCaptureType.RECORDING,
                     selectedCaptureRegion = ScreenCaptureRegion.PARTIAL,
-                    onCaptureTypeSelected = {},
+                    onCaptureTypeClicked = {},
                     onCaptureRegionSelected = {},
                     onCloseClick = {},
                 )
@@ -239,7 +175,6 @@ class PreCaptureToolbarTest : SysuiTestCase() {
         }
 
     @Test
-    @EnableFlags(Flags.FLAG_LARGE_SCREEN_RECORDING)
     fun regionRecordButton_whenScreenCaptureTypeIsRecord_isNotDisplayed() =
         kosmos.runTest {
             composeTestRule.setContent {
@@ -247,7 +182,7 @@ class PreCaptureToolbarTest : SysuiTestCase() {
                     viewModel = viewModel,
                     selectedCaptureType = ScreenCaptureType.RECORDING,
                     selectedCaptureRegion = ScreenCaptureRegion.FULLSCREEN,
-                    onCaptureTypeSelected = {},
+                    onCaptureTypeClicked = {},
                     onCaptureRegionSelected = {},
                     onCloseClick = {},
                 )
@@ -261,7 +196,6 @@ class PreCaptureToolbarTest : SysuiTestCase() {
         }
 
     @Test
-    @EnableFlags(Flags.FLAG_LARGE_SCREEN_RECORDING)
     fun captureTypeButtons_whenScreenshotButtonClicked_firesCallback() =
         kosmos.runTest {
             composeTestRule.setContent {
@@ -269,7 +203,7 @@ class PreCaptureToolbarTest : SysuiTestCase() {
                     viewModel = viewModel,
                     selectedCaptureType = ScreenCaptureType.RECORDING,
                     selectedCaptureRegion = ScreenCaptureRegion.FULLSCREEN,
-                    onCaptureTypeSelected = mockOnCaptureTypeSelectedCallback,
+                    onCaptureTypeClicked = mockOnCaptureTypeClickedCallback,
                     onCaptureRegionSelected = {},
                     onCloseClick = {},
                 )
@@ -278,11 +212,10 @@ class PreCaptureToolbarTest : SysuiTestCase() {
             val buttonText = context.getString(R.string.screen_capture_toolbar_screenshot_button)
             composeTestRule.onNodeWithText(buttonText).performClick()
 
-            verify(mockOnCaptureTypeSelectedCallback).invoke(ScreenCaptureType.SCREENSHOT)
+            verify(mockOnCaptureTypeClickedCallback).invoke(ScreenCaptureType.SCREENSHOT)
         }
 
     @Test
-    @EnableFlags(Flags.FLAG_LARGE_SCREEN_RECORDING)
     fun captureTypeButtons_whenRecordButtonClicked_firesCallback() =
         kosmos.runTest {
             composeTestRule.setContent {
@@ -290,7 +223,7 @@ class PreCaptureToolbarTest : SysuiTestCase() {
                     viewModel = viewModel,
                     selectedCaptureType = ScreenCaptureType.SCREENSHOT,
                     selectedCaptureRegion = ScreenCaptureRegion.FULLSCREEN,
-                    onCaptureTypeSelected = mockOnCaptureTypeSelectedCallback,
+                    onCaptureTypeClicked = mockOnCaptureTypeClickedCallback,
                     onCaptureRegionSelected = {},
                     onCloseClick = {},
                 )
@@ -299,11 +232,10 @@ class PreCaptureToolbarTest : SysuiTestCase() {
             val buttonText = context.getString(R.string.screen_capture_toolbar_record_button)
             composeTestRule.onNodeWithText(buttonText).performClick()
 
-            verify(mockOnCaptureTypeSelectedCallback).invoke(ScreenCaptureType.RECORDING)
+            verify(mockOnCaptureTypeClickedCallback).invoke(ScreenCaptureType.RECORDING)
         }
 
     @Test
-    @EnableFlags(Flags.FLAG_LARGE_SCREEN_SCREENSHOT_APP_WINDOW)
     fun captureRegionButtons_whenAppWindowButtonClicked_firesCallback() =
         kosmos.runTest {
             composeTestRule.setContent {
@@ -311,7 +243,7 @@ class PreCaptureToolbarTest : SysuiTestCase() {
                     viewModel = viewModel,
                     selectedCaptureType = ScreenCaptureType.SCREENSHOT,
                     selectedCaptureRegion = ScreenCaptureRegion.FULLSCREEN,
-                    onCaptureTypeSelected = {},
+                    onCaptureTypeClicked = {},
                     onCaptureRegionSelected = mockOnCaptureRegionSelectedCallback,
                     onCloseClick = {},
                 )
@@ -332,7 +264,7 @@ class PreCaptureToolbarTest : SysuiTestCase() {
                     viewModel = viewModel,
                     selectedCaptureType = ScreenCaptureType.SCREENSHOT,
                     selectedCaptureRegion = ScreenCaptureRegion.FULLSCREEN,
-                    onCaptureTypeSelected = {},
+                    onCaptureTypeClicked = {},
                     onCaptureRegionSelected = mockOnCaptureRegionSelectedCallback,
                     onCloseClick = {},
                 )
@@ -353,7 +285,7 @@ class PreCaptureToolbarTest : SysuiTestCase() {
                     viewModel = viewModel,
                     selectedCaptureType = ScreenCaptureType.SCREENSHOT,
                     selectedCaptureRegion = ScreenCaptureRegion.PARTIAL,
-                    onCaptureTypeSelected = {},
+                    onCaptureTypeClicked = {},
                     onCaptureRegionSelected = mockOnCaptureRegionSelectedCallback,
                     onCloseClick = {},
                 )
@@ -374,7 +306,7 @@ class PreCaptureToolbarTest : SysuiTestCase() {
                     viewModel = viewModel,
                     selectedCaptureType = ScreenCaptureType.SCREENSHOT,
                     selectedCaptureRegion = ScreenCaptureRegion.FULLSCREEN,
-                    onCaptureTypeSelected = {},
+                    onCaptureTypeClicked = {},
                     onCaptureRegionSelected = {},
                     onCloseClick = mockOnCloseClick,
                 )

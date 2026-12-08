@@ -21,6 +21,7 @@ import static android.view.autofill.Helper.sVerbose;
 
 import android.annotation.IdRes;
 import android.annotation.NonNull;
+import android.annotation.TestApi;
 import android.os.Parcel;
 import android.os.Parcelable;
 import android.util.Slog;
@@ -48,7 +49,7 @@ public final class VisibilitySetterAction extends InternalOnClickAction implemen
         mVisibilities = builder.mVisibilities;
     }
 
-    /** @hide */
+    @TestApi
     @Override
     public void onClick(@NonNull ViewGroup rootView) {
         for (int i = 0; i < mVisibilities.size(); i++) {

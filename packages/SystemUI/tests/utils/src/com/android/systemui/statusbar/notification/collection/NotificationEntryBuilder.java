@@ -16,7 +16,7 @@
 
 package com.android.systemui.statusbar.notification.collection;
 
-import static com.android.systemui.statusbar.notification.stack.NotificationPriorityBucketKt.BUCKET_UNKNOWN;
+import static com.android.systemui.notifications.stack.shared.NotificationPriorityBucketKt.BUCKET_UNKNOWN;
 
 import android.annotation.Nullable;
 import android.app.Notification;
@@ -32,10 +32,10 @@ import android.service.notification.StatusBarNotification;
 import androidx.annotation.NonNull;
 
 import com.android.internal.logging.InstanceId;
+import com.android.systemui.notifications.stack.shared.PriorityBucket;
 import com.android.systemui.statusbar.RankingBuilder;
 import com.android.systemui.statusbar.SbnBuilder;
 import com.android.systemui.statusbar.notification.collection.listbuilder.NotifSection;
-import com.android.systemui.statusbar.notification.stack.PriorityBucket;
 import com.android.systemui.util.time.FakeSystemClock;
 
 import kotlin.Unit;
@@ -66,6 +66,7 @@ public class NotificationEntryBuilder {
     private long mCreationTime = -1;
     private int mStableIndex = -1;
     private @PriorityBucket int mBucket = BUCKET_UNKNOWN;
+    private boolean mEligibleForAnimatedBackground = false;
 
     public NotificationEntryBuilder() {
         mSbnBuilder = new SbnBuilder();
@@ -83,6 +84,7 @@ public class NotificationEntryBuilder {
 
         mParent = source.getParent();
         mCreationTime = source.getCreationTime();
+        mEligibleForAnimatedBackground = source.isEligibleForAnimatedBackground();
     }
 
     /** Allows the caller to sub-build the ranking */
@@ -139,6 +141,9 @@ public class NotificationEntryBuilder {
         entry.getAttachState().setSection(mNotifSection);
         entry.getAttachState().setStableIndex(mStableIndex);
         entry.setBucket(mBucket);
+
+        entry.setEligibleForAnimatedBackground(mEligibleForAnimatedBackground);
+
         return entry;
     }
 
@@ -360,6 +365,16 @@ public class NotificationEntryBuilder {
 
     public NotificationEntryBuilder setShortcutInfo(ShortcutInfo shortcutInfo) {
         mRankingBuilder.setShortcutInfo(shortcutInfo);
+        return this;
+    }
+
+    public NotificationEntryBuilder setHighestPriorityMatchingRule(int ruleId) {
+        mRankingBuilder.setHighestPriorityMatchingRule(ruleId);
+        return this;
+    }
+
+    public NotificationEntryBuilder setEligibleForAnimatedBackground(boolean eligible) {
+        mEligibleForAnimatedBackground = eligible;
         return this;
     }
 }

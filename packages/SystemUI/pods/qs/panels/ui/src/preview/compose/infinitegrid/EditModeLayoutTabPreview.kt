@@ -19,13 +19,22 @@ package com.android.systemui.qs.panels.ui.compose.infinitegrid
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
+import com.android.internal.logging.testing.UiEventLoggerFake
+import com.android.systemui.lifecycle.ExclusiveActivatable
+import com.android.systemui.qs.panels.shared.model.QsShadeComponent
+import com.android.systemui.qs.panels.shared.model.QsShadeComponentOrdering
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.EditModeLayoutTabDefaults.Brightness
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.EditModeLayoutTabDefaults.Media
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.EditModeLayoutTabDefaults.TilesGrid
+import com.android.systemui.qs.panels.ui.viewmodel.EditModeHapticsViewModel
 import com.android.systemui.qs.panels.ui.viewmodel.EditModeLayoutTabViewModelImpl
+import com.android.systemui.qs.panels.ui.viewmodel.QsShadeComponentsViewModel
 
 @Composable
 @Preview
@@ -38,11 +47,60 @@ private fun EditLayoutTabPreview() {
 
 @Composable
 fun EditLayoutTabScreen(
-    viewModel: EditModeLayoutTabViewModelImpl = remember { EditModeLayoutTabViewModelImpl() }
+    viewModel: EditModeLayoutTabViewModelImpl = remember {
+        EditModeLayoutTabViewModelImpl(
+            fakeShadeComponentsViewModelFactory,
+            UiEventLoggerFake(),
+            fakeHapticsViewModel,
+            isDualShade = false,
+        )
+    },
+    brightness: @Composable () -> Unit = { Brightness() },
+    tilesGrid: @Composable () -> Unit = { TilesGrid() },
+    media: @Composable () -> Unit = { Media() },
 ) {
     val composer = remember { EditModeLayoutTabImpl() }
     Box {
-        composer.Content(viewModel, { Brightness() }, { TilesGrid() }, { Media() }, Modifier)
-        composer.DragShadow(viewModel, { Brightness() }, { TilesGrid() }, { Media() }, Modifier)
+        composer.Content(viewModel, brightness, tilesGrid, media, Modifier)
+        composer.DragShadow(viewModel, brightness, tilesGrid, media, Modifier)
     }
 }
+
+internal val fakeShadeComponentsViewModelFactory =
+    object : QsShadeComponentsViewModel.Factory {
+        override fun create(isDualShade: Boolean): QsShadeComponentsViewModel {
+            return object : QsShadeComponentsViewModel, ExclusiveActivatable() {
+                override var qsShadeComponents: QsShadeComponentOrdering by
+                    mutableStateOf(
+                        QsShadeComponentOrdering(
+                            if (isDualShade) {
+                                listOf(
+                                    QsShadeComponent.MEDIA,
+                                    QsShadeComponent.BRIGHTNESS,
+                                    QsShadeComponent.TILES_GRID,
+                                )
+                            } else {
+                                listOf(
+                                    QsShadeComponent.BRIGHTNESS,
+                                    QsShadeComponent.TILES_GRID,
+                                    QsShadeComponent.MEDIA,
+                                )
+                            }
+                        )
+                    )
+
+                override fun setQsShadeComponents(ordering: QsShadeComponentOrdering) {
+                    qsShadeComponents = ordering
+                }
+            }
+        }
+    }
+
+internal val fakeHapticsViewModel =
+    object : EditModeHapticsViewModel {
+        override fun onResize() {}
+
+        override fun onLongPress() {}
+
+        override fun onReorder() {}
+    }

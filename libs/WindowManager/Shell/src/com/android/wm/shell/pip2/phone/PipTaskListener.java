@@ -114,9 +114,22 @@ public class PipTaskListener implements ShellTaskOrganizer.TaskListener,
         if (params != null && (PipUtils.remoteActionsChanged(params.getActions(),
                 mPictureInPictureParams.getActions())
                 || !PipUtils.remoteActionsMatch(params.getCloseAction(),
-                mPictureInPictureParams.getCloseAction()))) {
+                mPictureInPictureParams.getCloseAction())
+                || !PipUtils.remoteActionsMatch(params.getPrimaryAction(),
+                mPictureInPictureParams.getPrimaryAction()))) {
             for (PipParamsChangedCallback listener : mPipParamsChangedListeners) {
-                listener.onActionsChanged(params.getActions(), params.getCloseAction());
+                listener.onActionsChanged(params.getActions(), params.getCloseAction(),
+                        params.getPrimaryAction());
+            }
+        }
+        if (android.app.Flags.enablePipOverlayActions() && params != null
+                && (PipUtils.remoteActionsChanged(params.getOverlayActions(),
+                mPictureInPictureParams.getOverlayActions())
+                || !PipUtils.remoteActionsMatch(params.getPrimaryOverlayAction(),
+                mPictureInPictureParams.getPrimaryOverlayAction()))) {
+            for (PipParamsChangedCallback listener : mPipParamsChangedListeners) {
+                listener.onOverlayActionsChanged(params.getOverlayActions(),
+                        params.getPrimaryOverlayAction());
             }
         }
         // Set the new params but make sure mPictureInPictureParams is not null.
@@ -168,8 +181,14 @@ public class PipTaskListener implements ShellTaskOrganizer.TaskListener,
         }
     }
 
+    @Override
+    public boolean supportCompatUI() {
+        return false;
+    }
+
     private void onAspectRatioChanged(float ratio) {
         mPipBoundsState.setAspectRatio(ratio);
+        mPipBoundsState.updateMinMaxSize(ratio);
 
         final Rect destinationBounds = mPipBoundsAlgorithm.getAdjustedDestinationBounds(
                 mPipBoundsState.getBounds(), mPipBoundsState.getAspectRatio());
@@ -226,10 +245,20 @@ public class PipTaskListener implements ShellTaskOrganizer.TaskListener,
 
     public interface PipParamsChangedCallback {
         /**
-         * Called if either the actions or the close action changed.
+         * Called if either the actions, the close action, or the primary action changed.
          */
-        default void onActionsChanged(List<RemoteAction> actions, RemoteAction closeAction) {
+        default void onActionsChanged(List<RemoteAction> actions, RemoteAction closeAction,
+                RemoteAction primaryAction) {
         }
+
+        /**
+         * Called if the overlay actions or primary overlay action changed.
+         */
+        default void onOverlayActionsChanged(List<RemoteAction> overlayActions,
+                RemoteAction primaryOverlayAction) {
+        }
+
+
     }
 
     @VisibleForTesting

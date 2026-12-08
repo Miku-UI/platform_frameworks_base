@@ -57,6 +57,7 @@ import static android.window.TransitionInfo.FLAG_CHANGED_INTERACTIVE;
 import static android.window.TransitionInfo.FLAG_CONFIG_AT_END;
 import static android.window.TransitionInfo.FLAG_DISPLAY_HAS_ALERT_WINDOWS;
 import static android.window.TransitionInfo.FLAG_FILLS_TASK;
+import static android.window.TransitionInfo.FLAG_INVISIBLE;
 import static android.window.TransitionInfo.FLAG_IN_TASK_WITH_EMBEDDED_ACTIVITY;
 import static android.window.TransitionInfo.FLAG_IS_BEHIND_STARTING_WINDOW;
 import static android.window.TransitionInfo.FLAG_IS_DISPLAY;
@@ -70,6 +71,7 @@ import static android.window.TransitionInfo.FLAG_SHOW_WALLPAPER;
 import static android.window.TransitionInfo.FLAG_TASK_LAUNCHING_BEHIND;
 import static android.window.TransitionInfo.FLAG_TRANSLUCENT;
 import static android.window.TransitionInfo.FLAG_WILL_IME_SHOWN;
+import static android.window.WindowContainerTransaction.HierarchyOp.HIERARCHY_OP_TYPE_FOCUS_TOP_TASK;
 import static android.window.WindowContainerTransaction.HierarchyOp.HIERARCHY_OP_TYPE_PENDING_INTENT;
 
 import static com.android.graphics.surfaceflinger.flags.Flags.setClientDrawnCornerRadii;
@@ -123,11 +125,17 @@ import android.window.AppCompatTransitionInfo;
 import android.window.ScreenCapture.ScreenCaptureParams;
 import android.window.ScreenCaptureInternal;
 import android.window.StartingWindowRemovalInfo;
+import android.window.TaskConstants;
 import android.window.TaskFragmentAnimationParams;
+import android.window.TopActivityCompatInfo;
 import android.window.TransitionInfo;
 import android.window.TransitionRequestInfo;
 import android.window.WindowContainerToken;
 import android.window.WindowContainerTransaction;
+import android.window.sharedsurface.ISharedAnimationProvider;
+import android.window.sharedsurface.SharedAnimationFilter;
+import android.window.sharedsurface.SharedAnimationParams;
+import android.window.sharedsurface.SharedSurfaceProviderInfo;
 
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.graphics.ColorUtils;
@@ -212,8 +220,6 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
     private @Nullable ActivityRecord mPipActivity;
     private @Nullable TransitionRequestInfo.RequestedLocation mRequestedLocation;
 
-    private final ArraySet<Integer> mDisconnectReparentDisplays = new ArraySet<>();
-
     /**
      * Contains displays that should be removed or cleared as part of this transition,
      * and their target displays where their content should be moved to.
@@ -272,6 +278,13 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
     private DisplayContent mOnTopDisplayAtReady = null;
 
     /**
+     * Tracks tasks with global focus during transition start and at ready to not attribute
+     * unrelated focus change.
+     */
+    private Task mFocusedAppStart = null;
+    private Task mFocusedAppAtReady = null;
+
+    /**
      * Set of participating windowtokens (activity/wallpaper) which are visible at the end of
      * the transition animation.
      */
@@ -301,8 +314,20 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
 
     private ArrayList<Runnable> mTransitionEndedListeners = null;
 
+    /**
+     * Display update transaction to be merged in to start transaction, it is used to synchronize
+     * DisplayManager updates with WindowManager changes.
+     *
+     * @see Transition#addDisplayUpdateTransaction
+     * @see DisplayUpdater
+     **/
+    private SurfaceControl.Transaction mDisplayUpdateTransaction = null;
+
     /** Custom activity-level animation options and callbacks. */
     private AnimationOptions mOverrideOptions;
+
+    @VisibleForTesting
+    LaunchSharedAnimationProvider mLaunchSharedAnimationProvider;
 
     /**
      * Custom background color
@@ -449,6 +474,13 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
     void calcParallelCollectType(WindowContainerTransaction wct) {
         for (int i = 0; i < wct.getHierarchyOps().size(); ++i) {
             final WindowContainerTransaction.HierarchyOp hop = wct.getHierarchyOps().get(i);
+            if (Flags.fixFocusTopTaskLeak()
+                    && hop.getType() == HIERARCHY_OP_TYPE_FOCUS_TOP_TASK
+                    && wct.getHierarchyOps().size() == 1) {
+                ProtoLog.v(WmProtoLogGroups.WM_DEBUG_WINDOW_TRANSITIONS,
+                        "Starting a focus transition which can be parallel.");
+                mParallelCollectType = PARALLEL_TYPE_RECENTS;
+            }
             if (hop.getType() != HIERARCHY_OP_TYPE_PENDING_INTENT) continue;
             final Bundle b = hop.getLaunchOptions();
             if (b == null || b.isEmpty()) continue;
@@ -650,6 +682,10 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
 
     /** Set a transition to be a back gesture animation. */
     void setBackGestureAnimation(@NonNull WindowContainer wc, boolean isTop) {
+        if (!isTop && com.android.window.flags.Flags.removeBelowBackGestureFlag()) {
+            // TODO(b/530742050): Remove all callers which uses isTop=false.
+            return;
+        }
         final ChangeInfo info = mChanges.get(wc);
         if (info == null) return;
         info.mFlags = info.mFlags | (isTop ? ChangeInfo.FLAG_BACK_GESTURE_ANIMATION
@@ -721,11 +757,7 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
      * @param destinationDisplayId Destination display where the content should be moved to
      */
     void addDisconnectReparentDisplay(int disconnectDisplayId, int destinationDisplayId) {
-        if (com.android.window.flags.Flags.syncedDisplayModeUpdates()) {
-            mDisconnectDestinationDisplays.put(disconnectDisplayId, destinationDisplayId);
-        } else {
-            mDisconnectReparentDisplays.add(destinationDisplayId);
-        }
+        mDisconnectDestinationDisplays.put(disconnectDisplayId, destinationDisplayId);
     }
 
     /**
@@ -733,20 +765,17 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
      * a display that is going to be disconnected or stop hosting tasks
      */
     boolean isDestinationForDisconnectDisplay(int displayId) {
-        if (com.android.window.flags.Flags.syncedDisplayModeUpdates()) {
-            return mDisconnectDestinationDisplays.indexOfValue(displayId) >= 0;
-        } else {
-            return mDisconnectReparentDisplays.contains(displayId);
-        }
+        return mDisconnectDestinationDisplays.indexOfValue(displayId) >= 0;
     }
 
     /**
      * @return true, if a display with ID {@param displayId} is a source for content that should be
      * moved to another display because it is going to be disconnected or stop hosting tasks
      */
-    private boolean isDisconnectDisplaySource(int displayId) {
+    boolean isDisconnectDisplaySource(int displayId) {
         return mDisconnectDestinationDisplays.indexOfKey(displayId) >= 0;
     }
+
 
     /**
      * Checks if the given display change is a display disconnect change that should lead to
@@ -754,27 +783,20 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
      * just becomes unable to host tasks and still kept in WindowManager.
      */
     private boolean isDisplayRemovalChange(@NonNull ChangeInfo displayChange) {
-        if (com.android.window.flags.Flags.syncedDisplayModeUpdates()) {
-            return displayChange.mExistenceChanged
-                    // Check if the display is a source for moving content to another display
-                    // to understand if this change is about removal of a DisplayContent.
-                    // We can't rely on the current visibility state of the container to distinguish
-                    // between adding vs removing, since display content removal is postponed
-                    // to applyDisplayContentClearIfNeeded()
-                    && mDisconnectDestinationDisplays.indexOfKey(displayChange.mDisplayId) >= 0;
-        }
-        return displayChange.mExistenceChanged;
+        return displayChange.mExistenceChanged
+                // Check if the display is a source for moving content to another display
+                // to understand if this change is about removal of a DisplayContent.
+                // We can't rely on the current visibility state of the container to distinguish
+                // between adding vs removing, since display content removal is postponed
+                // to applyDisplayContentClearIfNeeded()
+                && mDisconnectDestinationDisplays.indexOfKey(displayChange.mDisplayId) >= 0;
     }
 
     /**
      * @return true if there are display disconnect or display stopping to host tasks changes
      */
     boolean hasDisconnectReparentChanges() {
-        if (com.android.window.flags.Flags.syncedDisplayModeUpdates()) {
-            return mDisconnectDestinationDisplays.size() > 0;
-        } else {
-            return !mDisconnectReparentDisplays.isEmpty();
-        }
+        return mDisconnectDestinationDisplays.size() > 0;
     }
 
     /**
@@ -977,6 +999,8 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
         if (mOnTopDisplayStart == null) {
             mOnTopDisplayStart =
                     mController.mAtm.mRootWindowContainer.getTopFocusedDisplayContent();
+            mFocusedAppStart = mOnTopDisplayStart.mFocusedApp != null
+                    ? mOnTopDisplayStart.mFocusedApp.getTask() : null;
         }
         // Handle the case {transition.start(); applyTransaction(wct);} that the animating state
         // is set before collecting participants.
@@ -1069,9 +1093,18 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
             mFlags |= WindowManager.TRANSIT_FLAG_INVISIBLE;
             return;
         }
-        // Activity doesn't need to capture snapshot if the starting window has associated to task.
         if (wc.asActivityRecord() != null) {
             final ActivityRecord activityRecord = wc.asActivityRecord();
+            if (com.android.window.flags.Flags.skipScreenshotIfNoWindowDrawn()) {
+                final WindowState mainWin = activityRecord
+                        .findMainWindow(true /* includeStartingApp */);
+                if (mainWin == null || !mainWin.isDrawn()) {
+                    // Surface has no valid content, skip capture to avoid black snapshot
+                    return;
+                }
+            }
+            // Activity doesn't need to capture snapshot if the starting window has associated to
+            // task.
             if (activityRecord.mStartingData != null
                     && activityRecord.mStartingData.mAssociatedTask != null) {
                 return;
@@ -1094,7 +1127,10 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
      * {@link Task#shouldRemoveSelfOnLastChildRemoval}
      */
     void collectReparentChange(@NonNull WindowContainer wc, @NonNull WindowContainer newParent) {
-        if (!mChanges.containsKey(wc)) {
+        if (com.android.window.flags.Flags.inactiveDesktopReparentTransitionFix()
+                && wc.isOrganized()) {
+            snapshotStartState(wc, true);
+        } else if (!mChanges.containsKey(wc)) {
             // #collectReparentChange() will be called when the window is reparented. Skip if it is
             // a window that has not been collected, which means we don't care about this window for
             // the current transition.
@@ -1122,6 +1158,8 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
                     + " reparenting: " + wc);
             return;
         }
+        snapshotStartState(newParent, true);
+        recordDisplay(newParent.getDisplayContent());
         WindowContainer ancestor = newParent;
         while (prevParent != ancestor && !prevParent.isDescendantOf(ancestor)) {
             ancestor = ancestor.getParent();
@@ -1133,7 +1171,7 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
      * Collects a window container which will be removed or invisible.
      */
     void collectClose(@NonNull WindowContainer<?> wc) {
-        if (wc.isVisibleRequested()) {
+        if (Transition.allowsInvisibleExistenceChange(wc) || wc.isVisibleRequested()) {
             collectExistenceChange(wc);
         } else {
             // Removing a non-visible window doesn't require a transition, but if there is one
@@ -1213,6 +1251,14 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
         mClientAnimationFinishCallback = finishCallback;
     }
 
+    void setSharedAnimationProvider(ISharedAnimationProvider sharedAnimationProvider,
+            SharedAnimationParams params, @NonNull WindowState pivotWindow,
+            @NonNull ActivityRecord r) {
+        if (!isCollecting()) return;
+        mLaunchSharedAnimationProvider = new LaunchSharedAnimationProvider(r, pivotWindow,
+                sharedAnimationProvider, params);
+    }
+
     /**
      * Set background color for collecting transition.
      */
@@ -1236,7 +1282,7 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
     }
 
     private void applyReady() {
-        if (mState < STATE_STARTED) return;
+        if (mState != STATE_STARTED) return;
         // Since some legacy behavior relies on being able to "unready" the old tracker, we need
         // to always re-check the old tracker here even if it had become ready previously.
         final boolean ready = allReady();
@@ -1251,6 +1297,8 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
             }
             mOnTopDisplayAtReady =
                     mController.mAtm.mRootWindowContainer.getTopFocusedDisplayContent();
+            mFocusedAppAtReady = mOnTopDisplayAtReady.mFocusedApp != null
+                    ? mOnTopDisplayAtReady.mFocusedApp.getTask() : null;
             mController.onTransitionPopulated(this);
         }
     }
@@ -1602,7 +1650,12 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
                 // of activities.
                 final boolean isScreenOff = ar.mDisplayContent == null
                         || ar.mDisplayContent.getDisplayInfo().state == Display.STATE_OFF;
-                if ((!visibleAtTransitionEnd || isScreenOff) && !ar.isVisibleRequested()) {
+                // Keep an activity visible while it's in a playing transition.
+                final boolean remainPlaying =
+                        com.android.window.flags.Flags.keepActivityVisiblePlayingTransition()
+                        && mController.isPlayingTarget(ar);
+                if ((!(visibleAtTransitionEnd || remainPlaying) || isScreenOff)
+                        && !ar.isVisibleRequested()) {
                     final boolean commitVisibility = !checkEnterPipOnFinish(ar);
                     // Avoid commit visibility if entering pip or else we will get a sudden
                     // "flash" / surface going invisible for a split second.
@@ -1626,9 +1679,13 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
                                         task.mTaskId);
                             }
                         }
+                        final boolean wasVisible = ar.isVisible();
                         ar.commitVisibility(false /* visible */, false /* performLayout */,
                                 true /* fromTransition */);
                         committedSomeInvisible = true;
+                        if (wasVisible) {
+                            mController.onTransitionCommitVisibility(ar, this);
+                        }
                     }
                 }
 
@@ -1741,10 +1798,20 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
         // Update the input-sink (touch-blocking) state now that the animation is finished.
         boolean scheduleAnimation = false;
         for (int i = 0; i < mParticipants.size(); ++i) {
-            final ActivityRecord ar = mParticipants.valueAt(i).asActivityRecord();
-            if (ar == null || !ar.isVisible() || ar.getParent() == null) continue;
-            scheduleAnimation = true;
-            ar.mActivityRecordInputSink.applyChangesToSurfaceIfChanged(ar.getPendingTransaction());
+            final WindowContainer wc = mParticipants.valueAt(i);
+            final ActivityRecord ar = wc.asActivityRecord();
+            if (ar != null && ar.isVisible() && ar.getParent() != null) {
+                scheduleAnimation = true;
+                ar.mActivityRecordInputSink.applyChangesToSurfaceIfChanged(
+                        ar.getPendingTransaction());
+            }
+            final Task task = wc.asTask();
+            if (task != null && task.isVisible() && task.getParent() != null
+                    && task.mTaskInputSink != null) {
+                scheduleAnimation = true;
+                task.mTaskInputSink.applyChangesToSurfaceIfChanged(
+                        task.getPendingTransaction());
+            }
         }
         // To apply pending transactions.
         if (scheduleAnimation) mWmService.scheduleAnimationLocked();
@@ -1753,6 +1820,11 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
         // stop while they are in a transition thus their stop could still be pending.
         mController.mAtm.mTaskSupervisor
                 .scheduleProcessStoppingAndFinishingActivitiesIfNeeded();
+        if (hasVisibleTransientLaunch && !committedSomeInvisible
+                && mController.mAtm.mayBeLaunchingApp()) {
+            // End launch power mode if all activities are idle.
+            mWmService.mRoot.allResumedActivitiesIdle();
+        }
 
         sendRemoteCallback(mClientAnimationFinishCallback);
 
@@ -1974,6 +2046,7 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
         }
         mController.dispatchLegacyAppTransitionCancelled(mTargetDisplays);
         invokeTransitionEndedListeners();
+        mController.validateStatesOnIdle();
     }
 
     /** Immediately moves this to playing even if it isn't started yet. */
@@ -2042,6 +2115,10 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
                     mSyncId, mReadyTracker.mMet.get(i));
         }
 
+        if (mDisplayUpdateTransaction != null) {
+            transaction.merge(mDisplayUpdateTransaction);
+        }
+
         // Commit the visibility of visible activities before calculateTransitionInfo(), so the
         // TaskInfo can be visible. Also it needs to be done before moveToPlaying(), otherwise
         // ActivityRecord#canShowWindows() may reject to show its window. The visibility also
@@ -2085,6 +2162,7 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
             mSyncId = -1;
             mOverrideOptions = null;
             cleanUpInternal();
+            mController.mAtm.mTaskSupervisor.getActivityMetricsLogger().notifyTransitionAbort();
             return;
         }
 
@@ -2181,6 +2259,7 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
             }
         }
         overrideAnimationOptionsToInfoIfNecessary(info);
+        overrideSharedAnimationToInfoIfNecessary(info);
 
         // TODO(b/188669821): Move to animation impl in shell.
         for (int i = 0; i < mTargetDisplays.size(); ++i) {
@@ -2272,7 +2351,8 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
                 final AccessibilityController accessibilityController =
                         dc.mWmService.mAccessibilityController;
                 if (accessibilityController.hasCallbacks()) {
-                    accessibilityController.onWMTransition(dc.getDisplayId(), mType, mFlags);
+                    accessibilityController.onWMTransition(
+                            dc.getDisplayId(), mType, mFlags, info.getChanges());
                 }
             }
         } else {
@@ -2306,7 +2386,7 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
 
     private void removeStartingWindowIfAny() {
         // Skip if player is not enabled.
-        if (!mIsPlayerEnabled) {
+        if (!mIsPlayerEnabled || mController.isFlushing()) {
             return;
         }
         for (int i = mParticipants.size() - 1; i >= 0; --i) {
@@ -2358,6 +2438,87 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
             }
         }
         updateActivityTargetForCrossProfileAnimation(info);
+    }
+
+    void overrideSharedAnimationToInfoIfNecessary(@NonNull TransitionInfo info) {
+        if (mLaunchSharedAnimationProvider == null) {
+            return;
+        }
+        final ISharedAnimationProvider provider = mLaunchSharedAnimationProvider.mAnimationProvider;
+        final SharedAnimationParams params = mLaunchSharedAnimationProvider
+                .mAnimationParams;
+        final ActivityRecord target = mLaunchSharedAnimationProvider.mTarget;
+        final WindowState pivotWindow = mLaunchSharedAnimationProvider.mPivotWindow;
+
+        if (target == null || pivotWindow == null) {
+            return;
+        }
+        final Rect targetBounds = target.getBounds();
+        final Rect pivotBounds = pivotWindow.getBounds();
+        final Point offset = new Point(targetBounds.left - pivotBounds.left,
+                targetBounds.top - pivotBounds.top);
+
+        WindowContainerToken pivotToken = null;
+        final List<TransitionInfo.Change> changes = info.getChanges();
+        for (int i = changes.size() - 1; i >= 0; --i) {
+            final WindowContainer<?> container = mTargets.get(i).mContainer;
+            if (container.asTask() != null && pivotWindow.isDescendantOf(container)) {
+                pivotToken = container.getOrCreateRemoteToken().toWindowContainerToken();
+                break;
+            }
+        }
+        if (pivotToken == null) {
+            Slog.e(TAG, "Cannot prepare shared animation provider information, no change "
+                    + "involved!");
+            return;
+        }
+
+        // Find the opening target task (expected due to container promotion) and attach the shared
+        // animation provider info to it.
+        for (int i = changes.size() - 1; i >= 0; --i) {
+            final WindowContainer<?> container = mTargets.get(i).mContainer;
+            if (container.asTask() == null) {
+                continue;
+            }
+            final TransitionInfo.Change change = changes.get(i);
+            if (change.getAnimationOptions() == null
+                    && (change.getMode() == TRANSIT_TO_FRONT || change.getMode() == TRANSIT_OPEN)
+                    && target.isDescendantOf(container)) {
+                final SharedAnimationFilter filter =
+                        new SharedAnimationFilter.Builder()
+                                .setComponent(target.mActivityComponent)
+                                .setLaunchCookie(target.mLaunchCookie)
+                                .setUserId(target.mUserId).build();
+                final TransitionInfo.AnimationOptions animOptions = TransitionInfo.AnimationOptions
+                        .makeCommonAnimOptions(target.packageName);
+                final SharedSurfaceProviderInfo providerInfo = new SharedSurfaceProviderInfo();
+                providerInfo.mISharedAnimationProvider = provider;
+                providerInfo.mSharedAnimationParams = params;
+                providerInfo.mFilter = filter;
+                providerInfo.mPivotToken = pivotToken;
+                providerInfo.mOffsetToTarget = offset;
+                animOptions.setSharedAnimationProvider(providerInfo);
+                change.setAnimationOptions(animOptions);
+                break;
+            }
+        }
+    }
+
+    static class LaunchSharedAnimationProvider {
+        final ActivityRecord mTarget;
+        final WindowState mPivotWindow;
+        final ISharedAnimationProvider mAnimationProvider;
+        final SharedAnimationParams mAnimationParams;
+
+        LaunchSharedAnimationProvider(ActivityRecord target,
+                WindowState pivotWindow,
+                ISharedAnimationProvider animationProvider,
+                SharedAnimationParams animationParams) {
+            mTarget = target;
+            mPivotWindow = pivotWindow;
+            mAnimationProvider = animationProvider;
+            mAnimationParams = animationParams;
+        }
     }
 
     private boolean shouldApplyAnimOptionsToTask(@Nullable Task task) {
@@ -2441,6 +2602,24 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
      */
     void addPendingFullscreenRequest(ObservedRemoteCallback callback) {
         mPendingFullscreenRequest = callback;
+    }
+
+    /**
+     * Add display update transaction to be merged into the start transaction of this transition.
+     * This is used to synchronize DisplayManager changes with WindowManager changes, such as
+     * display mode update and window resizes. See {@link DisplayUpdater} for more details.
+     * This should not be used for other cases like synchronizing within WindowManager.
+     * <p>
+     * This could be called at any time before the transition is ready. The passed transaction will
+     * be cleared as if it is applied immediately upon calling this method.
+     * If the transition is aborted, this transaction will be still applied.
+     */
+    void addDisplayUpdateTransaction(@NonNull SurfaceControl.Transaction transaction) {
+        if (mDisplayUpdateTransaction == null) {
+            mDisplayUpdateTransaction = mWmService.mTransactionFactory.get();
+        }
+
+        mDisplayUpdateTransaction.merge(transaction);
     }
 
     /**
@@ -2626,6 +2805,13 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
             return;
         }
 
+        if (mFocusedAppStart == mFocusedAppAtReady) {
+            ProtoLog.v(WmProtoLogGroups.WM_DEBUG_WINDOW_TRANSITIONS,
+                    "SKIP collectFocusChanges as #%d doesn't contain focus change (start vs ready)",
+                    mSyncId);
+            return;
+        }
+
         final DisplayContent focusedDisplay = mController.mAtm.mRootWindowContainer
                 .getTopFocusedDisplayContent();
         if (mTargetDisplays.contains(focusedDisplay)) {
@@ -2647,10 +2833,6 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
 
     /** Collects lifecycle changes from candidates if there's a change. */
     private void collectLifecycleChanges() {
-        if (!Flags.allowDragAndDropWhenInteractiveBugfix()) {
-            return;
-        }
-
         if (mLifecycleChangingContainers == null || mLifecycleChangingContainers.isEmpty()) {
             return;
         }
@@ -2752,9 +2934,13 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
                 continue;
             }
             if (ar.isVisibleRequested()) {
+                final boolean wasInvisible = !ar.isVisible();
                 ar.commitVisibility(true /* visible */, false /* performLayout */,
                         true /* fromTransition */);
                 ar.commitFinishDrawing(transaction);
+                if (wasInvisible) {
+                    mController.onTransitionCommitVisibility(ar, this);
+                }
             }
             ar.getTask().setDeferTaskAppear(false);
         }
@@ -2787,7 +2973,8 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
 
     // TODO(b/188595497): Remove after migrating to shell.
     /** @see RecentsAnimationController#attachNavigationBarToApp */
-    private void handleLegacyRecentsStartBehavior(DisplayContent dc, TransitionInfo info) {
+    @VisibleForTesting
+    void handleLegacyRecentsStartBehavior(DisplayContent dc, TransitionInfo info) {
         if ((mFlags & TRANSIT_FLAG_IS_RECENTS) == 0) {
             return;
         }
@@ -2857,7 +3044,9 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
         if (navWindow == null || navWindow.mToken == null) {
             return;
         }
-        mController.mNavigationBarAttachedToApp = true;
+        // Store the container that the nav bar is attached to, so we can use it as the
+        // fade-out parent when restoring the nav bar
+        mController.mNavigationBarAttachedToAppTarget = topWC;
         navWindow.mToken.cancelAnimation();
         final SurfaceControl.Transaction t = navWindow.mToken.getPendingTransaction();
         final SurfaceControl navSurfaceControl = navWindow.mToken.getSurfaceControl();
@@ -2876,10 +3065,11 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
 
     /** @see RecentsAnimationController#restoreNavigationBarFromApp */
     void legacyRestoreNavigationBarFromApp() {
-        if (!mController.mNavigationBarAttachedToApp) {
+        if (mController.mNavigationBarAttachedToAppTarget == null) {
             return;
         }
-        mController.mNavigationBarAttachedToApp = false;
+        final WindowContainer<?> target = mController.mNavigationBarAttachedToAppTarget;
+        mController.mNavigationBarAttachedToAppTarget = null;
 
         int recentsDisplayId = mRecentsDisplayId;
         if (recentsDisplayId == INVALID_DISPLAY) {
@@ -2889,35 +3079,60 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
 
         final DisplayContent dc =
                 mController.mAtm.mRootWindowContainer.getDisplayContent(recentsDisplayId);
-        sendLumaSamplingEnabledToStatusBarInternal(dc, true);
         final WindowState navWindow = dc.getDisplayPolicy().getNavigationBar();
         if (navWindow == null) return;
-        navWindow.setSurfaceTranslationY(0);
+        if (!NavBarFadeAnimationController.shouldFadeNavbarAndRecents()) {
+            navWindow.setSurfaceTranslationY(0);
+        }
 
         final WindowToken navToken = navWindow.mToken;
         if (navToken == null) return;
-        final SurfaceControl.Transaction t = dc.getPendingTransaction();
+
+        // Use a fresh transaction for everything to ensure it starts NOW.
+        final SurfaceControl.Transaction t =
+                NavBarFadeAnimationController.shouldFadeNavbarAndRecents()
+                        ? mWmService.mTransactionFactory.get()
+                        : dc.getPendingTransaction();
+
         final WindowContainer parent = navToken.getParent();
         t.setLayer(navToken.getSurfaceControl(), navToken.getLastLayer());
 
         boolean animate = false;
         // Search for the home task. If it is supposed to be visible, then the navbar is not at
         // the bottom of the screen, so we need to animate it.
-        for (int i = 0; i < mTargets.size(); ++i) {
-            final Task task = mTargets.get(i).mContainer.asTask();
+        for (int i = 0; i < mChanges.size(); ++i) {
+            final Task task = mChanges.keyAt(i).asTask();
             if (task == null || !task.isActivityTypeHomeOrRecents()) continue;
             animate = task.isVisibleRequested();
             break;
         }
 
+        final boolean useSequentialFade =
+                NavBarFadeAnimationController.shouldFadeNavbarAndRecents() && animate
+                        && target != null && target.getSurfaceControl() != null
+                        && parent.getSurfaceControl() != null;
+
+        if (!useSequentialFade) {
+            sendLumaSamplingEnabledToStatusBarInternal(dc, true);
+        }
+
         if (animate) {
             final NavBarFadeAnimationController controller =
                     new NavBarFadeAnimationController(dc);
-            controller.fadeWindowToken(true);
+            if (useSequentialFade) {
+                // The nav bar is attached to an app window. To avoid a sudden "pop-up" from the
+                // app window, we fade it out from the app window first, then reparent it back to
+                // the bottom and fade it in.
+                controller.fadeOutAndInSequentially(t, 0 /* totalDuration */,
+                        target.getSurfaceControl(), parent.getSurfaceControl());
+            } else {
+                controller.fadeWindowToken(true, t);
+            }
         } else {
             // Reparent the SurfaceControl of nav bar token back.
             t.reparent(navToken.getSurfaceControl(), parent.getSurfaceControl());
         }
+        t.apply();
 
         // To apply transactions.
         dc.mWmService.scheduleAnimationLocked();
@@ -3026,12 +3241,53 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
             // Non-filling without adjacent is considered as translucent.
             return !wc.fillsParent();
         }
+        if (Flags.treatLeafTaskWithAdjacentTfAsOccluding()) {
+            // An opaque TaskFragment with adjacent siblings is not translucent; adjacent
+            // TaskFragments do not inherit translucency from each other.
+            return false;
+        }
         // When the TaskFragment has an adjacent TaskFragment, sibling behind them should be
         // hidden unless any of them are translucent.
         return taskFragment.forOtherAdjacentTaskFragments(TaskFragment::isTranslucentForTransition);
     }
 
+    /**
+     * Updates the start visibility of the given activity and its animatable parents if they are
+     * currently collected in this transition.
+     * <p>
+     * This is called when an activity's visibility is committed while this transition is waiting
+     * or collecting (e.g., when a parallel transition starts playing and commits an activity to
+     * visible, or an earlier transition finishes and commits an activity to invisible). Syncing
+     * the start visibility ensures that transition modes are calculated against the latest state,
+     * avoiding stale comparisons that could trigger redundant animations.
+     */
+    void updateVisibility(@NonNull ActivityRecord r) {
+        final ChangeInfo ci = mChanges.get(r);
+        if (ci == null) return;
+        final boolean currentVisible = r.isVisibleRequested();
+        if (ci.mVisible == currentVisible) return;
+        ProtoLog.v(WmProtoLogGroups.WM_DEBUG_WINDOW_TRANSITIONS_MIN,
+                "Transition #%d: Update start visibility=%b for %s",
+                mSyncId, currentVisible, r);
+        ci.mVisible = currentVisible;
+        for (WindowContainer<?> p = getAnimatableParent(r); p != null;
+                p = getAnimatableParent(p)) {
+            final ChangeInfo parentChange = mChanges.get(p);
+            if (parentChange == null) break;
+            final boolean parentVisible = parentChange.mContainer.isVisibleRequested();
+            if (parentChange.mVisible == parentVisible) continue;
+            ProtoLog.v(WmProtoLogGroups.WM_DEBUG_WINDOW_TRANSITIONS_MIN,
+                    "Transition #%d: Update start visibility=%b for %s",
+                    mSyncId, parentVisible, parentChange.mContainer);
+            parentChange.mVisible = parentVisible;
+        }
+    }
+
     private void updatePriorVisibility() {
+        if (com.android.window.flags.Flags.syncCommittedVisibilityToTransitions()) {
+            // TODO(b/538468701): Remove mPriorVisibilityMightBeDirty and onCommittedInvisibles.
+            return;
+        }
         for (int i = 0; i < mChanges.size(); ++i) {
             final ChangeInfo chg = mChanges.valueAt(i);
             // For task/activity, recalculate the current "real" visibility.
@@ -3068,6 +3324,24 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
             return false;
         }
 
+        if (!targetChange.mVisible && !target.isVisibleRequested()) {
+            for (int i = parent.getChildCount() - 1; i >= 0; --i) {
+                final WindowContainer<?> sibling = parent.getChildAt(i);
+                final ChangeInfo siblingChange = changes.get(sibling);
+                if (siblingChange != null
+                        && targets.wasParticipated(siblingChange)
+                        && (siblingChange.mVisible || sibling.isVisibleRequested())) {
+                    ProtoLog.v(WmProtoLogGroups.WM_DEBUG_WINDOW_TRANSITIONS,
+                            "      target is invisible, check first visible sibling: %s",
+                            sibling);
+                    return canPromote(siblingChange, targets, changes);
+                }
+            }
+            ProtoLog.v(WmProtoLogGroups.WM_DEBUG_WINDOW_TRANSITIONS,
+                    "      target is invisible and has no visible changing siblings");
+            return true;
+        }
+
         if (targetChange.mStartParent != null && target.getParent() != targetChange.mStartParent) {
             // When a window is reparented, the state change won't fit into any of the parents.
             // Don't promote such change so that we can animate the reparent if needed.
@@ -3081,6 +3355,13 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
             ProtoLog.v(WmProtoLogGroups.WM_DEBUG_WINDOW_TRANSITIONS, "      check sibling %s",
                     sibling);
             final ChangeInfo siblingChange = changes.get(sibling);
+
+            if (siblingChange != null && !siblingChange.mVisible && !sibling.isVisibleRequested()) {
+                ProtoLog.v(WmProtoLogGroups.WM_DEBUG_WINDOW_TRANSITIONS,
+                        "        ignore invisible sibling %s", sibling);
+                continue;
+            }
+
             if (siblingChange == null || !targets.wasParticipated(siblingChange)) {
                 if (sibling.isVisibleRequested()) {
                     // Sibling is visible but not animating, so no promote.
@@ -3147,6 +3428,11 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
                 // as independent.
                 ProtoLog.v(WmProtoLogGroups.WM_DEBUG_WINDOW_TRANSITIONS,
                         "        keep as cfg-at-end target %s", target);
+            } else if (targetChange.isInvisibleClose() && !changes.get(parent).isInvisibleClose()) {
+                // invisibly closing targets that are not promoted into an invisibly closing parent
+                // should be treated as independent
+                ProtoLog.v(WmProtoLogGroups.WM_DEBUG_WINDOW_TRANSITIONS,
+                        "        keep as invisible-close target %s", target);
             } else {
                 ProtoLog.v(WmProtoLogGroups.WM_DEBUG_WINDOW_TRANSITIONS,
                         "        remove from targets %s", target);
@@ -3256,8 +3542,10 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
                 }
                 if (parentChange.mEndParent != null && !skipIntermediateReports) {
                     targetChange.mEndParent = p;
-                    // The chain above the parent was processed.
-                    break;
+                    if (!Flags.populateAllParentChanges()) {
+                        // The chain above the parent was processed.
+                        break;
+                    }
                 }
                 if (targetList.contains(parentChange)) {
                     if (skipIntermediateReports) {
@@ -3425,14 +3713,18 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
 
         final AnimationOptions animOptionsForActivityTransition =
                 calculateAnimationOptionsForActivityTransition(type, sortedTargets);
-
+        final AnimationOptions animOptionsForTaskTransition =
+                calculateAnimationOptionsForTaskTransition(sortedTargets);
         final ArraySet<WindowContainer> occludedAtEndContainers = new ArraySet<>();
         // Convert all the resolved ChangeInfos into TransactionInfo.Change objects in order.
         final int count = sortedTargets.size();
         for (int i = 0; i < count; ++i) {
             final ChangeInfo info = sortedTargets.get(i);
             final WindowContainer target = info.mContainer;
-            final WindowContainerToken token = Flags.transitMixpatcherBase()
+            final boolean forceRemoteToken = Flags.transitMixpatcherBase()
+                    || (Flags.appCompatRefactoringUseActivityLeashForLetterboxing()
+                            && target.asActivityRecord() != null);
+            final WindowContainerToken token = forceRemoteToken
                     ? target.getOrCreateRemoteToken().toWindowContainerToken()
                     : (target.mRemoteToken != null
                             ? target.mRemoteToken.toWindowContainerToken() : null);
@@ -3451,10 +3743,8 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
                 }
             }
             change.setMode(info.getTransitMode(target));
-            info.mReadyMode = change.getMode();
             change.setStartAbsBounds(info.mAbsoluteBounds);
             change.setFlags(info.getChangeFlags(target));
-            info.mReadyFlags = change.getFlags();
             change.setDisplayId(info.mDisplayId, getDisplayId(target));
 
             // Add FLAGS_IS_OCCLUDED to preventing from visible-translucent change which belows
@@ -3487,21 +3777,30 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
                 task.fillTaskInfo(tinfo);
                 tinfo.isInteractive &= info.isInteractive();
                 change.setTaskInfo(tinfo);
-                change.setRotationAnimation(getTaskRotationAnimation(task));
+                if (!extendedSeamlessRotation()) {
+                    change.setRotationAnimation(getTaskRotationAnimation(task));
+                }
                 final ActivityRecord topRunningActivity = task.topRunningActivity();
                 if (topRunningActivity != null) {
                     if (topRunningActivity.info.supportsPictureInPicture()) {
                         change.setAllowEnterPip(
                                 topRunningActivity.checkEnterPictureInPictureAppOpsState());
                     }
+                    if (extendedSeamlessRotation()) {
+                        change.setRotationAnimation(getRotationAnimationHint(topRunningActivity));
+                    }
                     setEndFixedRotationIfNeeded(change, task, topRunningActivity);
-                    // The Activity leash is added to the Change in case the Transition is
+                    // The TopActivityCompatInfo is added to the Change in case the Transition is
                     // about a Task with a letterboxed top activity.
                     if (Flags.appCompatRefactoringUseActivityLeashForLetterboxing()) {
                         final AppCompatLetterboxPolicy letterboxPolicy =
                                 topRunningActivity.mAppCompatController.getLetterboxPolicy();
                         if (letterboxPolicy.isRunning()) {
-                            change.setTopCompatActivityLeash(topRunningActivity.mSurfaceControl);
+                            change.setTopActivityCompatInfo(new TopActivityCompatInfo(
+                                    topRunningActivity.mSurfaceControl,
+                                    topRunningActivity.getOrCreateRemoteToken()
+                                            .toWindowContainerToken(),
+                                    topRunningActivity.getBounds()));
                         }
                     }
                 }
@@ -3523,6 +3822,11 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
                 change.setEndAbsBounds(parentBounds);
                 if (activityRecord.getRelativeDisplayRotation() != 0
                         && !activityRecord.mTransitionController.useShellTransitionsRotation()) {
+                    if (Flags.animateNonTopRotationChange() && change.getMode() == TRANSIT_CHANGE) {
+                        // Let Shell know this container is fixed-rotated so it can play a crossfade
+                        // rotation animation.
+                        change.setEndFixedRotation(endRotation);
+                    }
                     // Use parent rotation because shell doesn't know the surface is rotated.
                     endRotation = parent.getWindowConfiguration().getRotation();
                 }
@@ -3555,7 +3859,15 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
                     final Task parentTask = activityRecord != null
                             ? activityRecord.getTask()
                             : taskFragment.getTask();
-                    backgroundColor = parentTask.getTaskDescription().getBackgroundColor();
+                    final ActivityManager.TaskDescription td = parentTask != null
+                            ? parentTask.getTaskDescription() : null;
+                    if (td != null) {
+                        backgroundColor = td.getTopOpaqueBackgroundColor() != 0
+                                ? td.getTopOpaqueBackgroundColor()
+                                : td.getBackgroundColor();
+                    } else {
+                        backgroundColor = 0;
+                    }
                 }
                 // Set to opaque for animation background to prevent it from exposing the blank
                 // background or content below.
@@ -3565,6 +3877,9 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
             AnimationOptions animOptions = null;
             if (activityRecord != null && animOptionsForActivityTransition != null) {
                 animOptions = animOptionsForActivityTransition;
+            } else if (task != null && animOptionsForTaskTransition != null
+                    && (change.getMode() == TRANSIT_TO_BACK || change.getMode() == TRANSIT_CLOSE)) {
+                animOptions = animOptionsForTaskTransition;
             } else if (isEmbeddedTaskFragment) {
                 final TaskFragmentAnimationParams params = taskFragment.getAnimationParams();
                 if (params.hasOverrideAnimation()) {
@@ -3644,6 +3959,46 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
                 animOptions = TransitionInfo.AnimationOptions
                         .makeAnimOptionsFromLayoutParameters(animLp);
                 animOptions.setUserId(animLpActivity.mUserId);
+            }
+        }
+        return animOptions;
+    }
+
+    /**
+     * Calculates {@link AnimationOptions} for shared surface animation.
+     * It returns a valid {@link AnimationOptions} if:
+     * <ul>
+     *   <li>the top animation target is Task</li>
+     *   <li>there's a {@link android.window.sharedsurface.SharedAnimationProvider} was set for the
+     *   close task transition.</li>
+     * </ul>
+     * Otherwise, it returns {@code null}.
+     */
+    @VisibleForTesting
+    @Nullable
+    static AnimationOptions calculateAnimationOptionsForTaskTransition(
+            @NonNull ArrayList<ChangeInfo> sortedTargets) {
+        if (!com.android.window.flags.Flags.sharedSurfaceTransitionAnimation()) {
+            return null;
+        }
+        TransitionInfo.AnimationOptions animOptions = null;
+        // Iterate through sorted targets to find the first task that is closing.
+        for (int i = 0; i < sortedTargets.size(); i++) {
+            final WindowContainer<?> wc = sortedTargets.get(i).mContainer;
+
+            if (wc instanceof Task task && !task.isVisibleRequested()) {
+                final SharedSurfaceProviderInfo provider =
+                        task.mWmService.mSharedSurfaceAnimationManager
+                                .getMatchFilterProviderIfExist(task, sortedTargets);
+                final ActivityRecord topActivity = task.getTopMostActivity();
+                if (provider != null && topActivity != null) {
+                    animOptions = TransitionInfo.AnimationOptions
+                            .makeCommonAnimOptions(topActivity.packageName);
+                    animOptions.setSharedAnimationProvider(provider);
+                    return animOptions;
+                }
+                // Only check the top-most non-wallpaper closing task.
+                break;
             }
         }
         return animOptions;
@@ -3787,9 +4142,7 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
             }
             // Do not escalate if other container is a descendant of the initial break container.
             // (e.g. TaskFragment belongs to a Task.)
-            if (com.android.window.flags.Flags.refineAncestorSearchAndBounds()
-                    && reparentedClosingTarget != null
-                    && wc.isDescendantOf(reparentedClosingTarget)) {
+            if (reparentedClosingTarget != null && wc.isDescendantOf(reparentedClosingTarget)) {
                 continue;
             }
             while (!wc.isDescendantOf(ancestor)) {
@@ -3867,6 +4220,31 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
             }
         }
         return null;
+    }
+
+    // TODO(b/503167452): Remove hasAlertWindowSurfaces, getTaskRotationAnimation,
+    //  TransitionInfo#FLAG_DISPLAY_HAS_ALERT_WINDOWS, WindowState#getRotationAnimationHint.
+    static boolean extendedSeamlessRotation() {
+        return com.android.window.flags.Flags.extendedSeamlessRotation();
+    }
+
+    private static int getRotationAnimationHint(@NonNull ActivityRecord r) {
+        final WindowState mainWindow = r.findMainWindow(false /* includeStartingApp */);
+        if (mainWindow == null) return ROTATION_ANIMATION_UNSPECIFIED;
+        final int animHint = r.mRotationAnimationHint != ROTATION_ANIMATION_UNSPECIFIED
+                ? r.mRotationAnimationHint : mainWindow.mAttrs.rotationAnimation;
+        if (animHint != ROTATION_ANIMATION_SEAMLESS) {
+            return animHint;
+        }
+        if (mainWindow != r.mDisplayContent.getDisplayPolicy().getTopFullscreenOpaqueWindow()) {
+            // Seamless rotation only takes effect for one fullscreen opaque app.
+            return ROTATION_ANIMATION_UNSPECIFIED;
+        }
+        if (!r.matchParentBounds()) {
+            // Fallback seamless to cross-fade in case the activity may be letterboxed.
+            return WindowManager.LayoutParams.ROTATION_ANIMATION_CROSSFADE;
+        }
+        return ROTATION_ANIMATION_SEAMLESS;
     }
 
     private static int getTaskRotationAnimation(@NonNull Task task) {
@@ -3990,18 +4368,14 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
                     .removePossibleDisplayInfos(displayId);
                 displayRemoved = true;
             }
-            if (com.android.window.flags.Flags.syncedDisplayModeUpdates()) {
-                if (dc.getDisplay() != null && isDisconnectDisplaySource(displayId)) {
-                    dc.updateContentMode();
-                }
-
-                // Remove the display from the map of unprocessed displays later, since we can have
-                // multiple displays removed with the same destination, so we need to keep those
-                // until we go through all changes
-                processedDestinationDisplays.add(displayId);
-            } else {
-                mDisconnectReparentDisplays.remove(displayId);
+            if (dc.getDisplay() != null && isDisconnectDisplaySource(displayId)) {
+                dc.updateContentMode();
             }
+
+            // Remove the display from the map of unprocessed displays later, since we can have
+            // multiple displays removed with the same destination, so we need to keep those
+            // until we go through all changes
+            processedDestinationDisplays.add(displayId);
         }
         for (int i = 0; i < processedDestinationDisplays.size(); i++) {
             final int processedDestination = processedDestinationDisplays.get(i);
@@ -4153,6 +4527,7 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
         @ActivityInfo.Config int mKnownConfigChanges;
         boolean mIsAlwaysOnTop;
         boolean mIsInteractive;
+        boolean mIsRemovalRequested;
 
         /** Extra information about this change. */
         @ChangeInfoFlag int mFlags = FLAG_NONE;
@@ -4160,14 +4535,6 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
         /** Snapshot surface and luma, if relevant. */
         SurfaceControl mSnapshot;
         float mSnapshotLuma;
-
-        /** The mode which is set when the transition is ready. */
-        @TransitionInfo.TransitionMode
-        int mReadyMode;
-
-        /** The flags which is set when the transition is ready. */
-        @TransitionInfo.ChangeFlags
-        int mReadyFlags;
 
         ChangeInfo(@NonNull WindowContainer origState) {
             mContainer = origState;
@@ -4180,6 +4547,7 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
             mDisplayId = getDisplayId(origState);
             mIsAlwaysOnTop = origState.isAlwaysOnTop();
             mIsInteractive = isInteractive();
+            mIsRemovalRequested = origState.isRemovalRequested();
         }
 
         @VisibleForTesting
@@ -4211,9 +4579,14 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
                 return true;
             }
 
-            // If it's invisible and hasn't changed visibility, always return false since even if
-            // something changed, it wouldn't be a visible change.
-            if (currVisible == mVisible && !mVisible) return false;
+            // If it's invisible and hasn't changed visibility, return true only if it's an
+            // invisible->removed change.
+            if (isInvisibleClose()) {
+                return true;
+            }
+            if (currVisible == mVisible && !mVisible) {
+                return false;
+            }
             return currVisible != mVisible
                     || mKnownConfigChanges != 0
                     // if mWindowingMode is 0, this container wasn't attached at collect time, so
@@ -4244,8 +4617,11 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
                 return TRANSIT_TO_FRONT;
             }
             final boolean nowVisible = wc.isVisibleRequested();
-            if (nowVisible == mVisible) {
+            if (nowVisible == mVisible && nowVisible) {
                 return TRANSIT_CHANGE;
+            }
+            if (isInvisibleClose()) {
+                return TRANSIT_CLOSE;
             }
             if (mExistenceChanged) {
                 return nowVisible ? TRANSIT_OPEN : TRANSIT_CLOSE;
@@ -4337,7 +4713,7 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
                 final DisplayContent dc = wc.asDisplayContent();
                 if (dc != null) {
                     flags |= FLAG_IS_DISPLAY;
-                    if (dc.hasAlertWindowSurfaces()) {
+                    if (!extendedSeamlessRotation() && dc.hasAlertWindowSurfaces()) {
                         flags |= FLAG_DISPLAY_HAS_ALERT_WINDOWS;
                     }
                 } else if (isWallpaper(wc)) {
@@ -4363,6 +4739,10 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
             if ((mFlags & FLAG_CHANGE_CONFIG_AT_END) != 0) {
                 flags |= FLAG_CONFIG_AT_END;
             }
+            final boolean nowVisible = wc.isVisibleRequested();
+            if (isInvisibleClose()) {
+                flags |= FLAG_INVISIBLE;
+            }
             return flags;
         }
 
@@ -4385,11 +4765,23 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
         /** @see Task#isInteractive */
         public boolean isInteractive() {
             final Task task = mContainer.asTask();
-            return Flags.allowDragAndDropWhenInteractiveBugfix()
-                    && task != null && task.isInteractive()
+            return task != null && task.isInteractive()
                     // Lie about interactivity when in transient hide, because the task is actually
                     // not interactive, but it's reported so for the animation's duration.
                     && (mFlags & ChangeInfo.FLAG_TRANSIENT_HIDE) == 0;
+        }
+
+        /** Checks whether the change corresponds to an invisible->removed transition */
+        private boolean isInvisibleClose() {
+            return Flags.transitInvisibleExistenceChangeV2()
+                    // starts as invisible and remains invisible
+                    && !mVisible
+                    && !mContainer.isVisibleRequested()
+                    // is an existence change
+                    && mExistenceChanged
+                    // container is marked for removal in this transition
+                    && !mIsRemovalRequested
+                    && mContainer.isRemovalRequested();
         }
     }
 
@@ -4423,14 +4815,19 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
     @Override
     public void onSyncGroupTimeout(boolean isReadinessTimeout) {
         mIsTimedOut = true;
-        if (!isReadinessTimeout) {
-            return;
+        if (isReadinessTimeout) {
+            Slog.e(TAG, "#" + mSyncId + " readiness timeout. state=" + mState);
+            Slog.e(TAG, "   met conditions: " + mReadyTracker.mMet);
+            Slog.e(TAG, "   unmet conditions: " + mReadyTracker.mConditions);
         }
-        Slog.e(TAG, "#" + mSyncId + " readiness timeout. state=" + mState);
-        Slog.e(TAG, "   met conditions: " + mReadyTracker.mMet);
-        Slog.e(TAG, "   unmet conditions: " + mReadyTracker.mConditions);
-        // Make sure the pending display change can be applied (especially DC#mWaitingForConfig)
-        // in case shell hasn't called WindowOrganizerController#startTransition yet.
+        consumeDisplayChangeIfNeeded();
+    }
+
+    /**
+     * Ensures that pending display changes can be applied (especially DC#mWaitingForConfig)
+     * in case shell has not yet called WindowOrganizerController#startTransition.
+     */
+    void consumeDisplayChangeIfNeeded() {
         if (mState < STATE_STARTED && this == mController.getCollectingTransition()) {
             applyDisplayChangeIfNeeded(new ArraySet<>());
         }
@@ -4440,7 +4837,7 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
      * @return true if the provided container is allowed to be a part of a transition if invisible
      */
     public static boolean allowsInvisibleExistenceChange(@NonNull WindowContainer wc) {
-        return Flags.transitInvisibleExistenceChange() || wc.inPinnedWindowingMode();
+        return Flags.transitInvisibleExistenceChangeV2() || wc.inPinnedWindowingMode();
     }
 
     @NonNull
@@ -4593,8 +4990,8 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
                 return;
             }
             if (mTransition.mState >= STATE_PLAYING) {
-                Slog.w(TAG, "#%d: Condition met too late, already in state=" + mTransition.mState
-                        + ": " + condition);
+                Slog.w(TAG, "#" + mTransition.mSyncId + ": Condition met too late, already "
+                        + "in state=" + mTransition.mState + ": " + condition);
                 return;
             }
             if (!mConditions.remove(condition)) {
@@ -4882,9 +5279,9 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
 
             Rect cropBounds = new Rect(bounds);
             cropBounds.offsetTo(0, 0);
-            final boolean isDisplayRotation = wc.asDisplayContent() != null
-                    && wc.asDisplayContent().isRotationChanging();
-            ScreenCaptureInternal.LayerCaptureArgs captureArgs =
+            final DisplayContent dc = wc.asDisplayContent();
+            final boolean isDisplayRotation = dc != null && dc.isRotationChanging();
+            final ScreenCaptureInternal.LayerCaptureArgs.Builder captureArgsBuilder =
                     new ScreenCaptureInternal.LayerCaptureArgs.Builder(wc.getSurfaceControl())
                             .setSourceCrop(cropBounds)
                             .setSecureContentPolicy(
@@ -4894,8 +5291,12 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
                             // Capture layers in the display's native color space. This avoids color
                             // conversion and helps maintain visual consistency during the
                             // transition.
-                            .setPreserveDisplayColors(true)
-                            .build();
+                            .setPreserveDisplayColors(true);
+            if (dc != null) {
+                captureArgsBuilder.setExcludeLayers(
+                        new SurfaceControl[] { dc.getPointerOverlayLayer() });
+            }
+            final ScreenCaptureInternal.LayerCaptureArgs captureArgs = captureArgsBuilder.build();
             ScreenCaptureInternal.ScreenshotHardwareBuffer screenshotBuffer =
                     ScreenCaptureInternal.captureLayers(captureArgs);
             final HardwareBuffer buffer = screenshotBuffer == null ? null
@@ -4910,7 +5311,11 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
             SurfaceControl snapshotSurface = wc.makeAnimationLeash()
                     .setName(name)
                     .setOpaque(wc.fillsParent())
-                    .setParent(wc.getSurfaceControl())
+                    // The snapshot to be in the same leash that the transition uses. Transition
+                    // .getLeashSurface() returns the correct leash that excludes those rather
+                    // than using wc.getSurfaceControl() which excludes overlays. For display-level
+                    // containers, this returns the windowingLayer.
+                    .setParent(Transition.getLeashSurface(wc, null /* t */))
                     .setSecure(screenshotBuffer.containsSecureLayers())
                     .setCallsite("Transition.ScreenshotSync")
                     .setBLASTLayer()
@@ -4928,7 +5333,7 @@ class Transition implements BLASTSyncEngine.TransactionReadyListener {
             t.show(snapshotSurface);
 
             // Place it on top of anything else in the container.
-            t.setLayer(snapshotSurface, Integer.MAX_VALUE);
+            t.setLayer(snapshotSurface, TaskConstants.TASK_CHILD_LAYER_TRANSITION_SNAPSHOT);
             t.apply();
             t.close();
             buffer.close();

@@ -24,6 +24,7 @@ import android.graphics.RectF;
  *
  * @hide
  */
+@JavaDerive(toString=true)
 parcelable WindowAnimationState {
     long timestamp;
     RectF bounds;
@@ -33,4 +34,5 @@ parcelable WindowAnimationState {
     float bottomRightRadius;
     float bottomLeftRadius;
     PointF velocityPxPerMs;
+    float alpha;
 }

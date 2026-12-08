@@ -21,18 +21,14 @@ import android.annotation.TestApi;
 
 /**
  * Contains the response of the call {@link UserManager#createUser(NewUserRequest)}.
- *
- * @hide
  */
+@android.ravenwood.annotation.RavenwoodKeepWholeClass
 @SystemApi
 public final class NewUserResponse {
 
     private final @Nullable UserHandle mUser;
     private final @UserManager.UserOperationResult int mOperationResult;
 
-    /**
-     * @hide
-     */
     @TestApi
     public NewUserResponse(@Nullable UserHandle user,
             @UserManager.UserOperationResult int operationResult) {

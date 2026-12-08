@@ -16,6 +16,7 @@
 
 package com.android.location.provider;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.location.LocationRequest;
 import android.location.provider.ProviderRequest;
@@ -42,7 +43,7 @@ public final class ProviderRequestUnbundled {
 
     private final ProviderRequest mRequest;
 
-    /** @hide */
+    @Hide
     public ProviderRequestUnbundled(ProviderRequest request) {
         mRequest = request;
     }
@@ -69,7 +70,7 @@ public final class ProviderRequestUnbundled {
      * provider request.
      */
     @RequiresApi(Build.VERSION_CODES.S)
-    public @LocationRequest.Quality int getQuality() {
+    public int getQuality() {
         return mRequest.getQuality();
     }
 

@@ -33,6 +33,9 @@ interface WindowDecorationActions {
     /** Minimizes the task. */
     fun onMinimize(taskInfo: RunningTaskInfo)
 
+    /** Closes the task. */
+    fun onClose(taskId: Int)
+
     /** Close the task */
     fun onClose(taskInfo: RunningTaskInfo)
 
@@ -114,10 +117,12 @@ interface WindowDecorationActions {
     /** Opens the handle menu. */
     fun onOpenHandleMenu(taskId: Int)
 
-    /**
-     * Opens an arbitrary Intent.
-     *
-     * @param intent to be launched
-     */
-    fun onOpenIntent(taskId: Int, intent: Intent)
+    /** Opens the pinned settings for the task. */
+    fun onOpenPinnedSettings(taskId: Int)
+
+    /** Notifies that the hover state of the caption has changed. */
+    fun onCaptionHoveredChanged(taskId: Int)
+
+    /** Opens app's info page in settings. */
+    fun onOpenAppInfo(taskInfo: RunningTaskInfo)
 }

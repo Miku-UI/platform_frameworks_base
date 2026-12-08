@@ -18,16 +18,17 @@ package com.android.server.appwidget;
 
 import static android.appwidget.AppWidgetProviderInfo.WIDGET_FEATURE_CONFIGURATION_OPTIONAL;
 import static android.appwidget.flags.Flags.appLockWidgetRemoval;
-import static android.appwidget.flags.Flags.remoteAdapterConversion;
+import static android.appwidget.flags.Flags.deleteWidgetSkipNullUpdate;
+import static android.appwidget.flags.Flags.enforceRemoteComposeLimits;
 import static android.appwidget.flags.Flags.remoteViewsProto;
-import static android.appwidget.flags.Flags.securityPolicyInteractAcrossUsers;
+import static android.appwidget.flags.Flags.serializeAllWidgetOptions;
+import static android.appwidget.flags.Flags.skipDeserializationOfPreviews;
 import static android.appwidget.flags.Flags.supportResumeRestoreAfterReboot;
 import static android.appwidget.flags.Flags.widgetDisplayChanges;
 import static android.content.Context.KEYGUARD_SERVICE;
 import static android.content.Intent.EXTRA_USER_ID;
 import static android.content.Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS;
 import static android.content.Intent.FLAG_ACTIVITY_NEW_TASK;
-import static android.content.res.Resources.ID_NULL;
 import static android.provider.DeviceConfig.NAMESPACE_SYSTEMUI;
 
 import static com.android.server.appwidget.AppWidgetXmlUtil.deserializeWidgetSizesStr;
@@ -45,17 +46,15 @@ import android.app.ActivityManager;
 import android.app.ActivityManagerInternal;
 import android.app.ActivityOptions;
 import android.app.AlarmManager;
-import android.app.AppGlobals;
 import android.app.AppOpsManager;
 import android.app.AppOpsManagerInternal;
 import android.app.BroadcastOptions;
-import android.app.IApplicationThread;
-import android.app.IServiceConnection;
 import android.app.KeyguardManager;
 import android.app.PendingIntent;
 import android.app.StatsManager;
 import android.app.admin.DevicePolicyManagerInternal;
 import android.app.admin.DevicePolicyManagerInternal.OnCrossProfileWidgetProvidersChangeListener;
+import android.app.compat.CompatChanges;
 import android.app.job.JobScheduler;
 import android.app.usage.UsageEvents;
 import android.app.usage.UsageStatsManager;
@@ -66,32 +65,26 @@ import android.appwidget.AppWidgetManager;
 import android.appwidget.AppWidgetManagerInternal;
 import android.appwidget.AppWidgetProviderInfo;
 import android.appwidget.PendingHostUpdate;
+import android.compat.annotation.ChangeId;
+import android.compat.annotation.EnabledSince;
 import android.content.BroadcastReceiver;
 import android.content.ComponentName;
 import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
-import android.content.Intent.FilterComparison;
 import android.content.IntentFilter;
 import android.content.IntentSender;
-import android.content.ServiceConnection;
 import android.content.pm.ActivityInfo;
 import android.content.pm.ApplicationInfo;
-import android.content.pm.IPackageManager;
 import android.content.pm.LauncherApps;
-import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.PackageManagerInternal;
 import android.content.pm.ParceledListSlice;
 import android.content.pm.ResolveInfo;
-import android.content.pm.ServiceInfo;
 import android.content.pm.ShortcutServiceInternal;
 import android.content.pm.SuspendDialogInfo;
 import android.content.pm.UserInfo;
 import android.content.pm.UserPackage;
-import android.content.res.Resources;
-import android.content.res.TypedArray;
-import android.content.res.XmlResourceParser;
 import android.database.ContentObserver;
 import android.graphics.Point;
 import android.graphics.drawable.Icon;
@@ -105,9 +98,12 @@ import android.os.HandlerExecutor;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.Message;
+import android.os.Parcel;
 import android.os.PersistableBundle;
 import android.os.Process;
 import android.os.RemoteException;
+import android.os.ResultReceiver;
+import android.os.ShellCallback;
 import android.os.StrictMode;
 import android.os.SystemClock;
 import android.os.Trace;
@@ -122,7 +118,6 @@ import android.text.TextUtils;
 import android.util.ArrayMap;
 import android.util.ArraySet;
 import android.util.AtomicFile;
-import android.util.AttributeSet;
 import android.util.IntArray;
 import android.util.Log;
 import android.util.LongSparseArray;
@@ -131,10 +126,8 @@ import android.util.SizeF;
 import android.util.Slog;
 import android.util.SparseArray;
 import android.util.SparseBooleanArray;
-import android.util.SparseIntArray;
 import android.util.SparseLongArray;
 import android.util.StatsEvent;
-import android.util.TypedValue;
 import android.util.Xml;
 import android.util.proto.ProtoInputStream;
 import android.util.proto.ProtoOutputStream;
@@ -155,10 +148,8 @@ import com.android.internal.content.PackageMonitor;
 import com.android.internal.infra.AndroidFuture;
 import com.android.internal.os.BackgroundThread;
 import com.android.internal.os.SomeArgs;
-import com.android.internal.util.ArrayUtils;
 import com.android.internal.util.DumpUtils;
 import com.android.internal.util.FrameworkStatsLog;
-import com.android.internal.widget.IRemoteViewsFactory;
 import com.android.modules.utils.TypedXmlPullParser;
 import com.android.modules.utils.TypedXmlSerializer;
 import com.android.server.LocalServices;
@@ -179,17 +170,17 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.PrintWriter;
+import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
-import java.util.Collections;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.NoSuchElementException;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
@@ -197,18 +188,41 @@ import java.util.function.BiConsumer;
 import java.util.function.Function;
 import java.util.function.LongSupplier;
 
-class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBackupProvider,
-        OnCrossProfileWidgetProvidersChangeListener {
+public class AppWidgetServiceImpl extends IAppWidgetService.Stub
+        implements WidgetBackupProvider, OnCrossProfileWidgetProvidersChangeListener {
     // Name of the tag associated with the system logs generated by this service.
     private static final String TAG = "AppWidgetServiceImpl";
+
+    @ChangeId
+    @EnabledSince(targetSdkVersion = Build.VERSION_CODES.CINNAMON_BUN)
+    public static final long ENFORCE_WIDGET_TOTAL_MEMORY_LIMIT = 328003429L;
+
     // Simple flag to enable/disable debug logging.
     private static final boolean DEBUG = Build.IS_DEBUGGABLE;
+
+    // Maximum raw byte size allowed for Remote Compose DrawInstructions payload.
+    // This limit is composed of:
+    // - MAX_REMOTE_COMPOSE_INSTRUCTIONS_SIZE (1 MB): Allocated for draw
+    // instructions,
+    // shapes, paths, text, and structure. 1 MB is extremely generous for these
+    // commands.
+    // - MAX_REMOTE_COMPOSE_IMAGE_SIZE (20 MB): Allocated to accommodate embedded
+    // bitmap/image
+    // assets that may be packaged alongside the draw instructions.
+    // Together, these sum up to a total Remote Compose size limit of 21 MB.
+    private static final int MAX_REMOTE_COMPOSE_INSTRUCTIONS_SIZE = 1024 * 1024; // 1 MB
+    private static final int MAX_REMOTE_COMPOSE_IMAGE_SIZE = 20 * 1024 * 1024; // 20 MB
+    private static final int MAX_REMOTE_COMPOSE_SIZE =
+            MAX_REMOTE_COMPOSE_INSTRUCTIONS_SIZE + MAX_REMOTE_COMPOSE_IMAGE_SIZE; // 21 MB
 
     // Filename for app widgets state persisted on disk.
     private static final String STATE_FILENAME = "appwidgets.xml";
 
     // XML tag for widget size options of each individual widget when persisted on disk.
     private static final String KEY_SIZES = "sizes";
+
+    // XML tag for storing serialized widget options.
+    private static final String KEY_WIDGET_OPTIONS = "widget_options";
 
     // Minimum amount of time in millieconds before a widget is updated.
     private static final int MIN_UPDATE_PERIOD = DEBUG ? 0 : 30 * 60 * 1000; // 30 minutes
@@ -260,49 +274,49 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
 
     // Handles user and package related broadcasts.
     // See {@link #registerBroadcastReceiver}
-    private final BroadcastReceiver mBroadcastReceiver = new BroadcastReceiver() {
-        @Override
-        public void onReceive(Context context, Intent intent) {
-            final String action = intent.getAction();
-            if (action == null) {
-                return;
-            }
-
-            final int userId = intent.getIntExtra(Intent.EXTRA_USER_HANDLE, UserHandle.USER_NULL);
-
-            if (DEBUG) {
-                Slog.i(TAG, "Received broadcast: " + action + " on user " + userId);
-            }
-
-            switch (action) {
-                case Intent.ACTION_MANAGED_PROFILE_AVAILABLE:
-                case Intent.ACTION_MANAGED_PROFILE_UNAVAILABLE:
-                    synchronized (mLock) {
-                        reloadWidgetsMaskedState(userId);
+    private final BroadcastReceiver mBroadcastReceiver =
+            new BroadcastReceiver() {
+                @Override
+                public void onReceive(Context context, Intent intent) {
+                    final String action = intent.getAction();
+                    if (action == null) {
+                        return;
                     }
-                    break;
-                case Intent.ACTION_PACKAGES_SUSPENDED:
-                    onPackageBroadcastReceived(intent, getSendingUserId());
-                    updateWidgetPackageSuspensionMaskedState(intent, true, getSendingUserId());
-                    break;
-                case Intent.ACTION_PACKAGES_UNSUSPENDED:
-                    onPackageBroadcastReceived(intent, getSendingUserId());
-                    updateWidgetPackageSuspensionMaskedState(intent, false, getSendingUserId());
-                    break;
-                case Intent.ACTION_PACKAGE_RESTARTED:
-                case Intent.ACTION_PACKAGE_UNSTOPPED:
-                    updateWidgetPackageStoppedMaskedState(intent);
-                    break;
-                default:
-                    onPackageBroadcastReceived(intent, getSendingUserId());
-                    break;
-            }
-        }
-    };
 
-    // Manages persistent references to RemoteViewsServices from different App Widgets.
-    private final HashMap<Pair<Integer, FilterComparison>, HashSet<Integer>>
-            mRemoteViewsServicesAppWidgets = new HashMap<>();
+                    final int userId =
+                            intent.getIntExtra(Intent.EXTRA_USER_HANDLE, UserHandle.USER_NULL);
+
+                    if (DEBUG) {
+                        Slog.i(TAG, "Received broadcast: " + action + " on user " + userId);
+                    }
+
+                    switch (action) {
+                        case Intent.ACTION_MANAGED_PROFILE_AVAILABLE:
+                        case Intent.ACTION_MANAGED_PROFILE_UNAVAILABLE:
+                            synchronized (mLock) {
+                                reloadWidgetsMaskedState(userId);
+                            }
+                            break;
+                        case Intent.ACTION_PACKAGES_SUSPENDED:
+                            onPackageBroadcastReceived(intent, getSendingUserId());
+                            updateWidgetPackageSuspensionMaskedState(
+                                    intent, true, getSendingUserId());
+                            break;
+                        case Intent.ACTION_PACKAGES_UNSUSPENDED:
+                            onPackageBroadcastReceived(intent, getSendingUserId());
+                            updateWidgetPackageSuspensionMaskedState(
+                                    intent, false, getSendingUserId());
+                            break;
+                        case Intent.ACTION_PACKAGE_RESTARTED:
+                        case Intent.ACTION_PACKAGE_UNSTOPPED:
+                            updateWidgetPackageStoppedMaskedState(intent);
+                            break;
+                        default:
+                            onPackageBroadcastReceived(intent, getSendingUserId());
+                            break;
+                    }
+                }
+            };
 
     // Synchronization lock for internal states in this service.
     // TODO: Add GuardedBy annotation on states that need to be guarded.
@@ -331,7 +345,6 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
 
     private final Context mContext;
 
-    private IPackageManager mPackageManager;
     private AlarmManager mAlarmManager;
     private UserManager mUserManager;
     private AppOpsManager mAppOpsManager;
@@ -345,6 +358,9 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
 
     private SecurityPolicy mSecurityPolicy;
 
+    // Helper for resolving package UIDs, canonical package names, provider info, and receivers.
+    private final AppWidgetPackageResolver mPackageResolver;
+
     // Handler to the background thread that saves states to disk.
     private Handler mSaveStateHandler;
 
@@ -355,11 +371,12 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
     // Handler to the foreground thread that handles broadcasts related to user
     // and package events, as well as various internal events within
     // AppWidgetService.
-    private Handler mCallbackHandler;
-    // Map of user id to the next app widget id (monotonically increasing integer)
-    // that can be allocated for a new app widget.
+    private CallbackHandler mCallbackHandler;
+
+    private AppWidgetPreviewUtil mPreviewUtil;
+    // Manages next app widget id sequences per user.
     // See {@link AppWidgetHost#allocateAppWidgetId}.
-    private final SparseIntArray mNextAppWidgetIds = new SparseIntArray();
+    private final AppWidgetIdGenerator mIdGenerator = new AppWidgetIdGenerator();
     // Indicates whether the device is running in safe mode.
     private boolean mSafeMode;
     // Load time validation of maximum memory can be used in widget bitmaps.
@@ -378,47 +395,100 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
     // Current bucket interval for reporting widget interaction events to UsageStatsManager.
     private long mWidgetEventsReportIntervalMs;
     // ServiceThread on which the callback handler runs
-    @VisibleForTesting
-    ServiceThread mServiceThread;
+    @VisibleForTesting ServiceThread mServiceThread;
 
     @VisibleForTesting
-    final PackageMonitor mPackageMonitor = new PackageMonitor() {
-        @Override
-        public void onPackageAppLockEnabled(String pkgName) {
-            int userId = getChangingUserId();
-            if(DEBUG) {
-                Slog.i(TAG, "onPackageAppLockEnabled: " + pkgName + " on user " + userId);
-            }
-            synchronized (mLock) {
-                boolean componentsModified = updateProvidersForPackageLocked(pkgName, userId, null);
-                if (componentsModified) {
-                    onProvidersChangedLocked(userId);
+    final PackageMonitor mPackageMonitor =
+            new PackageMonitor() {
+                @Override
+                public void onPackageAppLockEnabled(String pkgName) {
+                    int userId = getChangingUserId();
+                    if (DEBUG) {
+                        Slog.i(TAG, "onPackageAppLockEnabled: " + pkgName + " on user " + userId);
+                    }
+                    synchronized (mLock) {
+                        boolean componentsModified =
+                                updateProvidersForPackageLocked(pkgName, userId, null);
+                        if (componentsModified) {
+                            onProvidersChangedLocked(userId);
+                        }
+                    }
                 }
-            }
+
+                @Override
+                public void onPackageAppLockDisabled(String pkgName) {
+                    int userId = getChangingUserId();
+                    if (DEBUG) {
+                        Slog.i(TAG, "onPackageAppLockDisabled: " + pkgName + " on user " + userId);
+                    }
+                    synchronized (mLock) {
+                        boolean componentsModified =
+                                updateProvidersForPackageLocked(pkgName, userId, null);
+                        if (componentsModified) {
+                            onProvidersChangedLocked(userId);
+                        }
+                    }
+                }
+            };
+
+    @VisibleForTesting
+    static class PreviewFileProvider {
+        @NonNull
+        public AtomicFile getWidgetPreviewsFile(@NonNull Provider provider) throws IOException {
+            int userId = provider.getUserId();
+            File previewsDirectory = getWidgetPreviewsDirectory(userId);
+            File providerPreviews =
+                    Environment.buildPath(
+                            previewsDirectory,
+                            TextUtils.formatSimple(
+                                    "%s-%s-%d.binpb",
+                                    provider.id.componentName.getPackageName(),
+                                    provider.id.componentName.getClassName(),
+                                    provider.id.uid));
+            return new AtomicFile(providerPreviews);
         }
 
-        @Override
-        public void onPackageAppLockDisabled(String pkgName) {
-            int userId = getChangingUserId();
-            if(DEBUG) {
-                Slog.i(TAG, "onPackageAppLockDisabled: " + pkgName + " on user " + userId);
-            }
-            synchronized (mLock) {
-                boolean componentsModified = updateProvidersForPackageLocked(pkgName, userId, null);
-                if (componentsModified) {
-                    onProvidersChangedLocked(userId);
+        @NonNull
+        protected File getWidgetPreviewsDirectory(int userId) throws IOException {
+            File dataSystemCeDirectory = Environment.getDataSystemCeDirectory(userId);
+            File previewsDirectory = Environment.buildPath(dataSystemCeDirectory,
+                    APPWIDGET_CE_DATA_DIRNAME, WIDGET_PREVIEWS_DIRNAME);
+            if (!previewsDirectory.exists()) {
+                if (!previewsDirectory.mkdirs()) {
+                    throw new IOException("Unable to create widget preview directory "
+                            + previewsDirectory.getPath());
                 }
             }
+            return previewsDirectory;
         }
-    };
+    }
+
+    private final PreviewFileProvider mPreviewFileProvider;
 
     AppWidgetServiceImpl(Context context) {
+        this(context, new AppWidgetPackageResolver(context), new PreviewFileProvider());
+    }
+
+    @VisibleForTesting
+    AppWidgetServiceImpl(Context context, AppWidgetPackageResolver packageResolver,
+            PreviewFileProvider previewFileProvider) {
         mContext = context;
+        mPackageResolver = packageResolver;
+        mPreviewFileProvider = previewFileProvider;
+    }
+
+    void onSaveFinished(@NonNull Provider provider,
+            @Nullable SparseArray<AppWidgetPreviewUtil.PreviewHolder> previews, boolean notify) {
+        synchronized (mLock) {
+            provider.updateGeneratedPreviewCategoriesLocked(previews);
+            if (notify) {
+                scheduleNotifyGroupHostsForProvidersChangedLocked(provider.getUserId());
+            }
+        }
     }
 
     @RequiresPermission(android.Manifest.permission.READ_DEVICE_CONFIG)
     public void onStart() {
-        mPackageManager = AppGlobals.getPackageManager();
         mAlarmManager = (AlarmManager) mContext.getSystemService(Context.ALARM_SERVICE);
         mUserManager = (UserManager) mContext.getSystemService(Context.USER_SERVICE);
         mAppOpsManager = (AppOpsManager) mContext.getSystemService(Context.APP_OPS_SERVICE);
@@ -426,37 +496,55 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
         mJobScheduler = (JobScheduler) mContext.getSystemService(Context.JOB_SCHEDULER_SERVICE);
         mDevicePolicyManagerInternal = LocalServices.getService(DevicePolicyManagerInternal.class);
         mPackageManagerInternal = LocalServices.getService(PackageManagerInternal.class);
-        mSaveStateHandler = new Handler(BackgroundThread.get().getLooper(),
-                this::handleSaveMessage);
+        mSaveStateHandler =
+                new Handler(BackgroundThread.get().getLooper(), this::handleSaveMessage);
         mAlarmHandler = new Handler(BackgroundThread.get().getLooper());
         mSavePreviewsHandler = new Handler(BackgroundThread.get().getLooper());
-        mServiceThread = new ServiceThread(TAG,
-            android.os.Process.THREAD_PRIORITY_FOREGROUND, false /* allowIo */);
+        mPreviewUtil = new AppWidgetPreviewUtil(mContext, mSavePreviewsHandler,
+                mPreviewFileProvider, this::onSaveFinished);
+        mServiceThread =
+                new ServiceThread(
+                        TAG, android.os.Process.THREAD_PRIORITY_FOREGROUND, false /* allowIo */);
         mServiceThread.start();
         mCallbackHandler = new CallbackHandler(mServiceThread.getLooper());
         mBackupRestoreController = new BackupRestoreController();
         mSecurityPolicy = new SecurityPolicy();
-        mIsCombinedBroadcastEnabled = DeviceConfig.getBoolean(NAMESPACE_SYSTEMUI,
-            SystemUiDeviceConfigFlags.COMBINED_BROADCAST_ENABLED, true);
+        mIsCombinedBroadcastEnabled =
+                DeviceConfig.getBoolean(
+                        NAMESPACE_SYSTEMUI,
+                        SystemUiDeviceConfigFlags.COMBINED_BROADCAST_ENABLED,
+                        true);
 
-        final long generatedPreviewResetInterval = DeviceConfig.getLong(NAMESPACE_SYSTEMUI,
-                SystemUiDeviceConfigFlags.GENERATED_PREVIEW_API_RESET_INTERVAL_MS,
-                DEFAULT_GENERATED_PREVIEW_RESET_INTERVAL_MS);
-        final int generatedPreviewMaxCallsPerInterval = DeviceConfig.getInt(NAMESPACE_SYSTEMUI,
-                SystemUiDeviceConfigFlags.GENERATED_PREVIEW_API_MAX_CALLS_PER_INTERVAL,
-                DEFAULT_GENERATED_PREVIEW_MAX_CALLS_PER_INTERVAL);
-        final int generatedPreviewsMaxProviders = DeviceConfig.getInt(NAMESPACE_SYSTEMUI,
-                SystemUiDeviceConfigFlags.GENERATED_PREVIEW_API_MAX_PROVIDERS,
-                DEFAULT_GENERATED_PREVIEW_MAX_PROVIDERS);
-        mGeneratedPreviewsApiCounter = new ApiCounter(generatedPreviewResetInterval,
-                generatedPreviewMaxCallsPerInterval,
-                // Set a limit on the number of providers if storing them in memory.
-                remoteViewsProto() ? Integer.MAX_VALUE : generatedPreviewsMaxProviders);
-        mWidgetEventsReportIntervalMs = DeviceConfig.getLong(NAMESPACE_SYSTEMUI,
-                SystemUiDeviceConfigFlags.WIDGET_EVENTS_REPORT_INTERVAL_MS,
-                DEFAULT_WIDGET_EVENTS_REPORT_INTERVAL_MS);
-        DeviceConfig.addOnPropertiesChangedListener(NAMESPACE_SYSTEMUI,
-                new HandlerExecutor(mCallbackHandler), this::handleSystemUiDeviceConfigChange);
+        final long generatedPreviewResetInterval =
+                DeviceConfig.getLong(
+                        NAMESPACE_SYSTEMUI,
+                        SystemUiDeviceConfigFlags.GENERATED_PREVIEW_API_RESET_INTERVAL_MS,
+                        DEFAULT_GENERATED_PREVIEW_RESET_INTERVAL_MS);
+        final int generatedPreviewMaxCallsPerInterval =
+                DeviceConfig.getInt(
+                        NAMESPACE_SYSTEMUI,
+                        SystemUiDeviceConfigFlags.GENERATED_PREVIEW_API_MAX_CALLS_PER_INTERVAL,
+                        DEFAULT_GENERATED_PREVIEW_MAX_CALLS_PER_INTERVAL);
+        final int generatedPreviewsMaxProviders =
+                DeviceConfig.getInt(
+                        NAMESPACE_SYSTEMUI,
+                        SystemUiDeviceConfigFlags.GENERATED_PREVIEW_API_MAX_PROVIDERS,
+                        DEFAULT_GENERATED_PREVIEW_MAX_PROVIDERS);
+        mGeneratedPreviewsApiCounter =
+                new ApiCounter(
+                        generatedPreviewResetInterval,
+                        generatedPreviewMaxCallsPerInterval,
+                        // Set a limit on the number of providers if storing them in memory.
+                        remoteViewsProto() ? Integer.MAX_VALUE : generatedPreviewsMaxProviders);
+        mWidgetEventsReportIntervalMs =
+                DeviceConfig.getLong(
+                        NAMESPACE_SYSTEMUI,
+                        SystemUiDeviceConfigFlags.WIDGET_EVENTS_REPORT_INTERVAL_MS,
+                        DEFAULT_WIDGET_EVENTS_REPORT_INTERVAL_MS);
+        DeviceConfig.addOnPropertiesChangedListener(
+                NAMESPACE_SYSTEMUI,
+                new HandlerExecutor(mCallbackHandler),
+                this::handleSystemUiDeviceConfigChange);
 
         BroadcastOptions opts = BroadcastOptions.makeBasic();
         opts.setBackgroundActivityStartsAllowed(false);
@@ -467,7 +555,7 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
         registerBroadcastReceiver();
         registerOnCrossProfileProvidersChangedListener();
         registerSettingsObserver();
-        if(appLockWidgetRemoval()) {
+        if (appLockWidgetRemoval()) {
             mPackageMonitor.register(mContext, mServiceThread.getLooper(), UserHandle.ALL, true);
         }
 
@@ -475,9 +563,8 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
     }
 
     /**
-     * Returns the maximum memory can be used in widget bitmaps, in respect to
-     * the display size. Note this should only be called after
-     * {@link #computeMaximumWidgetBitmapMemory} is invoked.
+     * Returns the maximum memory can be used in widget bitmaps, in respect to the display size.
+     * Note this should only be called after {@link #computeMaximumWidgetBitmapMemory} is invoked.
      */
     @Override
     public int getMaxBitmapMemory() {
@@ -489,32 +576,33 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
         return mServiceThread;
     }
 
-    /**
-     * Signals that system services (esp. ActivityManagerService) are ready.
-     */
+    /** Signals that system services (esp. ActivityManagerService) are ready. */
     void systemServicesReady() {
         mActivityManagerInternal = LocalServices.getService(ActivityManagerInternal.class);
         mAppOpsManagerInternal = LocalServices.getService(AppOpsManagerInternal.class);
         mUsageStatsManagerInternal = LocalServices.getService(UsageStatsManagerInternal.class);
         registerPullCallbacks();
         // Schedule may take several milliseconds due to lock contention
-        BackgroundThread.getExecutor().execute(
-                () -> ReportWidgetEventsJob.schedule(mJobScheduler, mWidgetEventsReportIntervalMs));
+        BackgroundThread.getExecutor()
+                .execute(
+                        () ->
+                                ReportWidgetEventsJob.schedule(
+                                        mJobScheduler, mWidgetEventsReportIntervalMs));
     }
 
-    /**
-     * Register callbacks for pull atoms.
-     */
+    /** Register callbacks for pull atoms. */
     private void registerPullCallbacks() {
         final StatsManager manager = mContext.getSystemService(StatsManager.class);
-        manager.setPullAtomCallback(FrameworkStatsLog.WIDGET_MEMORY_STATS,
+        manager.setPullAtomCallback(
+                FrameworkStatsLog.WIDGET_MEMORY_STATS,
                 new StatsManager.PullAtomMetadata.Builder().build(),
-                new HandlerExecutor(mCallbackHandler), this::onPullAtom);
+                new HandlerExecutor(mCallbackHandler),
+                this::onPullAtom);
     }
 
     /**
-     * Callback from StatsManager to log events indicated by the atomTag. This function will add
-     * the relevant events to the data list.
+     * Callback from StatsManager to log events indicated by the atomTag. This function will add the
+     * relevant events to the data list.
      *
      * @return PULL_SUCCESS if the pull was successful and events should be used, else PULL_SKIP.
      */
@@ -527,9 +615,12 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
                         final int appWidgetId = widget.appWidgetId;
                         final long bitmapMemoryUsage =
                                 widget.views.estimateTotalBitmapMemoryUsage();
-                        StatsEvent event = FrameworkStatsLog.buildStatsEvent(
-                                FrameworkStatsLog.WIDGET_MEMORY_STATS, uid, appWidgetId,
-                                bitmapMemoryUsage);
+                        StatsEvent event =
+                                FrameworkStatsLog.buildStatsEvent(
+                                        FrameworkStatsLog.WIDGET_MEMORY_STATS,
+                                        uid,
+                                        appWidgetId,
+                                        bitmapMemoryUsage);
                         data.add(event);
                     }
                 }
@@ -540,8 +631,7 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
     }
 
     /**
-     * Computes the maximum memory can be used in widget bitmaps, in respect to
-     * the display size.
+     * Computes the maximum memory can be used in widget bitmaps, in respect to the display size.
      */
     private void computeMaximumWidgetBitmapMemory() {
         Display display = mContext.getDisplayNoVerify();
@@ -553,8 +643,8 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
     }
 
     /**
-     * Callback function that persists the states of the widgets to disk,
-     * should be scheduled on a background thread.
+     * Callback function that persists the states of the widgets to disk, should be scheduled on a
+     * background thread.
      */
     private boolean handleSaveMessage(Message msg) {
         final int userId = msg.what;
@@ -584,9 +674,10 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
             try {
                 fileStream.write(currentStateByteArray);
                 currentFile.finishWrite(fileStream);
-                if(DEBUG) {
-                    Slog.i(TAG, "Successfully wrote appwidgets.xml file for user "
-                            + currentProfileId);
+                if (DEBUG) {
+                    Slog.i(
+                            TAG,
+                            "Successfully wrote appwidgets.xml file for user " + currentProfileId);
                 }
             } catch (IOException e) {
                 Log.e(TAG, "Failed to write state byte stream to file", e);
@@ -598,9 +689,7 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
         return true;
     }
 
-    /**
-     * Register receivers for system broadcasts, esp. broadcasts from package manager.
-     */
+    /** Register receivers for system broadcasts, esp. broadcasts from package manager. */
     private void registerBroadcastReceiver() {
         // Register for broadcasts about package install, etc., so we can
         // update the provider list.
@@ -613,27 +702,27 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
         packageFilter.addAction(Intent.ACTION_PACKAGE_UNSTOPPED);
         packageFilter.addDataScheme("package");
         packageFilter.setPriority(IntentFilter.SYSTEM_HIGH_PRIORITY);
-        mContext.registerReceiverAsUser(mBroadcastReceiver, UserHandle.ALL,
-                packageFilter, null, mCallbackHandler);
+        mContext.registerReceiverAsUser(
+                mBroadcastReceiver, UserHandle.ALL, packageFilter, null, mCallbackHandler);
 
         // Register for events related to sdcard installation.
         IntentFilter sdFilter = new IntentFilter();
         sdFilter.addAction(Intent.ACTION_EXTERNAL_APPLICATIONS_AVAILABLE);
         sdFilter.addAction(Intent.ACTION_EXTERNAL_APPLICATIONS_UNAVAILABLE);
-        mContext.registerReceiverAsUser(mBroadcastReceiver, UserHandle.ALL,
-                sdFilter, null, mCallbackHandler);
+        mContext.registerReceiverAsUser(
+                mBroadcastReceiver, UserHandle.ALL, sdFilter, null, mCallbackHandler);
 
         IntentFilter offModeFilter = new IntentFilter();
         offModeFilter.addAction(Intent.ACTION_MANAGED_PROFILE_AVAILABLE);
         offModeFilter.addAction(Intent.ACTION_MANAGED_PROFILE_UNAVAILABLE);
-        mContext.registerReceiverAsUser(mBroadcastReceiver, UserHandle.ALL,
-                offModeFilter, null, mCallbackHandler);
+        mContext.registerReceiverAsUser(
+                mBroadcastReceiver, UserHandle.ALL, offModeFilter, null, mCallbackHandler);
 
         IntentFilter suspendPackageFilter = new IntentFilter();
         suspendPackageFilter.addAction(Intent.ACTION_PACKAGES_SUSPENDED);
         suspendPackageFilter.addAction(Intent.ACTION_PACKAGES_UNSUSPENDED);
-        mContext.registerReceiverAsUser(mBroadcastReceiver, UserHandle.ALL,
-                suspendPackageFilter, null, mCallbackHandler);
+        mContext.registerReceiverAsUser(
+                mBroadcastReceiver, UserHandle.ALL, suspendPackageFilter, null, mCallbackHandler);
     }
 
     /**
@@ -650,29 +739,31 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
         }
     }
 
-    /**
-     * Registers a content observer for settings changes.
-     */
+    /** Registers a content observer for settings changes. */
     private void registerSettingsObserver() {
         final Uri fontScaleUri = Settings.System.getUriFor(Settings.System.FONT_SCALE);
-        final Uri[] urisToObserve = new Uri[]{fontScaleUri};
+        final Uri[] urisToObserve = new Uri[] {fontScaleUri};
 
-        final ContentObserver mSettingsObserver = new ContentObserver(mCallbackHandler) {
-            @Override
-            public void onChange(boolean selfChange, @NonNull Collection<Uri> uris, int flags,
-                @NonNull UserHandle user) {
-                for (Uri uri : uris) {
-                    if (uri.equals(fontScaleUri)) {
-                        onFontScaleChanged(user.getIdentifier());
+        final ContentObserver mSettingsObserver =
+                new ContentObserver(mCallbackHandler) {
+                    @Override
+                    public void onChange(
+                            boolean selfChange,
+                            @NonNull Collection<Uri> uris,
+                            int flags,
+                            @NonNull UserHandle user) {
+                        for (Uri uri : uris) {
+                            if (uri.equals(fontScaleUri)) {
+                                onFontScaleChanged(user.getIdentifier());
+                            }
+                        }
                     }
-                }
-            }
-        };
+                };
 
         final ContentResolver resolver = mContext.getContentResolver();
         for (Uri uri : urisToObserve) {
-            resolver.registerContentObserver(uri, /* notifyForDescendants= */ false,
-                mSettingsObserver, UserHandle.USER_ALL);
+            resolver.registerContentObserver(
+                    uri, /* notifyForDescendants= */ false, mSettingsObserver, UserHandle.USER_ALL);
         }
     }
 
@@ -687,12 +778,12 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
         synchronized (mLock) {
             for (Provider provider : mProviders) {
                 if (provider.widgets.isEmpty()
-                    || (userId != UserHandle.getUserId(provider.id.uid)
-                        && userId != UserHandle.USER_ALL)) {
+                        || (userId != UserHandle.getUserId(provider.id.uid)
+                                && userId != UserHandle.USER_ALL)) {
                     continue;
                 }
-                sendUpdateIntentLocked(provider, getWidgetIds(provider.widgets),
-                    /* interactive= */ true);
+                sendUpdateIntentLocked(
+                        provider, getWidgetIds(provider.widgets), /* interactive= */ true);
             }
         }
     }
@@ -702,9 +793,9 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
     }
 
     /**
-     * Handles broadcasts from package manager, add/remove/update widget
-     * providers in respect to changes in corresponding packages.
-     * Note: When a package is archived, it is treated as removed.
+     * Handles broadcasts from package manager, add/remove/update widget providers in respect to
+     * changes in corresponding packages. Note: When a package is archived, it is treated as
+     * removed.
      */
     private void onPackageBroadcastReceived(Intent intent, int userId) {
         final String action = intent.getAction();
@@ -722,7 +813,7 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
                 break;
             case Intent.ACTION_EXTERNAL_APPLICATIONS_AVAILABLE:
                 added = true;
-                // fall through
+            // fall through
             case Intent.ACTION_EXTERNAL_APPLICATIONS_UNAVAILABLE:
                 pkgList = intent.getStringArrayExtra(Intent.EXTRA_CHANGED_PACKAGE_LIST);
                 break;
@@ -730,27 +821,28 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
                 pkgList = null;
                 clearedUid = intent.getIntExtra(Intent.EXTRA_UID, -1);
                 break;
-            default: {
-                Uri uri = intent.getData();
-                if (uri == null) {
-                    return;
+            default:
+                {
+                    Uri uri = intent.getData();
+                    if (uri == null) {
+                        return;
+                    }
+                    String pkgName = uri.getSchemeSpecificPart();
+                    if (pkgName == null) {
+                        return;
+                    }
+                    pkgList = new String[] {pkgName};
+                    added = Intent.ACTION_PACKAGE_ADDED.equals(action);
+                    changed = Intent.ACTION_PACKAGE_CHANGED.equals(action);
                 }
-                String pkgName = uri.getSchemeSpecificPart();
-                if (pkgName == null) {
-                    return;
-                }
-                pkgList = new String[] { pkgName };
-                added = Intent.ACTION_PACKAGE_ADDED.equals(action);
-                changed = Intent.ACTION_PACKAGE_CHANGED.equals(action);
-            }
         }
         if ((pkgList == null || pkgList.length == 0) && clearedUid == -1) {
             return;
         }
 
         synchronized (mLock) {
-            if (!mUserManager.isUserUnlockingOrUnlocked(userId) ||
-                    isProfileWithLockedParent(userId)) {
+            if (!mUserManager.isUserUnlockingOrUnlocked(userId)
+                    || isProfileWithLockedParent(userId)) {
                 return;
             }
             ensureGroupStateLoadedLocked(userId, /* enforceUserUnlockingOrUnlocked */ false);
@@ -758,8 +850,10 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
             Bundle extras = intent.getExtras();
 
             if (added || changed) {
-                final boolean newPackageAdded = added && (extras == null
-                        || !extras.getBoolean(Intent.EXTRA_REPLACING, false));
+                final boolean newPackageAdded =
+                        added
+                                && (extras == null
+                                        || !extras.getBoolean(Intent.EXTRA_REPLACING, false));
 
                 for (String pkgName : pkgList) {
                     // Fix up the providers - add/remove/update.
@@ -770,8 +864,8 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
                     // TODO: http://b/22388012
                     UserHandle mainUser = mUserManager.getMainUser();
                     if (newPackageAdded && mainUser != null && userId == mainUser.getIdentifier()) {
-                        final int uid = getUidForPackage(pkgName, userId);
-                        if (uid >= 0 ) {
+                        final int uid = mPackageResolver.getUidForPackage(pkgName, userId);
+                        if (uid >= 0) {
                             resolveHostUidLocked(pkgName, uid);
                         }
                     }
@@ -781,21 +875,27 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
             } else {
                 // If the package is being updated, we'll receive a PACKAGE_ADDED
                 // shortly, otherwise it is removed permanently.
-                boolean isReplacing = extras != null && extras.getBoolean(Intent.EXTRA_REPLACING,
-                        false);
-                boolean isArchival = extras != null && extras.getBoolean(Intent.EXTRA_ARCHIVAL,
-                        false);
+                boolean isReplacing =
+                        extras != null && extras.getBoolean(Intent.EXTRA_REPLACING, false);
+                boolean isArchival =
+                        extras != null && extras.getBoolean(Intent.EXTRA_ARCHIVAL, false);
                 final boolean packageRemovedPermanently =
                         (extras == null || !isReplacing || (isReplacing && isArchival));
                 if (packageRemovedPermanently) {
                     for (String pkgName : pkgList) {
                         if (DEBUG) {
-                            Slog.i(TAG, "calling removeHostsAndProvidersForPackageLocked() "
-                                    + "because package removed permanently. extras=" + extras
-                                    + " isReplacing=" + isReplacing + " isArchival=" + isArchival);
+                            Slog.i(
+                                    TAG,
+                                    "calling removeHostsAndProvidersForPackageLocked() "
+                                            + "because package removed permanently. extras="
+                                            + extras
+                                            + " isReplacing="
+                                            + isReplacing
+                                            + " isArchival="
+                                            + isArchival);
                         }
-                        componentsModified |= removeHostsAndProvidersForPackageLocked(
-                                pkgName, userId);
+                        componentsModified |=
+                                removeHostsAndProvidersForPackageLocked(pkgName, userId);
                     }
                 }
             }
@@ -807,8 +907,8 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
     }
 
     /**
-     * Called when the set of available widget providers has changed for a given user.
-     * This method should be called while holding {@link #mLock}.
+     * Called when the set of available widget providers has changed for a given user. This method
+     * should be called while holding {@link #mLock}.
      *
      * @param userId The user ID for which the providers have changed.
      */
@@ -823,6 +923,7 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
 
     /**
      * Clears the generated previews for all widgets belonging to the given UID.
+     *
      * @return true if any previews were cleared.
      */
     @GuardedBy("mLock")
@@ -847,8 +948,7 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
 
     /**
      * Reload all widgets' masked state for the given user and its associated profiles, including
-     * due to user not being available and package suspension.
-     * userId must be the group parent.
+     * due to user not being available and package suspension. userId must be the group parent.
      */
     void reloadWidgetsMaskedStateForGroup(int userId) {
         if (!mUserManager.isUserUnlockingOrUnlocked(userId)) {
@@ -864,14 +964,13 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
     }
 
     /**
-     * Reload all widgets' masked state for the given user or profile.
-     * Keep track of whether the given user or profile is locked, in quiet mode,
-     * suspended or stopped.
+     * Reload all widgets' masked state for the given user or profile. Keep track of whether the
+     * given user or profile is locked, in quiet mode, suspended or stopped.
      */
     private void reloadWidgetsMaskedState(int userId) {
         final long identity = Binder.clearCallingIdentity();
         try {
-            UserInfo user  = mUserManager.getUserInfo(userId);
+            UserInfo user = mUserManager.getUserInfo(userId);
 
             boolean lockedProfile = !mUserManager.isUserUnlockingOrUnlocked(userId);
             boolean quietProfile = user.isQuietModeEnabled();
@@ -889,25 +988,18 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
         }
     }
 
-    private void reloadProviderMaskedStateLocked(@NonNull Provider provider,
-            boolean isProfileLocked, boolean isQuietModeEnabled) {
+    private void reloadProviderMaskedStateLocked(
+            @NonNull Provider provider, boolean isProfileLocked, boolean isQuietModeEnabled) {
         final int userId = provider.getUserId();
         boolean changed = provider.setMaskedByLockedProfileLocked(isProfileLocked);
         changed |= provider.setMaskedByQuietProfileLocked(isQuietModeEnabled);
 
-        boolean suspended;
-        boolean stopped;
-        try {
-            suspended = mPackageManager.isPackageSuspendedForUser(
-                provider.id.componentName.getPackageName(), userId);
-            stopped = mPackageManager.isPackageStoppedForUser(
-                provider.id.componentName.getPackageName(), userId);
-        } catch (Exception e) {
-            Slog.e(TAG, "Could not get package suspended/stopped state for "
-                    + provider.id.componentName.getPackageName() + " " + provider.getUserId(), e);
-            suspended = false;
-            stopped = false;
-        }
+        boolean suspended =
+                mPackageResolver.isPackageSuspendedForUser(
+                        provider.id.componentName.getPackageName(), userId);
+        boolean stopped =
+                mPackageResolver.isPackageStoppedForUser(
+                        provider.id.componentName.getPackageName(), userId);
         changed |= provider.setMaskedBySuspendedPackageLocked(suspended);
         changed |= provider.setMaskedByStoppedPackageLocked(stopped);
 
@@ -920,11 +1012,9 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
         }
     }
 
-    /**
-     * Incrementally update the masked state due to package suspension state.
-     */
-    private void updateWidgetPackageSuspensionMaskedState(Intent intent, boolean suspended,
-            int profileId) {
+    /** Incrementally update the masked state due to package suspension state. */
+    private void updateWidgetPackageSuspensionMaskedState(
+            Intent intent, boolean suspended, int profileId) {
         String[] packagesArray = intent.getStringArrayExtra(Intent.EXTRA_CHANGED_PACKAGE_LIST);
         if (packagesArray == null) {
             return;
@@ -950,9 +1040,7 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
         }
     }
 
-    /**
-     * Update the masked state for a stopped or unstopped package.
-     */
+    /** Update the masked state for a stopped or unstopped package. */
     private void updateWidgetPackageStoppedMaskedState(@NonNull Intent intent) {
         final int providerUid = intent.getIntExtra(Intent.EXTRA_UID, Process.INVALID_UID);
         final Uri uri = intent.getData();
@@ -965,18 +1053,19 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
             return;
         }
 
-        boolean isStopped;
-        try {
-            isStopped = mPackageManager.isPackageStoppedForUser(packageName,
-                    UserHandle.getUserId(providerUid));
-        } catch (Exception e) {
-            Slog.e(TAG, "Failed to query package stopped state", e);
-            return;
-        }
+        boolean isStopped =
+                mPackageResolver.isPackageStoppedForUser(
+                        packageName, UserHandle.getUserId(providerUid));
 
         if (DEBUG) {
-            Slog.i(TAG, "Updating package stopped masked state for uid " + providerUid + " package "
-                    + packageName + " isStopped " + isStopped);
+            Slog.i(
+                    TAG,
+                    "Updating package stopped masked state for uid "
+                            + providerUid
+                            + " package "
+                            + packageName
+                            + " isStopped "
+                            + isStopped);
         }
         synchronized (mLock) {
             final int count = mProviders.size();
@@ -1018,20 +1107,24 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
                     final int pendingIdsCount = provider.pendingDeletedWidgetIds.size();
                     if (pendingIdsCount > 0) {
                         if (DEBUG) {
-                            Slog.i(TAG, "Sending missed deleted broadcasts for "
-                                + provider.id.componentName + " "
-                                + provider.pendingDeletedWidgetIds);
+                            Slog.i(
+                                    TAG,
+                                    "Sending missed deleted broadcasts for "
+                                            + provider.id.componentName
+                                            + " "
+                                            + provider.pendingDeletedWidgetIds);
                         }
                         for (int j = 0; j < pendingIdsCount; j++) {
-                            sendDeletedIntentLocked(provider.id.componentName,
-                                provider.id.getProfile(),
-                                provider.pendingDeletedWidgetIds.get(j));
+                            sendDeletedIntentLocked(
+                                    provider.id.componentName,
+                                    provider.id.profile(),
+                                    provider.pendingDeletedWidgetIds.get(j));
                         }
                         provider.pendingDeletedWidgetIds.clear();
                         if (widgetCount == 0) {
                             sendDisabledIntentLocked(provider);
                         }
-                        saveGroupStateAsync(provider.id.getProfile().getIdentifier());
+                        saveGroupStateAsync(provider.id.profile().getIdentifier());
                     }
                 }
             }
@@ -1039,20 +1132,20 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
     }
 
     /**
-     * Mask the target widget belonging to the specified provider, or all active widgets
-     * of the provider if target widget == null.
+     * Mask the target widget belonging to the specified provider, or all active widgets of the
+     * provider if target widget == null.
      */
     private void maskWidgetsViewsLocked(Provider provider, Widget targetWidget) {
         final int widgetCount = provider.widgets.size();
         if (widgetCount == 0) {
             return;
         }
-        RemoteViews views = new RemoteViews(mContext.getPackageName(),
-                R.layout.work_widget_mask_view);
+        RemoteViews views =
+                new RemoteViews(mContext.getPackageName(), R.layout.work_widget_mask_view);
         final ActivityInfo activityInfo = provider.info.providerInfo;
         final ApplicationInfo appInfo = activityInfo != null ? activityInfo.applicationInfo : null;
-        final String packageName = appInfo != null
-                ? appInfo.packageName : provider.id.componentName.getPackageName();
+        final String packageName =
+                appInfo != null ? appInfo.packageName : provider.id.componentName.getPackageName();
         final int appUserId = provider.getUserId();
         boolean showBadge = false;
 
@@ -1065,18 +1158,24 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
                 onClickIntent = UnlaunchableAppActivity.createInQuietModeDialogIntent(appUserId);
             } else if (provider.maskedBySuspendedPackage) {
                 showBadge = mUserManager.hasBadge(appUserId);
-                final UserPackage suspendingPackage = mPackageManagerInternal.getSuspendingPackage(
-                        packageName, appUserId);
+                final UserPackage suspendingPackage =
+                        mPackageManagerInternal.getSuspendingPackage(packageName, appUserId);
                 // TODO(b/281839596): don't rely on platform always meaning suspended by admin.
                 if (suspendingPackage != null
                         && PLATFORM_PACKAGE_NAME.equals(suspendingPackage.packageName)) {
                     if (android.app.admin.flags.Flags.policyTransparencyRefactorEnabled()) {
-                        onClickIntent = new Intent(
-                                Settings.ACTION_SHOW_SUSPENDED_PACKAGE_ADMIN_SUPPORT_DETAILS);
+                        // TODO(b/506093980): Consider extracting this part into a utility as
+                        //  it's repeated in other call sites of this intent.
+                        onClickIntent =
+                                new Intent(
+                                        Settings
+                                                .ACTION_SHOW_SUSPENDED_PACKAGE_ADMIN_SUPPORT_DETAILS);
                         onClickIntent.putExtra(EXTRA_USER_ID, appUserId);
+                        onClickIntent.setFlags(FLAG_ACTIVITY_NEW_TASK);
                     } else {
-                        onClickIntent = mDevicePolicyManagerInternal.createShowAdminSupportIntent(
-                                appUserId, true);
+                        onClickIntent =
+                                mDevicePolicyManagerInternal.createShowAdminSupportIntent(
+                                        appUserId, true);
                     }
                 } else {
                     final SuspendDialogInfo dialogInfo =
@@ -1084,14 +1183,19 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
                                     packageName, suspendingPackage, appUserId);
                     // onUnsuspend is null because we don't want to start any activity on
                     // unsuspending from a suspended widget.
-                    onClickIntent = SuspendedAppActivity.createSuspendedAppInterceptIntent(
-                            packageName, suspendingPackage, dialogInfo, null, null,
-                            appUserId);
+                    onClickIntent =
+                            SuspendedAppActivity.createSuspendedAppInterceptIntent(
+                                    packageName,
+                                    suspendingPackage,
+                                    dialogInfo,
+                                    null,
+                                    null,
+                                    appUserId);
                 }
             } else if (provider.maskedByLockedProfile) {
                 showBadge = true;
-                onClickIntent = mKeyguardManager
-                        .createConfirmDeviceCredentialIntent(null, null, appUserId);
+                onClickIntent =
+                        mKeyguardManager.createConfirmDeviceCredentialIntent(null, null, appUserId);
                 if (onClickIntent != null) {
                     onClickIntent.setFlags(
                             FLAG_ACTIVITY_NEW_TASK | FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS);
@@ -1100,9 +1204,11 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
                 showBadge = mUserManager.hasBadge(appUserId);
             }
 
-            Icon icon = (appInfo != null && appInfo.icon != 0)
-                    ? Icon.createWithResource(appInfo.packageName, appInfo.icon)
-                    : Icon.createWithResource(mContext, android.R.drawable.sym_def_app_icon);
+            Icon icon =
+                    (appInfo != null && appInfo.icon != 0)
+                            ? Icon.createWithResource(appInfo.packageName, appInfo.icon)
+                            : Icon.createWithResource(
+                                    mContext, android.R.drawable.sym_def_app_icon);
             views.setImageViewIcon(R.id.work_widget_app_icon, icon);
             if (!showBadge) {
                 views.setViewVisibility(R.id.work_widget_badge_icon, View.INVISIBLE);
@@ -1112,26 +1218,37 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
                 Widget widget = provider.widgets.get(j);
                 if (targetWidget != null && targetWidget != widget) continue;
 
-                boolean useDisabledPreviewWhenMasked = widget.options.getBoolean(
-                        "useDisabledPreviewWhenMasked", false);
+                boolean useDisabledPreviewWhenMasked =
+                        widget.options.getBoolean("useDisabledPreviewWhenMasked", false);
                 if (DEBUG) {
-                    Slog.i(TAG, "useDisabledPreviewWhenMasked: " + useDisabledPreviewWhenMasked
-                            + " widget: " + widget);
+                    Slog.i(
+                            TAG,
+                            "useDisabledPreviewWhenMasked: "
+                                    + useDisabledPreviewWhenMasked
+                                    + " widget: "
+                                    + widget);
                 }
                 if (useDisabledPreviewWhenMasked) {
-                    AndroidFuture<RemoteViews> result = getGeneratedPreviewsAsync(provider,
-                            widget.options.getInt(AppWidgetManager.OPTION_APPWIDGET_HOST_CATEGORY));
+                    AndroidFuture<RemoteViews> result =
+                            getGeneratedPreviewsAsync(
+                                    provider,
+                                    widget.options.getInt(
+                                            AppWidgetManager.OPTION_APPWIDGET_HOST_CATEGORY));
                     widget.setMaskPending(true);
                     Intent clickIntent = onClickIntent;
-                    result.thenAccept(generatedPreview -> {
-                        if (DEBUG) {
-                            Slog.i(TAG,
-                                    "generatedPreview available: " + generatedPreview + " widget: "
-                                            + widget);
-                        }
-                        applyWidgetWithGeneratedPreviewLocked(generatedPreview, views, widget,
-                                provider, clickIntent);
-                    });
+                    result.thenAccept(
+                            generatedPreview -> {
+                                if (DEBUG) {
+                                    Slog.i(
+                                            TAG,
+                                            "generatedPreview available: "
+                                                    + generatedPreview
+                                                    + " widget: "
+                                                    + widget);
+                                }
+                                applyWidgetWithGeneratedPreviewLocked(
+                                        generatedPreview, views, widget, provider, clickIntent);
+                            });
                 } else {
                     applyMaskedViewsLocked(views, provider, onClickIntent, widget);
                 }
@@ -1141,8 +1258,8 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
         }
     }
 
-    private void applyMaskedViewsLocked(RemoteViews views, Provider provider, Intent onClickIntent,
-            Widget widget) {
+    private void applyMaskedViewsLocked(
+            RemoteViews views, Provider provider, Intent onClickIntent, Widget widget) {
         // Identify the user in the host process since the intent will be invoked by
         // the host app.
         final Host host = widget.host;
@@ -1155,19 +1272,24 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
             hostUser = mUserManager.getProfileParent(provider.getUserId()).getUserHandle();
         }
         if (provider.maskedByStoppedPackage) {
-            Intent intent = createUpdateIntentLocked(provider,
-                    new int[]{widget.appWidgetId});
-            views.setOnClickPendingIntent(android.R.id.background,
-                    PendingIntent.getBroadcastAsUser(mContext,
+            Intent intent = createUpdateIntentLocked(provider, new int[] {widget.appWidgetId});
+            views.setOnClickPendingIntent(
+                    android.R.id.background,
+                    PendingIntent.getBroadcastAsUser(
+                            mContext,
                             widget.appWidgetId,
-                            intent, PendingIntent.FLAG_UPDATE_CURRENT
-                                    | PendingIntent.FLAG_IMMUTABLE, hostUser));
+                            intent,
+                            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE,
+                            hostUser));
         } else if (onClickIntent != null) {
-            views.setOnClickPendingIntent(android.R.id.background,
-                    PendingIntent.getActivityAsUser(mContext,
+            views.setOnClickPendingIntent(
+                    android.R.id.background,
+                    PendingIntent.getActivityAsUser(
+                            mContext,
                             widget.appWidgetId,
-                            onClickIntent, PendingIntent.FLAG_UPDATE_CURRENT
-                                    | PendingIntent.FLAG_IMMUTABLE, null /* options */,
+                            onClickIntent,
+                            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE,
+                            null /* options */,
                             hostUser));
         }
         if (widget.replaceWithMaskedViewsLocked(views)) {
@@ -1175,20 +1297,23 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
         }
     }
 
-    private void applyWidgetWithGeneratedPreviewLocked(RemoteViews generatedPreview,
-            RemoteViews workWidgetMaskView, Widget widget, Provider provider, Intent clickIntent) {
+    private void applyWidgetWithGeneratedPreviewLocked(
+            RemoteViews generatedPreview,
+            RemoteViews workWidgetMaskView,
+            Widget widget,
+            Provider provider,
+            Intent clickIntent) {
         synchronized (mLock) {
             if (widget.maskPending) {
                 if (generatedPreview != null) {
-                    RemoteViews wrappedGeneratedpreview = new RemoteViews(
-                            provider.id.componentName.getPackageName(),
-                            R.layout.disabled_widget_mask_view);
+                    RemoteViews wrappedGeneratedpreview =
+                            new RemoteViews(
+                                    provider.id.componentName.getPackageName(),
+                                    R.layout.disabled_widget_mask_view);
                     wrappedGeneratedpreview.setBoolean(R.id.inner_frameLayout, "setEnabled", false);
                     RemoteViews copyPreview = new RemoteViews(generatedPreview);
-                    wrappedGeneratedpreview.addView(R.id.inner_frameLayout,
-                            copyPreview);
-                    applyMaskedViewsLocked(wrappedGeneratedpreview, provider,
-                            clickIntent, widget);
+                    wrappedGeneratedpreview.addView(R.id.inner_frameLayout, copyPreview);
+                    applyMaskedViewsLocked(wrappedGeneratedpreview, provider, clickIntent, widget);
                 } else {
                     // If generated preview is null, then we apply the
                     // work_widget_mask_view as the final mask view.
@@ -1198,10 +1323,9 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
         }
     }
 
-
     /**
-     * Unmask widgets of the specified provider. Notify the host to remove the masked views
-     * if previously masked.
+     * Unmask widgets of the specified provider. Notify the host to remove the masked views if
+     * previously masked.
      */
     private void unmaskWidgetsViewsLocked(Provider provider) {
         final int widgetCount = provider.widgets.size();
@@ -1214,8 +1338,8 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
     }
 
     /**
-     * Called when a new package is installed, and updates {@link HostId} in corresponding
-     * {@link Host}.
+     * Called when a new package is installed, and updates {@link HostId} in corresponding {@link
+     * Host}.
      */
     private void resolveHostUidLocked(String pkg, int uid) {
         final int N = mHosts.size();
@@ -1226,32 +1350,32 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
                     Slog.i(TAG, "host " + host.id + " resolved to uid " + uid);
                 }
                 host.id = new HostId(uid, host.id.hostId, host.id.packageName);
-                return;
+                // continue looking since there may be multiple hosts provided by a single host app
+                // that's installed later.
             }
         }
     }
 
     /**
-     * Load widgets/providers/hosts for the specified user and all of its enabled
-     * child profiles from disk if not already loaded.
+     * Load widgets/providers/hosts for the specified user and all of its enabled child profiles
+     * from disk if not already loaded.
      *
      * @param userId the user id to load
-     *
      * @see #ensureGroupStateLoadedLocked(int, boolean)
      */
     @GuardedBy("mLock")
     private void ensureGroupStateLoadedLocked(int userId) {
-        ensureGroupStateLoadedLocked(userId, /* enforceUserUnlockingOrUnlocked */ true );
+        ensureGroupStateLoadedLocked(userId, /* enforceUserUnlockingOrUnlocked */ true);
     }
 
     /**
-     * Load widgets/providers/hosts for the specified user and all of its enabled
-     * child profiles from disk if not already loaded.
+     * Load widgets/providers/hosts for the specified user and all of its enabled child profiles
+     * from disk if not already loaded.
      *
      * @param userId the user id to load
      * @param enforceUserUnlockingOrUnlocked if true, the user must be unlocked or unlocking
-     * @throws IllegalStateException if the user or profile is not unlocked or unlocking and
-     * {@code enforceUserUnlockingOrUnlocked} is true
+     * @throws IllegalStateException if the user or profile is not unlocked or unlocking and {@code
+     *     enforceUserUnlockingOrUnlocked} is true
      */
     @GuardedBy("mLock")
     private void ensureGroupStateLoadedLocked(int userId, boolean enforceUserUnlockingOrUnlocked) {
@@ -1260,8 +1384,7 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
                     "User " + userId + " must be unlocked for widgets to be available");
         }
         if (enforceUserUnlockingOrUnlocked && isProfileWithLockedParent(userId)) {
-            throw new IllegalStateException(
-                    "Profile " + userId + " must have unlocked parent");
+            throw new IllegalStateException("Profile " + userId + " must have unlocked parent");
         }
         final int[] profileIds = mSecurityPolicy.getEnabledGroupProfileIds(userId);
 
@@ -1307,6 +1430,13 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
     }
 
     @Override
+    public void onShellCommand(FileDescriptor in, FileDescriptor out,
+            FileDescriptor err, String[] args, ShellCallback callback,
+            ResultReceiver resultReceiver) {
+        new AppWidgetShellCommand(this).exec(this, in, out, err, args, callback, resultReceiver);
+    }
+
+    @Override
     public void dump(FileDescriptor fd, PrintWriter pw, String[] args) {
         if (!DumpUtils.checkDumpPermission(mContext, TAG, pw)) return;
 
@@ -1324,7 +1454,7 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
 
         ProtoOutputStream proto = new ProtoOutputStream(fd);
         int N = mWidgets.size();
-        for (int i=0; i < N; i++) {
+        for (int i = 0; i < N; i++) {
             dumpProtoWidget(proto, mWidgets.get(i));
         }
         proto.flush();
@@ -1332,32 +1462,43 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
 
     private void dumpProtoWidget(ProtoOutputStream proto, Widget widget) {
         if (widget.host == null || widget.provider == null) {
-            Slog.d(TAG, "skip dumping widget because host or provider is null: widget.host="
-                + widget.host + " widget.provider="  + widget.provider);
+            Slog.d(
+                    TAG,
+                    "skip dumping widget because host or provider is null: widget.host="
+                            + widget.host
+                            + " widget.provider="
+                            + widget.provider);
             return;
         }
         long token = proto.start(AppWidgetServiceDumpProto.WIDGETS);
-        proto.write(WidgetProto.IS_CROSS_PROFILE,
-            widget.host.getUserId() != widget.provider.getUserId());
-        proto.write(WidgetProto.IS_HOST_STOPPED, widget.host.callbacks == null);
+        proto.write(
+                WidgetProto.IS_CROSS_PROFILE,
+                widget.host.getUserId() != widget.provider.getUserId());
+        proto.write(WidgetProto.IS_HOST_STOPPED, widget.host.getCallbacks() == null);
         proto.write(WidgetProto.HOST_PACKAGE, widget.host.id.packageName);
-        proto.write(WidgetProto.PROVIDER_PACKAGE, widget.provider.id.componentName.getPackageName());
+        proto.write(
+                WidgetProto.PROVIDER_PACKAGE, widget.provider.id.componentName.getPackageName());
         proto.write(WidgetProto.PROVIDER_CLASS, widget.provider.id.componentName.getClassName());
         if (widget.options != null) {
-            proto.write(WidgetProto.RESTORE_COMPLETED,
+            proto.write(
+                    WidgetProto.RESTORE_COMPLETED,
                     widget.options.getBoolean(AppWidgetManager.OPTION_APPWIDGET_RESTORE_COMPLETED));
-            proto.write(WidgetProto.MIN_WIDTH,
-                widget.options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0));
-            proto.write(WidgetProto.MIN_HEIGHT,
-                widget.options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0));
-            proto.write(WidgetProto.MAX_WIDTH,
-                widget.options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 0));
-            proto.write(WidgetProto.MAX_HEIGHT,
-                widget.options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0));
+            proto.write(
+                    WidgetProto.MIN_WIDTH,
+                    widget.options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0));
+            proto.write(
+                    WidgetProto.MIN_HEIGHT,
+                    widget.options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0));
+            proto.write(
+                    WidgetProto.MAX_WIDTH,
+                    widget.options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 0));
+            proto.write(
+                    WidgetProto.MAX_HEIGHT,
+                    widget.options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0));
         }
         if (widget.views != null) {
-            proto.write(WidgetProto.VIEWS_BITMAP_MEMORY,
-                    widget.views.estimateTotalBitmapMemoryUsage());
+            proto.write(
+                    WidgetProto.VIEWS_BITMAP_MEMORY, widget.views.estimateTotalBitmapMemoryUsage());
         }
         proto.end(token);
     }
@@ -1392,12 +1533,10 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
         }
     }
 
-    /**
-     * Called by {@link AppWidgetHost} to start listening for updates from specified widgets.
-     */
+    /** Called by {@link AppWidgetHost} to start listening for updates from specified widgets. */
     @Override
-    public ParceledListSlice<PendingHostUpdate> startListening(IAppWidgetHost callbacks,
-            String callingPackage, int hostId, int[] appWidgetIds) {
+    public ParceledListSlice<PendingHostUpdate> startListening(
+            IAppWidgetHost callbacks, String callingPackage, int hostId, int[] appWidgetIds) {
         final int userId = UserHandle.getCallingUserId();
 
         // Make sure the package runs under the caller uid.
@@ -1405,7 +1544,7 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
 
         synchronized (mLock) {
             // Instant apps cannot host app widgets.
-            if (mSecurityPolicy.isInstantAppLocked(callingPackage, userId)) {
+            if (mPackageResolver.isInstantApp(callingPackage, userId)) {
                 Slog.w(TAG, "Instant package " + callingPackage + " cannot host app widgets");
                 return ParceledListSlice.emptyList();
             }
@@ -1416,7 +1555,7 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
             // sure the caller can only access hosts it owns.
             HostId id = new HostId(Binder.getCallingUid(), hostId, callingPackage);
             Host host = lookupOrAddHostLocked(id);
-            host.callbacks = callbacks;
+            host.setCallbacks(callbacks);
 
             long updateSequenceNo = UPDATE_COUNTER.incrementAndGet();
             int N = appWidgetIds.length;
@@ -1439,8 +1578,8 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
     }
 
     /**
-     * Called by {@link AppWidgetHost} to stop listening for updates from all
-     * widgets bounded to this host.
+     * Called by {@link AppWidgetHost} to stop listening for updates from all widgets bounded to
+     * this host.
      */
     @Override
     public void stopListening(String callingPackage, int hostId) {
@@ -1453,6 +1592,11 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
         // Make sure the package runs under the caller uid.
         mSecurityPolicy.enforceCallFromPackage(callingPackage);
 
+        if (!isUserRunningAndUnlocked(userId)) {
+            Slog.w(TAG, "stopListening() should not be called for locked user " + userId);
+            return;
+        }
+
         synchronized (mLock) {
             ensureGroupStateLoadedLocked(userId, /* enforceUserUnlockingOrUnlocked */ false);
 
@@ -1462,17 +1606,17 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
             Host host = lookupHostLocked(id);
 
             if (host != null) {
-                host.callbacks = null;
+                host.setCallbacks(null);
                 pruneHostLocked(host);
-                mAppOpsManagerInternal.updateAppWidgetVisibility(host.getWidgetUidsIfBound(),
-                        false);
+                mAppOpsManagerInternal.updateAppWidgetVisibility(
+                        host.getWidgetUidsIfBound(), false);
             }
         }
     }
 
     /**
-     * Creates a new instance of app widget and associate it with the specified host.
-     * Allocate a new app widget id for the new instance.
+     * Creates a new instance of app widget and associate it with the specified host. Allocate a new
+     * app widget id for the new instance.
      */
     @Override
     public int allocateAppWidgetId(String callingPackage, int hostId) {
@@ -1487,18 +1631,14 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
 
         synchronized (mLock) {
             // Instant apps cannot host app widgets.
-            if (mSecurityPolicy.isInstantAppLocked(callingPackage, userId)) {
+            if (mPackageResolver.isInstantApp(callingPackage, userId)) {
                 Slog.w(TAG, "Instant package " + callingPackage + " cannot host app widgets");
                 return AppWidgetManager.INVALID_APPWIDGET_ID;
             }
 
             ensureGroupStateLoadedLocked(userId);
 
-            if (mNextAppWidgetIds.indexOfKey(userId) < 0) {
-                mNextAppWidgetIds.put(userId, AppWidgetManager.INVALID_APPWIDGET_ID + 1);
-            }
-
-            final int appWidgetId = incrementAndGetAppWidgetIdLocked(userId);
+            final int appWidgetId = mIdGenerator.incrementAndGet(userId);
 
             // NOTE: The lookup is enforcing security across users by making
             // sure the caller can only access hosts it owns.
@@ -1515,8 +1655,7 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
             saveGroupStateAsync(userId);
 
             if (DEBUG) {
-                Slog.i(TAG, "Allocated widget id " + appWidgetId
-                        + " for host " + host.id);
+                Slog.i(TAG, "Allocated widget id " + appWidgetId + " for host " + host.id);
             }
 
             return appWidgetId;
@@ -1524,8 +1663,8 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
     }
 
     /**
-     * Called by {@link AppWidgetHost} to mark all widgets associated with this host
-     * to be visually hidden (for state tracking).
+     * Called by {@link AppWidgetHost} to mark all widgets associated with this host to be visually
+     * hidden (for state tracking).
      *
      * @see AppOpsManagerInternal#updateAppWidgetVisibility
      */
@@ -1535,23 +1674,27 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
 
         mSecurityPolicy.enforceCallFromPackage(callingPackage);
 
+        if (!isUserRunningAndUnlocked(userId)) {
+            Slog.w(TAG, "setAppWidgetHidden() should not be called for locked user " + userId);
+            return;
+        }
+
         synchronized (mLock) {
-            ensureGroupStateLoadedLocked(userId, /* enforceUserUnlockingOrUnlocked */false);
+            ensureGroupStateLoadedLocked(userId, /* enforceUserUnlockingOrUnlocked */ false);
 
             HostId id = new HostId(Binder.getCallingUid(), hostId, callingPackage);
             Host host = lookupHostLocked(id);
 
             if (host != null) {
-                mAppOpsManagerInternal.updateAppWidgetVisibility(host.getWidgetUidsIfBound(),
-                        false);
+                mAppOpsManagerInternal.updateAppWidgetVisibility(
+                        host.getWidgetUidsIfBound(), false);
             }
         }
     }
 
     /**
-     * Deletes specified widget.
-     * Note: appWidgetId is a monotonic increasing number, so the appWidgetId cannot be
-     * reclaimed by a new widget.
+     * Deletes specified widget. Note: appWidgetId is a monotonic increasing number, so the
+     * appWidgetId cannot be reclaimed by a new widget.
      */
     @Override
     public void deleteAppWidgetId(String callingPackage, int appWidgetId) {
@@ -1569,8 +1712,7 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
 
             // NOTE: The lookup is enforcing security across users by making
             // sure the caller can only access widgets it hosts or provides.
-            Widget widget = lookupWidgetLocked(appWidgetId,
-                    Binder.getCallingUid(), callingPackage);
+            Widget widget = lookupWidgetLocked(appWidgetId, Binder.getCallingUid(), callingPackage);
 
             if (widget == null) {
                 return;
@@ -1581,8 +1723,7 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
             saveGroupStateAsync(userId);
 
             if (DEBUG) {
-                Slog.i(TAG, "Deleted widget id " + appWidgetId
-                        + " for host " + widget.host.id);
+                Slog.i(TAG, "Deleted widget id " + appWidgetId + " for host " + widget.host.id);
             }
         }
     }
@@ -1595,7 +1736,6 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
      * @param packageName The package for which the permission is being queried
      * @param userId The user id of the user under which the package runs.
      * @return true if the package was granted permission by the user to bind app widgets
-     *
      * @see AppWidgetManager#hasBindAppWidgetPermission(String, int)
      */
     @Override
@@ -1611,7 +1751,7 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
             // The grants are stored in user state wich gets the grant.
             ensureGroupStateLoadedLocked(userId);
 
-            final int packageUid = getUidForPackage(packageName, userId);
+            final int packageUid = mPackageResolver.getUidForPackage(packageName, userId);
             if (packageUid < 0) {
                 return false;
             }
@@ -1629,12 +1769,11 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
      * @param packageName The package whose permission is being changed
      * @param userId The user under which the package is running.
      * @param permission Whether to give the package permission to bind widgets
-     *
      * @see AppWidgetManager#setBindAppWidgetPermission(String, int, boolean)
      */
     @Override
-    public void setBindAppWidgetPermission(String packageName, int userId,
-            boolean grantPermission) {
+    public void setBindAppWidgetPermission(
+            String packageName, int userId, boolean grantPermission) {
         if (DEBUG) {
             Slog.i(TAG, "setBindAppWidgetPermission() " + UserHandle.getCallingUserId());
         }
@@ -1646,7 +1785,7 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
             // The grants are stored in user state wich gets the grant.
             ensureGroupStateLoadedLocked(userId);
 
-            final int packageUid = getUidForPackage(packageName, userId);
+            final int packageUid = mPackageResolver.getUidForPackage(packageName, userId);
             if (packageUid < 0) {
                 return;
             }
@@ -1663,26 +1802,23 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
     }
 
     /**
-     * Called by {@link AppWidgetHost} to start app widget provider configure
-     * activity for result.
-     * This method is used if the provider is in a profile different from the host
-     * as the host is not allowed to start an activity in another profile.
-     * <p>
-     * Note that the provided app widget has to be bound for this method to work.
-     * </p>
+     * Called by {@link AppWidgetHost} to start app widget provider configure activity for result.
+     * This method is used if the provider is in a profile different from the host as the host is
+     * not allowed to start an activity in another profile.
+     *
+     * <p>Note that the provided app widget has to be bound for this method to work.
      *
      * @param callingPackage Package that calls this method.
      * @param appWidgetId The bound app widget whose provider's config activity to start.
      * @param intentFlags Optional intent flags.
      * @return IntentSender to start the config activity.
      * @throws IllegalArgumentException If the widget is not found.
-     *
      * @see AppWidgetProviderInfo#getProfile()
      * @see AppWidgetHost#startAppWidgetConfigureActivityForResult
      */
     @Override
-    public IntentSender createAppWidgetConfigIntentSender(String callingPackage, int appWidgetId,
-            final int intentFlags) {
+    public IntentSender createAppWidgetConfigIntentSender(
+            String callingPackage, int appWidgetId, final int intentFlags) {
         final int userId = UserHandle.getCallingUserId();
 
         if (DEBUG) {
@@ -1697,8 +1833,7 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
 
             // NOTE: The lookup is enforcing security across users by making
             // sure the caller can only access widgets it hosts or provides.
-            Widget widget = lookupWidgetLocked(appWidgetId,
-                    Binder.getCallingUid(), callingPackage);
+            Widget widget = lookupWidgetLocked(appWidgetId, Binder.getCallingUid(), callingPackage);
 
             if (widget == null) {
                 throw new IllegalArgumentException("Bad widget id " + appWidgetId);
@@ -1717,26 +1852,27 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
             intent.setComponent(provider.getInfoLocked(mContext).configure);
             intent.setFlags(secureFlags);
 
-            Intent proxyIntent;
-            if (remoteAdapterConversion()) {
-                proxyIntent = new Intent(mContext, AppWidgetConfigActivityProxy.class);
-                proxyIntent.putExtra(Intent.EXTRA_INTENT, intent);
-                proxyIntent.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId);
-            } else {
-                proxyIntent = intent;
-            }
+            Intent proxyIntent = new Intent(mContext, AppWidgetConfigActivityProxy.class);
+            proxyIntent.putExtra(Intent.EXTRA_INTENT, intent);
+            proxyIntent.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId);
 
             final ActivityOptions options =
-                    ActivityOptions.makeBasic().setPendingIntentCreatorBackgroundActivityStartMode(
-                            ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED);
+                    ActivityOptions.makeBasic()
+                            .setPendingIntentCreatorBackgroundActivityStartMode(
+                                    ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED);
 
             // All right, create the sender.
             final long identity = Binder.clearCallingIdentity();
             try {
                 return PendingIntent.getActivityAsUser(
-                        mContext, 0, proxyIntent, PendingIntent.FLAG_ONE_SHOT
-                                | PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_CANCEL_CURRENT,
-                                options.toBundle(), new UserHandle(provider.getUserId()))
+                                mContext,
+                                0,
+                                proxyIntent,
+                                PendingIntent.FLAG_ONE_SHOT
+                                        | PendingIntent.FLAG_IMMUTABLE
+                                        | PendingIntent.FLAG_CANCEL_CURRENT,
+                                options.toBundle(),
+                                new UserHandle(provider.getUserId()))
                         .getIntentSender();
             } finally {
                 Binder.restoreCallingIdentity(identity);
@@ -1745,12 +1881,11 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
     }
 
     /**
-     * Associates an {@link Widget} (as specified by {@code appWidgetId}) with
-     * a {@link Provider} (as specified by {@code providerComponent}) from
-     * a specific user/profile, if applicable.
+     * Associates an {@link Widget} (as specified by {@code appWidgetId}) with a {@link Provider}
+     * (as specified by {@code providerComponent}) from a specific user/profile, if applicable.
      *
-     * Note: The {@link Widget} itself is already associated with its {@link Host}
-     * in {@link #allocateAppWidgetId}.
+     * <p>Note: The {@link Widget} itself is already associated with its {@link Host} in {@link
+     * #allocateAppWidgetId}.
      *
      * @param callingPackage The package that calls this method.
      * @param appWidgetId The id of the widget to bind.
@@ -1762,8 +1897,12 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
      * @see AppWidgetManager#bindAppWidgetIdIfAllowed(int, UserHandle, ComponentName, Bundle)
      */
     @Override
-    public boolean bindAppWidgetId(String callingPackage, int appWidgetId,
-            int providerProfileId, ComponentName providerComponent, Bundle options) {
+    public boolean bindAppWidgetId(
+            String callingPackage,
+            int appWidgetId,
+            int providerProfileId,
+            ComponentName providerComponent,
+            Bundle options) {
         final int userId = UserHandle.getCallingUserId();
 
         if (DEBUG) {
@@ -1789,15 +1928,13 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
             ensureGroupStateLoadedLocked(userId);
 
             // A special permission or allowlisting is required to bind widgets.
-            if (!mSecurityPolicy.hasCallerBindPermissionOrBindWhiteListedLocked(
-                    callingPackage)) {
+            if (!mSecurityPolicy.hasCallerBindPermissionOrBindWhiteListedLocked(callingPackage)) {
                 return false;
             }
 
             // NOTE: The lookup is enforcing security across users by making
             // sure the caller can only access widgets it hosts or provides.
-            Widget widget = lookupWidgetLocked(appWidgetId,
-                    Binder.getCallingUid(), callingPackage);
+            Widget widget = lookupWidgetLocked(appWidgetId, Binder.getCallingUid(), callingPackage);
 
             if (widget == null) {
                 Slog.e(TAG, "Bad widget id " + appWidgetId);
@@ -1805,16 +1942,23 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
             }
 
             if (widget.provider != null) {
-                Slog.e(TAG, "Widget id " + appWidgetId
-                        + " already bound to: " + widget.provider.id);
+                Slog.e(
+                        TAG,
+                        "Widget id " + appWidgetId + " already bound to: " + widget.provider.id);
                 return false;
             }
 
-            final int providerUid = getUidForPackage(providerComponent.getPackageName(),
-                    providerProfileId);
+            final int providerUid =
+                    mPackageResolver.getUidForPackage(
+                            providerComponent.getPackageName(), providerProfileId);
             if (providerUid < 0) {
-                Slog.e(TAG, "Package " + providerComponent.getPackageName() + " not installed "
-                        + " for profile " + providerProfileId);
+                Slog.e(
+                        TAG,
+                        "Package "
+                                + providerComponent.getPackageName()
+                                + " not installed "
+                                + " for profile "
+                                + providerProfileId);
                 return false;
             }
 
@@ -1824,26 +1968,33 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
             Provider provider = lookupProviderLocked(providerId);
 
             if (provider == null) {
-                Slog.e(TAG, "No widget provider " + providerComponent + " for profile "
-                        + providerProfileId);
+                Slog.e(
+                        TAG,
+                        "No widget provider "
+                                + providerComponent
+                                + " for profile "
+                                + providerProfileId);
                 return false;
             }
 
             if (provider.zombie) {
-                Slog.e(TAG, "Can't bind to a 3rd party provider in"
-                        + " safe mode " + provider);
+                Slog.e(TAG, "Can't bind to a 3rd party provider in" + " safe mode " + provider);
                 return false;
             }
 
             widget.provider = provider;
             widget.options = (options != null) ? cloneIfLocalBinder(options) : new Bundle();
-            widget.isFirstConfigActivityPending = provider.info != null
-                    && provider.info.configure != null
-                    && (provider.info.widgetFeatures & WIDGET_FEATURE_CONFIGURATION_OPTIONAL) == 0;
+            widget.isFirstConfigActivityPending =
+                    provider.info != null
+                            && provider.info.configure != null
+                            && (provider.info.widgetFeatures
+                                            & WIDGET_FEATURE_CONFIGURATION_OPTIONAL)
+                                    == 0;
 
             // We need to provide a default value for the widget category if it is not specified
             if (!widget.options.containsKey(AppWidgetManager.OPTION_APPWIDGET_HOST_CATEGORY)) {
-                widget.options.putInt(AppWidgetManager.OPTION_APPWIDGET_HOST_CATEGORY,
+                widget.options.putInt(
+                        AppWidgetManager.OPTION_APPWIDGET_HOST_CATEGORY,
                         AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN);
             }
 
@@ -1856,11 +2007,11 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
                 // If we are binding the very first widget from a provider, we will send
                 // a combined broadcast or 2 separate broadcasts to tell the provider that
                 // it's ready, and we need them to provide the update now.
-                sendEnableAndUpdateIntentLocked(provider, new int[]{appWidgetId});
+                sendEnableAndUpdateIntentLocked(provider, new int[] {appWidgetId});
             } else {
                 // For any widget other then the first one, we just send update intent
                 // as we normally would.
-                sendUpdateIntentLocked(provider, new int[]{appWidgetId}, true);
+                sendUpdateIntentLocked(provider, new int[] {appWidgetId}, true);
             }
 
             // Schedule the future updates.
@@ -1874,14 +2025,13 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
     }
 
     /**
-     * Get the list of appWidgetIds that have been bound to the given AppWidget
-     * provider.
+     * Get the list of appWidgetIds that have been bound to the given AppWidget provider.
      *
-     * Note: User can create multiple instances of {@link Widget} that are
-     * supplied by the same {@link Provider}.
+     * <p>Note: User can create multiple instances of {@link Widget} that are supplied by the same
+     * {@link Provider}.
      *
-     * @param provider The {@link android.content.BroadcastReceiver} that is the
-     *            AppWidget provider to find appWidgetIds for.
+     * @param provider The {@link android.content.BroadcastReceiver} that is the AppWidget provider
+     *     to find appWidgetIds for.
      * @see AppWidgetManager#getAppWidgetIds(ComponentName)
      */
     @Override
@@ -1942,111 +2092,8 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
     }
 
     /**
-     * Binds the RemoteViewsService for a given appWidgetId and intent.
-     * This method is used by {@link RemoteViewsAdapter} to establish a connection
-     * to the {@link RemoteViewsService} that provides data for the adapter.
-     *
-     * The appWidgetId specified must already be bound to the calling AppWidgetHost via
-     * {@link android.appwidget.AppWidgetManager#bindAppWidgetId AppWidgetManager.bindAppWidgetId()}.
-     *
-     * Note: Since {@link AppWidgetManager#setRemoteAdapter(int, RemoteViewsAdapter))} is deprecated,
-     * this method is effectively deprecated as well.
-     *
-     * @param callingPackage The package that calls this method.
-     * @param appWidgetId   The AppWidget instance for which to bind the RemoteViewsService.
-     * @param intent        The intent of the service which will be providing the data to the
-     *                      RemoteViewsAdapter.
-     * @param caller        Caller's {@link IApplicationThread}, see
-     *                      {@link Context#getIApplicationThread()}
-     * @param activityToken Caller's {@link IBinder}, see {@link Context#getActivityToken()}
-     * @param connection    The callback interface to be notified when a connection is made or lost.
-     * @param flags         Flags used for binding to the service. Only
-     *                     {@link Context#BIND_AUTO_CREATE} and
-     *                     {@link Context#BIND_FOREGROUND_SERVICE_WHILE_AWAKE} are supported.
-     *
-     * @see AppWidgetManager#setRemoteAdapter(int, RemoteViewsAdapter)
-     */
-    @Override
-    public boolean bindRemoteViewsService(String callingPackage, int appWidgetId, Intent intent,
-            IApplicationThread caller, IBinder activtiyToken, IServiceConnection connection,
-            long flags) {
-        if (remoteAdapterConversion()) {
-            throw new UnsupportedOperationException("bindRemoteViewsService is deprecated");
-        }
-        final int userId = UserHandle.getCallingUserId();
-        if (DEBUG) {
-            Slog.i(TAG, "bindRemoteViewsService() " + userId);
-        }
-
-        synchronized (mLock) {
-            ensureGroupStateLoadedLocked(userId);
-
-            // NOTE: The lookup is enforcing security across users by making
-            // sure the caller can only access widgets it hosts or provides.
-            Widget widget = lookupWidgetLocked(appWidgetId,
-                    Binder.getCallingUid(), callingPackage);
-
-            if (widget == null) {
-                throw new IllegalArgumentException("Bad widget id");
-            }
-
-            // Make sure the widget has a provider.
-            if (widget.provider == null) {
-                throw new IllegalArgumentException("No provider for widget "
-                        + appWidgetId);
-            }
-
-            ComponentName componentName = intent.getComponent();
-
-            // Ensure that the service belongs to the same package as the provider.
-            // But this is not enough as they may be under different users - see below...
-            String providerPackage = widget.provider.id.componentName.getPackageName();
-            String servicePackage = componentName.getPackageName();
-            if (!servicePackage.equals(providerPackage)) {
-                throw new SecurityException("The taget service not in the same package"
-                        + " as the widget provider");
-            }
-
-            // Make sure this service exists under the same user as the provider and
-            // requires a permission which allows only the system to bind to it.
-            mSecurityPolicy.enforceServiceExistsAndRequiresBindRemoteViewsPermission(
-                    componentName, widget.provider.getUserId());
-
-            // Good to go - the service package is correct, it exists for the correct
-            // user, and requires the bind permission.
-
-            final long callingIdentity = Binder.clearCallingIdentity();
-            try {
-                // Ask ActivityManager to bind it. Notice that we are binding the service with the
-                // caller app instead of DevicePolicyManagerService.
-                if (ActivityManager.getService().bindService(
-                        caller, activtiyToken, intent,
-                        intent.resolveTypeIfNeeded(mContext.getContentResolver()),
-                        connection, flags & (Context.BIND_AUTO_CREATE
-                                | Context.BIND_FOREGROUND_SERVICE_WHILE_AWAKE),
-                        mContext.getOpPackageName(), widget.provider.getUserId()) != 0) {
-
-                    // Add it to the mapping of RemoteViewsService to appWidgetIds so that we
-                    // can determine when we can call back to the RemoteViewsService later to
-                    // destroy associated factories.
-                    incrementAppWidgetServiceRefCount(appWidgetId,
-                            Pair.create(widget.provider.id.uid, new FilterComparison(intent)));
-                    return true;
-                }
-            } catch (RemoteException ex) {
-                // Same process, should not happen.
-            } finally {
-                Binder.restoreCallingIdentity(callingIdentity);
-            }
-        }
-
-        // Failed to bind.
-        return false;
-    }
-
-    /**
-     * Called by a {@link AppWidgetHost} to remove all records (i.e. {@link Host}
-     * and all {@link Widget} associated with the host) from a specified host.
+     * Called by a {@link AppWidgetHost} to remove all records (i.e. {@link Host} and all {@link
+     * Widget} associated with the host) from a specified host.
      *
      * @param callingPackage The package that calls this method.
      * @param hostId id of the {@link Host}.
@@ -2086,11 +2133,10 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
     }
 
     /**
-     * Called by a host process to remove all records (i.e. {@link Host}
-     * and all {@link Widget} associated with the host) from all hosts associated
-     * with the calling process.
+     * Called by a host process to remove all records (i.e. {@link Host} and all {@link Widget}
+     * associated with the host) from all hosts associated with the calling process.
      *
-     * Typically used in clean up after test execution.
+     * <p>Typically used in clean up after test execution.
      *
      * @see AppWidgetHost#deleteAllHosts()
      */
@@ -2131,13 +2177,12 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
     /**
      * Returns the {@link AppWidgetProviderInfo} for the specified AppWidget.
      *
-     * Typically used by launcher during the restore of an AppWidget, the binding
-     * of new AppWidget, and during grid size migration.
+     * <p>Typically used by launcher during the restore of an AppWidget, the binding of new
+     * AppWidget, and during grid size migration.
      *
      * @param callingPackage The package that calls this method.
-     * @param appWidgetId   Id of the widget.
+     * @param appWidgetId Id of the widget.
      * @return The {@link AppWidgetProviderInfo} for the specified widget.
-     *
      * @see AppWidgetManager#getAppWidgetInfo(int)
      */
     @Override
@@ -2152,38 +2197,68 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
 
             // NOTE: The lookup is enforcing security across users by making
             // sure the caller can only access widgets it hosts or provides.
-            Widget widget = lookupWidgetLocked(appWidgetId,
-                    Binder.getCallingUid(), callingPackage);
+            Widget widget = lookupWidgetLocked(appWidgetId, Binder.getCallingUid(), callingPackage);
 
             if (widget != null && widget.provider != null && !widget.provider.zombie) {
                 final AppWidgetProviderInfo info = widget.provider.getInfoLocked(mContext);
                 if (info == null) {
-                    Slog.e(TAG, "getAppWidgetInfo() returns null because"
-                            + " widget.provider.getInfoLocked() returned null."
-                            + " appWidgetId=" + appWidgetId + " userId=" + userId
-                            + " widget=" + widget);
+                    Slog.e(
+                            TAG,
+                            "getAppWidgetInfo() returns null because"
+                                    + " widget.provider.getInfoLocked() returned null."
+                                    + " appWidgetId="
+                                    + appWidgetId
+                                    + " userId="
+                                    + userId
+                                    + " widget="
+                                    + widget);
                     return null;
                 }
                 final AppWidgetProviderInfo ret = cloneIfLocalBinder(info);
                 if (ret == null) {
-                    Slog.e(TAG, "getAppWidgetInfo() returns null because"
-                            + " cloneIfLocalBinder() returned null."
-                            + " appWidgetId=" + appWidgetId + " userId=" + userId
-                            + " widget=" + widget + " appWidgetProviderInfo=" + info);
+                    Slog.e(
+                            TAG,
+                            "getAppWidgetInfo() returns null because"
+                                    + " cloneIfLocalBinder() returned null."
+                                    + " appWidgetId="
+                                    + appWidgetId
+                                    + " userId="
+                                    + userId
+                                    + " widget="
+                                    + widget
+                                    + " appWidgetProviderInfo="
+                                    + info);
                 }
                 return ret;
             } else {
                 if (widget == null) {
-                    Slog.e(TAG, "getAppWidgetInfo() returns null because widget is null."
-                            + " appWidgetId=" + appWidgetId + " userId=" + userId);
+                    Slog.e(
+                            TAG,
+                            "getAppWidgetInfo() returns null because widget is null."
+                                    + " appWidgetId="
+                                    + appWidgetId
+                                    + " userId="
+                                    + userId);
                 } else if (widget.provider == null) {
-                    Slog.e(TAG, "getAppWidgetInfo() returns null because widget.provider is null."
-                            + " appWidgetId=" + appWidgetId + " userId=" + userId
-                            + " widget=" + widget);
+                    Slog.e(
+                            TAG,
+                            "getAppWidgetInfo() returns null because widget.provider is null."
+                                    + " appWidgetId="
+                                    + appWidgetId
+                                    + " userId="
+                                    + userId
+                                    + " widget="
+                                    + widget);
                 } else {
-                    Slog.e(TAG, "getAppWidgetInfo() returns null because widget.provider is zombie."
-                            + " appWidgetId=" + appWidgetId + " userId=" + userId
-                            + " widget=" + widget);
+                    Slog.e(
+                            TAG,
+                            "getAppWidgetInfo() returns null because widget.provider is zombie."
+                                    + " appWidgetId="
+                                    + appWidgetId
+                                    + " userId="
+                                    + userId
+                                    + " widget="
+                                    + widget);
                 }
             }
             return null;
@@ -2191,13 +2266,12 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
     }
 
     /**
-     * Returns the most recent {@link RemoteViews} of the specified AppWidget.
-     * Typically serves as a cache of the content of the AppWidget.
+     * Returns the most recent {@link RemoteViews} of the specified AppWidget. Typically serves as a
+     * cache of the content of the AppWidget.
      *
      * @param callingPackage The package that calls this method.
-     * @param appWidgetId   Id of the widget.
+     * @param appWidgetId Id of the widget.
      * @return The {@link RemoteViews} of the specified widget.
-     *
      * @see AppWidgetHost#updateAppWidgetDeferred(String, int)
      * @see AppWidgetHost#setListener(int, AppWidgetHostListener)
      */
@@ -2206,8 +2280,14 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
         final int userId = UserHandle.getCallingUserId();
 
         if (DEBUG) {
-            Slog.i(TAG, "getAppWidgetViews() " + userId + " callingPackage=" + callingPackage
-                    + " appWidgetId=" + appWidgetId);
+            Slog.i(
+                    TAG,
+                    "getAppWidgetViews() "
+                            + userId
+                            + " callingPackage="
+                            + callingPackage
+                            + " appWidgetId="
+                            + appWidgetId);
         }
 
         // Make sure the package runs under the caller uid.
@@ -2218,8 +2298,7 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
 
             // NOTE: The lookup is enforcing security across users by making
             // sure the caller can only access widgets it hosts or provides.
-            Widget widget = lookupWidgetLocked(appWidgetId,
-                    Binder.getCallingUid(), callingPackage);
+            Widget widget = lookupWidgetLocked(appWidgetId, Binder.getCallingUid(), callingPackage);
 
             if (widget != null) {
                 return cloneIfLocalBinder(widget.getEffectiveViewsLocked());
@@ -2245,8 +2324,7 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
 
             // NOTE: The lookup is enforcing security across users by making
             // sure the caller can only access widgets it hosts or provides.
-            Widget widget = lookupWidgetLocked(appWidgetId,
-                    Binder.getCallingUid(), callingPackage);
+            Widget widget = lookupWidgetLocked(appWidgetId, Binder.getCallingUid(), callingPackage);
             return widget != null && widget.isFirstConfigActivityPending;
         }
     }
@@ -2265,7 +2343,7 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
                 if (widget.appWidgetId == appWidgetId) {
                     if (widget.isFirstConfigActivityPending) {
                         widget.isFirstConfigActivityPending = false;
-                        sendUpdateIntentLocked(widget.provider, new int[]{appWidgetId}, true);
+                        sendUpdateIntentLocked(widget.provider, new int[] {appWidgetId}, true);
                         return;
                     }
                 }
@@ -2276,24 +2354,20 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
 
     /**
      * Update the extras for a given widget instance.
-     * <p>
-     * The extras can be used to embed additional information about this widget to be accessed
-     * by the associated widget's AppWidgetProvider.
      *
-     * <p>
-     * The new options are merged into existing options using {@link Bundle#putAll} semantics.
+     * <p>The extras can be used to embed additional information about this widget to be accessed by
+     * the associated widget's AppWidgetProvider.
      *
-     * <p>
-     * Typically called by a {@link AppWidgetHost} (e.g. Launcher) to notify
-     * {@link AppWidgetProvider} regarding contextual changes (e.g. sizes) when rendering the
-     * widget.
+     * <p>The new options are merged into existing options using {@link Bundle#putAll} semantics.
+     *
+     * <p>Typically called by a {@link AppWidgetHost} (e.g. Launcher) to notify {@link
+     * AppWidgetProvider} regarding contextual changes (e.g. sizes) when rendering the widget.
      * Calling this method would trigger onAppWidgetOptionsChanged() callback on the provider's
      * side.
      *
      * @param callingPackage The package that calls this method.
      * @param appWidgetId Id of the widget.
      * @param options New options associate with this widget.
-     *
      * @see AppWidgetManager#getAppWidgetOptions(int, Bundle)
      * @see AppWidgetProvider#onAppWidgetOptionsChanged(Context, AppWidgetManager, int, Bundle)
      */
@@ -2309,18 +2383,38 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
 
             // NOTE: The lookup is enforcing security across users by making
             // sure the caller can only access widgets it hosts or provides.
-            Widget widget = lookupWidgetLocked(appWidgetId,
-                    Binder.getCallingUid(), callingPackage);
+            Widget widget = lookupWidgetLocked(appWidgetId, Binder.getCallingUid(), callingPackage);
 
             if (widget == null) {
                 return;
             }
 
-            // Merge the options.
-            widget.options.putAll(options);
+            // Merge the options and verify data size
+            Bundle newOptions = new Bundle(widget.options);
+            newOptions.putAll(options);
+            Parcel p = Parcel.obtain();
+            try {
+                newOptions.writeToParcel(p, 0);
+                if (p.dataSize() >= RemoteViews.MAX_SINGLE_PARCEL_SIZE) {
+                    Log.e(TAG, "Ignoring options update due to increased size");
+                    return;
+                }
+            } finally {
+                p.recycle();
+            }
 
-            // Send the broacast to notify the provider that options changed.
-            sendOptionsChangedIntentLocked(widget);
+            widget.options = newOptions;
+
+            if (serializeAllWidgetOptions()
+                    && widget.provider != null
+                    && widget.provider.isInPackageForUser(callingPackage, userId)
+                    && !widget.host.isInPackageForUser(callingPackage, userId)) {
+                // If the update is coming from the provider itself, notify the host instead
+                scheduleNotifyWidgetOptionsChanged(widget);
+            } else {
+                // Send the broadcast to notify the provider that options changed.
+                sendOptionsChangedIntentLocked(widget);
+            }
 
             saveGroupStateAsync(userId);
         }
@@ -2328,15 +2422,14 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
 
     /**
      * Get the extras associated with a given widget instance.
-     * <p>
-     * The extras can be used to embed additional information about this widget to be accessed
-     * by the associated widget's AppWidgetProvider.
      *
-     * Typically called by a host process (e.g. Launcher) to determine if they need to update the
+     * <p>The extras can be used to embed additional information about this widget to be accessed by
+     * the associated widget's AppWidgetProvider.
+     *
+     * <p>Typically called by a host process (e.g. Launcher) to determine if they need to update the
      * options of the widget.
      *
      * @see #updateAppWidgetOptions(String, int, Bundle)
-     *
      * @param callingPackage The package that calls this method.
      * @param appWidgetId Id of the widget.
      * @return The options associated with the specified widget instance.
@@ -2357,8 +2450,7 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
 
             // NOTE: The lookup is enforcing security across users by making
             // sure the caller can only access widgets it hosts or provides.
-            Widget widget = lookupWidgetLocked(appWidgetId,
-                    Binder.getCallingUid(), callingPackage);
+            Widget widget = lookupWidgetLocked(appWidgetId, Binder.getCallingUid(), callingPackage);
 
             if (widget != null && widget.options != null) {
                 return cloneIfLocalBinder(widget.options);
@@ -2369,57 +2461,52 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
     }
 
     /**
-     * Updates the content of the widgets (as specified by appWidgetIds) using the provided
-     * {@link RemoteViews}.
+     * Updates the content of the widgets (as specified by appWidgetIds) using the provided {@link
+     * RemoteViews}.
      *
-     * Typically called by the provider's process. Either in response to the invocation of
-     * {@link AppWidgetProvider#onUpdate} or upon receiving the
-     * {@link AppWidgetManager#ACTION_APPWIDGET_UPDATE} broadcast.
+     * <p>Typically called by the provider's process. Either in response to the invocation of {@link
+     * AppWidgetProvider#onUpdate} or upon receiving the {@link
+     * AppWidgetManager#ACTION_APPWIDGET_UPDATE} broadcast.
      *
-     * <p>
-     * Note that the RemoteViews parameter will be cached by the AppWidgetService, and hence should
-     * contain a complete representation of the widget. For performing partial widget updates, see
-     * {@link #partiallyUpdateAppWidgetIds(String, int[], RemoteViews)}.
+     * <p>Note that the RemoteViews parameter will be cached by the AppWidgetService, and hence
+     * should contain a complete representation of the widget. For performing partial widget
+     * updates, see {@link #partiallyUpdateAppWidgetIds(String, int[], RemoteViews)}.
      *
      * @param callingPackage The package that calls this method.
      * @param appWidgetIds Ids of the widgets to be updated.
      * @param views The RemoteViews object containing the update.
-     *
      * @see AppWidgetProvider#onUpdate(Context, AppWidgetManager, int[])
      * @see AppWidgetManager#ACTION_APPWIDGET_UPDATE
      * @see AppWidgetManager#updateAppWidget(int, RemoteViews)
      * @see AppWidgetManager#updateAppWidget(int[], RemoteViews)
      */
     @Override
-    public void updateAppWidgetIds(String callingPackage, int[] appWidgetIds,
-            RemoteViews views) {
+    public void updateAppWidgetIds(String callingPackage, int[] appWidgetIds, RemoteViews views) {
         updateAppWidgetIds(callingPackage, appWidgetIds, views, false);
     }
 
     /**
      * Perform an incremental update or command on the widget(s) specified by appWidgetIds.
-     * <p>
-     * This update  differs from {@link #updateAppWidgetIds(int[], RemoteViews)} in that the
+     *
+     * <p>This update differs from {@link #updateAppWidgetIds(int[], RemoteViews)} in that the
      * RemoteViews object which is passed is understood to be an incomplete representation of the
-     * widget, and hence does not replace the cached representation of the widget. As of API
-     * level 17, the new properties set within the views objects will be appended to the cached
+     * widget, and hence does not replace the cached representation of the widget. As of API level
+     * 17, the new properties set within the views objects will be appended to the cached
      * representation of the widget, and hence will persist.
      *
-     * <p>
-     * This method will be ignored if a widget has not received a full update via
-     * {@link #updateAppWidget(int[], RemoteViews)}.
+     * <p>This method will be ignored if a widget has not received a full update via {@link
+     * #updateAppWidget(int[], RemoteViews)}.
      *
-     * @param callingPackage   The package that calls this method.
-     * @param appWidgetIds     Ids of the widgets to be updated.
-     * @param views            The RemoteViews object containing the incremental update / command.
-     *
+     * @param callingPackage The package that calls this method.
+     * @param appWidgetIds Ids of the widgets to be updated.
+     * @param views The RemoteViews object containing the incremental update / command.
      * @see AppWidgetManager#partiallyUpdateAppWidget(int[], RemoteViews)
      * @see RemoteViews#setDisplayedChild(int, int)
      * @see RemoteViews#setScrollPosition(int, int)
      */
     @Override
-    public void partiallyUpdateAppWidgetIds(String callingPackage, int[] appWidgetIds,
-            RemoteViews views) {
+    public void partiallyUpdateAppWidgetIds(
+            String callingPackage, int[] appWidgetIds, RemoteViews views) {
         if (DEBUG) {
             Slog.i(TAG, "partiallyUpdateAppWidgetIds() " + UserHandle.getCallingUserId());
         }
@@ -2430,14 +2517,14 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
     /**
      * Callback function which marks specified providers as extended from AppWidgetProvider.
      *
-     * This information is used to determine if the system can combine
-     * {@link AppWidgetManager#ACTION_APPWIDGET_ENABLED} and
-     * {@link AppWidgetManager#ACTION_APPWIDGET_UPDATE} into a single broadcast.
+     * <p>This information is used to determine if the system can combine {@link
+     * AppWidgetManager#ACTION_APPWIDGET_ENABLED} and {@link
+     * AppWidgetManager#ACTION_APPWIDGET_UPDATE} into a single broadcast.
      *
-     * Note: The system can only combine the two broadcasts if the provider is extended from
-     * AppWidgetProvider. When they do, they are expected to override the
-     * {@link AppWidgetProvider#onUpdate} callback function to provide updates, as opposed to
-     * listening for {@link AppWidgetManager#ACTION_APPWIDGET_UPDATE} broadcasts directly.
+     * <p>Note: The system can only combine the two broadcasts if the provider is extended from
+     * AppWidgetProvider. When they do, they are expected to override the {@link
+     * AppWidgetProvider#onUpdate} callback function to provide updates, as opposed to listening for
+     * {@link AppWidgetManager#ACTION_APPWIDGET_UPDATE} broadcasts directly.
      *
      * @see AppWidgetManager#ACTION_APPWIDGET_ENABLED
      * @see AppWidgetManager#ACTION_APPWIDGET_UPDATE
@@ -2480,59 +2567,14 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
     }
 
     /**
-     * Notifies the specified collection view in all the specified AppWidget instances
-     * to invalidate their data.
-     *
-     * This method is effectively deprecated since
-     * {@link RemoteViews#setRemoteAdapter(int, Intent)} has been deprecated.
-     *
-     * @see AppWidgetManager#notifyAppWidgetViewDataChanged(int[], int)
-     */
-    @Override
-    public void notifyAppWidgetViewDataChanged(String callingPackage, int[] appWidgetIds,
-            int viewId) {
-        final int userId = UserHandle.getCallingUserId();
-
-        if (DEBUG) {
-            Slog.i(TAG, "notifyAppWidgetViewDataChanged() " + userId);
-        }
-
-        // Make sure the package runs under the caller uid.
-        mSecurityPolicy.enforceCallFromPackage(callingPackage);
-
-        if (appWidgetIds == null || appWidgetIds.length == 0) {
-            return;
-        }
-
-        synchronized (mLock) {
-            ensureGroupStateLoadedLocked(userId);
-
-            final int N = appWidgetIds.length;
-            for (int i = 0; i < N; i++) {
-                final int appWidgetId = appWidgetIds[i];
-
-                // NOTE: The lookup is enforcing security across users by making
-                // sure the caller can only access widgets it hosts or provides.
-                Widget widget = lookupWidgetLocked(appWidgetId,
-                        Binder.getCallingUid(), callingPackage);
-
-                if (widget != null) {
-                    scheduleNotifyAppWidgetViewDataChanged(widget, viewId);
-                }
-            }
-        }
-    }
-
-    /**
      * Updates the content of all widgets associated with given provider (as specified by
      * componentName) using the provided {@link RemoteViews}.
      *
-     * Typically called by the provider's process when there's an update that needs to be supplied
-     * to all instances of the widgets.
+     * <p>Typically called by the provider's process when there's an update that needs to be
+     * supplied to all instances of the widgets.
      *
      * @param componentName The component name of the provider.
      * @param views The RemoteViews object containing the update.
-     *
      * @see AppWidgetManager#updateAppWidget(ComponentName, RemoteViews)
      */
     @Override
@@ -2545,6 +2587,8 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
 
         // Make sure the package runs under the caller uid.
         mSecurityPolicy.enforceCallFromPackage(componentName.getPackageName());
+        // Make sure RemoteViews do not contain URIs that the caller cannot access.
+        checkRemoteViewsUris(views);
 
         synchronized (mLock) {
             ensureGroupStateLoadedLocked(userId);
@@ -2570,23 +2614,20 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
 
     /**
      * Updates the info for the supplied AppWidget provider. Apps can use this to change the default
-     * behavior of the widget based on the state of the app (e.g., if the user is logged in
-     * or not). Calling this API completely replaces the previous definition.
+     * behavior of the widget based on the state of the app (e.g., if the user is logged in or not).
+     * Calling this API completely replaces the previous definition.
      *
-     * <p>
-     * The manifest entry of the provider should contain an additional meta-data tag similar to
+     * <p>The manifest entry of the provider should contain an additional meta-data tag similar to
      * {@link AppWidgetManager#META_DATA_APPWIDGET_PROVIDER} which should point to any alternative
      * definitions for the provider.
      *
-     * <p>
-     * This is persisted across device reboots and app updates. If this meta-data key is not
+     * <p>This is persisted across device reboots and app updates. If this meta-data key is not
      * present in the manifest entry, the info reverts to default.
      *
-     * @param provider {@link ComponentName} for the {@link
-     *    android.content.BroadcastReceiver BroadcastReceiver} provider for your AppWidget.
-     * @param metaDataKey key for the meta-data tag pointing to the new provider info. Use null
-     *    to reset any previously set info.
-     *
+     * @param provider {@link ComponentName} for the {@link android.content.BroadcastReceiver
+     *     BroadcastReceiver} provider for your AppWidget.
+     * @param metaDataKey key for the meta-data tag pointing to the new provider info. Use null to
+     *     reset any previously set info.
      * @see AppWidgetManager#updateAppWidgetProviderInfo(ComponentName, String)
      */
     @Override
@@ -2615,13 +2656,19 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
                 return;
             }
 
-            String keyToUse = metadataKey == null
-                    ? AppWidgetManager.META_DATA_APPWIDGET_PROVIDER : metadataKey;
-            AppWidgetProviderInfo info = parseAppWidgetProviderInfo(mContext, providerId,
-                    provider.getPartialInfoLocked().providerInfo, keyToUse);
+            String keyToUse =
+                    metadataKey == null
+                            ? AppWidgetManager.META_DATA_APPWIDGET_PROVIDER
+                            : metadataKey;
+            AppWidgetProviderInfo info =
+                    AppWidgetManifestParser.parseAppWidgetProviderInfo(
+                            mContext,
+                            providerId,
+                            provider.getPartialInfoLocked().providerInfo,
+                            keyToUse);
             if (info == null) {
-                throw new IllegalArgumentException("Unable to parse " + keyToUse
-                        + " meta-data to a valid AppWidget provider");
+                throw new IllegalArgumentException(
+                        "Unable to parse " + keyToUse + " meta-data to a valid AppWidget provider");
             }
 
             provider.setInfoLocked(info);
@@ -2641,16 +2688,16 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
     }
 
     /**
-     * Returns true if the default launcher app on the device (the one that currently
-     * holds the android.app.role.HOME role) can support pinning widgets
-     * (typically means adding widgets into home screen).
+     * Returns true if the default launcher app on the device (the one that currently holds the
+     * android.app.role.HOME role) can support pinning widgets (typically means adding widgets into
+     * home screen).
      */
     @Override
     public boolean isRequestPinAppWidgetSupported(String callingPackage) {
         synchronized (mLock) {
-            if (mSecurityPolicy.isCallerInstantAppLocked()) {
-                Slog.w(TAG, "Instant uid " + Binder.getCallingUid()
-                        + " query information about app widgets");
+            final int callingUid = Binder.getCallingUid();
+            if (mPackageResolver.isCallerInstantApp(callingUid)) {
+                Slog.w(TAG, "Instant uid " + callingUid + " query information about app widgets");
                 return false;
             }
         }
@@ -2658,7 +2705,9 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
         mSecurityPolicy.enforceCallFromPackage(callingPackage);
 
         return LocalServices.getService(ShortcutServiceInternal.class)
-                .isRequestPinItemSupported(callingPackage, UserHandle.getCallingUserId(),
+                .isRequestPinItemSupported(
+                        callingPackage,
+                        UserHandle.getCallingUserId(),
                         LauncherApps.PinItemRequest.REQUEST_TYPE_APPWIDGET);
     }
 
@@ -2669,40 +2718,39 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
      *
      * <p>When a request is denied by the user, the caller app will not get any response.
      *
-     * <p>Only apps with a foreground activity or a foreground service can call it.  Otherwise
-     * it'll throw {@link IllegalStateException}.
+     * <p>Only apps with a foreground activity or a foreground service can call it. Otherwise it'll
+     * throw {@link IllegalStateException}.
      *
      * <p>It's up to the launcher how to handle previous pending requests when the same package
-     * calls this API multiple times in a row.  It may ignore the previous requests,
-     * for example.
+     * calls this API multiple times in a row. It may ignore the previous requests, for example.
      *
      * <p>Launcher will not show the configuration activity associated with the provider in this
-     * case. The app could either show the configuration activity as a response to the callback,
-     * or show if before calling the API (various configurations can be encapsulated in
-     * {@code successCallback} to avoid persisting them before the widgetId is known).
+     * case. The app could either show the configuration activity as a response to the callback, or
+     * show if before calling the API (various configurations can be encapsulated in {@code
+     * successCallback} to avoid persisting them before the widgetId is known).
      *
-     * @param provider The {@link ComponentName} for the {@link
-     *    android.content.BroadcastReceiver BroadcastReceiver} provider for your AppWidget.
+     * @param provider The {@link ComponentName} for the {@link android.content.BroadcastReceiver
+     *     BroadcastReceiver} provider for your AppWidget.
      * @param extras If not null, this is passed to the launcher app. For eg {@link
-     *    #EXTRA_APPWIDGET_PREVIEW} can be used for a custom preview.
+     *     #EXTRA_APPWIDGET_PREVIEW} can be used for a custom preview.
      * @param successCallback If not null, this intent will be sent when the widget is created.
-     *
      * @return {@code TRUE} if the launcher supports this feature. Note the API will return without
-     *    waiting for the user to respond, so getting {@code TRUE} from this API does *not* mean
-     *    the shortcut is pinned. {@code FALSE} if the launcher doesn't support this feature or if
-     *    calling app belongs to a user-profile with items restricted on home screen.
-     *
+     *     waiting for the user to respond, so getting {@code TRUE} from this API does *not* mean
+     *     the shortcut is pinned. {@code FALSE} if the launcher doesn't support this feature or if
+     *     calling app belongs to a user-profile with items restricted on home screen.
      * @see android.content.pm.ShortcutManager#isRequestPinShortcutSupported()
      * @see android.content.pm.ShortcutManager#requestPinShortcut(ShortcutInfo, IntentSender)
      * @see AppWidgetManager#isRequestPinAppWidgetSupported()
      * @see AppWidgetManager#requestPinAppWidget(ComponentName, Bundle, PendingIntent)
-     *
      * @throws IllegalStateException The caller doesn't have a foreground activity or a foreground
-     * service or when the user is locked.
+     *     service or when the user is locked.
      */
     @Override
-    public boolean requestPinAppWidget(String callingPackage, ComponentName componentName,
-            Bundle extras, IntentSender resultSender) {
+    public boolean requestPinAppWidget(
+            String callingPackage,
+            ComponentName componentName,
+            Bundle extras,
+            IntentSender resultSender) {
         final int callingUid = Binder.getCallingUid();
         final int userId = UserHandle.getUserId(callingUid);
 
@@ -2723,8 +2771,10 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
                 if (!injectHasPinWidgetsPermission(Binder.getCallingPid(), callingUid)) {
                     return false;
                 }
-                id = new ProviderId(mPackageManagerInternal.getPackageUid(
-                        pkg, 0 /* flags */, userId), componentName);
+                id =
+                        new ProviderId(
+                                mPackageManagerInternal.getPackageUid(pkg, 0 /* flags */, userId),
+                                componentName);
             } else {
                 id = new ProviderId(callingUid, componentName);
             }
@@ -2743,40 +2793,40 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
                 .requestPinAppWidget(callingPackage, info, extras, resultSender, userId);
     }
 
-    /**
-     * Returns true if the caller has the proper permission to access app widgets.
-     */
+    /** Returns true if the caller has the proper permission to access app widgets. */
     private boolean injectHasPinWidgetsPermission(int callingPid, int callingUid) {
-        boolean hasClearAppUserData = mContext.checkPermission(
-                Manifest.permission.CLEAR_APP_USER_DATA, callingPid, callingUid)
-                == PackageManager.PERMISSION_GRANTED;
-        boolean hasInstallPackages = mContext.checkPermission(
-                Manifest.permission.INSTALL_PACKAGES, callingPid, callingUid)
-                == PackageManager.PERMISSION_GRANTED;
+        boolean hasClearAppUserData =
+                mContext.checkPermission(
+                                Manifest.permission.CLEAR_APP_USER_DATA, callingPid, callingUid)
+                        == PackageManager.PERMISSION_GRANTED;
+        boolean hasInstallPackages =
+                mContext.checkPermission(
+                                Manifest.permission.INSTALL_PACKAGES, callingPid, callingUid)
+                        == PackageManager.PERMISSION_GRANTED;
         return hasClearAppUserData || hasInstallPackages;
     }
 
     /**
-     * Gets the AppWidget providers for the given user profile. User profile can only
-     * be the current user or a profile of the current user. For example, the current
-     * user may have a corporate profile. In this case the parent user profile has a
-     * child profile, the corporate one.
+     * Gets the AppWidget providers for the given user profile or user.
+     *
+     * <p>The target user can be the calling user, a profile belonging to the calling user's profile
+     * group (e.g. a work profile), or another user/profile if the caller has permission to interact
+     * across users.
      *
      * @param categoryFilter Will only return providers which register as any of the specified
-     *        specified categories. See {@link AppWidgetProviderInfo#widgetCategory}.
-     * @param profile A profile of the current user which to be queried. The user
-     *        is itself also a profile. If null, the providers only for the current user
-     *        are returned.
+     *     categories. See {@link AppWidgetProviderInfo#widgetCategory}.
+     * @param profileId The ID of the user or profile to be queried. This can be the calling user,
+     *     a profile of the calling user, or another user's ID if the caller has cross-user
+     *     permission.
      * @param packageName If specified, will only return providers from the given package.
      * @return The installed providers.
-     *
      * @see android.os.Process#myUserHandle()
      * @see android.os.UserManager#getUserProfiles()
      * @see AppWidgetManager#getInstalledProvidersForProfile(int, UserHandle, String)
      */
     @Override
-    public ParceledListSlice<AppWidgetProviderInfo> getInstalledProvidersForProfile(int categoryFilter,
-            int profileId, String packageName) {
+    public ParceledListSlice<AppWidgetProviderInfo> getInstalledProvidersForProfile(
+            int categoryFilter, int profileId, String packageName) {
         final int userId = UserHandle.getCallingUserId();
         final int callingUid = Binder.getCallingUid();
 
@@ -2784,19 +2834,27 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
             Slog.i(TAG, "getInstalledProvidersForProfiles() " + userId);
         }
 
-        // Ensure the profile is in the group and enabled.
-        if (!mSecurityPolicy.isEnabledGroupProfile(profileId)) {
+        // Check if the profile is in the caller's group OR if the caller has cross-user permission
+        final boolean isGroupProfile = mSecurityPolicy.isEnabledGroupProfile(profileId);
+        final boolean canInteractAcrossUsers =
+                mSecurityPolicy.hasCallerInteractAcrossUsersPermission();
+
+        if (!isGroupProfile
+                && !(canInteractAcrossUsers && mSecurityPolicy.isProfileEnabled(profileId))) {
             return null;
         }
 
         synchronized (mLock) {
-            if (mSecurityPolicy.isCallerInstantAppLocked()) {
-                Slog.w(TAG, "Instant uid " + callingUid
-                        + " cannot access widget providers");
+            if (mPackageResolver.isCallerInstantApp(callingUid)) {
+                Slog.w(TAG, "Instant uid " + callingUid + " cannot access widget providers");
                 return ParceledListSlice.emptyList();
             }
 
-            ensureGroupStateLoadedLocked(userId);
+            if (isGroupProfile) {
+                ensureGroupStateLoadedLocked(userId);
+            } else {
+                ensureGroupStateLoadedLocked(mSecurityPolicy.getGroupParent(profileId), false);
+            }
 
             ArrayList<AppWidgetProviderInfo> result = new ArrayList<AppWidgetProviderInfo>();
 
@@ -2820,10 +2878,11 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
                 // Add providers only for the requested profile that are allowlisted.
                 final int providerProfileId = info.getProfile().getIdentifier();
                 if (providerProfileId == profileId
-                        && mSecurityPolicy.canAccessProvider(
-                        providerPackageName, providerProfileId)
-                        && !mPackageManagerInternal.filterAppAccess(providerPackageName, callingUid,
-                        profileId)) {
+                        && (canInteractAcrossUsers
+                                || mSecurityPolicy.canAccessProvider(
+                                        providerPackageName, providerProfileId))
+                        && !mPackageManagerInternal.filterAppAccess(
+                                providerPackageName, callingUid, profileId)) {
                     result.add(cloneIfLocalBinder(info));
                 }
             }
@@ -2833,27 +2892,26 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
     }
 
     /**
-     * Updates the content of the widgets (as specified by appWidgetIds) using the provided
-     * {@link RemoteViews}.
+     * Updates the content of the widgets (as specified by appWidgetIds) using the provided {@link
+     * RemoteViews}.
      *
-     * If performing a partial update, the given RemoteViews object is merged into existing
+     * <p>If performing a partial update, the given RemoteViews object is merged into existing
      * RemoteViews object.
      *
-     * Fails silently if appWidgetIds is null or empty, or cannot found a widget with the given
+     * <p>Fails silently if appWidgetIds is null or empty, or cannot found a widget with the given
      * appWidgetId.
      *
      * @param callingPackage The package that calls this method.
      * @param appWidgetIds Ids of the widgets to be updated.
      * @param views The RemoteViews object containing the update.
      * @param partially Whether it was a partial update.
-     *
      * @see AppWidgetProvider#onUpdate(Context, AppWidgetManager, int[])
      * @see AppWidgetManager#ACTION_APPWIDGET_UPDATE
      * @see AppWidgetManager#updateAppWidget(int, RemoteViews)
      * @see AppWidgetManager#updateAppWidget(int[], RemoteViews)
      */
-    private void updateAppWidgetIds(String callingPackage, int[] appWidgetIds,
-            RemoteViews views, boolean partially) {
+    private void updateAppWidgetIds(
+            String callingPackage, int[] appWidgetIds, RemoteViews views, boolean partially) {
         final int userId = UserHandle.getCallingUserId();
 
         if (appWidgetIds == null || appWidgetIds.length == 0) {
@@ -2873,8 +2931,8 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
 
                 // NOTE: The lookup is enforcing security across users by making
                 // sure the caller can only access widgets it hosts or provides.
-                Widget widget = lookupWidgetLocked(appWidgetId,
-                        Binder.getCallingUid(), callingPackage);
+                Widget widget =
+                        lookupWidgetLocked(appWidgetId, Binder.getCallingUid(), callingPackage);
 
                 if (widget != null) {
                     updateAppWidgetInstanceLocked(widget, views, partially);
@@ -2883,75 +2941,41 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
         }
     }
 
-    /**
-     * Checks that all of the Uris in the given RemoteViews are accessible to the caller.
-     */
+    /** Checks that all of the Uris in the given RemoteViews are accessible to the caller. */
     private void checkRemoteViewsUris(RemoteViews views) {
-        UriGrantsManagerInternal uriGrantsManager = LocalServices.getService(
-                UriGrantsManagerInternal.class);
+        UriGrantsManagerInternal uriGrantsManager =
+                LocalServices.getService(UriGrantsManagerInternal.class);
         int callingUid = Binder.getCallingUid();
         int callingUser = UserHandle.getCallingUserId();
-        views.visitUris(uri -> {
-            switch (uri.getScheme()) {
-                // Check that content:// URIs are accessible to the caller.
-                case ContentResolver.SCHEME_CONTENT:
-                    boolean canAccessUri = uriGrantsManager.checkUriPermission(
-                            GrantUri.resolve(callingUser, uri,
-                                    Intent.FLAG_GRANT_READ_URI_PERMISSION), callingUid,
-                            Intent.FLAG_GRANT_READ_URI_PERMISSION,
-                            /* isFullAccessForContentUri= */ true);
-                    if (!canAccessUri) {
-                        throw new SecurityException(
-                                "Provider uid " + callingUid + " cannot access URI " + uri);
+        views.visitUris(
+                uri -> {
+                    switch (uri.getScheme()) {
+                        // Check that content:// URIs are accessible to the caller.
+                        case ContentResolver.SCHEME_CONTENT:
+                            boolean canAccessUri =
+                                    uriGrantsManager.checkUriPermission(
+                                            GrantUri.resolve(
+                                                    callingUser,
+                                                    uri,
+                                                    Intent.FLAG_GRANT_READ_URI_PERMISSION),
+                                            callingUid,
+                                            Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                                            /* isFullAccessForContentUri= */ true);
+                            if (!canAccessUri) {
+                                throw new SecurityException(
+                                        "Provider uid " + callingUid + " cannot access URI " + uri);
+                            }
+                            break;
+                        // android.resource:// URIs are always allowed.
+                        case ContentResolver.SCHEME_ANDROID_RESOURCE:
+                            break;
+                        // file:// and any other schemes are disallowed.
+                        case ContentResolver.SCHEME_FILE:
+                        default:
+                            throw new SecurityException(
+                                    "Disallowed URI " + uri + " in RemoteViews.");
                     }
-                    break;
-                // android.resource:// URIs are always allowed.
-                case ContentResolver.SCHEME_ANDROID_RESOURCE:
-                    break;
-                // file:// and any other schemes are disallowed.
-                case ContentResolver.SCHEME_FILE:
-                default:
-                    throw new SecurityException("Disallowed URI " + uri + " in RemoteViews.");
-            }
-        });
-    }
-
-    /**
-     * Increment the counter of widget ids and return the new id.
-     *
-     * Typically called by {@link #allocateAppWidgetId} when a instance of widget is created,
-     * either as a result of being pinned by launcher or added during a restore.
-     *
-     * Note: A widget id is a monotonically increasing integer that uniquely identifies the widget
-     * instance.
-     *
-     * TODO: Revisit this method and determine whether we need to alter the widget id during
-     *       the restore since widget id mismatch potentially leads to some issues in the past.
-     */
-    private int incrementAndGetAppWidgetIdLocked(int userId) {
-        final int appWidgetId = peekNextAppWidgetIdLocked(userId) + 1;
-        mNextAppWidgetIds.put(userId, appWidgetId);
-        return appWidgetId;
-    }
-
-    /**
-     * Called by {@link #readProfileStateFromFileLocked} when widgets/providers/hosts are loaded
-     * from disk, which ensures mNextAppWidgetIds is larger than any existing widget id for given
-     * user.
-     */
-    private void setMinAppWidgetIdLocked(int userId, int minWidgetId) {
-        final int nextAppWidgetId = peekNextAppWidgetIdLocked(userId);
-        if (nextAppWidgetId < minWidgetId) {
-            mNextAppWidgetIds.put(userId, minWidgetId);
-        }
-    }
-
-    private int peekNextAppWidgetIdLocked(int userId) {
-        if (mNextAppWidgetIds.indexOfKey(userId) < 0) {
-            return AppWidgetManager.INVALID_APPWIDGET_ID + 1;
-        } else {
-            return mNextAppWidgetIds.get(userId);
-        }
+                });
     }
 
     private Host lookupOrAddHostLocked(HostId id) {
@@ -2975,8 +2999,7 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
     private void ensureHostCountBeforeAddLocked(@NonNull final HostId hostId) {
         final List<Host> hosts = new ArrayList<>();
         for (Host host : mHosts) {
-            if (host.id.uid == hostId.uid
-                    && host.id.packageName.equals(hostId.packageName)) {
+            if (host.id.uid == hostId.uid && host.id.packageName.equals(hostId.packageName)) {
                 hosts.add(host);
             }
         }
@@ -2997,17 +3020,13 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
         mHosts.remove(host);
 
         // it's gone or going away, abruptly drop the callback connection
-        host.callbacks = null;
+        host.setCallbacks(null);
     }
 
     private void deleteAppWidgetLocked(Widget widget) {
         if (DEBUG) {
             Slog.i(TAG, "deleteAppWidgetLocked() " + widget);
         }
-        // We first unbind all services that are bound to this id
-        // Check if we need to destroy any services (if no other app widgets are
-        // referencing the same service)
-        decrementAppWidgetServiceRefCount(widget);
 
         Host host = widget.host;
         host.widgets.remove(widget);
@@ -3047,82 +3066,13 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
         }
         if (provider.broadcast != null) {
             final PendingIntent broadcast = provider.broadcast;
-            Runnable cancelRunnable = () -> {
-                mAlarmManager.cancel(broadcast);
-                broadcast.cancel();
-            };
+            Runnable cancelRunnable =
+                    () -> {
+                        mAlarmManager.cancel(broadcast);
+                        broadcast.cancel();
+                    };
             mAlarmHandler.post(cancelRunnable);
             provider.broadcast = null;
-        }
-    }
-
-    // Destroys the cached factory on the RemoteViewsService's side related to the specified intent
-    private void destroyRemoteViewsService(final Intent intent, Widget widget) {
-        final ServiceConnection conn = new ServiceConnection() {
-            @Override
-            public void onServiceConnected(ComponentName name, IBinder service) {
-                final IRemoteViewsFactory cb = IRemoteViewsFactory.Stub.asInterface(service);
-                try {
-                    cb.onDestroy(intent);
-                } catch (RemoteException re) {
-                    Slog.e(TAG, "Error calling remove view factory", re);
-                }
-                mContext.unbindService(this);
-            }
-
-            @Override
-            public void onNullBinding(ComponentName name) {
-                mContext.unbindService(this);
-            }
-
-            @Override
-            public void onServiceDisconnected(ComponentName name) {
-                // Do nothing
-            }
-        };
-
-        // Bind to the service and remove the static intent->factory mapping in the
-        // RemoteViewsService.
-        final long token = Binder.clearCallingIdentity();
-        try {
-            mContext.bindServiceAsUser(intent, conn,
-                    Context.BIND_AUTO_CREATE | Context.BIND_FOREGROUND_SERVICE_WHILE_AWAKE,
-                    widget.provider.id.getProfile());
-        } finally {
-            Binder.restoreCallingIdentity(token);
-        }
-    }
-
-    // Adds to the ref-count for a given RemoteViewsService intent
-    private void incrementAppWidgetServiceRefCount(int appWidgetId,
-            Pair<Integer, FilterComparison> serviceId) {
-        final HashSet<Integer> appWidgetIds;
-        if (mRemoteViewsServicesAppWidgets.containsKey(serviceId)) {
-            appWidgetIds = mRemoteViewsServicesAppWidgets.get(serviceId);
-        } else {
-            appWidgetIds = new HashSet<>();
-            mRemoteViewsServicesAppWidgets.put(serviceId, appWidgetIds);
-        }
-        appWidgetIds.add(appWidgetId);
-    }
-
-    // Subtracts from the ref-count for a given RemoteViewsService intent, prompting a delete if
-    // the ref-count reaches zero.
-    private void decrementAppWidgetServiceRefCount(Widget widget) {
-        Iterator<Pair<Integer, FilterComparison>> it = mRemoteViewsServicesAppWidgets
-                .keySet().iterator();
-        while (it.hasNext()) {
-            final Pair<Integer, FilterComparison> key = it.next();
-            final HashSet<Integer> ids = mRemoteViewsServicesAppWidgets.get(key);
-            if (ids.remove(widget.appWidgetId)) {
-                // If we have removed the last app widget referencing this service, then we
-                // should destroy it and remove it from this set. This is skipped for widgets whose
-                // provider is in a stopped package, to avoid waking up the package.
-                if (ids.isEmpty() && !widget.provider.maskedByStoppedPackage) {
-                    destroyRemoteViewsService(key.second.getIntent(), widget);
-                    it.remove();
-                }
-            }
         }
     }
 
@@ -3131,10 +3081,12 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
         mSaveStateHandler.sendEmptyMessage(groupId);
     }
 
-    private void updateAppWidgetInstanceLocked(Widget widget, RemoteViews views,
-            boolean isPartialUpdate) {
-        if (widget != null && widget.provider != null
-                && !widget.provider.zombie && !widget.host.zombie) {
+    private void updateAppWidgetInstanceLocked(
+            Widget widget, RemoteViews views, boolean isPartialUpdate) {
+        if (widget != null
+                && widget.provider != null
+                && !widget.provider.zombie
+                && !widget.host.zombie) {
 
             if (isPartialUpdate && widget.views != null) {
                 // For a partial update, we merge the new RemoteViews with the old.
@@ -3148,118 +3100,67 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
         }
     }
 
+    // This code runs in the system server process, which has inherent permissions
+    // to check compat changes. The lint check is a false positive in this context.
+    @SuppressWarnings("AndroidFrameworkRequiresPermission")
     @VisibleForTesting
     void ensureWidgetViewsMemoryLimitLocked(Widget widget) {
         if ((UserHandle.getAppId(Binder.getCallingUid()) == Process.SYSTEM_UID)
-                || (widget.views == null)) {
+                || (widget.views == null)
+                || (widget.provider == null)) {
             return;
         }
+        if (enforceRemoteComposeLimits()) {
+            long remoteComposeMemoryUsage = widget.views.estimateDrawInstructionsMemoryUsage();
+            if (remoteComposeMemoryUsage > MAX_REMOTE_COMPOSE_SIZE) {
+                widget.views = null;
+                throw new IllegalArgumentException(
+                        "RemoteViews for widget update exceeds"
+                                + " maximum Remote Compose memory usage (used: "
+                                + remoteComposeMemoryUsage
+                                + ", max: "
+                                + MAX_REMOTE_COMPOSE_SIZE
+                                + ")");
+            }
+        }
+
         long bitmapCacheMemoryUsage = widget.views.estimateMemoryUsage();
         long totalMemoryUsage = bitmapCacheMemoryUsage + widget.views.estimateIconMemoryUsage();
-        int targetSdk = getWidgetTargetSdkLocked(widget);
-        long memoryUsage =
-                (targetSdk > 37) ? totalMemoryUsage : bitmapCacheMemoryUsage;
-        if (memoryUsage > mMaxWidgetBitmapMemory) {
-            widget.views = null;
-            throw new IllegalArgumentException("RemoteViews for widget update exceeds"
-                    + " maximum bitmap memory usage (used: " + memoryUsage
-                    + ", max: " + mMaxWidgetBitmapMemory + ")");
-        } else if (targetSdk <= 37 && totalMemoryUsage > mMaxWidgetBitmapMemory) {
-            Slog.w(TAG, "RemoteViews for widget update exceeds maximum Bitmap and Icon "
-                    + "memory usage (used: " + totalMemoryUsage + ", max: "
-                    + mMaxWidgetBitmapMemory + "). This will throw an exception for "
-                    + "targetSdk > 37");
-        }
-    }
-
-    private int getWidgetTargetSdkLocked(Widget widget) {
-        if (widget.provider != null && widget.provider.info != null) {
-            return widget.provider.info.getActivityInfo().applicationInfo.targetSdkVersion;
-        }
-        return -1;
-    }
-
-    private void scheduleNotifyAppWidgetViewDataChanged(Widget widget, int viewId) {
-        if (viewId == ID_VIEWS_UPDATE || viewId == ID_PROVIDER_CHANGED) {
-            // A view id should never collide with these constants but a developer can call this
-            // method with a wrong id. In that case, ignore the call.
-            return;
-        }
-        long requestId = UPDATE_COUNTER.incrementAndGet();
-        if (widget != null) {
-            widget.updateSequenceNos.put(viewId, requestId);
-        }
-        if (widget == null || widget.host == null || widget.host.zombie
-                || widget.host.callbacks == null || widget.provider == null
-                || widget.provider.zombie) {
-            return;
-        }
-
-        SomeArgs args = SomeArgs.obtain();
-        args.arg1 = widget.host;
-        args.arg2 = widget.host.callbacks;
-        args.arg3 = requestId;
-        args.argi1 = widget.appWidgetId;
-        args.argi2 = viewId;
-
-        mCallbackHandler.obtainMessage(
-                CallbackHandler.MSG_NOTIFY_VIEW_DATA_CHANGED,
-                args).sendToTarget();
-    }
-
-
-    private void handleNotifyAppWidgetViewDataChanged(Host host, IAppWidgetHost callbacks,
-            int appWidgetId, int viewId, long requestId) {
-        try {
-            Slog.d(TAG, "Trying to notify widget view data changed");
-            callbacks.viewDataChanged(appWidgetId, viewId);
-            host.lastWidgetUpdateSequenceNo = requestId;
-        } catch (RemoteException re) {
-            // It failed; remove the callback. No need to prune because
-            // we know that this host is still referenced by this instance.
-            callbacks = null;
-        }
-
-        // If the host is unavailable, then we call the associated
-        // RemoteViewsFactory.onDataSetChanged() directly
-        synchronized (mLock) {
-            if (callbacks == null) {
-                host.callbacks = null;
-
-                Set<Pair<Integer, FilterComparison>> keys = mRemoteViewsServicesAppWidgets.keySet();
-                for (Pair<Integer, FilterComparison> key : keys) {
-                    if (mRemoteViewsServicesAppWidgets.get(key).contains(appWidgetId)) {
-                        final ServiceConnection connection = new ServiceConnection() {
-                            @Override
-                            public void onServiceConnected(ComponentName name, IBinder service) {
-                                IRemoteViewsFactory cb = IRemoteViewsFactory.Stub
-                                        .asInterface(service);
-                                try {
-                                    cb.onDataSetChangedAsync();
-                                } catch (RemoteException e) {
-                                    Slog.e(TAG, "Error calling onDataSetChangedAsync()", e);
-                                }
-                                mContext.unbindService(this);
-                            }
-
-                            @Override
-                            public void onNullBinding(ComponentName name) {
-                                mContext.unbindService(this);
-                            }
-
-                            @Override
-                            public void onServiceDisconnected(android.content.ComponentName name) {
-                                // Do nothing
-                            }
-                        };
-
-                        final int userId = UserHandle.getUserId(key.first);
-                        Intent intent = key.second.getIntent();
-
-                        // Bind to the service and call onDataSetChanged()
-                        bindService(intent, connection, new UserHandle(userId));
-                    }
-                }
+        if (CompatChanges.isChangeEnabled(
+                ENFORCE_WIDGET_TOTAL_MEMORY_LIMIT,
+                widget.provider.id.componentName.getPackageName(),
+                widget.provider.id.profile())) {
+            if (totalMemoryUsage > mMaxWidgetBitmapMemory) {
+                widget.views = null;
+                throw new IllegalArgumentException(
+                        "RemoteViews for widget update exceeds"
+                                + " maximum bitmap memory usage (used: "
+                                + totalMemoryUsage
+                                + ", max: "
+                                + mMaxWidgetBitmapMemory
+                                + ")");
+            }
+        } else {
+            if (bitmapCacheMemoryUsage > mMaxWidgetBitmapMemory) {
+                widget.views = null;
+                throw new IllegalArgumentException(
+                        "RemoteViews for widget update exceeds"
+                                + " maximum bitmap memory usage (used: "
+                                + bitmapCacheMemoryUsage
+                                + ", max: "
+                                + mMaxWidgetBitmapMemory
+                                + ")");
+            } else if (totalMemoryUsage > mMaxWidgetBitmapMemory) {
+                Slog.w(
+                        TAG,
+                        "RemoteViews for widget update exceeds maximum Bitmap and Icon "
+                                + "memory usage (used: "
+                                + totalMemoryUsage
+                                + ", max: "
+                                + mMaxWidgetBitmapMemory
+                                + "). This will throw an exception for "
+                                + "targetSdk >= "
+                                + Build.VERSION_CODES.CINNAMON_BUN);
             }
         }
     }
@@ -3271,14 +3172,18 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
                 // This is the first update, end the trace
                 widget.trackingUpdate = false;
                 Log.i(TAG, "Widget update received " + widget.toString());
-                Trace.asyncTraceEnd(Trace.TRACE_TAG_ACTIVITY_MANAGER,
+                Trace.asyncTraceEnd(
+                        Trace.TRACE_TAG_ACTIVITY_MANAGER,
                         "appwidget update-intent " + widget.provider.id.toString(),
                         widget.appWidgetId);
             }
             widget.updateSequenceNos.put(ID_VIEWS_UPDATE, requestId);
         }
-        if (widget == null || widget.provider == null || widget.provider.zombie
-                || widget.host.callbacks == null || widget.host.zombie) {
+        if (widget == null
+                || widget.provider == null
+                || widget.provider.zombie
+                || widget.host.getCallbacks() == null
+                || widget.host.zombie) {
             return;
         }
         if (updateViews != null) {
@@ -3286,56 +3191,45 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
             updateViews.setProviderInstanceId(requestId);
         }
 
-        SomeArgs args = SomeArgs.obtain();
-        args.arg1 = widget.host;
-        args.arg2 = widget.host.callbacks;
-        args.arg3 = updateViews;
-        args.arg4 = requestId;
-        args.argi1 = widget.appWidgetId;
-
-        if (updateViews != null && updateViews.isLegacyListRemoteViews()) {
-            mCallbackHandler.obtainMessage(
-                    CallbackHandler.MSG_NOTIFY_UPDATE_APP_WIDGET_DEFERRED,
-                    args).sendToTarget();
-            return;
-        }
-
-        mCallbackHandler.obtainMessage(
-                CallbackHandler.MSG_NOTIFY_UPDATE_APP_WIDGET,
-                args).sendToTarget();
+        int requestType =
+                updateViews != null && updateViews.isLegacyListRemoteViews()
+                        ? CallbackHandler.MSG_NOTIFY_UPDATE_APP_WIDGET_DEFERRED
+                        : CallbackHandler.MSG_NOTIFY_UPDATE_APP_WIDGET;
+        mCallbackHandler.sendHostMessage(
+                requestType, widget.host, widget.appWidgetId, requestId, updateViews);
     }
 
-    private void handleNotifyUpdateAppWidgetDeferred(Host host, IAppWidgetHost callbacks,
-            int appWidgetId, long requestId) {
+    private void handleNotifyUpdateAppWidgetDeferred(
+            Host host, IAppWidgetHost callbacks, int appWidgetId, long requestId) {
         try {
             Slog.d(TAG, "Trying to notify widget update deferred for id: " + appWidgetId);
             callbacks.updateAppWidgetDeferred(appWidgetId);
             host.lastWidgetUpdateSequenceNo = requestId;
         } catch (RemoteException re) {
-            synchronized (mLock) {
-                Slog.e(TAG, "Widget host dead: " + host.id, re);
-                host.callbacks = null;
-            }
+            Slog.w(TAG, "Widget host update failed: " + host.id, re);
         }
     }
 
-    private void handleNotifyUpdateAppWidget(Host host, IAppWidgetHost callbacks,
-            int appWidgetId, RemoteViews views, long requestId) {
+    private void handleNotifyUpdateAppWidget(
+            Host host,
+            IAppWidgetHost callbacks,
+            int appWidgetId,
+            RemoteViews views,
+            long requestId) {
         try {
-            Slog.d(TAG, "Trying to notify widget update for package "
-                    + (views == null ? "null" : views.getPackage())
-                    + " with widget id: " + appWidgetId);
+            Slog.d(
+                    TAG,
+                    "Trying to notify widget update for package "
+                            + (views == null ? "null" : views.getPackage())
+                            + " with widget id: "
+                            + appWidgetId);
             callbacks.updateAppWidget(appWidgetId, views);
             host.lastWidgetUpdateSequenceNo = requestId;
         } catch (RemoteException re) {
-            synchronized (mLock) {
-                Slog.e(TAG, "Widget host dead: " + host.id, re);
-                host.callbacks = null;
-            }
+            Slog.w(TAG, "Widget host update failed: " + host.id, re);
         }
     }
 
-    @GuardedBy("mLock")
     private void scheduleNotifyProviderChangedLocked(Widget widget) {
         long requestId = UPDATE_COUNTER.incrementAndGet();
         if (widget != null) {
@@ -3343,34 +3237,33 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
             widget.updateSequenceNos.clear();
             widget.updateSequenceNos.append(ID_PROVIDER_CHANGED, requestId);
         }
-        if (widget == null || widget.provider == null || widget.provider.zombie
-                || widget.host.callbacks == null || widget.host.zombie) {
+        if (widget == null
+                || widget.provider == null
+                || widget.provider.zombie
+                || widget.host.getCallbacks() == null
+                || widget.host.zombie) {
             return;
         }
-
-        SomeArgs args = SomeArgs.obtain();
-        args.arg1 = widget.host;
-        args.arg2 = widget.host.callbacks;
-        args.arg3 = widget.provider.getInfoLocked(mContext);
-        args.arg4 = requestId;
-        args.argi1 = widget.appWidgetId;
-
-        mCallbackHandler.obtainMessage(
+        mCallbackHandler.sendHostMessage(
                 CallbackHandler.MSG_NOTIFY_PROVIDER_CHANGED,
-                args).sendToTarget();
+                widget.host,
+                widget.appWidgetId,
+                requestId,
+                widget.provider.getInfoLocked(mContext));
     }
 
-    private void handleNotifyProviderChanged(Host host, IAppWidgetHost callbacks,
-            int appWidgetId, AppWidgetProviderInfo info, long requestId) {
+    private void handleNotifyProviderChanged(
+            Host host,
+            IAppWidgetHost callbacks,
+            int appWidgetId,
+            AppWidgetProviderInfo info,
+            long requestId) {
         try {
             Slog.d(TAG, "Trying to notify provider update");
             callbacks.providerChanged(appWidgetId, info);
             host.lastWidgetUpdateSequenceNo = requestId;
         } catch (RemoteException re) {
-            synchronized (mLock){
-                Slog.e(TAG, "Widget host dead: " + host.id, re);
-                host.callbacks = null;
-            }
+            Slog.w(TAG, "Widget host update failed: " + host.id, re);
         }
     }
 
@@ -3381,40 +3274,37 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
                 // Widget is being removed without any update, end the trace
                 widget.trackingUpdate = false;
                 Log.i(TAG, "Widget removed " + widget.toString());
-                Trace.asyncTraceEnd(Trace.TRACE_TAG_ACTIVITY_MANAGER,
+                Trace.asyncTraceEnd(
+                        Trace.TRACE_TAG_ACTIVITY_MANAGER,
                         "appwidget update-intent " + widget.provider.id.toString(),
                         widget.appWidgetId);
             }
 
             widget.updateSequenceNos.clear();
         }
-        if (widget == null || widget.provider == null || widget.provider.zombie
-                || widget.host.callbacks == null || widget.host.zombie) {
+        if (widget == null
+                || widget.provider == null
+                || widget.provider.zombie
+                || widget.host.getCallbacks() == null
+                || widget.host.zombie) {
             return;
         }
-
-        SomeArgs args = SomeArgs.obtain();
-        args.arg1 = widget.host;
-        args.arg2 = widget.host.callbacks;
-        args.arg3 = requestId;
-        args.argi1 = widget.appWidgetId;
-
-        mCallbackHandler.obtainMessage(
-            CallbackHandler.MSG_NOTIFY_APP_WIDGET_REMOVED,
-            args).sendToTarget();
+        mCallbackHandler.sendHostMessage(
+                CallbackHandler.MSG_NOTIFY_APP_WIDGET_REMOVED,
+                widget.host,
+                widget.appWidgetId,
+                requestId,
+                null);
     }
 
-    private void handleNotifyAppWidgetRemoved(Host host, IAppWidgetHost callbacks, int appWidgetId,
-            long requestId) {
+    private void handleNotifyAppWidgetRemoved(
+            Host host, IAppWidgetHost callbacks, int appWidgetId, long requestId) {
         try {
             Slog.d(TAG, "Trying to notify widget removed");
             callbacks.appWidgetRemoved(appWidgetId);
             host.lastWidgetUpdateSequenceNo = requestId;
         } catch (RemoteException re) {
-            synchronized (mLock) {
-                Slog.e(TAG, "Widget host dead: " + host.id, re);
-                host.callbacks = null;
-            }
+            Slog.w(TAG, "Widget host update failed: " + host.id, re);
         }
     }
 
@@ -3424,32 +3314,16 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
         final int N = mHosts.size();
         for (int i = N - 1; i >= 0; i--) {
             Host host = mHosts.get(i);
-
-            boolean hostInGroup = false;
-            final int M = profileIds.length;
-            for (int j = 0; j < M; j++) {
-                final int profileId = profileIds[j];
+            if (host.zombie || host.getCallbacks() == null) {
+                continue;
+            }
+            for (final int profileId : profileIds) {
                 if (host.getUserId() == profileId) {
-                    hostInGroup = true;
+                    mCallbackHandler.sendHostMessage(
+                            CallbackHandler.MSG_NOTIFY_PROVIDERS_CHANGED, host, -1, -1, null);
                     break;
                 }
             }
-
-            if (!hostInGroup) {
-                continue;
-            }
-
-            if (host == null || host.zombie || host.callbacks == null) {
-                continue;
-            }
-
-            SomeArgs args = SomeArgs.obtain();
-            args.arg1 = host;
-            args.arg2 = host.callbacks;
-
-            mCallbackHandler.obtainMessage(
-                    CallbackHandler.MSG_NOTIFY_PROVIDERS_CHANGED,
-                    args).sendToTarget();
         }
     }
 
@@ -3458,10 +3332,38 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
             Slog.d(TAG, "Trying to notify widget providers changed");
             callbacks.providersChanged();
         } catch (RemoteException re) {
-            synchronized (mLock) {
-                Slog.e(TAG, "Widget host dead: " + host.id, re);
-                host.callbacks = null;
-            }
+            Slog.w(TAG, "Widget host update failed: " + host.id, re);
+        }
+    }
+
+    private void scheduleNotifyWidgetOptionsChanged(Widget widget) {
+        long requestId = UPDATE_COUNTER.incrementAndGet();
+        if (widget == null
+                || widget.provider == null
+                || widget.provider.zombie
+                || widget.host.getCallbacks() == null
+                || widget.host.zombie) {
+            return;
+        }
+
+        mCallbackHandler.sendHostMessage(
+                CallbackHandler.MSG_NOTIFY_UPDATE_APP_WIDGET_OPTIONS,
+                widget.host,
+                widget.appWidgetId,
+                requestId,
+                widget.options);
+    }
+
+    private void handleNotifyWidgetOptionsChanged(
+            Host host, IAppWidgetHost callbacks, int appWidgetId, Bundle options, long requestId) {
+        if (host == null || options == null) return;
+        if (callbacks == null) return;
+        try {
+            Slog.d(TAG, "Trying to notify widget options changed");
+            callbacks.appWidgetOptionsChanged(appWidgetId, options);
+            host.lastWidgetUpdateSequenceNo = requestId;
+        } catch (RemoteException re) {
+            Slog.w(TAG, "Widget host update failed: " + host.id, re);
         }
     }
 
@@ -3503,8 +3405,14 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
             }
         }
         if (DEBUG) {
-            Slog.i(TAG, "cannot find widget for appWidgetId=" + appWidgetId + " uid=" + uid
-                    + " packageName=" + packageName);
+            Slog.i(
+                    TAG,
+                    "cannot find widget for appWidgetId="
+                            + appWidgetId
+                            + " uid="
+                            + uid
+                            + " packageName="
+                            + packageName);
         }
         return null;
     }
@@ -3532,7 +3440,7 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
     }
 
     private void pruneHostLocked(Host host) {
-        if (host.widgets.size() == 0 && host.callbacks == null) {
+        if (host.widgets.size() == 0 && host.getCallbacks() == null) {
             if (DEBUG) {
                 Slog.i(TAG, "Pruning host " + host.id);
             }
@@ -3550,7 +3458,7 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
         for (int i = 0; i < profileCount; i++) {
             final int profileId = profileIds[i];
 
-            List<ResolveInfo> receivers = queryIntentReceivers(intent, profileId);
+            List<ResolveInfo> receivers = mPackageResolver.queryIntentReceivers(intent, profileId);
             if (receivers == null) {
                 if (DEBUG) {
                     Slog.i(TAG, "No receivers found for profile " + profileId + ". Skipping.");
@@ -3589,8 +3497,8 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
             return false;
         }
 
-        ComponentName componentName = new ComponentName(ri.activityInfo.packageName,
-                ri.activityInfo.name);
+        ComponentName componentName =
+                new ComponentName(ri.activityInfo.packageName, ri.activityInfo.name);
         ProviderId providerId = new ProviderId(ri.activityInfo.applicationInfo.uid, componentName);
 
         // we might have an inactive entry for this provider already due to
@@ -3605,7 +3513,7 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
                     new ProviderId(
                             UNKNOWN_UID,
                             componentName,
-                            /* profileId= */ providerId.getProfile().getIdentifier());
+                            /* profileId= */ providerId.profile().getIdentifier());
             existing = lookupProviderLocked(restoredProviderId);
         }
 
@@ -3613,13 +3521,15 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
 
         if (android.multiuser.Flags.disablePrivateSpaceItemsOnHome()) {
             // Do not add widget providers for profiles with items restricted on home screen.
-            if (info != null && mUserManager
-                    .getUserProperties(info.getProfile()).areItemsRestrictedOnHomeScreen()) {
+            if (info != null
+                    && mUserManager
+                            .getUserProperties(info.getProfile())
+                            .areItemsRestrictedOnHomeScreen()) {
                 return false;
             }
         }
 
-        if (isPackageAppLockEnabled(providerId)) {
+        if (mPackageResolver.isPackageAppLockEnabled(providerId)) {
             Slog.i(TAG, "Skipping app lock enabled provider: " + providerId);
             return false;
         }
@@ -3633,8 +3543,8 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
                     existing.setPartialInfoLocked(info);
                     final int userId = existing.getUserId();
                     final boolean isLockedProfile = !mUserManager.isUserUnlockingOrUnlocked(userId);
-                    final boolean isQuietProfile = mUserManager.getUserInfo(userId)
-                            .isQuietModeEnabled();
+                    final boolean isQuietProfile =
+                            mUserManager.getUserInfo(userId).isQuietModeEnabled();
                     reloadProviderMaskedStateLocked(existing, isLockedProfile, isQuietProfile);
                     if (DEBUG) {
                         Slog.i(TAG, "Provider placeholder now reified: " + existing);
@@ -3652,16 +3562,6 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
         return false;
     }
 
-    private boolean isPackageAppLockEnabled(ProviderId providerId) {
-        try {
-            return appLockWidgetRemoval() && mPackageManager
-                .isPackageAppLockEnabled(providerId.componentName.getPackageName(),
-                UserHandle.getUserId(providerId.uid));
-        } catch (Exception e){
-            return false;
-        }
-    }
-
     // Remove widgets for provider that are hosted in userId.
     private void deleteWidgetsLocked(Provider provider, int userId) {
         if (DEBUG) {
@@ -3670,11 +3570,15 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
         final int N = provider.widgets.size();
         for (int i = N - 1; i >= 0; i--) {
             Widget widget = provider.widgets.get(i);
-            if (userId == UserHandle.USER_ALL
-                    || userId == widget.host.getUserId()) {
+            if (userId == UserHandle.USER_ALL || userId == widget.host.getUserId()) {
                 provider.widgets.remove(i);
-                // Call back with empty RemoteViews
-                updateAppWidgetInstanceLocked(widget, null, false);
+                if (deleteWidgetSkipNullUpdate()) {
+                    widget.views = null;
+                    widget.maskedViews = null;
+                } else {
+                    // Call back with empty RemoteViews
+                    updateAppWidgetInstanceLocked(widget, null, false);
+                }
                 // clear out references to this appWidgetId
                 widget.host.widgets.remove(widget);
                 removeWidgetLocked(widget, true);
@@ -3698,8 +3602,10 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
     }
 
     private void sendEnableAndUpdateIntentLocked(@NonNull Provider p, int[] appWidgetIds) {
-        final boolean canSendCombinedBroadcast = mIsCombinedBroadcastEnabled && p.info != null
-                && p.info.isExtendedFromAppWidgetProvider;
+        final boolean canSendCombinedBroadcast =
+                mIsCombinedBroadcastEnabled
+                        && p.info != null
+                        && p.info.isExtendedFromAppWidgetProvider;
         if (!canSendCombinedBroadcast) {
             // If this function is called by mistake, send two separate broadcasts instead
             sendEnableIntentLocked(p);
@@ -3712,7 +3618,7 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
         intent.setComponent(p.id.componentName);
         // Placing a widget is something users expect to be UX-responsive, so mark this
         // broadcast as interactive
-        sendBroadcastAsUser(intent, p.id.getProfile(), true);
+        sendBroadcastAsUser(intent, p.id.profile(), true);
     }
 
     private void sendEnableIntentLocked(Provider p) {
@@ -3720,13 +3626,13 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
         intent.setComponent(p.id.componentName);
         // Enabling the widget is something users expect to be UX-responsive, so mark this
         // broadcast as interactive
-        sendBroadcastAsUser(intent, p.id.getProfile(), true);
+        sendBroadcastAsUser(intent, p.id.profile(), true);
     }
 
-    private void sendUpdateIntentLocked(Provider provider, int[] appWidgetIds,
-            boolean interactive) {
+    private void sendUpdateIntentLocked(
+            Provider provider, int[] appWidgetIds, boolean interactive) {
         Intent intent = createUpdateIntentLocked(provider, appWidgetIds);
-        sendBroadcastAsUser(intent, provider.id.getProfile(), interactive);
+        sendBroadcastAsUser(intent, provider.id.profile(), interactive);
     }
 
     private Intent createUpdateIntentLocked(Provider provider, int[] appWidgetIds) {
@@ -3737,12 +3643,12 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
     }
 
     private void sendDeletedIntentLocked(Widget widget) {
-        sendDeletedIntentLocked(widget.provider.id.componentName, widget.provider.id.getProfile(),
-                widget.appWidgetId);
+        sendDeletedIntentLocked(
+                widget.provider.id.componentName, widget.provider.id.profile(), widget.appWidgetId);
     }
 
-    private void sendDeletedIntentLocked(ComponentName provider, UserHandle profile,
-            int appWidgetId) {
+    private void sendDeletedIntentLocked(
+            ComponentName provider, UserHandle profile, int appWidgetId) {
         Intent intent = new Intent(AppWidgetManager.ACTION_APPWIDGET_DELETED);
         intent.setComponent(provider);
         intent.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId);
@@ -3754,7 +3660,7 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
         Intent intent = new Intent(AppWidgetManager.ACTION_APPWIDGET_DISABLED);
         intent.setComponent(provider.id.componentName);
         // Cleanup after disable isn't an interactive UX case
-        sendBroadcastAsUser(intent, provider.id.getProfile(), false);
+        sendBroadcastAsUser(intent, provider.id.profile(), false);
     }
 
     public void sendOptionsChangedIntentLocked(Widget widget) {
@@ -3764,7 +3670,7 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
         intent.putExtra(AppWidgetManager.EXTRA_APPWIDGET_OPTIONS, widget.options);
         // The user's changed the options, so seeing them take effect promptly is
         // an interactive UX expectation
-        sendBroadcastAsUser(intent, widget.provider.id.getProfile(), true);
+        sendBroadcastAsUser(intent, widget.provider.id.profile(), true);
     }
 
     @GuardedBy("mLock")
@@ -3781,9 +3687,13 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
             final long token = Binder.clearCallingIdentity();
             try {
                 // Broadcast alarms sent by system are immutable
-                provider.broadcast = PendingIntent.getBroadcastAsUser(mContext, 1, intent,
-                        PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE,
-                        info.getProfile());
+                provider.broadcast =
+                        PendingIntent.getBroadcastAsUser(
+                                mContext,
+                                1,
+                                intent,
+                                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE,
+                                info.getProfile());
             } finally {
                 Binder.restoreCallingIdentity(token);
             }
@@ -3793,10 +3703,14 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
                 final long period = Math.max(info.updatePeriodMillis, MIN_UPDATE_PERIOD);
                 final PendingIntent broadcast = provider.broadcast;
 
-                Runnable repeatRunnable = () -> {
-                    mAlarmManager.setInexactRepeating(AlarmManager.ELAPSED_REALTIME_WAKEUP,
-                            SystemClock.elapsedRealtime() + period, period, broadcast);
-                };
+                Runnable repeatRunnable =
+                        () -> {
+                            mAlarmManager.setInexactRepeating(
+                                    AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                                    SystemClock.elapsedRealtime() + period,
+                                    period,
+                                    broadcast);
+                        };
                 mAlarmHandler.post(repeatRunnable);
             }
         }
@@ -3813,12 +3727,18 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
 
     private static void dumpProviderLocked(Provider provider, int index, PrintWriter pw) {
         AppWidgetProviderInfo info = provider.getPartialInfoLocked();
-        pw.print("  ["); pw.print(index); pw.print("] provider ");
+        pw.print("  [");
+        pw.print(index);
+        pw.print("] provider ");
         pw.println(provider.id);
-        pw.print("    min=("); pw.print(info.minWidth);
-        pw.print("x"); pw.print(info.minHeight);
-        pw.print(")   minResize=("); pw.print(info.minResizeWidth);
-        pw.print("x"); pw.print(info.minResizeHeight);
+        pw.print("    min=(");
+        pw.print(info.minWidth);
+        pw.print("x");
+        pw.print(info.minHeight);
+        pw.print(")   minResize=(");
+        pw.print(info.minResizeWidth);
+        pw.print("x");
+        pw.print(info.minResizeHeight);
         pw.print(") updatePeriodMillis=");
         pw.print(info.updatePeriodMillis);
         pw.print(" resizeMode=");
@@ -3831,43 +3751,61 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
         pw.print(Integer.toHexString(info.initialLayout));
         pw.print(" initialKeyguardLayout=#");
         pw.print(Integer.toHexString(info.initialKeyguardLayout));
-        pw.print("   zombie="); pw.println(provider.zombie);
+        pw.print("   zombie=");
+        pw.println(provider.zombie);
     }
 
     private static void dumpHost(Host host, int index, PrintWriter pw) {
-        pw.print("  ["); pw.print(index); pw.print("] hostId=");
+        pw.print("  [");
+        pw.print(index);
+        pw.print("] hostId=");
         pw.println(host.id);
-        pw.print("    callbacks="); pw.println(host.callbacks);
-        pw.print("    widgets.size="); pw.print(host.widgets.size());
-        pw.print(" zombie="); pw.println(host.zombie);
+        pw.print("    callbacks=");
+        pw.println(host.getCallbacks());
+        pw.print("    widgets.size=");
+        pw.print(host.widgets.size());
+        pw.print(" zombie=");
+        pw.println(host.zombie);
     }
 
     private static void dumpGrant(Pair<Integer, String> grant, int index, PrintWriter pw) {
-        pw.print("  ["); pw.print(index); pw.print(']');
-        pw.print(" user="); pw.print(grant.first);
-        pw.print(" package="); pw.println(grant.second);
+        pw.print("  [");
+        pw.print(index);
+        pw.print(']');
+        pw.print(" user=");
+        pw.print(grant.first);
+        pw.print(" package=");
+        pw.println(grant.second);
     }
 
     private static void dumpWidget(Widget widget, int index, PrintWriter pw) {
-        pw.print("  ["); pw.print(index); pw.print("] id=");
+        pw.print("  [");
+        pw.print(index);
+        pw.print("] id=");
         pw.println(widget.appWidgetId);
         pw.print("    host=");
         pw.println(widget.host.id);
         if (widget.provider != null) {
-            pw.print("    provider="); pw.println(widget.provider.id);
+            pw.print("    provider=");
+            pw.println(widget.provider.id);
         }
         if (widget.host != null) {
-            pw.print("    host.callbacks="); pw.println(widget.host.callbacks);
+            pw.print("    host.callbacks=");
+            pw.println(widget.host.getCallbacks());
         }
         if (widget.views != null) {
-            pw.print("    views="); pw.println(widget.views);
+            pw.print("    views=");
+            pw.println(widget.views);
             pw.print("    views_bitmap_memory=");
             pw.println(widget.views.estimateTotalBitmapMemoryUsage());
         }
     }
 
-    private static void serializeProvider(@NonNull final TypedXmlSerializer out,
-            @NonNull final Provider p, final boolean persistsProviderInfo) throws IOException {
+    private static void serializeProvider(
+            @NonNull final TypedXmlSerializer out,
+            @NonNull final Provider p,
+            final boolean persistsProviderInfo)
+            throws IOException {
         Objects.requireNonNull(out);
         Objects.requireNonNull(p);
         out.startTag(null, "p");
@@ -3900,8 +3838,9 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
     }
 
     @VisibleForTesting
-    static void serializeAppWidget(TypedXmlSerializer out, Widget widget,
-            boolean saveRestoreCompleted) throws IOException {
+    static void serializeAppWidget(
+            TypedXmlSerializer out, Widget widget, boolean saveRestoreCompleted)
+            throws IOException {
         out.startTag(null, "g");
         out.attributeIntHex(null, "id", widget.appWidgetId);
         out.attributeIntHex(null, "rid", widget.restoredId);
@@ -3914,26 +3853,41 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
             int minHeight = widget.options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT);
             int maxWidth = widget.options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH);
             int maxHeight = widget.options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT);
-            out.attributeIntHex(null, "min_width", (minWidth > 0) ? minWidth : 0);
-            out.attributeIntHex(null, "min_height", (minHeight > 0) ? minHeight : 0);
-            out.attributeIntHex(null, "max_width", (maxWidth > 0) ? maxWidth : 0);
-            out.attributeIntHex(null, "max_height", (maxHeight > 0) ? maxHeight : 0);
-            out.attributeIntHex(null, "host_category", widget.options.getInt(
-                    AppWidgetManager.OPTION_APPWIDGET_HOST_CATEGORY));
-            List<SizeF> sizes = widget.options.getParcelableArrayList(
-                    AppWidgetManager.OPTION_APPWIDGET_SIZES, SizeF.class);
+            out.attributeIntHex(null, "min_width", Math.max(minWidth, 0));
+            out.attributeIntHex(null, "min_height", Math.max(minHeight, 0));
+            out.attributeIntHex(null, "max_width", Math.max(maxWidth, 0));
+            out.attributeIntHex(null, "max_height", Math.max(maxHeight, 0));
+            out.attributeIntHex(
+                    null,
+                    "host_category",
+                    widget.options.getInt(AppWidgetManager.OPTION_APPWIDGET_HOST_CATEGORY));
+            List<SizeF> sizes =
+                    widget.options.getParcelableArrayList(
+                            AppWidgetManager.OPTION_APPWIDGET_SIZES, SizeF.class);
             if (sizes != null) {
                 out.attribute(null, KEY_SIZES, serializeWidgetSizes(sizes));
             }
             if (saveRestoreCompleted) {
-                boolean restoreCompleted = widget.options.getBoolean(
-                        AppWidgetManager.OPTION_APPWIDGET_RESTORE_COMPLETED);
+                boolean restoreCompleted =
+                        widget.options.getBoolean(
+                                AppWidgetManager.OPTION_APPWIDGET_RESTORE_COMPLETED);
                 out.attributeBoolean(null, "restore_completed", restoreCompleted);
             }
             if (widgetDisplayChanges()) {
-                int displayId = widget.options.getInt(AppWidgetManager.OPTION_APPWIDGET_DISPLAY_ID,
-                        Display.DEFAULT_DISPLAY);
+                int displayId =
+                        widget.options.getInt(
+                                AppWidgetManager.OPTION_APPWIDGET_DISPLAY_ID,
+                                Display.DEFAULT_DISPLAY);
                 out.attributeIntHex(null, "display_id", displayId);
+            }
+
+            if (serializeAllWidgetOptions()) {
+                Intent optionsIntent = new Intent();
+                optionsIntent.putExtras(widget.options);
+                if (!saveRestoreCompleted) {
+                    optionsIntent.removeExtra(AppWidgetManager.OPTION_APPWIDGET_RESTORE_COMPLETED);
+                }
+                out.attribute(null, KEY_WIDGET_OPTIONS, optionsIntent.toUri(0));
             }
         }
         out.endTag(null, "g");
@@ -3941,7 +3895,22 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
 
     @VisibleForTesting
     static Bundle parseWidgetIdOptions(TypedXmlPullParser parser) {
-        Bundle options = new Bundle();
+        Bundle options = null;
+        if (serializeAllWidgetOptions()) {
+            String optionsIntentStr = parser.getAttributeValue(null, KEY_WIDGET_OPTIONS);
+            try {
+                if (optionsIntentStr != null) {
+                    options = Intent.parseUri(optionsIntentStr, 0).getExtras();
+                }
+            } catch (URISyntaxException e) {
+                // Ignore
+                Log.d(TAG, "Error parsing widget options", e);
+            }
+        }
+        if (options == null) {
+            options = new Bundle();
+        }
+
         boolean restoreCompleted = parser.getAttributeBoolean(null, "restore_completed", false);
         if (restoreCompleted) {
             options.putBoolean(AppWidgetManager.OPTION_APPWIDGET_RESTORE_COMPLETED, true);
@@ -3967,13 +3936,15 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
         if (sizes != null) {
             options.putParcelableArrayList(AppWidgetManager.OPTION_APPWIDGET_SIZES, sizes);
         }
-        int category = parser.getAttributeIntHex(null, "host_category",
-                AppWidgetProviderInfo.WIDGET_CATEGORY_UNKNOWN);
+        int category =
+                parser.getAttributeIntHex(
+                        null, "host_category", AppWidgetProviderInfo.WIDGET_CATEGORY_UNKNOWN);
         if (category != AppWidgetProviderInfo.WIDGET_CATEGORY_UNKNOWN) {
             options.putInt(AppWidgetManager.OPTION_APPWIDGET_HOST_CATEGORY, category);
         }
         if (widgetDisplayChanges()) {
-            options.putInt(AppWidgetManager.OPTION_APPWIDGET_DISPLAY_ID,
+            options.putInt(
+                    AppWidgetManager.OPTION_APPWIDGET_DISPLAY_ID,
                     parser.getAttributeIntHex(null, "display_id", Display.DEFAULT_DISPLAY));
         }
         return options;
@@ -3995,8 +3966,12 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
     }
 
     @Override
+    @SuppressWarnings("GuardedBy")
     public void restoreWidgetState(String packageName, byte[] restoredState, int userId) {
-        mBackupRestoreController.restoreWidgetState(packageName, restoredState, userId);
+        synchronized (mLock) {
+            ensureGroupStateLoadedLocked(userId);
+            mBackupRestoreController.restoreWidgetStateLocked(packageName, restoredState, userId);
+        }
     }
 
     @Override
@@ -4005,8 +3980,8 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
     }
 
     @SuppressWarnings("deprecation")
-    private AppWidgetProviderInfo createPartialProviderInfo(ProviderId providerId, ResolveInfo ri,
-            Provider provider) {
+    private AppWidgetProviderInfo createPartialProviderInfo(
+            ProviderId providerId, ResolveInfo ri, Provider provider) {
         boolean hasXmlDefinition = false;
         Bundle metaData = ri.activityInfo.metaData;
         if (metaData == null) {
@@ -4030,194 +4005,11 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
         return null;
     }
 
-    private static AppWidgetProviderInfo parseAppWidgetProviderInfo(Context context,
-            ProviderId providerId, ActivityInfo activityInfo, String metadataKey) {
-        final PackageManager pm = context.getPackageManager();
-        try (XmlResourceParser parser = activityInfo.loadXmlMetaData(pm, metadataKey)) {
-            if (parser == null) {
-                Slog.w(TAG, "No " + metadataKey + " meta-data for AppWidget provider '"
-                        + providerId + '\'');
-                return null;
-            }
-
-            AttributeSet attrs = Xml.asAttributeSet(parser);
-
-            int type;
-            while ((type = parser.next()) != XmlPullParser.END_DOCUMENT
-                    && type != XmlPullParser.START_TAG) {
-                // drain whitespace, comments, etc.
-            }
-
-            String nodeName = parser.getName();
-            if (!"appwidget-provider".equals(nodeName)) {
-                Slog.w(TAG, "Meta-data does not start with appwidget-provider tag for"
-                        + " AppWidget provider " + providerId.componentName
-                        + " for user " + providerId.uid);
-                return null;
-            }
-
-            AppWidgetProviderInfo info = new AppWidgetProviderInfo();
-            info.provider = providerId.componentName;
-            info.providerInfo = activityInfo;
-            if (DEBUG) {
-                Objects.requireNonNull(activityInfo);
-            }
-
-            final Resources resources;
-            final long identity = Binder.clearCallingIdentity();
-            try {
-                final int userId = UserHandle.getUserId(providerId.uid);
-                final ApplicationInfo app = pm.getApplicationInfoAsUser(activityInfo.packageName,
-                        0, userId);
-                resources = pm.getResourcesForApplication(app);
-            } finally {
-                Binder.restoreCallingIdentity(identity);
-            }
-
-            TypedArray sa = resources.obtainAttributes(attrs,
-                    com.android.internal.R.styleable.AppWidgetProviderInfo);
-
-            // These dimensions has to be resolved in the application's context.
-            // We simply send back the raw complex data, which will be
-            // converted to dp in {@link AppWidgetManager#getAppWidgetInfo}.
-            TypedValue value = sa
-                    .peekValue(com.android.internal.R.styleable.AppWidgetProviderInfo_minWidth);
-            info.minWidth = value != null ? value.data : 0;
-            value = sa.peekValue(com.android.internal.R.styleable.AppWidgetProviderInfo_minHeight);
-            info.minHeight = value != null ? value.data : 0;
-
-            value = sa.peekValue(
-                    com.android.internal.R.styleable.AppWidgetProviderInfo_minResizeWidth);
-            info.minResizeWidth = value != null ? value.data : info.minWidth;
-            value = sa.peekValue(
-                    com.android.internal.R.styleable.AppWidgetProviderInfo_minResizeHeight);
-            info.minResizeHeight = value != null ? value.data : info.minHeight;
-
-            value = sa.peekValue(
-                    com.android.internal.R.styleable.AppWidgetProviderInfo_maxResizeWidth);
-            info.maxResizeWidth = value != null ? value.data : 0;
-            value = sa.peekValue(
-                    com.android.internal.R.styleable.AppWidgetProviderInfo_maxResizeHeight);
-            info.maxResizeHeight = value != null ? value.data : 0;
-
-            info.targetCellWidth = sa.getInt(
-                    com.android.internal.R.styleable.AppWidgetProviderInfo_targetCellWidth, 0);
-            info.targetCellHeight = sa.getInt(
-                    com.android.internal.R.styleable.AppWidgetProviderInfo_targetCellHeight, 0);
-
-            info.updatePeriodMillis = sa.getInt(
-                    com.android.internal.R.styleable.AppWidgetProviderInfo_updatePeriodMillis, 0);
-            info.initialLayout = sa.getResourceId(
-                    com.android.internal.R.styleable.AppWidgetProviderInfo_initialLayout, ID_NULL);
-            info.initialKeyguardLayout = sa.getResourceId(com.android.internal.R.styleable.
-                    AppWidgetProviderInfo_initialKeyguardLayout, ID_NULL);
-
-            String className = sa
-                    .getString(com.android.internal.R.styleable.AppWidgetProviderInfo_configure);
-            if (className != null) {
-                info.configure = new ComponentName(providerId.componentName.getPackageName(),
-                        className);
-            }
-            info.label = activityInfo.loadLabel(pm).toString();
-            info.icon = activityInfo.getIconResource();
-            info.previewImage = sa.getResourceId(
-                    com.android.internal.R.styleable.AppWidgetProviderInfo_previewImage, ID_NULL);
-            info.previewLayout = sa.getResourceId(
-                    com.android.internal.R.styleable.AppWidgetProviderInfo_previewLayout, ID_NULL);
-            info.autoAdvanceViewId = sa.getResourceId(
-                    com.android.internal.R.styleable.AppWidgetProviderInfo_autoAdvanceViewId,
-                    View.NO_ID);
-            info.resizeMode = sa.getInt(
-                    com.android.internal.R.styleable.AppWidgetProviderInfo_resizeMode,
-                    AppWidgetProviderInfo.RESIZE_NONE);
-            info.widgetCategory = sa.getInt(
-                    com.android.internal.R.styleable.AppWidgetProviderInfo_widgetCategory,
-                    AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN);
-            info.widgetFeatures = sa.getInt(
-                    com.android.internal.R.styleable.AppWidgetProviderInfo_widgetFeatures, 0);
-            info.descriptionRes = sa.getResourceId(
-                    com.android.internal.R.styleable.AppWidgetProviderInfo_description, ID_NULL);
-            sa.recycle();
-            return info;
-        } catch (IOException | PackageManager.NameNotFoundException | XmlPullParserException e) {
-            // Ok to catch Exception here, because anything going wrong because
-            // of what a client process passes to us should not be fatal for the
-            // system process.
-            Slog.w(TAG, "XML parsing failed for AppWidget provider "
-                    + providerId.componentName + " for user " + providerId.uid, e);
-            return null;
-        }
-    }
-
-    private int getUidForPackage(String packageName, int userId) {
-        PackageInfo pkgInfo = null;
-
-        final long identity = Binder.clearCallingIdentity();
-        try {
-            pkgInfo = mPackageManager.getPackageInfo(packageName, 0, userId);
-        } catch (RemoteException re) {
-            // Shouldn't happen, local call
-        } finally {
-            Binder.restoreCallingIdentity(identity);
-        }
-
-        if (pkgInfo == null || pkgInfo.applicationInfo == null) {
-            return -1;
-        }
-
-        return pkgInfo.applicationInfo.uid;
-    }
-
-    private ActivityInfo getProviderInfo(ComponentName componentName, int userId) {
-        Intent intent = new Intent(AppWidgetManager.ACTION_APPWIDGET_UPDATE);
-        intent.setComponent(componentName);
-
-        List<ResolveInfo> receivers = queryIntentReceivers(intent, userId);
-        // We are setting component, so there is only one or none.
-        if (receivers != null && !receivers.isEmpty()) {
-            return receivers.get(0).activityInfo;
-        }
-
-        return null;
-    }
-
-    @Nullable
-    private List<ResolveInfo> queryIntentReceivers(Intent intent, int userId) {
-        final long identity = Binder.clearCallingIdentity();
-        try {
-            int flags = PackageManager.GET_META_DATA;
-
-            // We really need packages to be around and parsed to know if they
-            // provide widgets.
-            flags |= PackageManager.MATCH_DEBUG_TRIAGED_MISSING;
-
-            // Widget hosts that are non-crypto aware may be hosting widgets
-            // from a profile that is still locked, so let them see those
-            // widgets.
-            if (isProfileWithUnlockedParent(userId)) {
-                flags |= PackageManager.MATCH_DIRECT_BOOT_AWARE
-                        | PackageManager.MATCH_DIRECT_BOOT_UNAWARE;
-            }
-
-            // Widgets referencing shared libraries need to have their
-            // dependencies loaded.
-            flags |= PackageManager.GET_SHARED_LIBRARY_FILES;
-
-            return mPackageManager.queryIntentReceivers(intent,
-                    intent.resolveTypeIfNeeded(mContext.getContentResolver()),
-                    flags, userId).getList();
-        } catch (RemoteException re) {
-            Slog.w(TAG, "Failed to query intent receivers for user " + userId, re);
-            return null;
-        } finally {
-            Binder.restoreCallingIdentity(identity);
-        }
-    }
 
     /**
-     * This does not use the usual onUserUnlocked() listener mechanism because it is
-     * invoked at a choreographed point in the middle of the user unlock sequence,
-     * before the boot-completed broadcast is issued and the listeners notified.
+     * This does not use the usual onUserUnlocked() listener mechanism because it is invoked at a
+     * choreographed point in the middle of the user unlock sequence, before the boot-completed
+     * broadcast is issued and the listeners notified.
      */
     void handleUserUnlocked(int userId) {
         if (isProfileWithLockedParent(userId)) {
@@ -4238,6 +4030,7 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
             Trace.traceEnd(Trace.TRACE_TAG_ACTIVITY_MANAGER);
 
             final int N = mProviders.size();
+            Slog.i(TAG, "handleUserUnlocked: " + userId + " mProviders size: " + N);
             for (int i = 0; i < N; i++) {
                 Provider provider = mProviders.get(i);
 
@@ -4247,15 +4040,20 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
                 }
 
                 if (provider.widgets.size() > 0 && !provider.maskedByStoppedPackage) {
-                    Trace.traceBegin(Trace.TRACE_TAG_ACTIVITY_MANAGER,
+                    Trace.traceBegin(
+                            Trace.TRACE_TAG_ACTIVITY_MANAGER,
                             "appwidget init " + provider.id.componentName.getPackageName());
-                    provider.widgets.forEach(widget -> {
-                        widget.trackingUpdate = true;
-                        Trace.asyncTraceBegin(Trace.TRACE_TAG_ACTIVITY_MANAGER,
-                                "appwidget update-intent " + provider.id.toString(),
-                                widget.appWidgetId);
-                        Log.i(TAG, "Widget update scheduled on unlock " + widget.toString());
-                    });
+                    provider.widgets.forEach(
+                            widget -> {
+                                widget.trackingUpdate = true;
+                                Trace.asyncTraceBegin(
+                                        Trace.TRACE_TAG_ACTIVITY_MANAGER,
+                                        "appwidget update-intent " + provider.id.toString(),
+                                        widget.appWidgetId);
+                                Log.i(
+                                        TAG,
+                                        "Widget update scheduled on unlock " + widget.toString());
+                            });
                     int[] appWidgetIds = getWidgetIds(provider.widgets);
                     sendEnableAndUpdateIntentLocked(provider, appWidgetIds);
                     registerForBroadcastsLocked(provider, appWidgetIds);
@@ -4263,8 +4061,13 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
                 }
             }
         }
-        Slog.i(TAG, "Processing of handleUserUnlocked u" + userId + " took "
-                + (SystemClock.elapsedRealtime() - time) + " ms");
+        Slog.i(
+                TAG,
+                "Processing of handleUserUnlocked u"
+                        + userId
+                        + " took "
+                        + (SystemClock.elapsedRealtime() - time)
+                        + " ms");
     }
 
     // only call from initialization -- it assumes that the data structures are all empty
@@ -4372,9 +4175,7 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
         return null;
     }
 
-    /**
-     * Adds the widget to mWidgets and tracks the package name in mWidgetPackages.
-     */
+    /** Adds the widget to mWidgets and tracks the package name in mWidgetPackages. */
     void addWidgetLocked(Widget widget) {
         if (DEBUG) {
             Slog.i(TAG, "addWidgetLocked() " + widget);
@@ -4386,9 +4187,9 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
     }
 
     /**
-     * Ensures that the widget count for the widget's host is not greater than the maximum
-     * number of widgets per host. If the count is greater than the maximum, removes oldest widgets
-     * from the host until the count is less than or equal to the maximum.
+     * Ensures that the widget count for the widget's host is not greater than the maximum number of
+     * widgets per host. If the count is greater than the maximum, removes oldest widgets from the
+     * host until the count is less than or equal to the maximum.
      */
     private void ensureWidgetCountBeforeAddLocked(@NonNull final Widget widget) {
         if (widget.host == null || widget.host.id == null) {
@@ -4406,8 +4207,8 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
     }
 
     /**
-     * Checks if the provider is assigned and updates the mWidgetPackages to track packages
-     * that have bound widgets.
+     * Checks if the provider is assigned and updates the mWidgetPackages to track packages that
+     * have bound widgets.
      */
     void onWidgetProviderAddedOrChangedLocked(Widget widget) {
         if (widget.provider == null) return;
@@ -4431,9 +4232,9 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
     }
 
     /**
-     * Removes a widget from mWidgets and updates the cache of bound widget provider packages.
-     * If there are other widgets with the same package, leaves it in the cache, otherwise it
-     * removes the associated package from the cache.
+     * Removes a widget from mWidgets and updates the cache of bound widget provider packages. If
+     * there are other widgets with the same package, leaves it in the cache, otherwise it removes
+     * the associated package from the cache.
      */
     void removeWidgetLocked(Widget widget, boolean notifyHost) {
         if (DEBUG) {
@@ -4471,9 +4272,7 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
         }
     }
 
-    /**
-     * Clears all widgets and associated cache of packages with bound widgets.
-     */
+    /** Clears all widgets and associated cache of packages with bound widgets. */
     void clearWidgetsLocked() {
         if (DEBUG) {
             Slog.i(TAG, "clearWidgetsLocked()");
@@ -4481,6 +4280,19 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
         mWidgets.clear();
 
         onWidgetsClearedLocked();
+    }
+
+    @VisibleForTesting
+    void resetStateForTest() {
+        synchronized (mLock) {
+            mProviders.clear();
+            mWidgets.clear();
+            mHosts.clear();
+            mPackagesWithBindWidgetPermission.clear();
+            mLoadedUserIds.clear();
+            mIdGenerator.clear();
+            onWidgetsClearedLocked();
+        }
     }
 
     private void onWidgetsClearedLocked() {
@@ -4643,8 +4455,8 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
     }
 
     @GuardedBy("mLock")
-    private int readProfileStateFromFileLocked(FileInputStream stream, int userId,
-            List<LoadedWidgetState> outLoadedWidgets) {
+    private int readProfileStateFromFileLocked(
+            FileInputStream stream, int userId, List<LoadedWidgetState> outLoadedWidgets) {
         int version = -1;
         try {
             TypedXmlPullParser parser = Xml.resolvePullParser(stream);
@@ -4665,22 +4477,26 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
                         String pkg = parser.getAttributeValue(null, "pkg");
                         String cl = parser.getAttributeValue(null, "cl");
 
-                        pkg = getCanonicalPackageName(pkg, cl, userId);
+                        pkg = mPackageResolver.getCanonicalPackageName(pkg, cl, userId);
                         if (pkg == null) {
                             continue;
                         }
 
-                        final int uid = getUidForPackage(pkg, userId);
+                        final int uid = mPackageResolver.getUidForPackage(pkg, userId);
                         if (uid < 0) {
                             continue;
                         }
 
                         ComponentName componentName = new ComponentName(pkg, cl);
 
-                        ActivityInfo providerInfo = getProviderInfo(componentName, userId);
+                        ActivityInfo providerInfo =
+                                mPackageResolver.getProviderInfo(componentName, userId);
                         if (providerInfo == null) {
-                            Slog.w(TAG, "Unable to get provider info for " + componentName
-                                    + ", skipping xml parsing for this provider.");
+                            Slog.w(
+                                    TAG,
+                                    "Unable to get provider info for "
+                                            + componentName
+                                            + ", skipping xml parsing for this provider.");
                             continue;
                         }
 
@@ -4705,8 +4521,10 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
                             final AppWidgetProviderInfo info =
                                     AppWidgetXmlUtil.readAppWidgetProviderInfoLocked(parser);
                             if (DEBUG && info == null) {
-                                Slog.d(TAG, "Unable to load widget provider info from xml for "
-                                        + providerId.componentName);
+                                Slog.d(
+                                        TAG,
+                                        "Unable to load widget provider info from xml for "
+                                                + providerId.componentName);
                             }
                             if (info != null) {
                                 info.provider = providerId.componentName;
@@ -4718,13 +4536,13 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
                             }
                         }
 
-                        final int providerTag = parser.getAttributeIntHex(null, "tag",
-                                legacyProviderIndex);
+                        final int providerTag =
+                                parser.getAttributeIntHex(null, "tag", legacyProviderIndex);
                         provider.tag = providerTag;
                         provider.infoTag = parser.getAttributeValue(null, "info_tag");
 
-                        final String pendingDeletedIds = parser.getAttributeValue(null,
-                                PENDING_DELETED_IDS_ATTR);
+                        final String pendingDeletedIds =
+                                parser.getAttributeValue(null, PENDING_DELETED_IDS_ATTR);
                         if (pendingDeletedIds != null && !pendingDeletedIds.isEmpty()) {
                             final String[] idStrings = pendingDeletedIds.split(",");
                             for (int i = 0; i < idStrings.length; i++) {
@@ -4734,30 +4552,26 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
                         }
                     } else if ("h".equals(tag)) {
                         legacyHostIndex++;
-                        Host host = new Host();
                         // TODO: do we need to check that this package has the same signature
                         // as before?
                         String pkg = parser.getAttributeValue(null, "pkg");
+                        final int uid = mPackageResolver.getUidForPackage(pkg, userId);
+                        final int hostId = parser.getAttributeIntHex(null, "id");
 
-                        final int uid = getUidForPackage(pkg, userId);
-                        if (uid < 0) {
-                            host.zombie = true;
-                        }
-
-                        if (!host.zombie || mSafeMode) {
+                        final boolean zombie = (uid < 0);
+                        if (!zombie || mSafeMode) {
                             // In safe mode, we don't discard the hosts we don't recognize
                             // so that they're not pruned from our list. Otherwise, we do.
-                            final int hostId = parser.getAttributeIntHex(null, "id");
-                            final int hostTag = parser.getAttributeIntHex(null, "tag",
-                                    legacyHostIndex);
-
+                            final int hostTag =
+                                    parser.getAttributeIntHex(null, "tag", legacyHostIndex);
+                            HostId id = new HostId(uid, hostId, pkg);
+                            Host host = lookupOrAddHostLocked(id);
+                            host.zombie = zombie;
                             host.tag = hostTag;
-                            host.id = new HostId(uid, hostId, pkg);
-                            mHosts.add(host);
                         }
                     } else if ("b".equals(tag)) {
                         String packageName = parser.getAttributeValue(null, "packageName");
-                        final int uid = getUidForPackage(packageName, userId);
+                        final int uid = mPackageResolver.getUidForPackage(packageName, userId);
                         if (uid >= 0) {
                             Pair<Integer, String> packageId = Pair.create(userId, packageName);
                             mPackagesWithBindWidgetPermission.add(packageId);
@@ -4765,7 +4579,7 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
                     } else if ("g".equals(tag)) {
                         Widget widget = new Widget();
                         widget.appWidgetId = parser.getAttributeIntHex(null, "id");
-                        setMinAppWidgetIdLocked(userId, widget.appWidgetId + 1);
+                        mIdGenerator.setMinAppWidgetId(userId, widget.appWidgetId + 1);
 
                         // restored ID is allowed to be absent
                         widget.restoredId = parser.getAttributeIntHex(null, "rid", 0);
@@ -4773,14 +4587,16 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
 
                         final int hostTag = parser.getAttributeIntHex(null, "h");
                         String providerString = parser.getAttributeValue(null, "p");
-                        final int providerTag = (providerString != null)
-                                ? parser.getAttributeIntHex(null, "p") : TAG_UNDEFINED;
+                        final int providerTag =
+                                (providerString != null)
+                                        ? parser.getAttributeIntHex(null, "p")
+                                        : TAG_UNDEFINED;
 
                         // We can match widgets with hosts and providers only after hosts
                         // and providers for all users have been loaded since the widget
                         // host and provider can be in different user profiles.
-                        LoadedWidgetState loadedWidgets = new LoadedWidgetState(widget,
-                                hostTag, providerTag);
+                        LoadedWidgetState loadedWidgets =
+                                new LoadedWidgetState(widget, hostTag, providerTag);
                         outLoadedWidgets.add(loadedWidgets);
                     } else if (supportResumeRestoreAfterReboot()
                             && AppWidgetXmlUtil.TAG_BACKUP_RESTORE_CONTROLLER_STATE.equals(tag)) {
@@ -4791,8 +4607,8 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
                         }
                         final Set<String> prunedAppsInFile = s.getPrunedApps();
                         if (prunedAppsInFile != null) {
-                            final Set<String> prunedAppsInMemory = mBackupRestoreController
-                                    .mPrunedAppsPerUser.get(userId);
+                            final Set<String> prunedAppsInMemory =
+                                    mBackupRestoreController.mPrunedAppsPerUser.get(userId);
                             if (prunedAppsInMemory == null) {
                                 mBackupRestoreController.mPrunedAppsPerUser.put(
                                         userId, prunedAppsInFile);
@@ -4800,11 +4616,13 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
                                 prunedAppsInMemory.addAll(prunedAppsInFile);
                             }
                         }
-                        loadUpdateRecords(s.getUpdatesByProvider(),
+                        loadUpdateRecords(
+                                s.getUpdatesByProvider(),
                                 this::findProviderByTag,
                                 mBackupRestoreController.mUpdatesByProvider::get,
                                 mBackupRestoreController.mUpdatesByProvider::put);
-                        loadUpdateRecords(s.getUpdatesByHost(),
+                        loadUpdateRecords(
+                                s.getUpdatesByHost(),
                                 this::findHostByTag,
                                 mBackupRestoreController.mUpdatesByHost::get,
                                 mBackupRestoreController.mUpdatesByHost::put);
@@ -4824,21 +4642,23 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
     }
 
     private <T> void loadUpdateRecords(
-            @Nullable final SparseArray<
-                    List<BackupRestoreController.RestoreUpdateRecord>> updatesOnFile,
+            @Nullable
+                    final SparseArray<List<BackupRestoreController.RestoreUpdateRecord>>
+                            updatesOnFile,
             @NonNull final Function<Integer, T> findKeyByTagCb,
-            @NonNull final Function<T, List<
-                    BackupRestoreController.RestoreUpdateRecord>> findRecordsCb,
-            @NonNull final BiConsumer<T, List<
-                    BackupRestoreController.RestoreUpdateRecord>> newRecordsCb) {
+            @NonNull
+                    final Function<T, List<BackupRestoreController.RestoreUpdateRecord>>
+                            findRecordsCb,
+            @NonNull
+                    final BiConsumer<T, List<BackupRestoreController.RestoreUpdateRecord>>
+                            newRecordsCb) {
         if (updatesOnFile == null) {
             return;
         }
         for (int i = 0; i < updatesOnFile.size(); i++) {
             final int tag = updatesOnFile.keyAt(i);
-            final List<
-                    BackupRestoreController.RestoreUpdateRecord
-                    > recordsOnFile = updatesOnFile.get(tag);
+            final List<BackupRestoreController.RestoreUpdateRecord> recordsOnFile =
+                    updatesOnFile.get(tag);
             if (recordsOnFile == null || recordsOnFile.isEmpty()) {
                 continue;
             }
@@ -4847,7 +4667,7 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
                     findRecordsCb.apply(key);
             if (recordsInMemory != null) {
                 recordsInMemory.addAll(recordsOnFile);
-            } else  {
+            } else {
                 newRecordsCb.accept(key, recordsOnFile);
             }
         }
@@ -4855,8 +4675,7 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
 
     private void performUpgradeLocked(int fromVersion) {
         if (fromVersion < CURRENT_VERSION) {
-            Slog.v(TAG, "Upgrading widget database from " + fromVersion + " to "
-                    + CURRENT_VERSION);
+            Slog.v(TAG, "Upgrading widget database from " + fromVersion + " to " + CURRENT_VERSION);
         }
 
         int version = fromVersion;
@@ -4864,8 +4683,10 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
         // Update 1: From version 0 to 1, was used from Android 4 to Android 5. It updated the
         // location of the keyguard widget database. No modern device will have db version 0.
         if (version == 0) {
-            Slog.e(TAG, "Found widget database with version 0, this should not be possible,"
-                    + " forcing upgrade to version 1");
+            Slog.e(
+                    TAG,
+                    "Found widget database with version 0, this should not be possible,"
+                            + " forcing upgrade to version 1");
 
             version = 1;
         }
@@ -4938,10 +4759,7 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
             }
 
             // Remove the widget id counter.
-            final int nextIdIndex = mNextAppWidgetIds.indexOfKey(userId);
-            if (nextIdIndex >= 0) {
-                mNextAppWidgetIds.removeAt(nextIdIndex);
-            }
+            mIdGenerator.clearForUser(userId);
 
             // Save state if removing a profile changed the group state.
             // Nothing will be saved if the group parent was removed.
@@ -4951,8 +4769,8 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
         }
     }
 
-    private void applyResourceOverlaysToWidgetsLocked(Set<String> packageNames, int userId,
-            boolean updateFrameworkRes) {
+    private void applyResourceOverlaysToWidgetsLocked(
+            Set<String> packageNames, int userId, boolean updateFrameworkRes) {
         for (int i = 0, N = mProviders.size(); i < N; i++) {
             Provider provider = mProviders.get(i);
             if (provider.getUserId() != userId) {
@@ -4964,16 +4782,10 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
                 continue;
             }
 
-            ApplicationInfo newAppInfo = null;
-            try {
-                newAppInfo = mPackageManager.getApplicationInfo(packageName,
-                        PackageManager.GET_SHARED_LIBRARY_FILES, userId);
-            } catch (RemoteException e) {
-                Slog.w(TAG, "Failed to retrieve app info for " + packageName
-                        + " userId=" + userId, e);
-            }
-            if (newAppInfo == null || provider.info == null
-                    || provider.info.providerInfo == null) {
+            ApplicationInfo newAppInfo =
+                    mPackageResolver.getApplicationInfo(
+                            packageName, PackageManager.GET_SHARED_LIBRARY_FILES, userId);
+            if (newAppInfo == null || provider.info == null || provider.info.providerInfo == null) {
                 continue;
             }
             ApplicationInfo oldAppInfo = provider.info.providerInfo.applicationInfo;
@@ -4987,10 +4799,10 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
             // Isolate the changes relating to RROs. The app info must be copied to prevent
             // affecting other parts of system server that may have cached this app info.
             oldAppInfo = new ApplicationInfo(oldAppInfo);
-            oldAppInfo.overlayPaths = newAppInfo.overlayPaths == null
-                    ? null : newAppInfo.overlayPaths.clone();
-            oldAppInfo.resourceDirs = newAppInfo.resourceDirs == null
-                    ? null : newAppInfo.resourceDirs.clone();
+            oldAppInfo.overlayPaths =
+                    newAppInfo.overlayPaths == null ? null : newAppInfo.overlayPaths.clone();
+            oldAppInfo.resourceDirs =
+                    newAppInfo.resourceDirs == null ? null : newAppInfo.resourceDirs.clone();
             provider.info.providerInfo.applicationInfo = oldAppInfo;
 
             for (int j = 0, M = provider.widgets.size(); j < M; j++) {
@@ -5012,14 +4824,15 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
      * @return whether any providers were updated
      */
     @GuardedBy("mLock")
-    private boolean updateProvidersForPackageLocked(String packageName, int userId,
-            Set<ProviderId> removedProviders) {
+    private boolean updateProvidersForPackageLocked(
+            String packageName, int userId, Set<ProviderId> removedProviders) {
         boolean providersUpdated = false;
 
         HashSet<ProviderId> keep = new HashSet<>();
         Intent intent = new Intent(AppWidgetManager.ACTION_APPWIDGET_UPDATE);
         intent.setPackage(packageName);
-        List<ResolveInfo> broadcastReceivers = queryIntentReceivers(intent, userId);
+        List<ResolveInfo> broadcastReceivers =
+                mPackageResolver.queryIntentReceivers(intent, userId);
 
         // add the missing ones and collect which ones to keep
         int N = broadcastReceivers == null ? 0 : broadcastReceivers.size();
@@ -5032,8 +4845,9 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
             }
 
             if (packageName.equals(ai.packageName)) {
-                ProviderId providerId = new ProviderId(ai.applicationInfo.uid,
-                        new ComponentName(ai.packageName, ai.name));
+                ProviderId providerId =
+                        new ProviderId(
+                                ai.applicationInfo.uid, new ComponentName(ai.packageName, ai.name));
 
                 Provider provider = lookupProviderLocked(providerId);
                 if (provider == null) {
@@ -5044,7 +4858,7 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
                 } else {
                     AppWidgetProviderInfo info =
                             createPartialProviderInfo(providerId, ri, provider);
-                    if (info != null && !isPackageAppLockEnabled(providerId)) {
+                    if (info != null && !mPackageResolver.isPackageAppLockEnabled(providerId)) {
                         keep.add(providerId);
                         // Use the new AppWidgetProviderInfo.
                         provider.setPartialInfoLocked(info);
@@ -5121,8 +4935,12 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
 
     private boolean removeHostsAndProvidersForPackageLocked(String pkgName, int userId) {
         if (DEBUG) {
-            Slog.i(TAG, "removeHostsAndProvidersForPackageLocked() pkg=" + pkgName
-                    + " userId=" + userId);
+            Slog.i(
+                    TAG,
+                    "removeHostsAndProvidersForPackageLocked() pkg="
+                            + pkgName
+                            + " userId="
+                            + userId);
         }
         boolean removed = removeProvidersForPackageLocked(pkgName, userId);
 
@@ -5132,8 +4950,7 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
         final int N = mHosts.size();
         for (int i = N - 1; i >= 0; i--) {
             Host host = mHosts.get(i);
-            if (pkgName.equals(host.id.packageName)
-                    && host.getUserId() == userId) {
+            if (pkgName.equals(host.id.packageName) && host.getUserId() == userId) {
                 deleteHostLocked(host);
                 removed = true;
             }
@@ -5142,67 +4959,25 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
         return removed;
     }
 
-    private String getCanonicalPackageName(String packageName, String className, int userId) {
-        final long identity = Binder.clearCallingIdentity();
-        try {
-            try {
-                AppGlobals.getPackageManager().getReceiverInfo(new ComponentName(packageName,
-                        className), 0, userId);
-                return packageName;
-            } catch (RemoteException re) {
-                String[] packageNames = mContext.getPackageManager()
-                        .currentToCanonicalPackageNames(new String[]{packageName});
-                if (packageNames != null && packageNames.length > 0) {
-                    return packageNames[0];
-                }
-            }
-        } finally {
-            Binder.restoreCallingIdentity(identity);
-        }
-        return null;
-    }
-
     /**
-     * Sends a widget lifecycle broadcast within the specified user.  If {@code isInteractive}
-     * is specified as {@code true}, the broadcast dispatch mechanism will be told that it
-     * is related to a UX flow with user-visible expectations about timely dispatch.  This
-     * should only be used for broadcast flows that do have such expectations.
+     * Sends a widget lifecycle broadcast within the specified user. If {@code isInteractive} is
+     * specified as {@code true}, the broadcast dispatch mechanism will be told that it is related
+     * to a UX flow with user-visible expectations about timely dispatch. This should only be used
+     * for broadcast flows that do have such expectations.
      */
     private void sendBroadcastAsUser(Intent intent, UserHandle userHandle, boolean isInteractive) {
         final long identity = Binder.clearCallingIdentity();
         try {
-            mContext.sendBroadcastAsUser(intent, userHandle, null,
-                    isInteractive ? mInteractiveBroadcast : null);
+            mContext.sendBroadcastAsUser(
+                    intent, userHandle, null, isInteractive ? mInteractiveBroadcast : null);
         } finally {
             Binder.restoreCallingIdentity(identity);
         }
     }
 
-    private void bindService(Intent intent, ServiceConnection connection,
-            UserHandle userHandle) {
-        final long token = Binder.clearCallingIdentity();
-        try {
-            mContext.bindServiceAsUser(intent, connection,
-                    Context.BIND_AUTO_CREATE | Context.BIND_FOREGROUND_SERVICE_WHILE_AWAKE,
-                    userHandle);
-        } finally {
-            Binder.restoreCallingIdentity(token);
-        }
-    }
-
-    private void unbindService(ServiceConnection connection) {
-        final long token = Binder.clearCallingIdentity();
-        try {
-            mContext.unbindService(connection);
-        } finally {
-            Binder.restoreCallingIdentity(token);
-        }
-    }
-
     /**
-     * Callback functions that add/update/remove widget providers in respect to
-     * changes in a specific child profile (e.g. deleting a work profile)
-     * depicted by DevicePolicyManager.
+     * Callback functions that add/update/remove widget providers in respect to changes in a
+     * specific child profile (e.g. deleting a work profile) depicted by DevicePolicyManager.
      */
     @Override
     public void onCrossProfileWidgetProvidersChanged(int userId, List<String> packages) {
@@ -5227,15 +5002,13 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
                 for (int i = 0; i < packageCount; i++) {
                     String packageName = packages.get(i);
                     previousPackages.remove(packageName);
-                    providersChanged |= updateProvidersForPackageLocked(packageName,
-                            userId, null);
+                    providersChanged |= updateProvidersForPackageLocked(packageName, userId, null);
                 }
 
                 // Remove widgets from hosts in parent user for packages not in the allowlist
                 final int removedCount = previousPackages.size();
                 for (int i = 0; i < removedCount; ++i) {
-                    removeWidgetsForPackageLocked(previousPackages.valueAt(i),
-                            userId, parentId);
+                    removeWidgetsForPackageLocked(previousPackages.valueAt(i), userId, parentId);
                 }
 
                 if (providersChanged || removedCount > 0) {
@@ -5258,18 +5031,6 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
             }
         } finally {
             Binder.restoreCallingIdentity(token);
-        }
-        return false;
-    }
-
-    private boolean isProfileWithUnlockedParent(int userId) {
-        UserInfo userInfo = mUserManager.getUserInfo(userId);
-        if (userInfo != null && userInfo.isProfile()) {
-            UserInfo parentInfo = mUserManager.getProfileParent(userId);
-            if (parentInfo != null
-                    && mUserManager.isUserUnlockingOrUnlocked(parentInfo.getUserHandle())) {
-                return true;
-            }
         }
         return false;
     }
@@ -5307,11 +5068,12 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
                 mAppOpsManagerInternal.updateAppWidgetVisibility(uid2PackageName, true);
 
                 PersistableBundle extras = new PersistableBundle();
-                extras.putString(UsageStatsManager.EXTRA_EVENT_CATEGORY,
+                extras.putString(
+                        UsageStatsManager.EXTRA_EVENT_CATEGORY,
                         AppWidgetManager.EVENT_CATEGORY_APPWIDGET);
                 extras.putString(UsageStatsManager.EXTRA_EVENT_ACTION, "tap");
-                mUsageStatsManagerInternal.reportUserInteractionEvent(packageName,
-                        UserHandle.getUserId(providerId.uid), extras);
+                mUsageStatsManagerInternal.reportUserInteractionEvent(
+                        packageName, UserHandle.getUserId(providerId.uid), extras);
             }
         } finally {
             Binder.restoreCallingIdentity(ident);
@@ -5331,12 +5093,15 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
 
             for (int i = 0; i < events.length; i++) {
                 final AppWidgetEvent event = events[i];
-                final Widget widget = lookupWidgetLocked(event.getAppWidgetId(), callingUid,
-                        callingPackage);
+                final Widget widget =
+                        lookupWidgetLocked(event.getAppWidgetId(), callingUid, callingPackage);
                 if (widget == null) {
                     if (DEBUG) {
-                        Slog.w(TAG, "Dropped widget event for " + event.getAppWidgetId()
-                                + ", widget not found");
+                        Slog.w(
+                                TAG,
+                                "Dropped widget event for "
+                                        + event.getAppWidgetId()
+                                        + ", widget not found");
                     }
                     return;
                 }
@@ -5350,8 +5115,10 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
 
     @Override
     @Nullable
-    public RemoteViews getWidgetPreview(@NonNull String callingPackage,
-            @NonNull ComponentName providerComponent, int profileId,
+    public RemoteViews getWidgetPreview(
+            @NonNull String callingPackage,
+            @NonNull ComponentName providerComponent,
+            int profileId,
             @AppWidgetProviderInfo.CategoryFlags int widgetCategory) {
         final int callingUserId = UserHandle.getCallingUserId();
         if (DEBUG) {
@@ -5382,17 +5149,18 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
                 final int callingUid = Binder.getCallingUid();
                 final String providerPackageName = componentName.getPackageName();
                 final boolean providerIsInCallerProfile =
-                        mSecurityPolicy.canAccessProvider(
-                                providerPackageName, providerProfileId);
-                final boolean shouldFilterAppAccess = mPackageManagerInternal.filterAppAccess(
-                        providerPackageName, callingUid, providerProfileId);
+                        mSecurityPolicy.canAccessProvider(providerPackageName, providerProfileId);
+                final boolean shouldFilterAppAccess =
+                        mPackageManagerInternal.filterAppAccess(
+                                providerPackageName, callingUid, providerProfileId);
                 final boolean providerIsInCallerPackage =
-                        mSecurityPolicy.isProviderInPackageForUid(provider, callingUid,
-                                callingPackage);
+                        mSecurityPolicy.isProviderInPackageForUid(
+                                provider, callingUid, callingPackage);
                 final boolean hasBindAppWidgetPermission =
                         mSecurityPolicy.hasCallerBindPermissionOrBindWhiteListedLocked(
                                 callingPackage);
-                if (providerIsInCallerProfile && !shouldFilterAppAccess
+                if (providerIsInCallerProfile
+                        && !shouldFilterAppAccess
                         && (providerIsInCallerPackage || hasBindAppWidgetPermission)) {
                     if (remoteViewsProto()) {
                         result = getGeneratedPreviewsAsync(provider, widgetCategory);
@@ -5417,7 +5185,8 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
     }
 
     @Override
-    public boolean setWidgetPreview(@NonNull ComponentName providerComponent,
+    public boolean setWidgetPreview(
+            @NonNull ComponentName providerComponent,
             @AppWidgetProviderInfo.CategoryFlags int widgetCategories,
             @NonNull RemoteViews preview) {
         final int userId = UserHandle.getCallingUserId();
@@ -5427,6 +5196,8 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
 
         // Make sure callers only set previews for their own package.
         mSecurityPolicy.enforceCallFromPackage(providerComponent.getPackageName());
+        // Make sure RemoteViews do not contain URIs that the caller cannot access.
+        checkRemoteViewsUris(preview);
 
         ensureWidgetCategoryCombinationIsValid(widgetCategories);
 
@@ -5453,7 +5224,8 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
     }
 
     @Override
-    public void removeWidgetPreview(@NonNull ComponentName providerComponent,
+    public void removeWidgetPreview(
+            @NonNull ComponentName providerComponent,
             @AppWidgetProviderInfo.CategoryFlags int widgetCategories) {
         final int userId = UserHandle.getCallingUserId();
         if (DEBUG) {
@@ -5491,58 +5263,68 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
     @NonNull
     private AndroidFuture<RemoteViews> getGeneratedPreviewsAsync(
             @NonNull Provider provider, @AppWidgetProviderInfo.CategoryFlags int widgetCategory) {
+        if (skipDeserializationOfPreviews()) {
+            return mPreviewUtil.getGeneratedPreviewsAsync(provider, widgetCategory);
+        }
         AndroidFuture<RemoteViews> result = new AndroidFuture<>();
-        mSavePreviewsHandler.post(() -> {
-            SparseArray<RemoteViews> previews = loadGeneratedPreviews(provider);
-            if (previews.size() == 0 && provider.info.generatedPreviewCategories != 0) {
-                // Failed to read previews from file, clear the file and update providers.
-                saveGeneratedPreviews(provider, previews, /* notify= */ true);
-            }
-            for (int i = 0; i < previews.size(); i++) {
-                if ((widgetCategory & previews.keyAt(i)) != 0) {
-                    result.complete(previews.valueAt(i));
-                    return;
-                }
-            }
-            result.complete(null);
-        });
+        mSavePreviewsHandler.post(
+                () -> {
+                    SparseArray<RemoteViews> previews = loadGeneratedPreviews(provider);
+                    if (previews.size() == 0 && provider.info.generatedPreviewCategories != 0) {
+                        // Failed to read previews from file, clear the file and update providers.
+                        saveGeneratedPreviews(provider, previews, /* notify= */ true);
+                    }
+                    for (int i = 0; i < previews.size(); i++) {
+                        if ((widgetCategory & previews.keyAt(i)) != 0) {
+                            result.complete(previews.valueAt(i));
+                            return;
+                        }
+                    }
+                    result.complete(null);
+                });
         return result;
     }
 
-    /**
-     * Set previews for the specified provider on a background thread.
-     */
+    /** Set previews for the specified provider on a background thread. */
     @FlaggedApi(android.appwidget.flags.Flags.FLAG_REMOTE_VIEWS_PROTO)
-    private void setGeneratedPreviewsAsync(@NonNull Provider provider, int widgetCategories,
-            @NonNull RemoteViews preview) {
-        mSavePreviewsHandler.post(() -> {
-            SparseArray<RemoteViews> previews = loadGeneratedPreviews(provider);
-            for (int flag : Provider.WIDGET_CATEGORY_FLAGS) {
-                if ((widgetCategories & flag) != 0) {
-                    previews.put(flag, preview);
-                }
-            }
-            saveGeneratedPreviews(provider, previews, /* notify= */ true);
-        });
+    private void setGeneratedPreviewsAsync(
+            @NonNull Provider provider, int widgetCategories, @NonNull RemoteViews preview) {
+        if (skipDeserializationOfPreviews()) {
+            mPreviewUtil.setGeneratedPreviewsAsync(provider, widgetCategories, preview);
+            return;
+        }
+        mSavePreviewsHandler.post(
+                () -> {
+                    SparseArray<RemoteViews> previews = loadGeneratedPreviews(provider);
+                    for (int flag : Provider.WIDGET_CATEGORY_FLAGS) {
+                        if ((widgetCategories & flag) != 0) {
+                            previews.put(flag, preview);
+                        }
+                    }
+                    saveGeneratedPreviews(provider, previews, /* notify= */ true);
+                });
     }
 
-    /**
-     * Remove previews for the specified provider on a background thread.
-     */
+    /** Remove previews for the specified provider on a background thread. */
     @FlaggedApi(android.appwidget.flags.Flags.FLAG_REMOTE_VIEWS_PROTO)
     private void removeGeneratedPreviewsAsync(@NonNull Provider provider, int widgetCategories) {
-        mSavePreviewsHandler.post(() -> {
-            SparseArray<RemoteViews> previews = loadGeneratedPreviews(provider);
-            boolean changed = false;
-            for (int flag : Provider.WIDGET_CATEGORY_FLAGS) {
-                if ((widgetCategories & flag) != 0) {
-                    changed |= previews.removeReturnOld(flag) != null;
-                }
-            }
-            if (changed) {
-                saveGeneratedPreviews(provider, previews, /* notify= */ true);
-            }
-        });
+        if (skipDeserializationOfPreviews()) {
+            mPreviewUtil.removeGeneratedPreviewsAsync(provider, widgetCategories);
+            return;
+        }
+        mSavePreviewsHandler.post(
+                () -> {
+                    SparseArray<RemoteViews> previews = loadGeneratedPreviews(provider);
+                    boolean changed = false;
+                    for (int flag : Provider.WIDGET_CATEGORY_FLAGS) {
+                        if ((widgetCategories & flag) != 0) {
+                            changed |= previews.removeReturnOld(flag) != null;
+                        }
+                    }
+                    if (changed) {
+                        saveGeneratedPreviews(provider, previews, /* notify= */ true);
+                    }
+                });
     }
 
     /**
@@ -5552,9 +5334,15 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
      */
     @FlaggedApi(android.appwidget.flags.Flags.FLAG_REMOTE_VIEWS_PROTO)
     private boolean clearGeneratedPreviewsAsync(@NonNull Provider provider) {
-        mSavePreviewsHandler.post(() -> {
-            saveGeneratedPreviews(provider, /* previews= */ null, /* notify= */ false);
-        });
+        mSavePreviewsHandler.post(
+                () -> {
+                    if (skipDeserializationOfPreviews()) {
+                        mPreviewUtil.saveGeneratedPreviews(
+                                provider, /* previews= */ null, /* notify= */ false);
+                    } else {
+                        saveGeneratedPreviews(provider, /* previews= */ null, /* notify= */ false);
+                    }
+                });
         return provider.info.generatedPreviewCategories != 0;
     }
 
@@ -5600,7 +5388,7 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
      * This is called when loading profile/group state to populate
      * AppWidgetProviderInfo.generatedPreviewCategories based on what previews are saved.
      *
-     * This is the only time previews are read while not on mSavePreviewsHandler. It happens once
+     * <p>This is the only time previews are read while not on mSavePreviewsHandler. It happens once
      * per profile during initialization, before any calls to get/set/removeWidgetPreviewAsync
      * happen for that profile.
      */
@@ -5613,7 +5401,7 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
         StrictMode.ThreadPolicy oldPolicy = StrictMode.allowThreadDiskReads();
         try {
             for (Provider provider : mProviders) {
-                if (provider.id.getProfile().getIdentifier() != profileId) {
+                if (provider.id.profile().getIdentifier() != profileId) {
                     continue;
                 }
                 AtomicFile previewsFile = getWidgetPreviewsFile(provider);
@@ -5622,17 +5410,20 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
                 }
                 ProtoInputStream input = new ProtoInputStream(previewsFile.readFully());
                 try {
-                    provider.info.generatedPreviewCategories =
-                            readGeneratedPreviewCategoriesFromProto(input);
+                    provider.info.generatedPreviewCategories = skipDeserializationOfPreviews()
+                            ? mPreviewUtil.readGeneratedPreviewCategoriesFromProto(input)
+                            : readGeneratedPreviewCategoriesFromProto(input);
                 } catch (Exception e) {
                     Slog.e(TAG, "Failed to read generated previews from file for " + provider, e);
                     previewsFile.delete();
                     provider.info.generatedPreviewCategories = 0;
                 }
                 if (DEBUG) {
-                    Slog.i(TAG, TextUtils.formatSimple(
-                            "loadGeneratedPreviewCategoriesLocked %d %s categories %d", profileId,
-                            provider, provider.info.generatedPreviewCategories));
+                    Slog.i(
+                            TAG,
+                            TextUtils.formatSimple(
+                                    "loadGeneratedPreviewCategoriesLocked %d %s categories %d",
+                                    profileId, provider, provider.info.generatedPreviewCategories));
                 }
             }
         } finally {
@@ -5645,12 +5436,14 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
      *
      * @param provider Provider for which to save previews
      * @param previews Previews to save. If null or empty, clears any saved previews for this
-     *                 provider.
+     *     provider.
      * @param notify If true, then this function will notify hosts of updated provider info.
      */
     @FlaggedApi(android.appwidget.flags.Flags.FLAG_REMOTE_VIEWS_PROTO)
-    private void saveGeneratedPreviews(@NonNull Provider provider,
-            @Nullable SparseArray<RemoteViews> previews, boolean notify) {
+    private void saveGeneratedPreviews(
+            @NonNull Provider provider,
+            @Nullable SparseArray<RemoteViews> previews,
+            boolean notify) {
         checkSavePreviewsThread();
         AtomicFile file = null;
         FileOutputStream stream = null;
@@ -5688,13 +5481,10 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
         }
     }
 
-
-    /**
-     * Write the given previews as a GeneratedPreviewsProto to the output stream.
-     */
+    /** Write the given previews as a GeneratedPreviewsProto to the output stream. */
     @FlaggedApi(android.appwidget.flags.Flags.FLAG_REMOTE_VIEWS_PROTO)
-    private void writePreviewsToProto(@NonNull ProtoOutputStream out,
-            @NonNull SparseArray<RemoteViews> generatedPreviews) {
+    private void writePreviewsToProto(
+            @NonNull ProtoOutputStream out, @NonNull SparseArray<RemoteViews> generatedPreviews) {
         // Collect RemoteViews mapped by hashCode in order to avoid writing duplicates.
         SparseArray<Pair<Integer, RemoteViews>> previewsToWrite = new SparseArray<>();
         for (int i = 0; i < generatedPreviews.size(); i++) {
@@ -5704,8 +5494,8 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
                 previewsToWrite.put(views.hashCode(), new Pair<>(widgetCategory, views));
             } else {
                 Pair<Integer, RemoteViews> entry = previewsToWrite.get(views.hashCode());
-                previewsToWrite.put(views.hashCode(),
-                        Pair.create(entry.first | widgetCategory, views));
+                previewsToWrite.put(
+                        views.hashCode(), Pair.create(entry.first | widgetCategory, views));
             }
         }
 
@@ -5720,9 +5510,7 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
         }
     }
 
-    /**
-     * Read a GeneratedPreviewsProto message from the input stream.
-     */
+    /** Read a GeneratedPreviewsProto message from the input stream. */
     @FlaggedApi(android.appwidget.flags.Flags.FLAG_REMOTE_VIEWS_PROTO)
     @NonNull
     private SparseArray<RemoteViews> readGeneratedPreviewsFromProto(@NonNull ProtoInputStream input)
@@ -5732,14 +5520,16 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
             switch (input.getFieldNumber()) {
                 case (int) GeneratedPreviewsProto.PREVIEWS:
                     final long token = input.start(GeneratedPreviewsProto.PREVIEWS);
-                    Pair<Integer, RemoteViews> entry = readSinglePreviewFromProto(input,
-                            /* skipViews= */ false);
+                    Pair<Integer, RemoteViews> entry =
+                            readSinglePreviewFromProto(input, /* skipViews= */ false);
                     entries.put(entry.first, entry.second);
                     input.end(token);
                     break;
                 default:
-                    Slog.w(TAG, "Unknown field while reading GeneratedPreviewsProto! "
-                            + ProtoUtils.currentFieldToString(input));
+                    Slog.w(
+                            TAG,
+                            "Unknown field while reading GeneratedPreviewsProto! "
+                                    + ProtoUtils.currentFieldToString(input));
             }
         }
         return entries;
@@ -5758,14 +5548,16 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
             switch (input.getFieldNumber()) {
                 case (int) GeneratedPreviewsProto.PREVIEWS:
                     final long token = input.start(GeneratedPreviewsProto.PREVIEWS);
-                    Pair<Integer, RemoteViews> entry = readSinglePreviewFromProto(input,
-                            /* skipViews= */ true);
+                    Pair<Integer, RemoteViews> entry =
+                            readSinglePreviewFromProto(input, /* skipViews= */ true);
                     widgetCategories |= entry.first;
                     input.end(token);
                     break;
                 default:
-                    Slog.w(TAG, "Unknown field while reading GeneratedPreviewsProto! "
-                            + ProtoUtils.currentFieldToString(input));
+                    Slog.w(
+                            TAG,
+                            "Unknown field while reading GeneratedPreviewsProto! "
+                                    + ProtoUtils.currentFieldToString(input));
             }
         }
         return widgetCategories;
@@ -5778,14 +5570,14 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
      */
     @FlaggedApi(android.appwidget.flags.Flags.FLAG_REMOTE_VIEWS_PROTO)
     @NonNull
-    private Pair<Integer, RemoteViews> readSinglePreviewFromProto(@NonNull ProtoInputStream input,
-            boolean skipViews) throws IOException {
+    private Pair<Integer, RemoteViews> readSinglePreviewFromProto(
+            @NonNull ProtoInputStream input, boolean skipViews) throws IOException {
         int widgetCategories = 0;
         RemoteViews views = null;
         while (input.nextField() != ProtoInputStream.NO_MORE_FIELDS) {
             switch (input.getFieldNumber()) {
                 case (int) GeneratedPreviewsProto.Preview.VIEWS:
-                    if (skipViews)  {
+                    if (skipViews) {
                         // ProtoInputStream will skip over the nested message when nextField() is
                         // called.
                         continue;
@@ -5799,61 +5591,40 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
                     input.end(token);
                     break;
                 case (int) GeneratedPreviewsProto.Preview.WIDGET_CATEGORIES:
-                    widgetCategories = input.readInt(
-                            GeneratedPreviewsProto.Preview.WIDGET_CATEGORIES);
+                    widgetCategories =
+                            input.readInt(GeneratedPreviewsProto.Preview.WIDGET_CATEGORIES);
                     break;
                 default:
-                    Slog.w(TAG, "Unknown field while reading GeneratedPreviewsProto! "
-                            + ProtoUtils.currentFieldToString(input));
+                    Slog.w(
+                            TAG,
+                            "Unknown field while reading GeneratedPreviewsProto! "
+                                    + ProtoUtils.currentFieldToString(input));
             }
         }
         return Pair.create(widgetCategories, views);
     }
 
     /**
-     * Returns the file in which all generated previews for this provider are stored. This will be
-     * a path of the form:
-     *  {@literal /data/system_ce/<userId>/appwidget/previews/<package>-<class>-<uid>.binpb}
+     * Returns the file in which all generated previews for this provider are stored. This will be a
+     * path of the form: {@literal
+     * /data/system_ce/<userId>/appwidget/previews/<package>-<class>-<uid>.binpb}
      *
-     * This function will not create the file if it does not already exist.
+     * <p>This function will not create the file if it does not already exist.
      */
     @NonNull
-    private static AtomicFile getWidgetPreviewsFile(@NonNull Provider provider) throws IOException {
-        int userId = provider.getUserId();
-        File previewsDirectory = getWidgetPreviewsDirectory(userId);
-        File providerPreviews = Environment.buildPath(previewsDirectory,
-                TextUtils.formatSimple("%s-%s-%d.binpb", provider.id.componentName.getPackageName(),
-                        provider.id.componentName.getClassName(), provider.id.uid));
-        return new AtomicFile(providerPreviews);
-    }
-
-    /**
-     * Returns the widget previews directory for the given user, creating it if it does not exist.
-     * This will be a path of the form:
-     *  {@literal /data/system_ce/<userId>/appwidget/previews}
-     */
-    @NonNull
-    private static File getWidgetPreviewsDirectory(int userId) throws IOException {
-        File dataSystemCeDirectory = Environment.getDataSystemCeDirectory(userId);
-        File previewsDirectory = Environment.buildPath(dataSystemCeDirectory,
-                APPWIDGET_CE_DATA_DIRNAME, WIDGET_PREVIEWS_DIRNAME);
-        if (!previewsDirectory.exists()) {
-            if (!previewsDirectory.mkdirs()) {
-                throw new IOException("Unable to create widget preview directory "
-                        + previewsDirectory.getPath());
-            }
-        }
-        return previewsDirectory;
+    private AtomicFile getWidgetPreviewsFile(@NonNull Provider provider) throws IOException {
+        return mPreviewFileProvider.getWidgetPreviewsFile(provider);
     }
 
     private static void ensureWidgetCategoryCombinationIsValid(int widgetCategories) {
-        int validCategories = AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN
-                | AppWidgetProviderInfo.WIDGET_CATEGORY_KEYGUARD
-                | AppWidgetProviderInfo.WIDGET_CATEGORY_SEARCHBOX;
+        int validCategories =
+                AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN
+                        | AppWidgetProviderInfo.WIDGET_CATEGORY_KEYGUARD
+                        | AppWidgetProviderInfo.WIDGET_CATEGORY_SEARCHBOX;
         int invalid = ~validCategories;
         if ((widgetCategories & invalid) != 0) {
-            throw new IllegalArgumentException(widgetCategories
-                    + " is not a valid widget category combination");
+            throw new IllegalArgumentException(
+                    widgetCategories + " is not a valid widget category combination");
         }
     }
 
@@ -5862,38 +5633,41 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
         synchronized (mLock) {
             if (changed.contains(
                     SystemUiDeviceConfigFlags.GENERATED_PREVIEW_API_RESET_INTERVAL_MS)) {
-                long resetIntervalMs = properties.getLong(
-                        SystemUiDeviceConfigFlags.GENERATED_PREVIEW_API_RESET_INTERVAL_MS,
-                        /* defaultValue= */ mGeneratedPreviewsApiCounter.getResetIntervalMs());
+                long resetIntervalMs =
+                        properties.getLong(
+                                SystemUiDeviceConfigFlags.GENERATED_PREVIEW_API_RESET_INTERVAL_MS,
+                                /* defaultValue= */ mGeneratedPreviewsApiCounter
+                                        .getResetIntervalMs());
                 mGeneratedPreviewsApiCounter.setResetIntervalMs(resetIntervalMs);
             }
             if (changed.contains(
                     SystemUiDeviceConfigFlags.GENERATED_PREVIEW_API_MAX_CALLS_PER_INTERVAL)) {
-                int maxCallsPerInterval = properties.getInt(
-                        SystemUiDeviceConfigFlags.GENERATED_PREVIEW_API_MAX_CALLS_PER_INTERVAL,
-                        /* defaultValue= */ mGeneratedPreviewsApiCounter.getMaxCallsPerInterval());
+                int maxCallsPerInterval =
+                        properties.getInt(
+                                SystemUiDeviceConfigFlags
+                                        .GENERATED_PREVIEW_API_MAX_CALLS_PER_INTERVAL,
+                                /* defaultValue= */ mGeneratedPreviewsApiCounter
+                                        .getMaxCallsPerInterval());
                 mGeneratedPreviewsApiCounter.setMaxCallsPerInterval(maxCallsPerInterval);
             }
-            if (changed.contains(
-                    SystemUiDeviceConfigFlags.GENERATED_PREVIEW_API_MAX_PROVIDERS)) {
-                int maxProviders = properties.getInt(
-                        SystemUiDeviceConfigFlags.GENERATED_PREVIEW_API_MAX_PROVIDERS,
-                        /* defaultValue= */ mGeneratedPreviewsApiCounter.getMaxProviders());
+            if (changed.contains(SystemUiDeviceConfigFlags.GENERATED_PREVIEW_API_MAX_PROVIDERS)) {
+                int maxProviders =
+                        properties.getInt(
+                                SystemUiDeviceConfigFlags.GENERATED_PREVIEW_API_MAX_PROVIDERS,
+                                /* defaultValue= */ mGeneratedPreviewsApiCounter.getMaxProviders());
                 mGeneratedPreviewsApiCounter.setMaxProviders(maxProviders);
             }
-            if (changed.contains(
-                    SystemUiDeviceConfigFlags.WIDGET_EVENTS_REPORT_INTERVAL_MS)) {
-                mWidgetEventsReportIntervalMs = properties.getLong(
-                        SystemUiDeviceConfigFlags.WIDGET_EVENTS_REPORT_INTERVAL_MS,
-                        /* defaultValue = */ mWidgetEventsReportIntervalMs);
+            if (changed.contains(SystemUiDeviceConfigFlags.WIDGET_EVENTS_REPORT_INTERVAL_MS)) {
+                mWidgetEventsReportIntervalMs =
+                        properties.getLong(
+                                SystemUiDeviceConfigFlags.WIDGET_EVENTS_REPORT_INTERVAL_MS,
+                                /* defaultValue= */ mWidgetEventsReportIntervalMs);
                 ReportWidgetEventsJob.schedule(mJobScheduler, mWidgetEventsReportIntervalMs);
             }
         }
     }
 
-    /**
-     * Saves any pending widget events to UsageStatsService and FrameworkStatsLog.
-     */
+    /** Saves any pending widget events to UsageStatsService and FrameworkStatsLog. */
     private void saveWidgetEvents() {
         if (DEBUG) {
             Slog.i(TAG, "saveWidgetEvents");
@@ -5908,16 +5682,17 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
 
     @Override
     @Nullable
-    public ParceledListSlice<AppWidgetEvent> queryAppWidgetEvents(String callingPackage,
-            long beginTime, long endTime) {
+    public ParceledListSlice<AppWidgetEvent> queryAppWidgetEvents(
+            String callingPackage, long beginTime, long endTime) {
         final int callingUserId = UserHandle.getCallingUserId();
         if (DEBUG) {
             Slog.i(TAG, "queryAppWidgetEvents() " + callingUserId);
         }
         mSecurityPolicy.enforceCallFromPackage(callingPackage);
 
-        UsageEvents usageEvents = mUsageStatsManagerInternal.queryEventsForUser(callingUserId,
-                beginTime, endTime, /* flags= */ 0);
+        UsageEvents usageEvents =
+                mUsageStatsManagerInternal.queryEventsForUser(
+                        callingUserId, beginTime, endTime, /* flags= */ 0);
         if (usageEvents == null) return null;
 
         List<AppWidgetEvent> widgetEvents = new ArrayList<>();
@@ -5935,83 +5710,63 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
         public static final int MSG_NOTIFY_UPDATE_APP_WIDGET = 1;
         public static final int MSG_NOTIFY_PROVIDER_CHANGED = 2;
         public static final int MSG_NOTIFY_PROVIDERS_CHANGED = 3;
-        public static final int MSG_NOTIFY_VIEW_DATA_CHANGED = 4;
-        public static final int MSG_NOTIFY_APP_WIDGET_REMOVED = 5;
-        public static final int MSG_NOTIFY_UPDATE_APP_WIDGET_DEFERRED = 6;
+        public static final int MSG_NOTIFY_APP_WIDGET_REMOVED = 4;
+        public static final int MSG_NOTIFY_UPDATE_APP_WIDGET_DEFERRED = 5;
+        public static final int MSG_NOTIFY_UPDATE_APP_WIDGET_OPTIONS = 6;
 
         public CallbackHandler(Looper looper) {
             super(looper, null, false);
         }
 
+        public void sendHostMessage(
+                int what, Host host, int widgetId, long requestId, Object data) {
+            SomeArgs args = SomeArgs.obtain();
+            args.arg1 = host;
+            args.arg3 = data;
+            args.argl1 = requestId;
+            args.argi1 = widgetId;
+            obtainMessage(what, args).sendToTarget();
+        }
+
         @Override
         public void handleMessage(Message message) {
+            var args = (SomeArgs) message.obj;
+            var host = (Host) args.arg1;
+            var data = args.arg3;
+            long requestId = args.argl1;
+            int appWidgetId = args.argi1;
+            args.recycle();
+
+            IAppWidgetHost callbacks = host.getCallbacks();
+            if (callbacks == null) {
+                return;
+            }
+
             switch (message.what) {
-                case MSG_NOTIFY_UPDATE_APP_WIDGET: {
-                    SomeArgs args = (SomeArgs) message.obj;
-                    Host host = (Host) args.arg1;
-                    IAppWidgetHost callbacks = (IAppWidgetHost) args.arg2;
-                    RemoteViews views = (RemoteViews) args.arg3;
-                    long requestId = (Long) args.arg4;
-                    final int appWidgetId = args.argi1;
-                    args.recycle();
+                case MSG_NOTIFY_UPDATE_APP_WIDGET ->
+                        handleNotifyUpdateAppWidget(
+                                host, callbacks, appWidgetId, (RemoteViews) data, requestId);
 
-                    handleNotifyUpdateAppWidget(host, callbacks, appWidgetId, views, requestId);
-                } break;
+                case MSG_NOTIFY_PROVIDER_CHANGED ->
+                        handleNotifyProviderChanged(
+                                host,
+                                callbacks,
+                                appWidgetId,
+                                (AppWidgetProviderInfo) data,
+                                requestId);
 
-                case MSG_NOTIFY_PROVIDER_CHANGED: {
-                    SomeArgs args = (SomeArgs) message.obj;
-                    Host host = (Host) args.arg1;
-                    IAppWidgetHost callbacks = (IAppWidgetHost) args.arg2;
-                    AppWidgetProviderInfo info = (AppWidgetProviderInfo)args.arg3;
-                    long requestId = (Long) args.arg4;
-                    final int appWidgetId = args.argi1;
-                    args.recycle();
+                case MSG_NOTIFY_APP_WIDGET_REMOVED ->
+                        handleNotifyAppWidgetRemoved(host, callbacks, appWidgetId, requestId);
 
-                    handleNotifyProviderChanged(host, callbacks, appWidgetId, info, requestId);
-                } break;
+                case MSG_NOTIFY_PROVIDERS_CHANGED -> handleNotifyProvidersChanged(host, callbacks);
 
-                case MSG_NOTIFY_APP_WIDGET_REMOVED: {
-                    SomeArgs args = (SomeArgs) message.obj;
-                    Host host = (Host) args.arg1;
-                    IAppWidgetHost callbacks = (IAppWidgetHost) args.arg2;
-                    long requestId = (Long) args.arg3;
-                    final int appWidgetId = args.argi1;
-                    args.recycle();
-                    handleNotifyAppWidgetRemoved(host, callbacks, appWidgetId, requestId);
-                } break;
+                case MSG_NOTIFY_UPDATE_APP_WIDGET_DEFERRED ->
+                        handleNotifyUpdateAppWidgetDeferred(
+                                host, callbacks, appWidgetId, requestId);
 
-                case MSG_NOTIFY_PROVIDERS_CHANGED: {
-                    SomeArgs args = (SomeArgs) message.obj;
-                    Host host = (Host) args.arg1;
-                    IAppWidgetHost callbacks = (IAppWidgetHost) args.arg2;
-                    args.recycle();
-
-                    handleNotifyProvidersChanged(host, callbacks);
-                } break;
-
-                case MSG_NOTIFY_VIEW_DATA_CHANGED: {
-                    SomeArgs args = (SomeArgs) message.obj;
-                    Host host = (Host) args.arg1;
-                    IAppWidgetHost callbacks = (IAppWidgetHost) args.arg2;
-                    long requestId = (Long) args.arg3;
-                    final int appWidgetId = args.argi1;
-                    final int viewId = args.argi2;
-                    args.recycle();
-
-                    handleNotifyAppWidgetViewDataChanged(host, callbacks, appWidgetId, viewId,
-                            requestId);
-                } break;
-
-                case MSG_NOTIFY_UPDATE_APP_WIDGET_DEFERRED: {
-                    SomeArgs args = (SomeArgs) message.obj;
-                    Host host = (Host) args.arg1;
-                    IAppWidgetHost callbacks = (IAppWidgetHost) args.arg2;
-                    long requestId = (Long) args.arg4;
-                    final int appWidgetId = args.argi1;
-                    args.recycle();
-
-                    handleNotifyUpdateAppWidgetDeferred(host, callbacks, appWidgetId, requestId);
-                } break;
+                case MSG_NOTIFY_UPDATE_APP_WIDGET_OPTIONS ->
+                        handleNotifyWidgetOptionsChanged(
+                                host, callbacks, appWidgetId, (Bundle) data, requestId);
             }
         }
     }
@@ -6034,61 +5789,10 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
             }
         }
 
-        public void enforceServiceExistsAndRequiresBindRemoteViewsPermission(
-                ComponentName componentName, int userId) {
-            final long identity = Binder.clearCallingIdentity();
-            try {
-                ServiceInfo serviceInfo = mPackageManager.getServiceInfo(componentName,
-                        PackageManager.GET_PERMISSIONS, userId);
-                if (serviceInfo == null) {
-                    throw new SecurityException("Service " + componentName
-                            + " not installed for user " + userId);
-                }
-                if (!android.Manifest.permission.BIND_REMOTEVIEWS.equals(serviceInfo.permission)) {
-                    throw new SecurityException("Service " + componentName
-                            + " in user " + userId + "does not require "
-                            + android.Manifest.permission.BIND_REMOTEVIEWS);
-                }
-            } catch (RemoteException re) {
-                // Local call - shouldn't happen.
-            } finally {
-                Binder.restoreCallingIdentity(identity);
-            }
-        }
-
         public void enforceModifyAppWidgetBindPermissions(String packageName) {
             mContext.enforceCallingPermission(
                     android.Manifest.permission.MODIFY_APPWIDGET_BIND_PERMISSIONS,
                     "hasBindAppWidgetPermission packageName=" + packageName);
-        }
-
-        public boolean isCallerInstantAppLocked() {
-            final int callingUid =  Binder.getCallingUid();
-            final long identity = Binder.clearCallingIdentity();
-            try {
-                final String[] uidPackages = mPackageManager.getPackagesForUid(callingUid);
-                if (!ArrayUtils.isEmpty(uidPackages)) {
-                    return mPackageManager.isInstantApp(uidPackages[0],
-                            UserHandle.getUserId(callingUid));
-                }
-            } catch (RemoteException e) {
-                /* ignore - same process */
-            } finally {
-                Binder.restoreCallingIdentity(identity);
-            }
-            return false;
-        }
-
-        public boolean isInstantAppLocked(String packageName, int userId) {
-            final long identity = Binder.clearCallingIdentity();
-            try {
-                return mPackageManager.isInstantApp(packageName, userId);
-            } catch (RemoteException e) {
-                /* ignore - same process */
-            } finally {
-                Binder.restoreCallingIdentity(identity);
-            }
-            return false;
         }
 
         private void enforceCallerIsSystem() {
@@ -6117,10 +5821,10 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
 
         private boolean isCallerBindAppWidgetAllowListedLocked(String packageName) {
             final int userId = UserHandle.getCallingUserId();
-            final int packageUid = getUidForPackage(packageName, userId);
+            final int packageUid = mPackageResolver.getUidForPackage(packageName, userId);
             if (packageUid < 0) {
-                throw new IllegalArgumentException("No package " + packageName
-                        + " for user " + userId);
+                throw new IllegalArgumentException(
+                        "No package " + packageName + " for user " + userId);
             }
             synchronized (mLock) {
                 ensureGroupStateLoadedLocked(userId);
@@ -6159,8 +5863,8 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
             }
             final int userId = UserHandle.getUserId(uid);
             if ((widget.host.getUserId() == userId
-                    || (widget.provider != null && widget.provider.getUserId() == userId)
-                    || hasCallerInteractAcrossUsersPermission())
+                            || (widget.provider != null && widget.provider.getUserId() == userId)
+                            || hasCallerInteractAcrossUsersPermission())
                     && callerHasPermission(android.Manifest.permission.BIND_APPWIDGET)) {
                 // Access to the widget requires the app to:
                 // - Run in the same user as the host or provider, or have permission to interact
@@ -6169,8 +5873,16 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
                 return true;
             }
             if (DEBUG) {
-                Slog.i(TAG, "canAccessAppWidget() failed. packageName=" + packageName
-                        + " uid=" + uid + " userId=" + userId + " widget=" + widget);
+                Slog.i(
+                        TAG,
+                        "canAccessAppWidget() failed. packageName="
+                                + packageName
+                                + " uid="
+                                + uid
+                                + " userId="
+                                + userId
+                                + " widget="
+                                + widget);
             }
             return false;
         }
@@ -6185,11 +5897,12 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
         /**
          * The provider is accessible by the caller if any of the following is true:
          * - The provider belongs to the caller
+         * - The caller has permission to interact across users
          * - The provider belongs to a profile of the caller and is allowlisted
          */
         public boolean canAccessProvider(String packageName, int profileId) {
             final int callerId = UserHandle.getCallingUserId();
-            if (profileId == callerId) {
+            if (profileId == callerId || hasCallerInteractAcrossUsersPermission()) {
                 return true;
             }
             final int parentId = getProfileParent(profileId);
@@ -6205,8 +5918,8 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
                 return false;
             }
 
-            List<String> crossProfilePackages = mDevicePolicyManagerInternal
-                    .getCrossProfileWidgetProviders(profileId);
+            List<String> crossProfilePackages =
+                    mDevicePolicyManagerInternal.getCrossProfileWidgetProviders(profileId);
 
             return crossProfilePackages.contains(packageName);
         }
@@ -6233,17 +5946,18 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
             return host.id.uid == uid && host.id.packageName.equals(packageName);
         }
 
-        public boolean isProviderInPackageForUid(Provider provider, int uid,
-                String packageName) {
+        public boolean isProviderInPackageForUid(Provider provider, int uid, String packageName) {
             // Packages providing the AppWidget have access to it.
-            return provider != null && provider.id.uid == uid
+            return provider != null
+                    && provider.id.uid == uid
                     && provider.id.componentName.getPackageName().equals(packageName);
         }
 
-        public boolean isHostAccessingProvider(Host host, Provider provider, int uid,
-                String packageName) {
+        public boolean isHostAccessingProvider(
+                Host host, Provider provider, int uid, String packageName) {
             // The host creates a package context to bind to remote views service in the provider.
-            return host.id.uid == uid && provider != null
+            return host.id.uid == uid
+                    && provider != null
                     && provider.id.componentName.getPackageName().equals(packageName);
         }
 
@@ -6278,16 +5992,13 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
 
         /** Returns true if the caller has permission to interact across users. */
         public boolean hasCallerInteractAcrossUsersPermission() {
-            if (!securityPolicyInteractAcrossUsers()) {
-                return false;
-            }
-
             return callerHasPermission(Manifest.permission.INTERACT_ACROSS_USERS)
                     || callerHasPermission(Manifest.permission.INTERACT_ACROSS_USERS_FULL);
         }
 
         private boolean callerHasPermission(@NonNull @PermissionName String permission) {
-            return mContext.checkCallingPermission(permission) == PackageManager.PERMISSION_GRANTED;
+            return mContext.checkCallingOrSelfPermission(permission)
+                    == PackageManager.PERMISSION_GRANTED;
         }
     }
 
@@ -6299,7 +6010,7 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
         PendingIntent broadcast;
         String infoTag;
         SparseArray<RemoteViews> generatedPreviews = new SparseArray<>(3);
-        private static final int[] WIDGET_CATEGORY_FLAGS = new int[]{
+        static final int[] WIDGET_CATEGORY_FLAGS = new int[]{
                 AppWidgetProviderInfo.WIDGET_CATEGORY_HOME_SCREEN,
                 AppWidgetProviderInfo.WIDGET_CATEGORY_KEYGUARD,
                 AppWidgetProviderInfo.WIDGET_CATEGORY_SEARCHBOX,
@@ -6321,12 +6032,11 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
         int tag = TAG_UNDEFINED; // for use while saving state (the index)
 
         public int getUserId() {
-            return id.getProfile().getIdentifier();
+            return id.profile().getIdentifier();
         }
 
         public boolean isInPackageForUser(String packageName, int userId) {
-            return getUserId() == userId
-                    && id.componentName.getPackageName().equals(packageName);
+            return getUserId() == userId && id.componentName.getPackageName().equals(packageName);
         }
 
         // is there an instance of this provider hosted by the given app?
@@ -6342,19 +6052,23 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
             return false;
         }
 
-        @GuardedBy("this.mLock")
         public AppWidgetProviderInfo getInfoLocked(Context context) {
             if (!mInfoParsed) {
                 // parse
                 if (!zombie) {
                     AppWidgetProviderInfo newInfo = null;
                     if (!TextUtils.isEmpty(infoTag)) {
-                        newInfo = parseAppWidgetProviderInfo(
-                                context, id, info.providerInfo, infoTag);
+                        newInfo =
+                                AppWidgetManifestParser.parseAppWidgetProviderInfo(
+                                        context, id, info.providerInfo, infoTag);
                     }
                     if (newInfo == null) {
-                        newInfo = parseAppWidgetProviderInfo(context, id, info.providerInfo,
-                                AppWidgetManager.META_DATA_APPWIDGET_PROVIDER);
+                        newInfo =
+                                AppWidgetManifestParser.parseAppWidgetProviderInfo(
+                                        context,
+                                        id,
+                                        info.providerInfo,
+                                        AppWidgetManager.META_DATA_APPWIDGET_PROVIDER);
                     }
                     if (newInfo != null) {
                         newInfo.generatedPreviewCategories = info.generatedPreviewCategories;
@@ -6370,16 +6084,14 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
         }
 
         /**
-         * Returns the last updated AppWidgetProviderInfo for this provider. This info may not
-         * be completely parsed and only contain placeHolder information like
-         * {@link AppWidgetProviderInfo#providerInfo}
+         * Returns the last updated AppWidgetProviderInfo for this provider. This info may not be
+         * completely parsed and only contain placeHolder information like {@link
+         * AppWidgetProviderInfo#providerInfo}
          */
-        @GuardedBy("AppWidgetServiceImpl.mLock")
         public AppWidgetProviderInfo getPartialInfoLocked() {
             return info;
         }
 
-        @GuardedBy("AppWidgetServiceImpl.mLock")
         public void setPartialInfoLocked(AppWidgetProviderInfo info) {
             this.info = info;
             if (DEBUG) {
@@ -6388,7 +6100,6 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
             mInfoParsed = false;
         }
 
-        @GuardedBy("AppWidgetServiceImpl.mLock")
         public void setInfoLocked(AppWidgetProviderInfo info) {
             this.info = info;
             if (DEBUG) {
@@ -6397,7 +6108,6 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
             mInfoParsed = true;
         }
 
-        @GuardedBy("this.mLock")
         @Nullable
         public RemoteViews getGeneratedPreviewLocked(
                 @AppWidgetProviderInfo.CategoryFlags int widgetCategories) {
@@ -6409,7 +6119,6 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
             return null;
         }
 
-        @GuardedBy("this.mLock")
         public void setGeneratedPreviewLocked(
                 @AppWidgetProviderInfo.CategoryFlags int widgetCategories,
                 @NonNull RemoteViews preview) {
@@ -6421,7 +6130,6 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
             updateGeneratedPreviewCategoriesLocked(generatedPreviews);
         }
 
-        @GuardedBy("this.mLock")
         public boolean removeGeneratedPreviewLocked(int widgetCategories) {
             boolean changed = false;
             for (int flag : WIDGET_CATEGORY_FLAGS) {
@@ -6435,7 +6143,6 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
             return changed;
         }
 
-        @GuardedBy("this.mLock")
         public boolean clearGeneratedPreviewsLocked() {
             if (generatedPreviews.size() > 0) {
                 generatedPreviews.clear();
@@ -6444,9 +6151,9 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
             }
             return false;
         }
-        @GuardedBy("this.mLock")
+
         private void updateGeneratedPreviewCategoriesLocked(
-                @Nullable SparseArray<RemoteViews> previews) {
+                @Nullable SparseArray<?> previews) {
             info.generatedPreviewCategories = 0;
             if (previews != null) {
                 for (int i = 0; i < previews.size(); i++) {
@@ -6488,7 +6195,9 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
         }
 
         public boolean isMaskedLocked() {
-            return maskedByQuietProfile || maskedByLockedProfile || maskedBySuspendedPackage
+            return maskedByQuietProfile
+                    || maskedByLockedProfile
+                    || maskedBySuspendedPackage
                     || maskedByStoppedPackage;
         }
 
@@ -6497,13 +6206,9 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
         }
     }
 
-    static final class ProviderId {
-        final int uid;
-        final ComponentName componentName;
-        final UserHandle profile;
-
+    record ProviderId(int uid, ComponentName componentName, UserHandle profile) {
         ProviderId(int uid, ComponentName componentName) {
-            this(uid, componentName, UserHandle.getUserId(uid));
+            this(uid, componentName, UserHandle.of(UserHandle.getUserId(uid)));
             if (uid == UNKNOWN_UID) {
                 Slog.w(TAG, "ProviderId created with UNKNOWN_UID for " + componentName);
             }
@@ -6517,63 +6222,14 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
          *     restored providers with the {@code UNKNOWN_UID} and same component name.
          */
         ProviderId(int uid, ComponentName componentName, int profileId) {
-            this.uid = uid;
-            this.componentName = componentName;
-            this.profile = UserHandle.of(profileId);
-        }
-
-        public UserHandle getProfile() {
-            return profile;
-        }
-
-        @Override
-        public boolean equals(Object obj) {
-            if (this == obj) {
-                return true;
-            }
-            if (obj == null) {
-                return false;
-            }
-            if (getClass() != obj.getClass()) {
-                return false;
-            }
-            ProviderId other = (ProviderId) obj;
-            if (uid != other.uid)  {
-                return false;
-            }
-            if (componentName == null) {
-                if (other.componentName != null) {
-                    return false;
-                }
-            } else if (!componentName.equals(other.componentName)) {
-                return false;
-            } else if (profile != other.profile) {
-                return false;
-            }
-            return true;
-        }
-
-        @Override
-        public int hashCode() {
-            int result = uid;
-            result = 31 * result + ((componentName != null)
-                    ? componentName.hashCode() : 0);
-            result = 31 * result + profile.getIdentifier();
-            return result;
-        }
-
-        @Override
-        public String toString() {
-            return "ProviderId{uid:" + uid + ", app:"
-                    + UserHandle.getAppId(uid) + ", cmp:" + componentName + ", profile:" + profile
-                    + '}';
+            this(uid, componentName, UserHandle.of(profileId));
         }
     }
 
-    static final class Host {
+    static final class Host implements IBinder.DeathRecipient {
         HostId id;
         ArrayList<Widget> widgets = new ArrayList<>();
-        IAppWidgetHost callbacks;
+        private IAppWidgetHost mCallbacks;
         boolean zombie; // if we're in safe mode, don't prune this just because nobody references it
 
         private static final boolean DEBUG = false;
@@ -6599,7 +6255,8 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
             final int N = widgets.size();
             for (int i = 0; i < N; i++) {
                 Provider provider = widgets.get(i).provider;
-                if (provider != null && provider.getUserId() == userId
+                if (provider != null
+                        && provider.getUserId() == userId
                         && pkg.equals(provider.id.componentName.getPackageName())) {
                     return true;
                 }
@@ -6607,12 +6264,9 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
             return false;
         }
 
-        /**
-         * Adds all pending updates in {@code outUpdates} keys by the update time.
-         */
-        @GuardedBy("mLock")
-        public void getPendingUpdatesForIdLocked(Context context, int appWidgetId,
-                LongSparseArray<PendingHostUpdate> outUpdates) {
+        /** Adds all pending updates in {@code outUpdates} keys by the update time. */
+        public void getPendingUpdatesForIdLocked(
+                Context context, int appWidgetId, LongSparseArray<PendingHostUpdate> outUpdates) {
             long updateSequenceNo = lastWidgetUpdateSequenceNo;
             int N = widgets.size();
             for (int i = 0; i < N; i++) {
@@ -6627,23 +6281,28 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
                         final PendingHostUpdate update;
                         switch (id) {
                             case ID_PROVIDER_CHANGED:
-                                update = PendingHostUpdate.providerChanged(
-                                        appWidgetId, widget.provider.getInfoLocked(context));
+                                update =
+                                        PendingHostUpdate.providerChanged(
+                                                appWidgetId,
+                                                widget.provider.getInfoLocked(context));
                                 break;
                             case ID_VIEWS_UPDATE:
-                                update = PendingHostUpdate.updateAppWidget(appWidgetId,
-                                        cloneIfLocalBinder(widget.getEffectiveViewsLocked()));
+                                update =
+                                        PendingHostUpdate.updateAppWidget(
+                                                appWidgetId,
+                                                cloneIfLocalBinder(
+                                                        widget.getEffectiveViewsLocked()));
                                 break;
                             default:
-                                update = PendingHostUpdate.viewDataChanged(appWidgetId, id);
+                                continue;
                         }
                         outUpdates.put(requestId, update);
                     }
                     return;
                 }
             }
-            outUpdates.put(lastWidgetUpdateSequenceNo,
-                    PendingHostUpdate.appWidgetRemoved(appWidgetId));
+            outUpdates.put(
+                    lastWidgetUpdateSequenceNo, PendingHostUpdate.appWidgetRemoved(appWidgetId));
         }
 
         public SparseArray<String> getWidgetUidsIfBound() {
@@ -6666,63 +6325,56 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
         public String toString() {
             return "Host{" + id + (zombie ? " Z" : "") + '}';
         }
-    }
 
-    private static final class HostId {
-        final int uid;
-        final int hostId;
-        final String packageName;
-
-        public HostId(int uid, int hostId, String packageName) {
-            this.uid = uid;
-            this.hostId = hostId;
-            this.packageName = packageName;
+        public synchronized IAppWidgetHost getCallbacks() {
+            return mCallbacks;
         }
 
-        @Override
-        public boolean equals(Object obj) {
-            if (this == obj) {
-                return true;
-            }
-            if (obj == null) {
-                return false;
-            }
-            if (getClass() != obj.getClass()) {
-                return false;
-            }
-            HostId other = (HostId) obj;
-            if (uid != other.uid)  {
-                return false;
-            }
-            if (hostId != other.hostId) {
-                return false;
-            }
-            if (packageName == null) {
-                if (other.packageName != null) {
-                    return false;
+        public synchronized void setCallbacks(IAppWidgetHost newCallbacks) {
+            if (mCallbacks != null) {
+                IBinder binder = mCallbacks.asBinder();
+                if (binder != null) {
+                    try {
+                        binder.unlinkToDeath(this, /* flags= */ 0);
+                    } catch (NoSuchElementException ignored) {
+                        // Binder is already dead or was unlinked.
+                    }
                 }
-            } else if (!packageName.equals(other.packageName)) {
-                return false;
             }
-            return true;
+            if (newCallbacks != null) {
+                IBinder binder = newCallbacks.asBinder();
+                if (binder != null) {
+                    try {
+                        binder.linkToDeath(this, /* flags= */ 0);
+                        mCallbacks = newCallbacks;
+                    } catch (RemoteException e) {
+                        // Binder is already dead, keep callbacks null
+                        mCallbacks = null;
+                    }
+                } else {
+                    mCallbacks = newCallbacks;
+                }
+            } else {
+                mCallbacks = null;
+            }
         }
 
         @Override
-        public int hashCode() {
-            int result = uid;
-            result = 31 * result + hostId;
-            result = 31 * result + ((packageName != null)
-                    ? packageName.hashCode() : 0);
-            return result;
+        public synchronized void binderDied() {
+            Slog.i(TAG, "Widget host process died (fallback): " + id);
+            mCallbacks = null;
         }
 
         @Override
-        public String toString() {
-            return "HostId{user:" + UserHandle.getUserId(uid) + ", app:"
-                    + UserHandle.getAppId(uid) + ", hostId:" + hostId
-                    + ", pkg:" + packageName + '}';
+        public synchronized void binderDied(@NonNull IBinder who) {
+            if (mCallbacks != null && mCallbacks.asBinder() == who) {
+                Slog.i(TAG, "Widget host process died: " + id);
+                mCallbacks = null;
+            }
         }
     }
+
+    private record HostId(int uid, int hostId, String packageName) {}
 
     // These can be any constants that would not collide with a resource id.
     private static final int ID_VIEWS_UPDATE = 0;
@@ -6731,7 +6383,7 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
     @VisibleForTesting
     static final class Widget {
         int appWidgetId;
-        int restoredId;  // tracking & remapping any restored state
+        int restoredId; // tracking & remapping any restored state
         Provider provider;
         RemoteViews views;
         RemoteViews maskedViews;
@@ -6786,7 +6438,8 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
             AppWidgetEvent event = eventBuilder.build();
             usageStatsManager.reportUserInteractionEvent(
                     provider.id.componentName.getPackageName(),
-                    UserHandle.getUserId(provider.id.uid), event.toBundle());
+                    UserHandle.getUserId(provider.id.uid),
+                    event.toBundle());
 
             int hostUid = host != null ? host.id.uid : -1;
             String providerComponent =
@@ -6803,7 +6456,8 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
                 right = -1;
                 bottom = -1;
             }
-            FrameworkStatsLog.write(FrameworkStatsLog.WIDGET_INTERACTION_EVENT,
+            FrameworkStatsLog.write(
+                    FrameworkStatsLog.WIDGET_INTERACTION_EVENT,
                     /* hostUid= */ hostUid,
                     /* provider= */ providerComponent,
                     /* start= */ event.getStart().toEpochMilli(),
@@ -6856,7 +6510,10 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
             this(resetIntervalMs, maxCallsPerInterval, maxProviders, SystemClock::elapsedRealtime);
         }
 
-        ApiCounter(long resetIntervalMs, int maxCallsPerInterval, int maxProviders,
+        ApiCounter(
+                long resetIntervalMs,
+                int maxCallsPerInterval,
+                int maxProviders,
                 LongSupplier monotonicClock) {
             mResetIntervalMs = resetIntervalMs;
             mMaxCallsPerInterval = maxCallsPerInterval;
@@ -6948,16 +6605,14 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
                 // No need to enforce unlocked state when there is no caller. User can be in the
                 // stopping state or removed by the time the message is processed
                 Trace.traceBegin(Trace.TRACE_TAG_ACTIVITY_MANAGER, "convert_state_and_io");
-                ensureGroupStateLoadedLocked(mUserId, false /* enforceUserUnlockingOrUnlocked */ );
+                ensureGroupStateLoadedLocked(mUserId, false /* enforceUserUnlockingOrUnlocked */);
                 saveStateLocked(mUserId);
                 Trace.traceEnd(Trace.TRACE_TAG_ACTIVITY_MANAGER);
             }
         }
     }
 
-    /**
-     * This class encapsulates the backup and restore logic for a user group state.
-     */
+    /** This class encapsulates the backup and restore logic for a user group state. */
     final class BackupRestoreController {
         private static final String TAG = "BackupRestoreController";
 
@@ -6970,28 +6625,22 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
         // a given package.  Keep track of what we've done so far here; the list is
         // cleared at the start of every system restore pass, but preserved through
         // any install-time restore operations.
-        @GuardedBy("AppWidgetServiceImpl.this.mLock")
         private final SparseArray<Set<String>> mPrunedAppsPerUser = new SparseArray<>();
 
-        @GuardedBy("AppWidgetServiceImpl.this.mLock")
-        final Map<Provider, List<RestoreUpdateRecord>> mUpdatesByProvider =
-                new ArrayMap<>();
+        final Map<Provider, List<RestoreUpdateRecord>> mUpdatesByProvider = new ArrayMap<>();
 
-        @GuardedBy("AppWidgetServiceImpl.this.mLock")
-        private final Map<Host, List<RestoreUpdateRecord>> mUpdatesByHost =
-                new ArrayMap<>();
+        private final Map<Host, List<RestoreUpdateRecord>> mUpdatesByHost = new ArrayMap<>();
 
-        @GuardedBy("AppWidgetServiceImpl.this.mLock")
         private boolean mHasSystemRestoreFinished;
 
-        @GuardedBy("AppWidgetServiceImpl.this.mLock")
         public boolean requiresPersistenceLocked() {
             if (mHasSystemRestoreFinished) {
                 // No need to persist intermediate states if system restore is already finished.
                 return false;
             }
             // If either of the internal states is non-empty, then we need to persist that
-            return !(mPrunedAppsPerUser.size() == 0 && mUpdatesByProvider.isEmpty()
+            return !(mPrunedAppsPerUser.size() == 0
+                    && mUpdatesByProvider.isEmpty()
                     && mUpdatesByHost.isEmpty());
         }
 
@@ -7038,7 +6687,7 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
                     TypedXmlSerializer out = Xml.newFastSerializer();
                     out.setOutput(stream, StandardCharsets.UTF_8.name());
                     out.startDocument(null, true);
-                    out.startTag(null, "ws");      // widget state
+                    out.startTag(null, "ws"); // widget state
                     out.attributeInt(null, "version", WIDGET_STATE_VERSION);
                     out.attribute(null, "pkg", backedupPackage);
 
@@ -7052,7 +6701,8 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
 
                         if (provider.shouldBePersisted()
                                 && (provider.isInPackageForUser(backedupPackage, userId)
-                                || provider.hostedByPackageForUser(backedupPackage, userId))) {
+                                        || provider.hostedByPackageForUser(
+                                                backedupPackage, userId))) {
                             provider.tag = index;
                             serializeProvider(out, provider, false /* persistsProviderInfo*/);
                             index++;
@@ -7066,7 +6716,7 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
 
                         if (!host.widgets.isEmpty()
                                 && (host.isInPackageForUser(backedupPackage, userId)
-                                || host.hostsPackageForUser(backedupPackage, userId))) {
+                                        || host.hostsPackageForUser(backedupPackage, userId))) {
                             host.tag = index;
                             serializeHost(out, host);
                             index++;
@@ -7082,7 +6732,7 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
                         Provider provider = widget.provider;
                         if (widget.host.isInPackageForUser(backedupPackage, userId)
                                 || (provider != null
-                                &&  provider.isInPackageForUser(backedupPackage, userId))) {
+                                        && provider.isInPackageForUser(backedupPackage, userId))) {
                             serializeAppWidget(out, widget, false);
                         }
                     }
@@ -7114,10 +6764,11 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
             }
         }
 
-        public void restoreWidgetState(String packageName, byte[] restoredState, int userId) {
+        public void restoreWidgetStateLocked(String packageName, byte[] restoredState, int userId) {
             if (DEBUG) {
-                Slog.i(TAG, "Restoring widget state for user:" + userId
-                        + " package: " + packageName);
+                Slog.i(
+                        TAG,
+                        "Restoring widget state for user:" + userId + " package: " + packageName);
             }
 
             ByteArrayInputStream stream = new ByteArrayInputStream(restoredState);
@@ -7130,139 +6781,139 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
 
                 TypedXmlPullParser parser = Xml.newFastPullParser();
                 parser.setInput(stream, StandardCharsets.UTF_8.name());
+                int type;
+                do {
+                    type = parser.next();
+                    if (type == XmlPullParser.START_TAG) {
+                        final String tag = parser.getName();
+                        if ("ws".equals(tag)) {
+                            final int versionNumber = parser.getAttributeInt(null, "version");
+                            if (versionNumber > WIDGET_STATE_VERSION) {
+                                Slog.w(TAG, "Unable to process state version " + versionNumber);
+                                return;
+                            }
 
-                synchronized (mLock) {
-                    int type;
-                    do {
-                        type = parser.next();
-                        if (type == XmlPullParser.START_TAG) {
-                            final String tag = parser.getName();
-                            if ("ws".equals(tag)) {
-                                final int versionNumber = parser.getAttributeInt(null, "version");
-                                if (versionNumber > WIDGET_STATE_VERSION) {
-                                    Slog.w(TAG, "Unable to process state version " + versionNumber);
-                                    return;
-                                }
+                            // TODO: fix up w.r.t. canonical vs current package names
+                            String pkg = parser.getAttributeValue(null, "pkg");
+                            if (!packageName.equals(pkg)) {
+                                Slog.w(TAG, "Package mismatch in ws");
+                                return;
+                            }
+                        } else if ("p".equals(tag)) {
+                            String pkg = parser.getAttributeValue(null, "pkg");
+                            String cl = parser.getAttributeValue(null, "cl");
 
-                                // TODO: fix up w.r.t. canonical vs current package names
-                                String pkg = parser.getAttributeValue(null, "pkg");
-                                if (!packageName.equals(pkg)) {
-                                    Slog.w(TAG, "Package mismatch in ws");
-                                    return;
-                                }
-                            } else if ("p".equals(tag)) {
-                                String pkg = parser.getAttributeValue(null, "pkg");
-                                String cl = parser.getAttributeValue(null, "cl");
+                            // hostedProviders index will match 'p' attribute in widget's
+                            // entry in the xml file being restored
+                            // If there's no live entry for this provider, add an inactive one
+                            // so that widget IDs referring to them can be properly allocated
 
-                                // hostedProviders index will match 'p' attribute in widget's
-                                // entry in the xml file being restored
-                                // If there's no live entry for this provider, add an inactive one
-                                // so that widget IDs referring to them can be properly allocated
+                            // Backup and restore only for the parent profile.
+                            ComponentName componentName = new ComponentName(pkg, cl);
 
-                                // Backup and restore only for the parent profile.
-                                ComponentName componentName = new ComponentName(pkg, cl);
+                            Provider p = findProviderLocked(componentName, userId);
+                            if (p == null) {
+                                AppWidgetProviderInfo info = new AppWidgetProviderInfo();
+                                info.provider = componentName;
 
-                                Provider p = findProviderLocked(componentName, userId);
-                                if (p == null) {
-                                    AppWidgetProviderInfo info = new AppWidgetProviderInfo();
-                                    info.provider = componentName;
+                                p = new Provider();
+                                p.id =
+                                        new ProviderId(
+                                                UNKNOWN_UID,
+                                                componentName,
+                                                /* profileId= */ userId);
+                                p.setPartialInfoLocked(info);
+                                p.zombie = true;
+                                mProviders.add(p);
+                            }
+                            if (DEBUG) {
+                                Slog.i(TAG, "   provider " + p.id);
+                            }
+                            restoredProviders.add(p);
+                        } else if ("h".equals(tag)) {
+                            // The host app may not yet exist on the device.  If it's here we
+                            // just use the existing Host entry, otherwise we create a
+                            // placeholder whose uid will be fixed up at PACKAGE_ADDED time.
+                            String pkg = parser.getAttributeValue(null, "pkg");
 
-                                    p = new Provider();
-                                    p.id =
-                                            new ProviderId(
-                                                    UNKNOWN_UID,
-                                                    componentName,
-                                                    /* profileId= */ userId);
-                                    p.setPartialInfoLocked(info);
-                                    p.zombie = true;
-                                    mProviders.add(p);
+                            final int uid = mPackageResolver.getUidForPackage(pkg, userId);
+                            final int hostId = parser.getAttributeIntHex(null, "id");
+
+                            HostId id = new HostId(uid, hostId, pkg);
+                            Host h = lookupOrAddHostLocked(id);
+                            restoredHosts.add(h);
+
+                            if (DEBUG) {
+                                Slog.i(
+                                        TAG,
+                                        "   host[" + restoredHosts.size() + "]: {" + h.id + "}");
+                            }
+                        } else if ("g".equals(tag)) {
+                            int restoredId = parser.getAttributeIntHex(null, "id");
+                            int hostIndex = parser.getAttributeIntHex(null, "h");
+                            Host host = restoredHosts.get(hostIndex);
+                            Provider p = null;
+                            int which = parser.getAttributeIntHex(null, "p", -1);
+                            if (which != -1) {
+                                // could have been null if the app had allocated an id
+                                // but not yet established a binding under that id
+                                p = restoredProviders.get(which);
+                            }
+
+                            // We'll be restoring widget state for both the host and
+                            // provider sides of this widget ID, so make sure we are
+                            // beginning from a clean slate on both fronts.
+                            pruneWidgetStateLocked(host.id.packageName, userId);
+                            if (p != null) {
+                                pruneWidgetStateLocked(p.id.componentName.getPackageName(), userId);
+                            }
+
+                            // Have we heard about this ancestral widget instance before?
+                            Widget id = findRestoredWidgetLocked(restoredId, host, p);
+                            if (id == null) {
+                                id = new Widget();
+                                id.appWidgetId = mIdGenerator.incrementAndGet(userId);
+                                id.restoredId = restoredId;
+                                id.options = parseWidgetIdOptions(parser);
+                                id.host = host;
+                                id.host.widgets.add(id);
+                                id.provider = p;
+                                if (id.provider != null) {
+                                    id.provider.widgets.add(id);
                                 }
                                 if (DEBUG) {
-                                    Slog.i(TAG, "   provider " + p.id);
+                                    Slog.i(TAG, "New restored id " + restoredId + " now " + id);
                                 }
-                                restoredProviders.add(p);
-                            } else if ("h".equals(tag)) {
-                                // The host app may not yet exist on the device.  If it's here we
-                                // just use the existing Host entry, otherwise we create a
-                                // placeholder whose uid will be fixed up at PACKAGE_ADDED time.
-                                String pkg = parser.getAttributeValue(null, "pkg");
+                                addWidgetLocked(id);
+                            }
+                            if (id.provider != null && id.provider.getPartialInfoLocked() != null) {
+                                stashProviderRestoreUpdateLocked(
+                                        id.provider, restoredId, id.appWidgetId);
+                            } else {
+                                Slog.w(TAG, "Missing provider for restored widget " + id);
+                            }
+                            stashHostRestoreUpdateLocked(id.host, restoredId, id.appWidgetId);
 
-                                final int uid = getUidForPackage(pkg, userId);
-                                final int hostId = parser.getAttributeIntHex(null, "id");
-
-                                HostId id = new HostId(uid, hostId, pkg);
-                                Host h = lookupOrAddHostLocked(id);
-                                restoredHosts.add(h);
-
-                                if (DEBUG) {
-                                    Slog.i(TAG, "   host[" + restoredHosts.size()
-                                            + "]: {" + h.id + "}");
-                                }
-                            } else if ("g".equals(tag)) {
-                                int restoredId = parser.getAttributeIntHex(null, "id");
-                                int hostIndex = parser.getAttributeIntHex(null, "h");
-                                Host host = restoredHosts.get(hostIndex);
-                                Provider p = null;
-                                int which = parser.getAttributeIntHex(null, "p", -1);
-                                if (which != -1) {
-                                    // could have been null if the app had allocated an id
-                                    // but not yet established a binding under that id
-                                    p = restoredProviders.get(which);
-                                }
-
-                                // We'll be restoring widget state for both the host and
-                                // provider sides of this widget ID, so make sure we are
-                                // beginning from a clean slate on both fronts.
-                                pruneWidgetStateLocked(host.id.packageName, userId);
-                                if (p != null) {
-                                    pruneWidgetStateLocked(p.id.componentName.getPackageName(),
-                                            userId);
-                                }
-
-                                // Have we heard about this ancestral widget instance before?
-                                Widget id = findRestoredWidgetLocked(restoredId, host, p);
-                                if (id == null) {
-                                    id = new Widget();
-                                    id.appWidgetId = incrementAndGetAppWidgetIdLocked(userId);
-                                    id.restoredId = restoredId;
-                                    id.options = parseWidgetIdOptions(parser);
-                                    id.host = host;
-                                    id.host.widgets.add(id);
-                                    id.provider = p;
-                                    if (id.provider != null) {
-                                        id.provider.widgets.add(id);
-                                    }
-                                    if (DEBUG) {
-                                        Slog.i(TAG, "New restored id " + restoredId
-                                                + " now " + id);
-                                    }
-                                    addWidgetLocked(id);
-                                }
-                                if (id.provider != null
-                                        && id.provider.getPartialInfoLocked() != null) {
-                                    stashProviderRestoreUpdateLocked(id.provider,
-                                            restoredId, id.appWidgetId);
-                                } else {
-                                    Slog.w(TAG, "Missing provider for restored widget " + id);
-                                }
-                                stashHostRestoreUpdateLocked(id.host, restoredId, id.appWidgetId);
-
-                                if (DEBUG) {
-                                    Slog.i(TAG, "   instance: " + restoredId
-                                            + " -> " + id.appWidgetId
-                                            + " :: p=" + id.provider);
-                                }
+                            if (DEBUG) {
+                                Slog.i(
+                                        TAG,
+                                        "   instance: "
+                                                + restoredId
+                                                + " -> "
+                                                + id.appWidgetId
+                                                + " :: p="
+                                                + id.provider);
                             }
                         }
-                    } while (type != XmlPullParser.END_DOCUMENT);
+                    }
+                } while (type != XmlPullParser.END_DOCUMENT);
 
-                    // We've updated our own bookkeeping.  We'll need to notify the hosts and
-                    // providers about the changes, but we can't do that yet because the restore
-                    // target is not necessarily fully live at this moment.  Set aside the
-                    // information for now; the backup manager will call us once more at the
-                    // end of the process when all of the targets are in a known state, and we
-                    // will update at that point.
-                }
+                // We've updated our own bookkeeping.  We'll need to notify the hosts and
+                // providers about the changes, but we can't do that yet because the restore
+                // target is not necessarily fully live at this moment.  Set aside the
+                // information for now; the backup manager will call us once more at the
+                // end of the process when all of the targets are in a known state, and we
+                // will update at that point.
             } catch (XmlPullParserException | IOException e) {
                 Slog.w(TAG, "Unable to restore widget state for " + packageName);
             } finally {
@@ -7298,7 +6949,6 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
         // Called following the conclusion of a restore operation and when widget components
         // are added or changed.  This is when we send out updates to apps involved in widget-state
         // restore telling them about the new widget ID space.
-        @GuardedBy("mLock")
         private void maybeSendWidgetRestoreBroadcastsLocked(int userId) {
             if (DEBUG) {
                 Slog.i(TAG, "maybeSendWidgetRestoreBroadcasts for " + userId);
@@ -7306,8 +6956,8 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
 
             final UserHandle userHandle = new UserHandle(userId);
             // Build the providers' broadcasts and send them off
-            Set<Map.Entry<Provider, List<RestoreUpdateRecord>>> providerEntries
-                    = mUpdatesByProvider.entrySet();
+            Set<Map.Entry<Provider, List<RestoreUpdateRecord>>> providerEntries =
+                    mUpdatesByProvider.entrySet();
             for (Map.Entry<Provider, List<RestoreUpdateRecord>> e : providerEntries) {
                 // For each provider there's a list of affected IDs
                 Provider provider = e.getKey();
@@ -7340,13 +6990,16 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
                     }
                     sendWidgetRestoreBroadcastLocked(
                             AppWidgetManager.ACTION_APPWIDGET_RESTORED,
-                            provider, null, oldIds, newIds, userHandle);
+                            provider,
+                            null,
+                            oldIds,
+                            newIds,
+                            userHandle);
                 }
             }
 
             // same thing per host
-            Set<Map.Entry<Host, List<RestoreUpdateRecord>>> hostEntries
-                    = mUpdatesByHost.entrySet();
+            Set<Map.Entry<Host, List<RestoreUpdateRecord>>> hostEntries = mUpdatesByHost.entrySet();
             for (Map.Entry<Host, List<RestoreUpdateRecord>> e : hostEntries) {
                 Host host = e.getKey();
                 if (host.id.uid != UNKNOWN_UID) {
@@ -7374,7 +7027,11 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
                         }
                         sendWidgetRestoreBroadcastLocked(
                                 AppWidgetManager.ACTION_APPWIDGET_HOST_RESTORED,
-                                null, host, oldIds, newIds, userHandle);
+                                null,
+                                host,
+                                oldIds,
+                                newIds,
+                                userHandle);
                     }
                 }
             }
@@ -7394,8 +7051,14 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
 
         private Widget findRestoredWidgetLocked(int restoredId, Host host, Provider p) {
             if (DEBUG) {
-                Slog.i(TAG, "Find restored widget: id=" + restoredId
-                        + " host=" + host + " provider=" + p);
+                Slog.i(
+                        TAG,
+                        "Find restored widget: id="
+                                + restoredId
+                                + " host="
+                                + host
+                                + " provider="
+                                + p);
             }
 
             if (p == null || host == null) {
@@ -7441,7 +7104,6 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
             return false;
         }
 
-        @GuardedBy("mLock")
         private void stashProviderRestoreUpdateLocked(Provider provider, int oldId, int newId) {
             List<RestoreUpdateRecord> r = mUpdatesByProvider.get(provider);
             if (r == null) {
@@ -7451,8 +7113,14 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
                 // don't duplicate
                 if (alreadyStashed(r, oldId, newId)) {
                     if (DEBUG) {
-                        Slog.i(TAG, "ID remap " + oldId + " -> " + newId
-                                + " already stashed for " + provider);
+                        Slog.i(
+                                TAG,
+                                "ID remap "
+                                        + oldId
+                                        + " -> "
+                                        + newId
+                                        + " already stashed for "
+                                        + provider);
                     }
                     return;
                 }
@@ -7460,8 +7128,8 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
             r.add(new RestoreUpdateRecord(oldId, newId));
         }
 
-        private boolean alreadyStashed(List<RestoreUpdateRecord> stash,
-                final int oldId, final int newId) {
+        private boolean alreadyStashed(
+                List<RestoreUpdateRecord> stash, final int oldId, final int newId) {
             final int N = stash.size();
             for (int i = 0; i < N; i++) {
                 RestoreUpdateRecord r = stash.get(i);
@@ -7472,7 +7140,6 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
             return false;
         }
 
-        @GuardedBy("mLock")
         private void stashHostRestoreUpdateLocked(Host host, int oldId, int newId) {
             List<RestoreUpdateRecord> r = mUpdatesByHost.get(host);
             if (r == null) {
@@ -7481,8 +7148,14 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
             } else {
                 if (alreadyStashed(r, oldId, newId)) {
                     if (DEBUG) {
-                        Slog.i(TAG, "ID remap " + oldId + " -> " + newId
-                                + " already stashed for " + host);
+                        Slog.i(
+                                TAG,
+                                "ID remap "
+                                        + oldId
+                                        + " -> "
+                                        + newId
+                                        + " already stashed for "
+                                        + host);
                     }
                     return;
                 }
@@ -7490,8 +7163,13 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
             r.add(new RestoreUpdateRecord(oldId, newId));
         }
 
-        private void sendWidgetRestoreBroadcastLocked(String action, Provider provider,
-                Host host, int[] oldIds, int[] newIds, UserHandle userHandle) {
+        private void sendWidgetRestoreBroadcastLocked(
+                String action,
+                Provider provider,
+                Host host,
+                int[] oldIds,
+                int[] newIds,
+                UserHandle userHandle) {
             // Users expect restore to emplace widgets properly ASAP, so flag these as
             // being interactive broadcast dispatches
             Intent intent = new Intent(action);
@@ -7513,7 +7191,6 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
         // instances that are hosted by that app, and (b) all instances in other hosts
         // for which 'pkg' is the provider.  We assume that we'll be restoring all of
         // these hosts & providers, so will be reconstructing a correct live state.
-        @GuardedBy("mLock")
         private void pruneWidgetStateLocked(String pkg, int userId) {
             final Set<String> prunedApps = getPrunedAppsLocked(userId);
             if (!prunedApps.contains(pkg)) {
@@ -7535,9 +7212,6 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
                         if (provider != null) {
                             provider.widgets.remove(widget);
                         }
-                        // Check if we need to destroy any services (if no other app widgets are
-                        // referencing the same service)
-                        decrementAppWidgetServiceRefCount(widget);
                         removeWidgetLocked(widget, true);
                     }
                 }
@@ -7549,7 +7223,6 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
             }
         }
 
-        @GuardedBy("mLock")
         @NonNull
         private Set<String> getPrunedAppsLocked(int userId) {
             if (!mPrunedAppsPerUser.contains(userId)) {
@@ -7560,8 +7233,8 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
 
         private boolean isProviderAndHostInUser(Widget widget, int userId) {
             // Backup only widgets hosted or provided by the owner profile.
-            return widget.host.getUserId() == userId && (widget.provider == null
-                    || widget.provider.getUserId() == userId);
+            return widget.host.getUserId() == userId
+                    && (widget.provider == null || widget.provider.getUserId() == userId);
         }
 
         private int countPendingUpdates(List<RestoreUpdateRecord> updates) {
@@ -7576,22 +7249,23 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
             return pending;
         }
 
-        @GuardedBy("mLock")
         @NonNull
         private State getStateLocked(final int userId) {
             final Set<String> prunedApps = mPrunedAppsPerUser.get(userId);
             final SparseArray<List<RestoreUpdateRecord>> updatesByProvider = new SparseArray<>();
             final SparseArray<List<RestoreUpdateRecord>> updatesByHost = new SparseArray<>();
-            mUpdatesByProvider.forEach((p, updates) -> {
-                if (p.getUserId() == userId) {
-                    updatesByProvider.put(p.tag, new ArrayList<>(updates));
-                }
-            });
-            mUpdatesByHost.forEach((h, updates) -> {
-                if (h.getUserId() == userId) {
-                    updatesByHost.put(h.tag, new ArrayList<>(updates));
-                }
-            });
+            mUpdatesByProvider.forEach(
+                    (p, updates) -> {
+                        if (p.getUserId() == userId) {
+                            updatesByProvider.put(p.tag, new ArrayList<>(updates));
+                        }
+                    });
+            mUpdatesByHost.forEach(
+                    (h, updates) -> {
+                        if (h.getUserId() == userId) {
+                            updatesByHost.put(h.tag, new ArrayList<>(updates));
+                        }
+                    });
             return new State(prunedApps, updatesByProvider, updatesByHost);
         }
 
@@ -7614,14 +7288,11 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
             // a given package.  Keep track of what we've done so far here; the list is
             // cleared at the start of every system restore pass, but preserved through
             // any install-time restore operations.
-            @Nullable
-            private final Set<String> mPrunedApps;
+            @Nullable private final Set<String> mPrunedApps;
 
-            @Nullable
-            private final SparseArray<List<RestoreUpdateRecord>> mUpdatesByProvider;
+            @Nullable private final SparseArray<List<RestoreUpdateRecord>> mUpdatesByProvider;
 
-            @Nullable
-            private final SparseArray<List<RestoreUpdateRecord>> mUpdatesByHost;
+            @Nullable private final SparseArray<List<RestoreUpdateRecord>> mUpdatesByHost;
 
             State(
                     @Nullable final Set<String> prunedApps,
@@ -7657,7 +7328,7 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
                 final int widgetCount = mWidgets.size();
                 for (int i = 0; i < widgetCount; i++) {
                     final Widget widget = mWidgets.get(i);
-                    if  (widget.host.id.uid == uid && widget.provider != null) {
+                    if (widget.host.id.uid == uid && widget.provider != null) {
                         if (widgetPackages == null) {
                             widgetPackages = new ArraySet<>();
                         }
@@ -7674,11 +7345,11 @@ class AppWidgetServiceImpl extends IAppWidgetService.Stub implements WidgetBacku
         }
 
         @Override
-        public void applyResourceOverlaysToWidgets(Set<String> packageNames, int userId,
-                boolean updateFrameworkRes) {
+        public void applyResourceOverlaysToWidgets(
+                Set<String> packageNames, int userId, boolean updateFrameworkRes) {
             synchronized (mLock) {
-                applyResourceOverlaysToWidgetsLocked(new HashSet<>(packageNames), userId,
-                        updateFrameworkRes);
+                applyResourceOverlaysToWidgetsLocked(
+                        new HashSet<>(packageNames), userId, updateFrameworkRes);
             }
         }
 

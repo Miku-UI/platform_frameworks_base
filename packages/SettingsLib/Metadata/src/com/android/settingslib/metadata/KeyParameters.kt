@@ -20,7 +20,6 @@ import android.content.Context
 import android.os.Bundle
 import androidx.annotation.StringRes
 import com.android.settingslib.metadata.preferencesapi.types.ApiType
-import com.android.settingslib.metadata.preferencesapi.types.FiniteOptionsType
 import org.json.JSONObject
 import com.android.settingslib.metadata.preferencesapi.SafetyAnnotated
 
@@ -159,7 +158,7 @@ data class ValidatedKeyParameters constructor(
  * @param schema A map from a parameter name to its definition.
  */
 class KeyParametersSchema private constructor(
-    private val schema: Map<String, ParameterDefinition>
+    val schema: Map<String, ParameterDefinition>
 ) {
     /**
      * Holds the definition and rules for a single parameter within the schema.

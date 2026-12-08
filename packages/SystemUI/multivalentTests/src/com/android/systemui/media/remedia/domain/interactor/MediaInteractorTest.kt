@@ -23,115 +23,295 @@ import android.platform.test.annotations.EnableFlags
 import androidx.test.annotation.UiThreadTest
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
-import com.android.media.flags.Flags
+import com.android.systemui.Flags.FLAG_MEDIA_OUTPUT_DIALOG_USE_DISPLAY_CONTEXT
 import com.android.systemui.SysuiTestCase
-import com.android.systemui.kosmos.testScope
+import com.android.systemui.accessibility.data.repository.fakeAccessibilityRepository
+import com.android.systemui.common.shared.model.ContentDescription
+import com.android.systemui.flags.EnableSceneContainer
+import com.android.systemui.keyguard.data.repository.fakeKeyguardTransitionRepository
+import com.android.systemui.keyguard.data.repository.keyguardRepository
+import com.android.systemui.keyguard.shared.model.KeyguardState
+import com.android.systemui.keyguard.shared.model.KeyguardState.AOD
+import com.android.systemui.keyguard.shared.model.KeyguardState.DOZING
+import com.android.systemui.keyguard.shared.model.KeyguardState.LOCKSCREEN
+import com.android.systemui.keyguard.shared.model.TransitionState.FINISHED
+import com.android.systemui.keyguard.shared.model.TransitionState.STARTED
+import com.android.systemui.keyguard.shared.model.TransitionStep
+import com.android.systemui.kosmos.Kosmos
+import com.android.systemui.kosmos.collectLastValue
+import com.android.systemui.kosmos.runCurrent
+import com.android.systemui.kosmos.runTest
+import com.android.systemui.media.controls.shared.model.MediaDeviceData
 import com.android.systemui.media.mediaOutputDialogManager
 import com.android.systemui.media.remedia.data.repository.fakeActiveMediaData
+import com.android.systemui.media.remedia.data.repository.mediaRepository
 import com.android.systemui.media.remedia.data.repository.setFakeCurrentMediaData
+import com.android.systemui.res.R
+import com.android.systemui.scene.data.repository.Idle
+import com.android.systemui.scene.data.repository.Transition
+import com.android.systemui.scene.data.repository.setSceneTransition
+import com.android.systemui.scene.shared.model.Scenes
+import com.android.systemui.shade.domain.interactor.enableSingleShade
 import com.android.systemui.testKosmosNew
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.test.runTest
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.mockito.kotlin.any
+import org.mockito.kotlin.anyOrNull
+import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @SmallTest
 @RunWith(AndroidJUnit4::class)
 @UiThreadTest
+@EnableSceneContainer
 class MediaInteractorTest : SysuiTestCase() {
     private val kosmos = testKosmosNew()
-    private val testScope = kosmos.testScope
+    private val repository by lazy { kosmos.mediaRepository }
 
-    private val underTest: MediaInteractor = kosmos.mediaInteractor
+    private lateinit var underTest: MediaInteractor
 
-    @Test
-    fun onUpdateIsGutsVisible_valueIsUpdatedVisible() =
-        testScope.runTest {
-            assertThat(underTest.isGutsVisible).isFalse()
-            underTest.setIsGutsVisible(true)
-
-            assertThat(underTest.isGutsVisible).isTrue()
-
-            underTest.setIsGutsVisible(false)
-
-            assertThat(underTest.isGutsVisible).isFalse()
-        }
+    @Before
+    fun setUp() {
+        underTest = kosmos.mediaInteractor
+    }
 
     @Test
-    fun onUpdateSelectedIndex_valueIsUpdated() =
-        testScope.runTest {
-            assertThat(underTest.currentCarouselIndex).isEqualTo(0)
+    fun onUpdateIsGutsVisible_valueIsUpdatedVisible() = kosmos.runTest {
+        assertThat(underTest.isGutsVisible).isFalse()
+        underTest.setIsGutsVisible(true)
 
-            underTest.storeCurrentCarouselIndex(1)
+        assertThat(underTest.isGutsVisible).isTrue()
 
-            assertThat(underTest.currentCarouselIndex).isEqualTo(1)
-        }
+        underTest.setIsGutsVisible(false)
 
-    @Test
-    fun reorderMedia_resetsIndex_resetsIsGutsVisible() =
-        testScope.runTest {
-            underTest.reorderMedia()
-
-            assertThat(underTest.isGutsVisible).isFalse()
-            assertThat(underTest.currentCarouselIndex).isEqualTo(0)
-        }
+        assertThat(underTest.isGutsVisible).isFalse()
+    }
 
     @Test
-    @EnableFlags(Flags.FLAG_FIX_OUTPUT_SWITCHER_MULTIUSER_SUPPORT)
-    fun onOutputDeviceClick_multiUserFlagEnabled_showsOutputDialog() =
-        testScope.runTest {
-            val packageName = "com.test.app"
-            val appUid = 12345
-            val token = MediaSession(context, "TEST").sessionToken
-            val mediaData =
-                kosmos.fakeActiveMediaData.copy(
-                    packageName = packageName,
-                    appUid = appUid,
-                    token = token,
-                )
-            kosmos.setFakeCurrentMediaData(listOf(mediaData))
+    fun onUpdateSelectedIndex_valueIsUpdated() = kosmos.runTest {
+        assertThat(underTest.currentCarouselIndex).isEqualTo(0)
 
-            val session = underTest.sessions[0]
-            session.outputDevice.onClick(null)
+        underTest.storeCurrentCarouselIndex(1)
 
-            verify(kosmos.mediaOutputDialogManager)
-                .createAndShowWithController(
-                    packageName = packageName,
-                    aboveStatusBar = true,
-                    controller = null,
-                    userHandle = UserHandle.getUserHandleForUid(appUid),
-                    token = token,
-                )
-        }
+        assertThat(underTest.currentCarouselIndex).isEqualTo(1)
+    }
 
     @Test
-    @DisableFlags(Flags.FLAG_FIX_OUTPUT_SWITCHER_MULTIUSER_SUPPORT)
-    fun onOutputDeviceClick_multiUserFlagDisabled_showsOutputDialog() =
-        testScope.runTest {
-            val packageName = "com.test.app"
-            val appUid = 12345
-            val token = MediaSession(context, "TEST").sessionToken
-            val mediaData =
-                kosmos.fakeActiveMediaData.copy(
-                    packageName = packageName,
-                    appUid = appUid,
-                    token = token,
-                )
-            kosmos.setFakeCurrentMediaData(listOf(mediaData))
+    fun reorderMedia_resetsIndex_resetsIsGutsVisible() = kosmos.runTest {
+        underTest.reorderMedia()
 
-            val session = underTest.sessions[0]
-            session.outputDevice.onClick(null)
+        assertThat(underTest.isGutsVisible).isFalse()
+        assertThat(underTest.currentCarouselIndex).isEqualTo(0)
+    }
 
-            verify(kosmos.mediaOutputDialogManager)
-                .createAndShowWithController(
-                    packageName = packageName,
-                    aboveStatusBar = true,
-                    controller = null,
-                    userHandle = null,
-                    token = token,
-                )
+    @Test
+    @EnableFlags(FLAG_MEDIA_OUTPUT_DIALOG_USE_DISPLAY_CONTEXT)
+    fun onOutputDeviceClick_showsOutputDialog() = kosmos.runTest {
+        val packageName = "com.test.app"
+        val appUid = 12345
+        val token = MediaSession(context, "TEST").sessionToken
+        val mediaData =
+            kosmos.fakeActiveMediaData.copy(
+                packageName = packageName,
+                appUid = appUid,
+                token = token,
+                device = MediaDeviceData(name = "Test Device", icon = null, enabled = true),
+            )
+        kosmos.setFakeCurrentMediaData(listOf(mediaData))
+
+        val session = underTest.sessions[0]
+        session.outputDevice.onClick?.invoke(context, null)
+
+        verify(kosmos.mediaOutputDialogManager)
+            .createAndShowWithController(
+                userHandle = UserHandle.getUserHandleForUid(appUid),
+                packageName = packageName,
+                controller = null,
+                dialogContext = context,
+                token = token,
+            )
+    }
+
+    @Test
+    @DisableFlags(FLAG_MEDIA_OUTPUT_DIALOG_USE_DISPLAY_CONTEXT)
+    fun onOutputDeviceClick_flagDisabled_showsOutputDialogWithoutContext() = kosmos.runTest {
+        val packageName = "com.test.app"
+        val appUid = 12345
+        val token = MediaSession(context, "TEST").sessionToken
+        val mediaData =
+            kosmos.fakeActiveMediaData.copy(
+                packageName = packageName,
+                appUid = appUid,
+                token = token,
+                device = MediaDeviceData(name = "Test Device", icon = null, enabled = true),
+            )
+        kosmos.setFakeCurrentMediaData(listOf(mediaData))
+
+        val session = underTest.sessions[0]
+        session.outputDevice.onClick?.invoke(context, null)
+
+        verify(kosmos.mediaOutputDialogManager)
+            .createAndShowWithController(
+                userHandle = UserHandle.getUserHandleForUid(appUid),
+                packageName = packageName,
+                controller = null,
+                dialogContext = null,
+                token = token,
+            )
+    }
+
+    @Test
+    fun disabledDevice_noOutputSwitcherClick() = kosmos.runTest {
+        val mediaData =
+            kosmos.fakeActiveMediaData.copy(
+                device = MediaDeviceData(name = "Test Device", icon = null, enabled = false)
+            )
+        kosmos.setFakeCurrentMediaData(listOf(mediaData))
+
+        val session = underTest.sessions[0]
+        session.outputDevice.onClick?.invoke(context, null)
+
+        verify(kosmos.mediaOutputDialogManager, never())
+            .createAndShowWithController(
+                userHandle = any(),
+                packageName = any(),
+                controller = anyOrNull(),
+                dialogContext = anyOrNull(),
+                token = anyOrNull(),
+                onDialogEventListener = anyOrNull(),
+                mediaSwitchingType = anyOrNull(),
+                useSystemColors = any(),
+            )
+    }
+
+    @Test
+    fun outputDevice_withDefaultIcon_hasContentDescription() = kosmos.runTest {
+        val mediaData =
+            kosmos.fakeActiveMediaData.copy(
+                device = MediaDeviceData(name = "Test Device", icon = null, enabled = true)
+            )
+        kosmos.setFakeCurrentMediaData(listOf(mediaData))
+
+        val session = underTest.sessions[0]
+        assertThat(session.outputDevice.icon.contentDescription)
+            .isEqualTo(ContentDescription.Resource(R.string.controls_media_output_chip))
+    }
+
+    @Test
+    fun outputDevice_withLoadedIcon_hasContentDescription() = kosmos.runTest {
+        val iconDrawable = context.getDrawable(android.R.drawable.ic_media_play)!!
+        val mediaData =
+            kosmos.fakeActiveMediaData.copy(
+                device = MediaDeviceData(name = "Test Device", icon = iconDrawable, enabled = true)
+            )
+        kosmos.setFakeCurrentMediaData(listOf(mediaData))
+
+        val session = underTest.sessions[0]
+        assertThat(session.outputDevice.icon.contentDescription)
+            .isEqualTo(ContentDescription.Resource(R.string.controls_media_output_chip))
+    }
+
+    @Test
+    fun onShadeScene_reorderingNotAllowed() = kosmos.runTest {
+        enableSingleShade()
+        kosmos.setSceneTransition(Idle(Scenes.Shade))
+
+        assertThat(repository.isReorderingAllowed).isFalse()
+    }
+
+    @Test
+    fun fromLockscreenToAod_reorderingAllowed() = kosmos.runTest {
+        kosmos.setSceneTransition(Idle(Scenes.Lockscreen))
+
+        assertThat(repository.isReorderingAllowed).isFalse()
+
+        transitionKeyguard(from = LOCKSCREEN, to = AOD)
+
+        assertThat(repository.isReorderingAllowed).isTrue()
+    }
+
+    @Test
+    fun fromGoneToShade_reorderingNotAllowed() = kosmos.runTest {
+        enableSingleShade()
+        kosmos.setSceneTransition(Idle(Scenes.Gone))
+
+        assertThat(repository.isReorderingAllowed).isTrue()
+
+        kosmos.setSceneTransition(Idle(Scenes.Shade))
+
+        assertThat(repository.isReorderingAllowed).isFalse()
+    }
+
+    @Test
+    fun fromShadeToGone_reorderingIsAllowed() = kosmos.runTest {
+        enableSingleShade()
+        kosmos.setSceneTransition(Idle(Scenes.Shade))
+
+        assertThat(repository.isReorderingAllowed).isFalse()
+
+        kosmos.setSceneTransition(Idle(Scenes.Gone))
+
+        assertThat(repository.isReorderingAllowed).isTrue()
+    }
+
+    @Test
+    fun fromShadeToQS_reorderingIsNotAllowed() = kosmos.runTest {
+        enableSingleShade()
+        kosmos.setSceneTransition(Idle(Scenes.Shade))
+
+        assertThat(repository.isReorderingAllowed).isFalse()
+
+        kosmos.setSceneTransition(Transition(Scenes.Shade, Scenes.QuickSettings))
+
+        assertThat(repository.isReorderingAllowed).isFalse()
+    }
+
+    @Test
+    fun isAnimationAllowed() = kosmos.runTest {
+        val isAnimationAllowed by collectLastValue(underTest.isAnimationAllowed)
+
+        transitionKeyguard(from = LOCKSCREEN, to = AOD)
+        assertThat(isAnimationAllowed).isFalse()
+
+        transitionKeyguard(from = AOD, to = LOCKSCREEN)
+        assertThat(isAnimationAllowed).isTrue()
+
+        transitionKeyguard(from = LOCKSCREEN, to = DOZING)
+        assertThat(isAnimationAllowed).isFalse()
+
+        transitionKeyguard(from = DOZING, to = LOCKSCREEN)
+        assertThat(isAnimationAllowed).isTrue()
+    }
+
+    @Test
+    fun isTouchExplorationEnabled_updatesWithRepository() = kosmos.runTest {
+        val isTouchExplorationEnabled by collectLastValue(underTest.isTouchExplorationEnabled)
+
+        assertThat(isTouchExplorationEnabled).isFalse()
+
+        fakeAccessibilityRepository.isTouchExplorationEnabled.value = true
+        runCurrent()
+
+        assertThat(isTouchExplorationEnabled).isTrue()
+    }
+
+    private suspend fun Kosmos.transitionKeyguard(from: KeyguardState, to: KeyguardState) {
+        if (from == AOD || to == AOD) {
+            keyguardRepository.setAodAvailable(true)
         }
+
+        fakeKeyguardTransitionRepository.sendTransitionStep(
+            TransitionStep(from = from, to = to, value = 0f, transitionState = STARTED)
+        )
+        runCurrent()
+
+        fakeKeyguardTransitionRepository.sendTransitionStep(
+            TransitionStep(from = from, to = to, value = 1f, transitionState = FINISHED)
+        )
+        runCurrent()
+    }
 }

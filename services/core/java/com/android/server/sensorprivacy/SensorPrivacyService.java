@@ -70,6 +70,7 @@ import static com.android.internal.util.FrameworkStatsLog.write;
 
 import android.Manifest;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.RequiresPermission;
@@ -153,7 +154,7 @@ import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.Objects;
 
-/** @hide */
+@Hide
 public final class SensorPrivacyService extends SystemService {
 
     private static final String TAG = SensorPrivacyService.class.getSimpleName();
@@ -1000,8 +1001,8 @@ public final class SensorPrivacyService extends SystemService {
          * Sets camera privacy allowlist.
          * @param allowlist List of automotive driver assistance packages for
          * privacy allowlisting.
-         * @hide
          */
+        @Hide
         @Override
         public void setCameraPrivacyAllowlist(List<String> allowlist) {
             enforceManageSensorPrivacyPermission();
@@ -1201,7 +1202,7 @@ public final class SensorPrivacyService extends SystemService {
             // Visible background users are non current but can have UI access.
             // The main use case for visible background users is the passenger in Automotive's
             // Multi-Display configuration.
-            if (!UserManager.isVisibleBackgroundUsersEnabled()) {
+            if (!UserManager.isVisibleBackgroundFullUsersEnabled()) {
                 return true;
             }
 

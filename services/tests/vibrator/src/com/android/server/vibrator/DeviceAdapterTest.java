@@ -52,6 +52,7 @@ import android.os.vibrator.PwleSegment;
 import android.os.vibrator.StepSegment;
 import android.os.vibrator.VibrationConfig;
 import android.os.vibrator.VibrationEffectSegment;
+import android.platform.test.annotations.DisableFlags;
 import android.platform.test.annotations.EnableFlags;
 import android.platform.test.flag.junit.SetFlagsRule;
 import android.util.SparseArray;
@@ -119,7 +120,7 @@ public class DeviceAdapterTest {
         Context context = ApplicationProvider.getApplicationContext();
         mTestLooper = new TestLooper();
         mVibrationSettings = new VibrationSettings(context, new Handler(mTestLooper.getLooper()),
-                new VibrationConfig(context.getResources()), mFallbackEffects);
+                new VibrationConfig(context.getResources()), mFallbackEffects, new SparseArray<>());
 
         SparseArray<HalVibrator> vibrators = new SparseArray<>();
         vibrators.put(EMPTY_VIBRATOR_ID, createEmptyVibrator(EMPTY_VIBRATOR_ID));
@@ -357,7 +358,7 @@ public class DeviceAdapterTest {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_REMOVE_HIDL_SUPPORT)
+    @DisableFlags(Flags.FLAG_FIX_CLICK_FALLBACK_AMPLITUDE_ISSUE)
     public void testPrebakedUnsupported_withFallback_replacesUnsupportedPrebaked() {
         mFallbackEffects.put(EFFECT_THUD, VibrationEffect.createWaveform(
                 new long[] { 10, 10, 10, 10 }, -1));
@@ -392,7 +393,28 @@ public class DeviceAdapterTest {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_REMOVE_HIDL_SUPPORT)
+    @EnableFlags(Flags.FLAG_FIX_CLICK_FALLBACK_AMPLITUDE_ISSUE)
+    public void testPrebakedUnsupported_withFallback_resolvesDefaultAmplitudeWhenFlagEnabled() {
+        mFallbackEffects.put(EFFECT_THUD, VibrationEffect.createWaveform(
+                new long[] { 10, 10, 10, 10 }, -1));
+        VibrationEffect.Composed effect1 = new VibrationEffect.Composed(Arrays.asList(
+                new PrebakedSegment(EFFECT_CLICK, true, VibrationEffect.EFFECT_STRENGTH_LIGHT),
+                new PrebakedSegment(EFFECT_THUD, true, VibrationEffect.EFFECT_STRENGTH_STRONG),
+                new PrebakedSegment(EFFECT_TICK, true, VibrationEffect.EFFECT_STRENGTH_STRONG)),
+                /* repeatIndex= */ 2);
+        VibrationEffect.Composed adaptedEffect1 = new VibrationEffect.Composed(Arrays.asList(
+                new PrebakedSegment(EFFECT_CLICK, true, VibrationEffect.EFFECT_STRENGTH_LIGHT),
+                new StepSegment(0, 10),
+                new StepSegment(1.0f, 10),
+                new StepSegment(0, 10),
+                new StepSegment(1.0f, 10),
+                new PrebakedSegment(EFFECT_TICK, true, VibrationEffect.EFFECT_STRENGTH_STRONG)),
+                /* repeatIndex= */ 5);
+
+        assertThat(mAdapter.adaptToVibrator(BASIC_VIBRATOR_ID, effect1)).isEqualTo(adaptedEffect1);
+    }
+
+    @Test
     public void testPrebakedUnsupported_withoutFallback_returnsNull() {
         mFallbackEffects.put(EFFECT_THUD, VibrationEffect.createWaveform(
                 new long[] { 10, 10, 10, 10 }, -1));
@@ -411,7 +433,7 @@ public class DeviceAdapterTest {
     }
 
     @Test
-    @EnableFlags({Flags.FLAG_REMOVE_HIDL_SUPPORT, Flags.FLAG_NORMALIZED_PWLE_EFFECTS})
+    @EnableFlags({Flags.FLAG_NORMALIZED_PWLE_EFFECTS, Flags.FLAG_HAPTICS_FALLBACK_SUPPORT})
     public void testAdaptToVibrator_propagatesStartTimeThroughMultipleAdapters() {
         // Config to enable RampDownAdapter
         Context context = ApplicationProvider.getApplicationContext();
@@ -419,7 +441,7 @@ public class DeviceAdapterTest {
         configBuilder.setRampDownDurationMs(20);
         VibrationSettings settings = new VibrationSettings(context,
                 new Handler(mTestLooper.getLooper()),
-                configBuilder.build(), mFallbackEffects);
+                configBuilder.build(), mFallbackEffects, new SparseArray<>());
         SparseArray<HalVibrator> vibrators = new SparseArray<>();
         vibrators.put(BASIC_VIBRATOR_ID, createBasicVibrator(BASIC_VIBRATOR_ID));
         DeviceAdapter adapter = new DeviceAdapter(settings, vibrators);
@@ -429,7 +451,7 @@ public class DeviceAdapterTest {
         // 2. RampDownAdapter: StepSegment (amplitude 0) -> Ramp down Steps
         mFallbackEffects.put(EFFECT_THUD, VibrationEffect.createWaveform(
                 new long[] { 10 }, -1));
-        long startTime = 1234L;
+        long startTime = 10L;
         VibrationEffect effect = new VibrationEffect.Composed(Arrays.asList(
                 new StepSegment(1f, 10),
                 new PrebakedSegment(EFFECT_THUD, true, VibrationEffect.EFFECT_STRENGTH_MEDIUM,
@@ -444,11 +466,204 @@ public class DeviceAdapterTest {
         // 1f/10ms step -> ramp down steps (1 step of 0.5f/5ms + 1 step of 0f/5ms)
         // The replaced THUD (Step(0f, 10ms)) is consumed by the ramp down.
         // So we have:
-        // [0] Step(1f, 10ms), start -1
+        // [0] Step(1f, 10ms), start 0
         // [1] Step(0.5f, 5ms), start startTime (propagated)
         // [2] Step(0f, 5ms), start -1
         assertThat(segments.size()).isEqualTo(3);
         assertThat(segments.get(1).getStartTimeMillis()).isEqualTo(startTime);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_HAPTICS_FALLBACK_SUPPORT)
+    public void testAdaptToVibrator_rampsDownIntoGapBetweenSegments() {
+        // Use default adapter from setUp, it has rampDownDurationMs(20) indirectly via
+        // VibrationConfig but let's make sure it's set.
+        Context context = ApplicationProvider.getApplicationContext();
+        // Since we can't easily change the duration in VibrationConfig as it's from resources
+        // and doesn't have a public setter for everything, but it HAS a Builder.
+        VibrationConfig.Builder configBuilder = new VibrationConfig.Builder(context.getResources());
+        configBuilder.setRampDownDurationMs(20);
+        VibrationSettings settings =
+                new VibrationSettings(
+                        context,
+                        new Handler(mTestLooper.getLooper()),
+                        configBuilder.build(),
+                        mFallbackEffects,
+                        new SparseArray<>());
+        SparseArray<HalVibrator> vibrators = new SparseArray<>();
+        vibrators.put(BASIC_VIBRATOR_ID, createVibratorHelperWithEffects(
+                IVibrator.CAP_COMPOSE_EFFECTS, IVibrator.CAP_AMPLITUDE_CONTROL)
+                .newInitializedHalVibrator(BASIC_VIBRATOR_ID, mHalCallbacks));
+        DeviceAdapter adapter = new DeviceAdapter(settings, vibrators);
+
+        // Gap between Step(1f, 10ms) at t=0 and the OFF segment (fallback for THUD) at t=1234ms.
+        mFallbackEffects.put(EFFECT_THUD, VibrationEffect.createWaveform(
+                new long[] { 10 }, -1));
+        long startTime = 1234L;
+        VibrationEffect effect = new VibrationEffect.Composed(Arrays.asList(
+                new StepSegment(1f, 10, 0),
+                new PrebakedSegment(EFFECT_THUD, true, VibrationEffect.EFFECT_STRENGTH_MEDIUM,
+                        startTime)),
+                -1);
+
+        VibrationEffect adapted = adapter.adaptToVibrator(BASIC_VIBRATOR_ID, effect);
+
+        assertThat(adapted).isInstanceOf(VibrationEffect.Composed.class);
+        List<VibrationEffectSegment> segments = ((VibrationEffect.Composed) adapted).getSegments();
+
+        // If ramp down duration is > 0, we should see more than 2 segments.
+        // The first is the original Step(1f, 10, 0).
+        // Then the gap starts at 10ms.
+        assertThat(segments.size()).isGreaterThan(2);
+        assertThat(segments.get(0)).isInstanceOf(StepSegment.class);
+        assertThat(((StepSegment) segments.get(0)).getAmplitude()).isEqualTo(1f);
+        // The first segment of the ramp down (or the gap) should start at 10ms.
+        assertThat(segments.get(1).getStartTimeMillis()).isEqualTo(10);
+        // The original anchored segment should still be there at the end.
+        assertThat(segments.get(segments.size() - 1).getStartTimeMillis()).isEqualTo(startTime);
+    }
+
+    @Test
+    @EnableFlags({Flags.FLAG_HAPTICS_FALLBACK_SUPPORT, Flags.FLAG_COMPOSITION_API})
+    public void testPrimitiveUnsupported_withHapticsFallbackSupport_replacesUnsupportedPrimitive() {
+        SparseArray<VibrationEffect> primitiveFallbackEffects = new SparseArray<>();
+        primitiveFallbackEffects.put(PRIMITIVE_CLICK, VibrationEffect.createWaveform(
+                new long[]{10, 20}, new int[]{100, 200}, -1));
+
+        VibrationSettings settings = new VibrationSettings(
+                ApplicationProvider.getApplicationContext(),
+                new Handler(mTestLooper.getLooper()),
+                new VibrationConfig(ApplicationProvider.getApplicationContext().getResources()),
+                mFallbackEffects, primitiveFallbackEffects);
+
+        SparseArray<HalVibrator> vibrators = new SparseArray<>();
+        vibrators.put(EMPTY_VIBRATOR_ID, createEmptyVibrator(EMPTY_VIBRATOR_ID));
+        DeviceAdapter adapter = new DeviceAdapter(settings, vibrators);
+
+        VibrationEffect effect = new VibrationEffect.Builder()
+                .addPreset(0,
+                        VibrationEffect.Preset.create(VibrationEffect.Preset.PRESET_CLICK, 1f))
+                .build();
+
+        VibrationEffect adapted = adapter.adaptToVibrator(EMPTY_VIBRATOR_ID, effect);
+
+        assertThat(adapted).isNotNull();
+        // Verify it was replaced by fallback (steps)
+        List<VibrationEffectSegment> adaptedSegments =
+                ((VibrationEffect.Composed) adapted).getSegments();
+        // The fallback segments (10ms and 20ms) are mapped to DEFAULT_AMPLITUDE (-1f) because
+        // the empty vibrator lacks amplitude control, and then merged into a single 30ms step.
+        assertThat(adaptedSegments.size()).isEqualTo(1);
+        assertThat(adaptedSegments.get(0)).isEqualTo(new StepSegment(-1f, 30, 0));
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_HAPTICS_FALLBACK_SUPPORT)
+    public void testPrimitiveUnsupported_withFallback_legacyEffect_returnsNull() {
+        SparseArray<VibrationEffect> primitiveFallbackEffects = new SparseArray<>();
+        primitiveFallbackEffects.put(PRIMITIVE_CLICK, VibrationEffect.createWaveform(
+                new long[]{10, 20}, new int[]{100, 200}, -1));
+
+        VibrationSettings settings = new VibrationSettings(
+                ApplicationProvider.getApplicationContext(),
+                new Handler(mTestLooper.getLooper()),
+                new VibrationConfig(ApplicationProvider.getApplicationContext().getResources()),
+                mFallbackEffects, primitiveFallbackEffects);
+
+        SparseArray<HalVibrator> vibrators = new SparseArray<>();
+        vibrators.put(EMPTY_VIBRATOR_ID, createEmptyVibrator(EMPTY_VIBRATOR_ID));
+        DeviceAdapter adapter = new DeviceAdapter(settings, vibrators);
+
+        // First segment has start time -1 (legacy)
+        VibrationEffect.Composed effect = new VibrationEffect.Composed(Arrays.asList(
+                new PrimitiveSegment(PRIMITIVE_CLICK, 1f, 0)),
+                /* repeatIndex= */ -1);
+
+        VibrationEffect adapted = adapter.adaptToVibrator(EMPTY_VIBRATOR_ID, effect);
+
+        // Should return null because it's legacy and new fallback is not applied,
+        // and legacy chain doesn't support primitive fallback.
+        assertThat(adapted).isNull();
+    }
+
+    @Test
+    public void testPrimitiveUnsupported_withoutHapticsFallbackSupport_returnsNull() {
+        SparseArray<VibrationEffect> primitiveFallbackEffects = new SparseArray<>();
+        primitiveFallbackEffects.put(PRIMITIVE_CLICK, VibrationEffect.createWaveform(
+                new long[]{10, 20}, new int[]{100, 200}, -1));
+
+        VibrationSettings settings = new VibrationSettings(
+                ApplicationProvider.getApplicationContext(),
+                new Handler(mTestLooper.getLooper()),
+                new VibrationConfig(ApplicationProvider.getApplicationContext().getResources()),
+                mFallbackEffects, primitiveFallbackEffects);
+
+        SparseArray<HalVibrator> vibrators = new SparseArray<>();
+        vibrators.put(EMPTY_VIBRATOR_ID, createEmptyVibrator(EMPTY_VIBRATOR_ID));
+        DeviceAdapter adapter = new DeviceAdapter(settings, vibrators);
+
+        VibrationEffect.Composed effect = new VibrationEffect.Composed(Arrays.asList(
+                new PrimitiveSegment(PRIMITIVE_CLICK, 1f, 0)),
+                /* repeatIndex= */ -1);
+
+        VibrationEffect adapted = adapter.adaptToVibrator(EMPTY_VIBRATOR_ID, effect);
+
+        // Without the new fallback adapter, it should fail validation and return null
+        assertThat(adapted).isNull();
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_HAPTICS_FALLBACK_SUPPORT)
+    @DisableFlags(Flags.FLAG_FIX_CLICK_FALLBACK_AMPLITUDE_ISSUE)
+    public void testPrebakedUnsupported_withFallback_legacyEffect_replacesPrebaked() {
+        mFallbackEffects.put(EFFECT_THUD, VibrationEffect.createWaveform(
+                new long[] { 10, 10, 10, 10 }, -1));
+        // Legacy effect (start time -1)
+        VibrationEffect.Composed effect = new VibrationEffect.Composed(Arrays.asList(
+                new PrebakedSegment(EFFECT_CLICK, true, VibrationEffect.EFFECT_STRENGTH_LIGHT),
+                new PrebakedSegment(EFFECT_THUD, true, VibrationEffect.EFFECT_STRENGTH_STRONG)),
+                /* repeatIndex= */ 1);
+        VibrationEffect.Composed adaptedEffect = new VibrationEffect.Composed(Arrays.asList(
+                new PrebakedSegment(EFFECT_CLICK, true, VibrationEffect.EFFECT_STRENGTH_LIGHT),
+                new StepSegment(0, 10),
+                new StepSegment(DEFAULT_AMPLITUDE, 10),
+                new StepSegment(0, 10),
+                new StepSegment(DEFAULT_AMPLITUDE, 10)),
+                /* repeatIndex= */ 1);
+
+        assertThat(mAdapter.adaptToVibrator(BASIC_VIBRATOR_ID, effect)).isEqualTo(adaptedEffect);
+    }
+
+    @Test
+    @EnableFlags({
+        Flags.FLAG_HAPTICS_FALLBACK_SUPPORT,
+        Flags.FLAG_FIX_CLICK_FALLBACK_AMPLITUDE_ISSUE
+    })
+    public void
+            testPrebakedUnsupported_withFallback_legacyEffect_resolvesDefaultAmplitude() {
+        mFallbackEffects.put(
+                EFFECT_THUD, VibrationEffect.createWaveform(new long[] {10, 10, 10, 10}, -1));
+        // Legacy effect (start time -1)
+        VibrationEffect.Composed effect =
+                new VibrationEffect.Composed(
+                        Arrays.asList(
+                                new PrebakedSegment(
+                                        EFFECT_CLICK, true, VibrationEffect.EFFECT_STRENGTH_LIGHT),
+                                new PrebakedSegment(
+                                        EFFECT_THUD, true, VibrationEffect.EFFECT_STRENGTH_STRONG)),
+                        /* repeatIndex= */ 1);
+        VibrationEffect.Composed adaptedEffect =
+                new VibrationEffect.Composed(
+                        Arrays.asList(
+                                new PrebakedSegment(
+                                        EFFECT_CLICK, true, VibrationEffect.EFFECT_STRENGTH_LIGHT),
+                                new StepSegment(0, 10),
+                                new StepSegment(1.0f, 10),
+                                new StepSegment(0, 10),
+                                new StepSegment(1.0f, 10)),
+                        /* repeatIndex= */ 1);
+
+        assertThat(mAdapter.adaptToVibrator(BASIC_VIBRATOR_ID, effect)).isEqualTo(adaptedEffect);
     }
 
     private HalVibrator createEmptyVibrator(int vibratorId) {
@@ -517,4 +732,120 @@ public class DeviceAdapterTest {
         helper.setPrimitiveDuration(TEST_PRIMITIVE_DURATION);
         return helper;
     }
+
+    @Test
+    @EnableFlags(Flags.FLAG_MULTI_MOTOR_PRIMARY_ROUTING)
+    public void testGetTargetVibratorIds_withPrimaryVibratorId() {
+        SparseArray<HalVibrator> vibrators = new SparseArray<>();
+        vibrators.put(EMPTY_VIBRATOR_ID, createEmptyVibrator(EMPTY_VIBRATOR_ID));
+        vibrators.put(BASIC_VIBRATOR_ID, createBasicVibrator(BASIC_VIBRATOR_ID));
+
+        VibrationSettings settingsMock = org.mockito.Mockito.mock(VibrationSettings.class);
+        when(settingsMock.getFallbackEffects()).thenReturn(mFallbackEffects);
+        when(settingsMock.getRampDownDuration()).thenReturn(0);
+
+        // Test with BASIC_VIBRATOR_ID configured as primary
+        when(settingsMock.getPrimaryVibratorId()).thenReturn(BASIC_VIBRATOR_ID);
+        DeviceAdapter adapter = new DeviceAdapter(settingsMock, vibrators);
+
+        // getAvailableVibratorIds() returns all vibrator IDs
+        assertThat(adapter.getAvailableVibratorIds())
+                .isEqualTo(new int[] {EMPTY_VIBRATOR_ID, BASIC_VIBRATOR_ID});
+
+        // getTargetVibratorIds(monoDefault) returns primary vibrator ID
+        CombinedVibration monoDefault = CombinedVibration.createDefault(
+                VibrationEffect.createOneShot(100, VibrationEffect.DEFAULT_AMPLITUDE));
+        assertThat(adapter.getTargetVibratorIds(monoDefault))
+                .isEqualTo(new int[] {BASIC_VIBRATOR_ID});
+
+        // getTargetVibratorIds(monoParallel) returns all vibrator IDs
+        CombinedVibration monoParallel = CombinedVibration.createParallel(
+                VibrationEffect.createOneShot(100, VibrationEffect.DEFAULT_AMPLITUDE));
+        assertThat(adapter.getTargetVibratorIds(monoParallel))
+                .isEqualTo(new int[] {EMPTY_VIBRATOR_ID, BASIC_VIBRATOR_ID});
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_MULTI_MOTOR_PRIMARY_ROUTING)
+    public void testGetTargetVibratorIds_withInvalidPrimaryId_doesNotRestrict() {
+        SparseArray<HalVibrator> vibrators = new SparseArray<>();
+        vibrators.put(EMPTY_VIBRATOR_ID, createEmptyVibrator(EMPTY_VIBRATOR_ID));
+        vibrators.put(BASIC_VIBRATOR_ID, createBasicVibrator(BASIC_VIBRATOR_ID));
+
+        VibrationSettings settingsMock = org.mockito.Mockito.mock(VibrationSettings.class);
+        when(settingsMock.getFallbackEffects()).thenReturn(mFallbackEffects);
+        when(settingsMock.getRampDownDuration()).thenReturn(0);
+
+        // -1 should not restrict, returns all IDs
+        when(settingsMock.getPrimaryVibratorId()).thenReturn(-1);
+        DeviceAdapter adapterMinusOne = new DeviceAdapter(settingsMock, vibrators);
+        assertThat(adapterMinusOne.getTargetVibratorIds())
+                .isEqualTo(new int[] {EMPTY_VIBRATOR_ID, BASIC_VIBRATOR_ID});
+
+        // An ID not present in the vibrator list should not restrict, returns all IDs
+        int nonExistentId = 999;
+        when(settingsMock.getPrimaryVibratorId()).thenReturn(nonExistentId);
+        DeviceAdapter adapterInvalid = new DeviceAdapter(settingsMock, vibrators);
+        assertThat(adapterInvalid.getTargetVibratorIds())
+                .isEqualTo(new int[] {EMPTY_VIBRATOR_ID, BASIC_VIBRATOR_ID});
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_MULTI_MOTOR_PRIMARY_ROUTING)
+    public void testGetTargetVibratorIds_withFlagDisabled_doesNotRestrict() {
+        SparseArray<HalVibrator> vibrators = new SparseArray<>();
+        vibrators.put(EMPTY_VIBRATOR_ID, createEmptyVibrator(EMPTY_VIBRATOR_ID));
+        vibrators.put(BASIC_VIBRATOR_ID, createBasicVibrator(BASIC_VIBRATOR_ID));
+
+        VibrationSettings settingsMock = org.mockito.Mockito.mock(VibrationSettings.class);
+        when(settingsMock.getFallbackEffects()).thenReturn(mFallbackEffects);
+        when(settingsMock.getRampDownDuration()).thenReturn(0);
+
+        // Even with a valid primary ID, it should not restrict if flag is disabled
+        when(settingsMock.getPrimaryVibratorId()).thenAnswer(
+                inv -> Flags.multiMotorPrimaryRouting() ? BASIC_VIBRATOR_ID : -1);
+        DeviceAdapter adapter = new DeviceAdapter(settingsMock, vibrators);
+        assertThat(adapter.getTargetVibratorIds())
+                .isEqualTo(new int[] {EMPTY_VIBRATOR_ID, BASIC_VIBRATOR_ID});
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_COMPOSITION_API)
+    public void testAdaptToVibrator_withCompositionApiEnabled_truncatesLongRepeatingDuration() {
+        long initialDuration = 70 * 60 * 1000L;
+        VibrationEffect.Composed effect = new VibrationEffect.Composed(
+                Arrays.asList(new StepSegment(1f, 100)), /* repeatIndex= */ 0, initialDuration);
+
+        VibrationEffect.Composed adapted = (VibrationEffect.Composed) mAdapter.adaptToVibrator(
+                BASIC_VIBRATOR_ID, effect);
+
+        assertThat(adapted.getRepeatingDurationMillis()).isEqualTo(60 * 60 * 1000L); // 60 minutes
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_COMPOSITION_API)
+    public void testAdaptToVibrator_withCompositionApiEnabled_keepsShortRepeatingDuration() {
+        long initialDuration = 50 * 60 * 1000L;
+        VibrationEffect.Composed effect = new VibrationEffect.Composed(
+                Arrays.asList(new StepSegment(1f, 100)), /* repeatIndex= */ 0, initialDuration);
+
+        VibrationEffect.Composed adapted = (VibrationEffect.Composed) mAdapter.adaptToVibrator(
+                BASIC_VIBRATOR_ID, effect);
+
+        assertThat(adapted.getRepeatingDurationMillis()).isEqualTo(initialDuration);
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_COMPOSITION_API)
+    public void testAdaptToVibrator_withCompositionApiDisabled_doesNotTruncateRepeatingDuration() {
+        long initialDuration = 70 * 60 * 1000L;
+        VibrationEffect.Composed effect = new VibrationEffect.Composed(
+                Arrays.asList(new StepSegment(1f, 100)), /* repeatIndex= */ 0, initialDuration);
+
+        VibrationEffect.Composed adapted = (VibrationEffect.Composed) mAdapter.adaptToVibrator(
+                BASIC_VIBRATOR_ID, effect);
+
+        assertThat(adapted.getRepeatingDurationMillis()).isEqualTo(initialDuration);
+    }
 }
+

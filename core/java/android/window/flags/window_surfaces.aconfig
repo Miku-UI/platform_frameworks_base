@@ -38,23 +38,6 @@ flag {
   bug: "375624570"
   is_fixed_read_only: true
 } # ignore_corner_radius_and_shadows
-
-flag {
-  name: "enable_border_settings"
-  namespace: "window_surfaces"
-  description: "Enable SurfaceControl outline settings."
-  bug: "367464660"
-  is_fixed_read_only: true
-}
-
-flag {
-  name: "enable_box_shadow_settings"
-  namespace: "window_surfaces"
-  description: "Enable SurfaceControl box shadow settings."
-  bug: "367464660"
-  is_fixed_read_only: true
-}
-
 flag {
     name: "jank_api"
     namespace: "window_surfaces"
@@ -62,6 +45,14 @@ flag {
     is_fixed_read_only: true
     is_exported: true
     bug: "293949943"
+}
+
+flag {
+    name: "extended_jank_api"
+    namespace: "window_surfaces"
+    description: "Extends the jank data listener API with desired and actual present time, adds registration APIs to SurfaceControl and SurfaceView, and extends SF to report jank data for PTS frames"
+    is_exported: true
+    bug: "521428167"
 }
 
 flag {
@@ -85,38 +76,10 @@ flag {
 }
 
 flag {
-    name: "scvh_surface_control_lifetime_fix"
-    namespace: "window_surfaces"
-    description: "Fix lifetime issue with SurfaceControl's created by SCVH"
-    is_fixed_read_only: true
-    bug: "407989942"
-    metadata {
-        purpose: PURPOSE_BUGFIX
-    }
-}
-
-flag {
     name: "use_input_reported_focus_for_accessibility"
     namespace: "window_surfaces"
     description: "Use input-reported focus state when composing accessibility window info"
     bug: "424253885"
-    metadata {
-        purpose: PURPOSE_BUGFIX
-    }
-}
-
-flag {
-    name: "system_content_priority"
-    namespace: "window_surfaces"
-    description: "Enable prioritization for windows based on the importance of the content, from the system perspective."
-    bug: "431285755"
-}
-
-flag {
-    name: "deprecate_surface_animation_frame_callback"
-    namespace: "window_surfaces"
-    description: "Utilize postVsyncCallback from Choreographer for SurfaceAnimationRunner allowing more precise scheduling via vsyncId."
-    bug: "443142083"
     metadata {
         purpose: PURPOSE_BUGFIX
     }
@@ -138,9 +101,81 @@ flag {
 }
 
 flag {
+    name: "trusted_presentation_strict_occlusion"
+    namespace: "window_surfaces"
+    description: "Enable strict occlusion for TrustedPresentationListener"
+    bug: "498719725"
+    is_exported: true
+}
+
+flag {
     name: "support_custom_dim_color"
     namespace: "toolkit"
     description: "Enables support for setting a custom dim color on windows"
     bug: "157648113"
     is_exported: true
+}
+
+flag {
+    name: "rendering_hint_low_priority"
+    namespace: "window_surfaces"
+    description: "Allowing System UI to set hint for low rendering priority windows through private flags."
+    bug: "462548583"
+}
+
+flag {
+    name: "show_pointer_in_app_recording"
+    namespace: "systemui"
+    description: "Enables showing pointer during app window recording and sharing"
+    bug: "485915879"
+}
+
+flag {
+  name: "delegate_embedded_window_focus_to_host"
+  namespace: "window_surfaces"
+  description: "Delegate embedded window focus to host window focus transfer"
+  bug: "438610161"
+  metadata {
+    purpose: PURPOSE_BUGFIX
+  }
+}
+
+flag {
+    name: "verified_transparent_region_for_tpl"
+    namespace: "window_surfaces"
+    description: "Allows embedded windows to receive trusted presentation callbacks for both Z-above and Z-below rendering modes."
+    bug: "443209946"
+    is_exported: true
+}
+
+flag {
+    name: "enable_client_rounded_corner_graphite_opaque_hint"
+    namespace: "window_surfaces"
+    description: "Gates the client rounded corner graphite opaque hint optimization in ViewRootImpl"
+    bug: "458059842"
+}
+
+flag {
+    name: "enforce_flag_local_touch_mode_for_set_local_focus_api"
+    namespace: "window_surfaces"
+    description: "Enforces FLAG_LOCAL_FOCUS_MODE for using setLocalFocus API"
+    bug: "525389008"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "scvh_private_display_support"
+    namespace: "window_surfaces"
+    description: "Enables resolving a private display associated with an InputTransferToken to attach a SurfaceControlViewHost."
+    bug: "533002256"
+    is_exported: true
+}
+
+flag {
+    name: "frame_checkpoint_boosts"
+    namespace: "window_surfaces"
+    description: "Enables predictive frame workload boosting using dynamic stage evaluations and fixed checkpoints."
+    bug: "520084284"
 }

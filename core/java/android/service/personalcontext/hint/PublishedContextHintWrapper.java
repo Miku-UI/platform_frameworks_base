@@ -27,13 +27,9 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 
-/**
- * Parcelable version of PublishedContextHint.
- *
- * @hide
- */
-@FlaggedApi(Flags.FLAG_ENABLE_PERSONAL_CONTEXT_SERVICE)
+/** Parcelable version of PublishedContextHint. */
 @TestApi
+@FlaggedApi(Flags.FLAG_PUBLIC_APIS)
 public final class PublishedContextHintWrapper implements Parcelable {
     private final PublishedContextHint mHint;
 
@@ -43,7 +39,12 @@ public final class PublishedContextHintWrapper implements Parcelable {
     }
 
     private PublishedContextHintWrapper(Parcel source) {
-        mHint = new PublishedContextHint(source);
+        if (Flags.surfaceBasedWorkflows()) {
+            mHint = new PublishedContextHint(
+                    source.readParcelable(null, ContextHintWrapper.class).getContextHint());
+        } else {
+            mHint = new PublishedContextHint(source);
+        }
     }
 
     @Override
@@ -53,7 +54,11 @@ public final class PublishedContextHintWrapper implements Parcelable {
 
     @Override
     public void writeToParcel(@NonNull Parcel dest, int flags) {
-        mHint.writeToParcel(dest, flags);
+        if (Flags.surfaceBasedWorkflows()) {
+            dest.writeParcelable(new ContextHintWrapper(mHint.getContextHint()), flags);
+        } else {
+            mHint.writeToParcel(dest, flags);
+        }
     }
 
     @NonNull
@@ -62,10 +67,8 @@ public final class PublishedContextHintWrapper implements Parcelable {
     }
 
     /**
-     * Utility method to unwrap a collection of {@link PublishedContextHint} into a list of
-     * {@link ContextHint}.
-     *
-     * @hide
+     * Utility method to unwrap a collection of {@link PublishedContextHintWrapper} into a list of
+     * {@link PublishedContextHint}.
      */
     @NonNull
     public static List<PublishedContextHint> unwrapList(

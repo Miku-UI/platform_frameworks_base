@@ -16,6 +16,7 @@
 
 package android.app.admin;
 
+import android.annotation.Hide;
 import android.os.Parcel;
 import android.os.Parcelable;
 
@@ -37,7 +38,7 @@ public final class ConnectEvent extends NetworkEvent implements Parcelable {
     /** The destination port number. */
     private final int mPort;
 
-    /** @hide */
+    @Hide
     public ConnectEvent(String ipAddress, int port, String packageName, long timestamp) {
         super(packageName, timestamp);
         this.mIpAddress = ipAddress;
@@ -68,25 +69,26 @@ public final class ConnectEvent extends NetworkEvent implements Parcelable {
 
     @Override
     public String toString() {
-        return String.format("ConnectEvent(%d, %s, %d, %d, %s)", mId, mIpAddress, mPort, mTimestamp,
-                mPackageName);
+        return String.format(
+                "ConnectEvent(%d, %s, %d, %d, %s)",
+                mId, mIpAddress, mPort, mTimestamp, mPackageName);
     }
 
-    public static final @android.annotation.NonNull Parcelable.Creator<ConnectEvent> CREATOR
-            = new Parcelable.Creator<ConnectEvent>() {
-        @Override
-        public ConnectEvent createFromParcel(Parcel in) {
-            if (in.readInt() != PARCEL_TOKEN_CONNECT_EVENT) {
-                return null;
-            }
-            return new ConnectEvent(in);
-        }
+    public static final @android.annotation.NonNull Parcelable.Creator<ConnectEvent> CREATOR =
+            new Parcelable.Creator<ConnectEvent>() {
+                @Override
+                public ConnectEvent createFromParcel(Parcel in) {
+                    if (in.readInt() != PARCEL_TOKEN_CONNECT_EVENT) {
+                        return null;
+                    }
+                    return new ConnectEvent(in);
+                }
 
-        @Override
-        public ConnectEvent[] newArray(int size) {
-            return new ConnectEvent[size];
-        }
-    };
+                @Override
+                public ConnectEvent[] newArray(int size) {
+                    return new ConnectEvent[size];
+                }
+            };
 
     @Override
     public int describeContents() {

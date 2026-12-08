@@ -28,6 +28,7 @@ import android.window.DesktopModeFlags
 import com.android.internal.R
 import com.android.internal.annotations.VisibleForTesting
 import com.android.window.flags.Flags
+import com.android.wm.shell.Flags.enableAppHandleOnFoldable
 import com.android.wm.shell.shared.bubbles.BubbleFlagHelper
 
 @VisibleForTesting(visibility = VisibleForTesting.Visibility.PACKAGE)
@@ -59,8 +60,7 @@ class DesktopStateImpl(context: Context) : DesktopState {
             desktopModeSupportedOnInternalDisplay || isDesktopModeDevOptionSupported
         }
 
-    override val canShowDesktopModeDevOption: Boolean =
-        isDeviceEligibleForDesktopModeDevOption && Flags.showDesktopWindowingDevOption()
+    override val canShowDesktopModeDevOption: Boolean = isDeviceEligibleForDesktopModeDevOption
 
     private val isDesktopModeEnabledByDevOption =
         DesktopModeFlags.isDesktopModeForcedEnabled() && canShowDesktopModeDevOption
@@ -122,8 +122,9 @@ class DesktopStateImpl(context: Context) : DesktopState {
             } ?: false
 
     override val overridesShowAppHandle: Boolean =
-        (Flags.showAppHandleLargeScreens() || BubbleFlagHelper.enableBubbleToFullscreen()) &&
-            deviceHasLargeScreen
+        (Flags.showAppHandleLargeScreens() ||
+            enableAppHandleOnFoldable() ||
+            BubbleFlagHelper.enableBubbleToFullscreen()) && deviceHasLargeScreen
 
     private val hasFreeformFeature =
         context.getPackageManager().hasSystemFeature(FEATURE_FREEFORM_WINDOW_MANAGEMENT)
@@ -135,12 +136,21 @@ class DesktopStateImpl(context: Context) : DesktopState {
         ) != 0
     override val isFreeformEnabled: Boolean = hasFreeformFeature || hasFreeformDevOption
 
-    override val shouldShowHomeBehindDesktop: Boolean =
+    private val isHomeBehindDesktopEnabled =
         Flags.showHomeBehindDesktop() &&
             SystemProperties.getBoolean(
                 SHOW_HOME_BEHIND_DESKTOP_SYS_PROP,
                 context.resources.getBoolean(R.bool.config_showHomeBehindDesktop),
             )
+
+    override fun shouldShowHomeBehindDesktop(displayId: Int): Boolean =
+        // TODO(b/519129002): When extending home screen support to external displays, ensure that
+        // the taskbar does not flicker when cancelling the Recents transition.
+        displayId == Display.DEFAULT_DISPLAY && isHomeBehindDesktopEnabled
+
+    override val isFreshStartOnRebootEnabled: Boolean =
+        Flags.enableFreshStartOnReboot() &&
+            context.resources.getBoolean(R.bool.config_freshStartOnReboot)
 
     /** Clean's up any registered listeners */
     override fun destroy() {

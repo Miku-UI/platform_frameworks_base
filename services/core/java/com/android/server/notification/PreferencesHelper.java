@@ -17,6 +17,8 @@
 package com.android.server.notification;
 
 import static android.app.AppOpsManager.OP_SYSTEM_ALERT_WINDOW;
+import static android.app.Flags.nmContextualDisplayLaunch;
+import static android.app.Flags.refactorModesCode;
 import static android.app.NotificationChannel.DEFAULT_CHANNEL_ID;
 import static android.app.NotificationChannel.PLACEHOLDER_CONVERSATION_ID;
 import static android.app.NotificationChannel.USER_LOCKED_IMPORTANCE;
@@ -26,6 +28,7 @@ import static android.app.NotificationLoggingConstants.ERROR_XML_PARSING;
 import static android.app.NotificationManager.BUBBLE_PREFERENCE_ALL;
 import static android.app.NotificationManager.BUBBLE_PREFERENCE_NONE;
 import static android.app.NotificationManager.IMPORTANCE_DEFAULT;
+import static android.app.NotificationManager.IMPORTANCE_HIGH;
 import static android.app.NotificationManager.IMPORTANCE_LOW;
 import static android.app.NotificationManager.IMPORTANCE_MAX;
 import static android.app.NotificationManager.IMPORTANCE_NONE;
@@ -64,6 +67,7 @@ import android.metrics.LogMaker;
 import android.net.Uri;
 import android.os.Build;
 import android.os.UserHandle;
+import android.os.UserManager;
 import android.permission.PermissionManager;
 import android.provider.Settings;
 import android.service.notification.ConversationChannelWrapper;
@@ -84,8 +88,6 @@ import androidx.annotation.VisibleForTesting;
 
 import com.android.internal.R;
 import com.android.internal.annotations.GuardedBy;
-import com.android.internal.config.sysui.SystemUiSystemPropertiesFlags;
-import com.android.internal.config.sysui.SystemUiSystemPropertiesFlags.NotificationFlags;
 import com.android.internal.logging.MetricsLogger;
 import com.android.internal.notification.NotificationChannelGroupsHelper;
 import com.android.internal.util.FrameworkStatsLog;
@@ -93,6 +95,9 @@ import com.android.internal.util.Preconditions;
 import com.android.internal.util.XmlUtils;
 import com.android.modules.utils.TypedXmlPullParser;
 import com.android.modules.utils.TypedXmlSerializer;
+import com.android.server.LocalServices;
+import com.android.server.modes.ContextualModeManagerInternal;
+import com.android.server.modes.ZenModeHelper;
 import com.android.server.notification.NotificationRecordLogger.NotificationPullStatsEvent;
 import com.android.server.notification.PermissionHelper.PackagePermission;
 import com.android.server.uri.UriGrantsManagerInternal;
@@ -222,7 +227,9 @@ public class PreferencesHelper implements RankingConfig {
     private final AppOpsManager mAppOps;
     private final ManagedServices.UserProfiles mUserProfiles;
     private final UriGrantsManagerInternal mUgmInternal;
-    private NotificationManagerPrivate mNmPrivate;
+    private final NotificationManagerPrivate mNmPrivate;
+    private final ContextualModeManagerInternal mContextualModeManagerInternal;
+    private final UserManager mUserManager;
 
     private SparseBooleanArray mBadgingEnabled;
     private SparseBooleanArray mBubblesEnabled;
@@ -249,6 +256,7 @@ public class PreferencesHelper implements RankingConfig {
         mRankingHandler = rankingHandler;
         mPermissionHelper = permHelper;
         mPermissionManager = permManager;
+        mUserManager = context.getSystemService(UserManager.class);
         mPm = pm;
         mNotificationChannelLogger = notificationChannelLogger;
         mAppOps = appOpsManager;
@@ -259,6 +267,8 @@ public class PreferencesHelper implements RankingConfig {
                 .getBoolean(R.bool.config_quickSettingsShowMediaPlayer);
         mClock = clock;
         mNmPrivate = nmPrivate;
+        mContextualModeManagerInternal =
+                LocalServices.getService(ContextualModeManagerInternal.class);
         XML_VERSION = 4;
 
         updateBadgingEnabled();
@@ -329,6 +339,12 @@ public class PreferencesHelper implements RankingConfig {
                             }
                         }
                     }
+                }
+            }
+            if (forRestore && migrateToPermission) {
+                UserInfo user = mUserManager.getUserInfo(userId);
+                if (user != null) {
+                    migrateNotificationPermissions(List.of(user));
                 }
             }
         }
@@ -699,10 +715,7 @@ public class PreferencesHelper implements RankingConfig {
     private @NonNull NotificationChannel addReservedChannelLocked(PackagePreferences p,
             String channelId, String label, String emoji) {
         NotificationChannel channel = new NotificationChannel(channelId, label, IMPORTANCE_LOW);
-        if (android.app.Flags.nmContextualDisplay()) {
-            channel.setIsBundleChannel(true);
-        }
-        if (android.app.Flags.nmContextualDisplayLaunch()) {
+        if (nmContextualDisplayLaunch()) {
             channel.setIsBundleChannel(true);
             channel.setEmoji(emoji);
         }
@@ -1208,6 +1221,8 @@ public class PreferencesHelper implements RankingConfig {
                             Notification.AUDIO_ATTRIBUTES_DEFAULT);
                 }
 
+                r.fixedImportance = mPermissionHelper.isPermissionFixed(
+                        pkg, UserHandle.getUserId(uid));
                 channel.setImportanceLockedByCriticalDeviceFunction(
                         r.defaultAppLockedImportance || r.fixedImportance);
 
@@ -1283,7 +1298,7 @@ public class PreferencesHelper implements RankingConfig {
             //only settable on creation
             updatedChannel.setIsBundleChannel(channel.isBundleChannel());
 
-            if (android.app.Flags.nmContextualDisplayLaunch()) {
+            if (nmContextualDisplayLaunch()) {
                 // Only the OS/user can update bundle channel settings
                 if (!fromSystemOrSystemUi && channel.isBundleChannel()) {
                     return;
@@ -1301,9 +1316,12 @@ public class PreferencesHelper implements RankingConfig {
                 updatedChannel.unlockFields(updatedChannel.getUserLockedFields());
             }
 
-            if (channel.isImportanceLockedByCriticalDeviceFunction()
-                    && !(channel.isBlockable() || channel.getImportance() == IMPORTANCE_NONE)) {
-                updatedChannel.setImportance(channel.getImportance());
+            if (channel.isImportanceLockedByCriticalDeviceFunction()) {
+                updatedChannel.setImportanceLockedByCriticalDeviceFunction(true);
+                if (!(channel.isBlockable() || channel.getImportance() == IMPORTANCE_NONE)) {
+                    updatedChannel.setImportance(channel.getImportance());
+                }
+                updatedChannel.setBlockable(channel.isBlockable());
             }
 
             r.channels.put(updatedChannel.getId(), updatedChannel);
@@ -1326,8 +1344,7 @@ public class PreferencesHelper implements RankingConfig {
                 changed = true;
             }
 
-            if (fromUser && SystemUiSystemPropertiesFlags.getResolver().isEnabled(
-                    NotificationFlags.PROPAGATE_CHANNEL_UPDATES_TO_CONVERSATIONS)) {
+            if (fromUser) {
                 updateChildrenConversationChannels(r, channel, updatedChannel);
                 // No need to update changed or needsDndChanged as the child channel(s) cannot be
                 // relevantly affected without the parent channel already having been.
@@ -2117,9 +2134,14 @@ public class PreferencesHelper implements RankingConfig {
      * </ul>
      */
     void syncHasPriorityChannels() {
-        mCurrentUserHasPriorityChannels =
-                (mZenModeHelper.getNotificationPolicy(UserHandle.CURRENT).state
-                        & NotificationManager.Policy.STATE_HAS_PRIORITY_CHANNELS) != 0;
+        if (refactorModesCode()) {
+            mCurrentUserHasPriorityChannels =
+                    mContextualModeManagerInternal.doesCurrentUserHavePriorityChannels();
+        } else {
+            mCurrentUserHasPriorityChannels =
+                    (mZenModeHelper.getNotificationPolicy(UserHandle.CURRENT).state
+                            & NotificationManager.Policy.STATE_HAS_PRIORITY_CHANNELS) != 0;
+        }
 
         updateCurrentUserHasPriorityChannels();
     }
@@ -2159,8 +2181,13 @@ public class PreferencesHelper implements RankingConfig {
         boolean haveBypassingApps = candidatePkgs.size() > 0;
         if (mCurrentUserHasPriorityChannels != haveBypassingApps) {
             mCurrentUserHasPriorityChannels = haveBypassingApps;
-            mZenModeHelper.updateHasPriorityChannels(UserHandle.CURRENT,
-                    mCurrentUserHasPriorityChannels);
+            if (refactorModesCode()) {
+                mContextualModeManagerInternal.setHasPriorityChannels(UserHandle.CURRENT,
+                        mCurrentUserHasPriorityChannels);
+            } else {
+                mZenModeHelper.updateHasPriorityChannels(UserHandle.CURRENT,
+                        mCurrentUserHasPriorityChannels);
+            }
         }
     }
 
@@ -2309,6 +2336,22 @@ public class PreferencesHelper implements RankingConfig {
             pw.println("Restored without uid:");
             dumpPackagePreferencesLocked(pw, prefix, filter, mRestoredWithoutUids, null);
         }
+
+        if (android.app.Flags.enableMiddlewareNotifications()) {
+            pw.println("Middleware Delegations:");
+            dumpMiddleware(pw, prefix, filter);
+        }
+    }
+
+    /**
+     * Dump middleware notification subsystem state and active delegations.
+     */
+    private void dumpMiddleware(PrintWriter pw, String prefix,
+            @NonNull NotificationManagerService.DumpFilter filter) {
+        pw.print(prefix);
+        pw.println("  Delegations: (none)");
+        // TODO(b/529416467): Dump leader-member relationships/delegations, guarded by flag
+        // for PackageManager middleware APIs.
     }
 
     public void dump(ProtoOutputStream proto,

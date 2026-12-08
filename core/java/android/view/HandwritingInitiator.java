@@ -18,9 +18,8 @@ package android.view;
 
 import static com.android.text.flags.Flags.handwritingCursorPosition;
 import static com.android.text.flags.Flags.handwritingTrackDisabled;
-import static com.android.text.flags.Flags.handwritingUnsupportedMessage;
-import static com.android.text.flags.Flags.handwritingUnsupportedShowSoftInputFix;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.content.Context;
@@ -65,8 +64,8 @@ import java.util.function.Consumer;
  * c) Stylus pointer down position is not within a handwritable area.
  *
  * Used by InputMethodManager.
- * @hide
  */
+@Hide
 public class HandwritingInitiator {
     /**
      * The maximum amount of distance a stylus touch can wander before it is considered
@@ -244,9 +243,8 @@ public class HandwritingInitiator {
                             if (!candidateView.hasFocus()) {
                                 requestFocusWithoutReveal(candidateView);
                             }
-                            if (!handwritingUnsupportedShowSoftInputFix()
-                                    || (candidateView instanceof TextView tv
-                                            && tv.getShowSoftInputOnFocus())) {
+                            if (candidateView instanceof TextView tv
+                                    && tv.getShowSoftInputOnFocus()) {
                                 mImm.showSoftInput(candidateView, 0);
                             }
                             mState.mHandled = true;
@@ -606,9 +604,6 @@ public class HandwritingInitiator {
             final View candidateView = findBestCandidateView(hoverX, hoverY, /* isHover */ true);
 
             if (candidateView != null) {
-                if (!handwritingUnsupportedMessage()) {
-                    mCachedHoverTarget = new WeakReference<>(candidateView);
-                }
                 return candidateView;
             }
         }
@@ -980,9 +975,8 @@ public class HandwritingInitiator {
 
     /**
      * A class used to track the handwriting areas set by the Views.
-     *
-     * @hide
      */
+    @Hide
     @VisibleForTesting
     public static class HandwritingAreaTracker {
         private final List<HandwritableViewInfo> mHandwritableViewInfos;
@@ -1036,9 +1030,8 @@ public class HandwritingInitiator {
 
     /**
      * A class that reference to a View and its handwriting area(in the ViewRoot's coordinate.)
-     *
-     * @hide
      */
+    @Hide
     @VisibleForTesting
     public static class HandwritableViewInfo {
         final WeakReference<View> mViewRef;

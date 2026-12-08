@@ -16,6 +16,7 @@
 
 package com.android.systemui.accessibility.data.repository
 
+import android.content.Context
 import android.hardware.display.ColorDisplayManager
 import android.hardware.display.NightDisplayListener
 import android.os.UserHandle
@@ -25,6 +26,7 @@ import com.android.systemui.accessibility.data.model.NightDisplayState
 import com.android.systemui.dagger.NightDisplayListenerModule
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.dagger.qualifiers.Background
+import com.android.systemui.res.R
 import com.android.systemui.statusbar.policy.LocationController
 import com.android.systemui.user.utils.UserScopedService
 import com.android.systemui.util.kotlin.isLocationEnabledFlow
@@ -61,40 +63,53 @@ constructor(
     private val nightDisplayListenerBuilder: NightDisplayListenerModule.Builder,
     private val colorDisplayManagerUserScopedService: UserScopedService<ColorDisplayManager>,
     private val locationController: LocationController,
+    @Application private val context: Context,
 ) {
     private val stateFlowUserMap = mutableMapOf<Int, Flow<NightDisplayState>>()
 
+    /** Hide the tile if Night Light button is shown next to the brightness slider. */
+    val isNightLightButtonNextToSlider: Boolean
+        get() =
+            context.resources.getBoolean(R.bool.config_qsShowNightLightButtonNextToBrightnessSlider)
+
     fun nightDisplayState(user: UserHandle): Flow<NightDisplayState> =
-        stateFlowUserMap.getOrPut(user.identifier) {
-            return merge(
-                    colorDisplayManagerChangeEventFlow(user),
-                    shouldForceAutoMode(user).map {
-                        NightDisplayChangeEvent.OnForceAutoModeChanged(it)
-                    },
-                    locationController.isLocationEnabledFlow().map {
-                        NightDisplayChangeEvent.OnLocationEnabledChanged(it)
+        if (user.identifier == UserHandle.USER_NULL) {
+            // TODO(b/527176065): flowOf(NightDisplayState()) safely prevents background
+            //  binder calls with USER_NULL and provides a safe default state. The TODO bug
+            //  will add a null/empty state once downstream consumers support it.
+            flowOf(NightDisplayState())
+        } else {
+            stateFlowUserMap.getOrPut(user.identifier) {
+                merge(
+                        colorDisplayManagerChangeEventFlow(user),
+                        shouldForceAutoMode(user).map {
+                            NightDisplayChangeEvent.OnForceAutoModeChanged(it)
+                        },
+                        locationController.isLocationEnabledFlow().map {
+                            NightDisplayChangeEvent.OnLocationEnabledChanged(it)
+                        },
+                    )
+                    .scan(initialState(user)) { state, event ->
+                        when (event) {
+                            is NightDisplayChangeEvent.OnActivatedChanged ->
+                                state.copy(isActivated = event.isActivated)
+                            is NightDisplayChangeEvent.OnAutoModeChanged ->
+                                state.copy(autoMode = event.autoMode)
+                            is NightDisplayChangeEvent.OnCustomStartTimeChanged ->
+                                state.copy(startTime = event.startTime)
+                            is NightDisplayChangeEvent.OnCustomEndTimeChanged ->
+                                state.copy(endTime = event.endTime)
+                            is NightDisplayChangeEvent.OnForceAutoModeChanged ->
+                                state.copy(shouldForceAutoMode = event.shouldForceAutoMode)
+                            is NightDisplayChangeEvent.OnLocationEnabledChanged ->
+                                state.copy(locationEnabled = event.locationEnabled)
+                        }
                     }
-                )
-                .scan(initialState(user)) { state, event ->
-                    when (event) {
-                        is NightDisplayChangeEvent.OnActivatedChanged ->
-                            state.copy(isActivated = event.isActivated)
-                        is NightDisplayChangeEvent.OnAutoModeChanged ->
-                            state.copy(autoMode = event.autoMode)
-                        is NightDisplayChangeEvent.OnCustomStartTimeChanged ->
-                            state.copy(startTime = event.startTime)
-                        is NightDisplayChangeEvent.OnCustomEndTimeChanged ->
-                            state.copy(endTime = event.endTime)
-                        is NightDisplayChangeEvent.OnForceAutoModeChanged ->
-                            state.copy(shouldForceAutoMode = event.shouldForceAutoMode)
-                        is NightDisplayChangeEvent.OnLocationEnabledChanged ->
-                            state.copy(locationEnabled = event.locationEnabled)
-                    }
-                }
-                .conflate()
-                .onStart { emit(initialState(user)) }
-                .flowOn(bgCoroutineContext)
-                .stateIn(scope, SharingStarted.WhileSubscribed(), NightDisplayState())
+                    .conflate()
+                    .onStart { emit(initialState(user)) }
+                    .flowOn(bgCoroutineContext)
+                    .stateIn(scope, SharingStarted.WhileSubscribed(), NightDisplayState())
+            }
         }
 
     /** Track changes in night display enabled state and its auto mode */
@@ -126,8 +141,7 @@ constructor(
     private fun shouldForceAutoMode(userHandle: UserHandle): Flow<Boolean> =
         combine(isForceAutoModeAvailable, isDisplayAutoModeRawNotSet(userHandle)) {
             isForceAutoModeAvailable,
-            isDisplayAutoModeRawNotSet,
-            ->
+            isDisplayAutoModeRawNotSet ->
             isForceAutoModeAvailable && isDisplayAutoModeRawNotSet
         }
 
@@ -154,12 +168,14 @@ constructor(
             .distinctUntilChanged()
 
     suspend fun setNightDisplayAutoMode(autoMode: Int, user: UserHandle) {
+        if (user.identifier == UserHandle.USER_NULL) return
         withContext(bgCoroutineContext) {
             colorDisplayManagerUserScopedService.forUser(user).nightDisplayAutoMode = autoMode
         }
     }
 
     suspend fun setNightDisplayActivated(activated: Boolean, user: UserHandle) {
+        if (user.identifier == UserHandle.USER_NULL) return
         withContext(bgCoroutineContext) {
             colorDisplayManagerUserScopedService.forUser(user).isNightDisplayActivated = activated
         }
@@ -183,7 +199,7 @@ constructor(
         return secureSettings.getIntForUser(
             DISPLAY_AUTO_MODE_RAW_SETTING_NAME,
             NIGHT_DISPLAY_AUTO_MODE_RAW_NOT_SET,
-            userId
+            userId,
         ) == NIGHT_DISPLAY_AUTO_MODE_RAW_NOT_SET
     }
 

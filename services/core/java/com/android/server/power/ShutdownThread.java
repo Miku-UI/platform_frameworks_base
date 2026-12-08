@@ -17,6 +17,9 @@
 
 package com.android.server.power;
 
+import static com.android.server.power.feature.flags.Flags.allowExtendedShutdownBroadcastTimeout;
+import static com.android.server.power.feature.flags.Flags.safeBootInOobeDisabled;
+
 import android.app.ActivityManagerInternal;
 import android.app.AlertDialog;
 import android.app.BroadcastOptions;
@@ -34,6 +37,8 @@ import android.content.pm.PackageManagerInternal;
 import android.os.Bundle;
 import android.os.FileUtils;
 import android.os.Handler;
+import android.os.IBinder;
+import android.os.ISafeBootService;
 import android.os.PowerManager;
 import android.os.RecoverySystem;
 import android.os.RemoteException;
@@ -62,7 +67,6 @@ import android.widget.Button;
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.server.LocalServices;
 import com.android.server.PackageWatchdog;
-import com.android.server.power.feature.flags.Flags;
 import com.android.server.statusbar.StatusBarManagerInternal;
 
 import java.io.File;
@@ -70,6 +74,7 @@ import java.io.FileOutputStream;
 import java.io.FileReader;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+
 
 public final class ShutdownThread extends Thread {
     // constants
@@ -129,7 +134,7 @@ public final class ShutdownThread extends Thread {
     private static String METRIC_RADIO = "shutdown_radio";
     private static String METRIC_SHUTDOWN_TIME_START = "begin_shutdown";
 
-    private final Injector mInjector;
+    private Injector mInjector;
 
     private final Object mActionDoneSync = new Object();
     private boolean mActionDone;
@@ -142,6 +147,10 @@ public final class ShutdownThread extends Thread {
     private static AlertDialog sConfirmDialog;
     private ProgressDialog mProgressDialog;
 
+    // Custom timeout for the ACTION_SHUTDOWN broadcast, if allowed.
+    private static int sActionShutdownBroadcastTimeoutMs = 0;
+    private boolean mAllowExtendedBroadcastTimeout;
+
     private ShutdownThread() {
         this(new Injector());
     }
@@ -149,6 +158,11 @@ public final class ShutdownThread extends Thread {
     @VisibleForTesting
     ShutdownThread(Injector injector) {
         mInjector = injector;
+    }
+
+    @VisibleForTesting
+    static void setInjector(Injector injector) {
+        sInstance.mInjector = injector;
     }
 
     /**
@@ -222,11 +236,8 @@ public final class ShutdownThread extends Thread {
             sConfirmDialog.getWindow().setType(WindowManager.LayoutParams.TYPE_KEYGUARD_DIALOG);
             sConfirmDialog.show();
 
-            if (Flags.enableInsetFocusRingsInSuw()
-                    && context.getResources()
-                            .getBoolean(
-                                    com.android.internal.R.bool
-                                            .config_enableInsetFocusRingsInSuw)) {
+            if (context.getResources()
+                    .getBoolean(com.android.internal.R.bool.config_enableInsetFocusRingsInSuw)) {
                 boolean inSetupWizard =
                         Settings.Global.getInt(
                                         context.getContentResolver(),
@@ -305,8 +316,13 @@ public final class ShutdownThread extends Thread {
      * @param confirm true if user confirmation is needed before shutting down.
      */
     public static void rebootSafeMode(final Context context, boolean confirm) {
+        boolean setupComplete = Settings.Global.getInt(
+                context.getContentResolver(),
+                Settings.Global.DEVICE_PROVISIONED, 0) == 1;
         UserManager um = (UserManager) context.getSystemService(Context.USER_SERVICE);
-        if (um.hasUserRestriction(UserManager.DISALLOW_SAFE_BOOT)) {
+        if ((safeBootInOobeDisabled() && !setupComplete
+                && sInstance.mInjector.isFwmpDevModeBlocked())
+                || um.hasUserRestriction(UserManager.DISALLOW_SAFE_BOOT)) {
             return;
         }
 
@@ -489,6 +505,10 @@ public final class ShutdownThread extends Thread {
             SecurityLog.writeEvent(SecurityLog.TAG_OS_SHUTDOWN);
         }
 
+        sInstance.mAllowExtendedBroadcastTimeout =
+                allowExtendedShutdownBroadcastTimeout() && context.getResources().getBoolean(
+                        com.android.internal.R.bool.config_allowExtendedShutdownBroadcastTimeout);
+
         // start the thread that initiates shutdown
         sInstance.mHandler = new Handler() {
         };
@@ -560,7 +580,12 @@ public final class ShutdownThread extends Thread {
                     }
                 }, null, UserHandle.USER_ALL, null, null, opts);
 
-        final long endTime = SystemClock.elapsedRealtime() + MAX_BROADCAST_TIME;
+        int timeoutMs = MAX_BROADCAST_TIME;
+        if (sActionShutdownBroadcastTimeoutMs > MAX_BROADCAST_TIME
+                && mAllowExtendedBroadcastTimeout) {
+            timeoutMs = sActionShutdownBroadcastTimeoutMs;
+        }
+        final long endTime = SystemClock.elapsedRealtime() + timeoutMs;
         synchronized (mActionDoneSync) {
             while (!mActionDone) {
                 long delay = endTime - SystemClock.elapsedRealtime();
@@ -568,8 +593,8 @@ public final class ShutdownThread extends Thread {
                     Log.w(TAG, "Shutdown broadcast timed out");
                     break;
                 } else if (mRebootHasProgressBar) {
-                    int status = (int)((MAX_BROADCAST_TIME - delay) * 1.0 *
-                            BROADCAST_STOP_PERCENT / MAX_BROADCAST_TIME);
+                    int status = (int)((timeoutMs - delay) * 1.0 *
+                            BROADCAST_STOP_PERCENT / timeoutMs);
                     sInstance.setRebootProgress(status, null);
                 }
                 try {
@@ -779,6 +804,24 @@ public final class ShutdownThread extends Thread {
     }
 
     /**
+     * Sets a custom timeout for the ACTION_SHUTDOWN broadcast to wait for receivers to finish.
+     *
+     * <p>This method should be called dynamically during runtime by system services that
+     * require a longer time to complete critical tasks and need to delay the device shutdown.
+     *
+     * <p>Impact: If the provided {@code timeoutMs} is greater than the default timeout
+     * ({@link #MAX_BROADCAST_TIME}), the system will wait up to {@code timeoutMs} for
+     * the ACTION_SHUTDOWN broadcast receivers to finish. Note that this extended timeout
+     * will only take effect if the device config `config_allowExtendedShutdownBroadcastTimeout`
+     * is also enabled. Otherwise, the default timeout is used.
+     *
+     * @param timeoutMs The desired timeout in milliseconds.
+     */
+    public static void setActionShutdownBroadcastTimeout(int timeoutMs) {
+        sActionShutdownBroadcastTimeoutMs = timeoutMs;
+    }
+
+    /**
      * Plays a vibration for shutdown. Along with playing a shutdown vibration, this method also
      * sleeps the current Thread for some time, to allow the vibration to finish before the device
      * shuts down.
@@ -948,6 +991,16 @@ public final class ShutdownThread extends Thread {
                 DEFAULT_SHUTDOWN_VIBRATE_MS, VibrationEffect.DEFAULT_AMPLITUDE);
     }
 
+    @VisibleForTesting
+    static boolean isSafeModeEnabled() {
+        return mRebootSafeMode;
+    }
+
+    @VisibleForTesting
+    static void resetSafeMode() {
+        mRebootSafeMode = false;
+    }
+
     /** Utility class to inject instances, for easy testing. */
     @VisibleForTesting
     static class Injector {
@@ -975,6 +1028,29 @@ public final class ShutdownThread extends Thread {
                     Settings.Global.ZEN_MODE, Settings.Global.ZEN_MODE_OFF)
                     != Settings.Global.ZEN_MODE_OFF;
             return disabledInConfig && isZenMode;
+        }
+
+        public boolean isFwmpDevModeBlocked() {
+            IBinder binder = ServiceManager.waitForDeclaredService(
+                    "android.os.ISafeBootService/default");
+
+            if (binder == null) {
+                return false;
+            }
+
+            ISafeBootService service = ISafeBootService.Stub.asInterface(binder);
+            if (service == null) {
+                Slog.e(TAG, "Failed to get ISafeBootService interface");
+                return false;
+            }
+            try {
+                boolean devDisableBoot = service.isSafeModeDisabled();
+                Slog.i(TAG, "FWMP devDisableBoot from safe boot service: " + devDisableBoot);
+                return devDisableBoot;
+            } catch (RemoteException e) {
+                Slog.e(TAG, "Failed to query safe boot service", e);
+                return false;
+            }
         }
     }
 }

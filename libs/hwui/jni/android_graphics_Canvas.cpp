@@ -113,7 +113,8 @@ static jint save(CRITICAL_JNI_PARAMS_COMMA jlong canvasHandle, jint flagsHandle)
 static jint saveLayer(CRITICAL_JNI_PARAMS_COMMA jlong canvasHandle, jfloat l, jfloat t,
                       jfloat r, jfloat b, jlong paintHandle) {
     Paint* paint  = reinterpret_cast<Paint*>(paintHandle);
-    return static_cast<jint>(get_canvas(canvasHandle)->saveLayer(l, t, r, b, paint));
+    return static_cast<jint>(
+            get_canvas(canvasHandle)->saveLayer(l, t, r, b, paint ? &paint->toSkPaint() : nullptr));
 }
 
 static jint saveLayerAlpha(CRITICAL_JNI_PARAMS_COMMA jlong canvasHandle, jfloat l, jfloat t,
@@ -437,7 +438,7 @@ static void drawVertices(JNIEnv* env, jobject, jlong canvasHandle,
     AutoJavaShortArray  indexA(env, jindices, indexIndex + indexCount);
 
     const float* verts = vertA.ptr() + vertIndex;
-    const float* texs = texA.ptr() + vertIndex;
+    const float* texs = texA.ptr() + texIndex;
     const int* colors = NULL;
     const uint16_t* indices = NULL;
 

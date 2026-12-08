@@ -30,6 +30,7 @@ import com.android.systemui.activity.data.repository.fake
 import com.android.systemui.animation.ActivityTransitionAnimator
 import com.android.systemui.animation.Expandable
 import com.android.systemui.common.shared.model.ContentDescription.Companion.loadContentDescription
+import com.android.systemui.headline.shared.StatusBarHeadline
 import com.android.systemui.keyguard.data.repository.FakeKeyguardTransitionRepository
 import com.android.systemui.keyguard.data.repository.fakeKeyguardTransitionRepository
 import com.android.systemui.kosmos.Kosmos
@@ -37,6 +38,8 @@ import com.android.systemui.kosmos.collectLastValue
 import com.android.systemui.kosmos.runTest
 import com.android.systemui.kosmos.testScope
 import com.android.systemui.kosmos.useUnconfinedTestDispatcher
+import com.android.systemui.notifications.visualalerts.headsup.data.repository.UnconfinedFakeHeadsUpRowRepository
+import com.android.systemui.notifications.visualalerts.shared.PinnedStatus
 import com.android.systemui.statusbar.chips.StatusBarChipsReturnAnimations
 import com.android.systemui.statusbar.chips.notification.domain.interactor.statusBarNotificationChipsInteractor
 import com.android.systemui.statusbar.chips.ui.model.Chronometer
@@ -44,8 +47,6 @@ import com.android.systemui.statusbar.chips.ui.model.ColorsModel
 import com.android.systemui.statusbar.chips.ui.model.EventTime
 import com.android.systemui.statusbar.chips.ui.model.OngoingActivityChipModel
 import com.android.systemui.statusbar.chips.ui.view.ChipBackgroundContainer
-import com.android.systemui.statusbar.notification.data.repository.UnconfinedFakeHeadsUpRowRepository
-import com.android.systemui.statusbar.notification.headsup.PinnedStatus
 import com.android.systemui.statusbar.notification.stack.data.repository.headsUpNotificationRepository
 import com.android.systemui.statusbar.phone.ongoingcall.shared.model.OngoingCallTestHelper
 import com.android.systemui.statusbar.phone.ongoingcall.shared.model.OngoingCallTestHelper.addOngoingCallState
@@ -559,7 +560,7 @@ class CallChipViewModelTest(flags: FlagsParameterization) : SysuiTestCase() {
                 )
 
             (clickBehavior as OngoingActivityChipModel.ClickBehavior.ShowHeadsUpNotification)
-                .onClick()
+                .onClick(mock<Expandable>())
 
             assertThat(latestChipTapKey).isEqualTo("fakeCallKey")
         }
@@ -586,7 +587,7 @@ class CallChipViewModelTest(flags: FlagsParameterization) : SysuiTestCase() {
                     OngoingActivityChipModel.ClickBehavior.ShowHeadsUpNotification::class.java
                 )
             (clickBehavior as OngoingActivityChipModel.ClickBehavior.ShowHeadsUpNotification)
-                .onClick()
+                .onClick(mock<Expandable>())
 
             assertThat(latestChipTapKey).isEqualTo("fakeCallKey")
         }
@@ -609,7 +610,7 @@ class CallChipViewModelTest(flags: FlagsParameterization) : SysuiTestCase() {
                     OngoingActivityChipModel.ClickBehavior.ShowHeadsUpNotification::class.java
                 )
             (clickBehavior as OngoingActivityChipModel.ClickBehavior.ShowHeadsUpNotification)
-                .onClick()
+                .onClick(mock<Expandable>())
 
             assertThat(latestChipTapKey).isEqualTo("fakeCallKey")
         }
@@ -1012,6 +1013,34 @@ class CallChipViewModelTest(flags: FlagsParameterization) : SysuiTestCase() {
             // The chip disappears.
             removeOngoingCallState(key = NOTIFICATION_KEY)
             assertThat(latest).isInstanceOf(OngoingActivityChipModel.Inactive::class.java)
+        }
+
+    @Test
+    @EnableFlags(StatusBarHeadline.FLAG_NAME)
+    fun chip_hasExpandable() =
+        kosmos.runTest {
+            val latest by collectLastValue(underTest.chip)
+
+            addOngoingCallState(startTimeMs = 0, isAppVisible = false)
+
+            assertThat(latest).isInstanceOf(OngoingActivityChipModel.Active::class.java)
+            val activeChip = latest as OngoingActivityChipModel.Active
+
+            assertThat(activeChip.expandable).isNotNull()
+        }
+
+    @Test
+    @DisableFlags(StatusBarHeadline.FLAG_NAME)
+    fun chip_hasNoExpandable() =
+        kosmos.runTest {
+            val latest by collectLastValue(underTest.chip)
+
+            addOngoingCallState(startTimeMs = 0, isAppVisible = true)
+
+            assertThat(latest).isInstanceOf(OngoingActivityChipModel.Active::class.java)
+            val activeChip = latest as OngoingActivityChipModel.Active
+
+            assertThat(activeChip.expandable).isNull()
         }
 
     companion object {

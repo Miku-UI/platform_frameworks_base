@@ -40,6 +40,7 @@ import static android.provider.DocumentsContract.isTreeUri;
 import android.Manifest;
 import android.annotation.CallSuper;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.SuppressLint;
@@ -158,6 +159,8 @@ public abstract class DocumentsProvider extends ContentProvider {
     private static final int MATCH_DOCUMENT_TREE = 7;
     private static final int MATCH_CHILDREN_TREE = 8;
     private static final int MATCH_TRASH = 9;
+    private static final int MATCH_SEARCH_DOCUMENT = 10;
+    private static final int MATCH_SEARCH_TREE = 11;
 
     private String mAuthority;
 
@@ -185,7 +188,7 @@ public abstract class DocumentsProvider extends ContentProvider {
         super.attachInfo(context, info);
     }
 
-    /** @hide */
+    @Hide
     @Override
     public void attachInfoForTesting(Context context, ProviderInfo info) {
         registerAuthority(info.authority);
@@ -204,8 +207,10 @@ public abstract class DocumentsProvider extends ContentProvider {
         mMatcher.addURI(mAuthority, "root/*/trash", MATCH_TRASH);
         mMatcher.addURI(mAuthority, "document/*", MATCH_DOCUMENT);
         mMatcher.addURI(mAuthority, "document/*/children", MATCH_CHILDREN);
+        mMatcher.addURI(mAuthority, "document/*/search", MATCH_SEARCH_DOCUMENT);
         mMatcher.addURI(mAuthority, "tree/*/document/*", MATCH_DOCUMENT_TREE);
         mMatcher.addURI(mAuthority, "tree/*/document/*/children", MATCH_CHILDREN_TREE);
+        mMatcher.addURI(mAuthority, "tree/*/document/*/search", MATCH_SEARCH_TREE);
     }
 
     /**
@@ -223,14 +228,14 @@ public abstract class DocumentsProvider extends ContentProvider {
         return false;
     }
 
-    /** @hide */
+    @Hide
     private void enforceTreeForExtraUris(Bundle extras) {
         enforceTree(extras.getParcelable(DocumentsContract.EXTRA_URI, android.net.Uri.class));
         enforceTree(extras.getParcelable(DocumentsContract.EXTRA_PARENT_URI, android.net.Uri.class));
         enforceTree(extras.getParcelable(DocumentsContract.EXTRA_TARGET_URI, android.net.Uri.class));
     }
 
-    /** @hide */
+    @Hide
     private void enforceTree(@Nullable Uri documentUri) {
         if (documentUri != null && isTreeUri(documentUri)) {
             final String parent = getTreeDocumentId(documentUri);
@@ -241,6 +246,28 @@ public abstract class DocumentsProvider extends ContentProvider {
             if (!isChildDocument(parent, child)) {
                 throw new SecurityException(
                         "Document " + child + " is not a descendant of " + parent);
+            }
+        }
+    }
+
+    private void enforceSearchByDocumentArguments(String documentId) throws FileNotFoundException {
+        try (Cursor cursor =
+                queryDocument(
+                        documentId,
+                        new String[] {Document.COLUMN_MIME_TYPE, Document.COLUMN_FLAGS})) {
+            if (cursor != null && cursor.moveToFirst()) {
+                final String mimeType =
+                        cursor.getString(cursor.getColumnIndexOrThrow(Document.COLUMN_MIME_TYPE));
+                final long flags =
+                        cursor.getLong(cursor.getColumnIndexOrThrow(Document.COLUMN_FLAGS));
+                if (!Document.MIME_TYPE_DIR.equals(mimeType)) {
+                    throw new IllegalArgumentException("Parent must be a directory");
+                }
+                if ((flags & Document.FLAG_SUPPORTS_SUBTREE_SEARCH) == 0) {
+                    throw new IllegalArgumentException("Parent must support subtree search");
+                }
+            } else {
+                throw new FileNotFoundException("Failed to find document " + documentId);
             }
         }
     }
@@ -691,7 +718,7 @@ public abstract class DocumentsProvider extends ContentProvider {
                 parentDocumentId, projection, getSortClause(queryArgs));
     }
 
-    /** @hide */
+    @Hide
     @SuppressWarnings("unused")
     public Cursor queryChildDocumentsForManage(
             String parentDocumentId, @Nullable String[] projection, @Nullable String sortOrder)
@@ -741,56 +768,152 @@ public abstract class DocumentsProvider extends ContentProvider {
     }
 
     /**
-     * Return documents that match the given query under the requested
-     * root. The returned documents should be sorted by relevance in descending
-     * order. How documents are matched against the query string is an
-     * implementation detail left to each provider, but it's suggested that at
-     * least {@link Document#COLUMN_DISPLAY_NAME} be matched in a
-     * case-insensitive fashion.
-     * <p>
-     * If your provider is cloud-based, and you have some data cached or pinned
-     * locally, you may return the local data immediately, setting
-     * {@link DocumentsContract#EXTRA_LOADING} on the Cursor to indicate that
-     * you are still fetching additional data. Then, when the network data is
-     * available, you can send a change notification to trigger a requery and
-     * return the complete contents.
-     * <p>
-     * To support change notifications, you must
-     * {@link Cursor#setNotificationUri(ContentResolver, Uri)} with a relevant
-     * Uri, such as {@link DocumentsContract#buildSearchDocumentsUri(String,
-     * String, String)}. Then you can call {@link ContentResolver#notifyChange(Uri,
-     * android.database.ContentObserver, boolean)} with that Uri to send change
-     * notifications.
+     * Return documents that match the given query under the requested root. The returned documents
+     * should be sorted by relevance in descending order. How documents are matched against the
+     * query string is an implementation detail left to each provider, but it's suggested that at
+     * least {@link Document#COLUMN_DISPLAY_NAME} be matched in a case-insensitive fashion.
+     *
+     * <p>This method is called for root-level searches. It requires the root to advertise {@link
+     * Root#FLAG_SUPPORTS_SEARCH}.
+     *
+     * <p>If your provider is cloud-based, and you have some data cached or pinned locally, you may
+     * return the local data immediately, setting {@link DocumentsContract#EXTRA_LOADING} on the
+     * Cursor to indicate that you are still fetching additional data. Then, when the network data
+     * is available, you can send a change notification to trigger a requery and return the complete
+     * contents.
+     *
+     * <p>To support change notifications, you must {@link
+     * Cursor#setNotificationUri(ContentResolver, Uri)} with a relevant Uri, such as {@link
+     * DocumentsContract#buildSearchDocumentsUri(String, String, String)}. Then you can call {@link
+     * ContentResolver#notifyChange(Uri, android.database.ContentObserver, boolean)} with that Uri
+     * to send change notifications.
      *
      * @param rootId the root to search under.
-     * @param projection list of {@link Document} columns to put into the
-     *            cursor. If {@code null} all supported columns should be
-     *            included.
-     * @param queryArgs the query arguments.
-     *            {@link DocumentsContract#QUERY_ARG_EXCLUDE_MEDIA},
-     *            {@link DocumentsContract#QUERY_ARG_DISPLAY_NAME},
-     *            {@link DocumentsContract#QUERY_ARG_MIME_TYPES},
-     *            {@link DocumentsContract#QUERY_ARG_FILE_SIZE_OVER},
-     *            {@link DocumentsContract#QUERY_ARG_LAST_MODIFIED_AFTER}.
-     * @return cursor containing search result. Include
-     *         {@link ContentResolver#EXTRA_HONORED_ARGS} in {@link Cursor}
-     *         extras {@link Bundle} when any QUERY_ARG_* value was honored
-     *         during the preparation of the results.
-     *
+     * @param projection list of {@link Document} columns to put into the cursor. If {@code null}
+     *     all supported columns should be included.
+     * @param queryArgs the query arguments. {@link DocumentsContract#QUERY_ARG_EXCLUDE_MEDIA},
+     *     {@link DocumentsContract#QUERY_ARG_DISPLAY_NAME}, {@link
+     *     DocumentsContract#QUERY_ARG_MIME_TYPES}, {@link
+     *     DocumentsContract#QUERY_ARG_FILE_SIZE_OVER}, {@link
+     *     DocumentsContract#QUERY_ARG_LAST_MODIFIED_AFTER}.
+     * @return cursor containing search result. Include {@link ContentResolver#EXTRA_HONORED_ARGS}
+     *     in {@link Cursor} extras {@link Bundle} when any QUERY_ARG_* value was honored during the
+     *     preparation of the results.
      * @see Root#COLUMN_QUERY_ARGS
      * @see ContentResolver#EXTRA_HONORED_ARGS
      * @see DocumentsContract#EXTRA_LOADING
      * @see DocumentsContract#EXTRA_INFO
      * @see DocumentsContract#EXTRA_ERROR
+     * @see Root#FLAG_SUPPORTS_SEARCH
      */
     @SuppressWarnings("unused")
     @Nullable
-    public Cursor querySearchDocuments(@NonNull String rootId,
-            @Nullable String[] projection, @NonNull Bundle queryArgs) throws FileNotFoundException {
+    public Cursor querySearchDocuments(
+            @NonNull String rootId, @Nullable String[] projection, @NonNull Bundle queryArgs)
+            throws FileNotFoundException {
         Preconditions.checkNotNull(rootId, "rootId can not be null");
         Preconditions.checkNotNull(queryArgs, "queryArgs can not be null");
-        return querySearchDocuments(rootId, DocumentsContract.getSearchDocumentsQuery(queryArgs),
+        return querySearchDocuments(
+                rootId,
+                queryArgs.getString(
+                        DocumentsContract.QUERY_ARG_DISPLAY_NAME, /* defaultValue= */ ""),
                 projection);
+    }
+
+    /**
+     * Return documents that match the given query under the requested directory. The returned
+     * documents should be sorted by relevance in descending order. How documents are matched
+     * against the query string is an implementation detail left to each provider, but it's
+     * suggested that at least {@link Document#COLUMN_DISPLAY_NAME} be matched in a case-insensitive
+     * fashion.
+     *
+     * <p>If your provider is cloud-based, and you have some data cached or pinned locally, you may
+     * return the local data immediately, setting {@link DocumentsContract#EXTRA_LOADING} on the
+     * Cursor to indicate that you are still fetching additional data. Then, when the network data
+     * is available, you can send a change notification to trigger a requery and return the complete
+     * contents.
+     *
+     * <p>To support change notifications, you must {@link
+     * Cursor#setNotificationUri(ContentResolver, Uri)} with a relevant Uri, such as {@link
+     * DocumentsContract#buildSearchDocumentsUri(Uri, String)}. Then you can call {@link
+     * ContentResolver#notifyChange(Uri, android.database.ContentObserver, boolean)} with that Uri
+     * to send change notifications.
+     *
+     * @param parentDocumentId the directory to search under.
+     * @param query string to match documents against.
+     * @param projection list of {@link Document} columns to put into the cursor. If {@code null}
+     *     all supported columns should be included.
+     * @param signal used by the caller to signal if the request should be cancelled. May be null.
+     * @see DocumentsContract#buildSearchDocumentsUri(Uri, String)
+     */
+    @FlaggedApi(Flags.FLAG_ENABLE_DOCUMENTSPROVIDER_SEARCH_BY_DOCUMENT_API)
+    @Nullable
+    public Cursor querySearchDocuments(
+            @NonNull String parentDocumentId,
+            @NonNull String query,
+            @Nullable String[] projection,
+            @Nullable CancellationSignal signal)
+            throws FileNotFoundException {
+        throw new UnsupportedOperationException("Search by document not supported");
+    }
+
+    /**
+     * Return documents that match the given query under the requested directory. The returned
+     * documents should be sorted by relevance in descending order. How documents are matched
+     * against the query string is an implementation detail left to each provider, but it's
+     * suggested that at least {@link Document#COLUMN_DISPLAY_NAME} be matched in a case-insensitive
+     * fashion.
+     *
+     * <p>This method is called for subtree-level searches. It requires the specific directory to
+     * advertise {@link Document#FLAG_SUPPORTS_SUBTREE_SEARCH}.
+     *
+     * <p>If your provider is cloud-based, and you have some data cached or pinned locally, you may
+     * return the local data immediately, setting {@link DocumentsContract#EXTRA_LOADING} on the
+     * Cursor to indicate that you are still fetching additional data. Then, when the network data
+     * is available, you can send a change notification to trigger a requery and return the complete
+     * contents.
+     *
+     * <p>To support change notifications, you must {@link
+     * Cursor#setNotificationUri(ContentResolver, Uri)} with a relevant Uri, such as {@link
+     * DocumentsContract#buildSearchDocumentsUri(Uri, String)}. Then you can call {@link
+     * ContentResolver#notifyChange(Uri, android.database.ContentObserver, boolean)} with that Uri
+     * to send change notifications.
+     *
+     * @param parentDocumentId the directory to search under.
+     * @param projection list of {@link Document} columns to put into the cursor. If {@code null}
+     *     all supported columns should be included.
+     * @param queryArgs the query arguments. {@link DocumentsContract#QUERY_ARG_EXCLUDE_MEDIA},
+     *     {@link DocumentsContract#QUERY_ARG_DISPLAY_NAME}, {@link
+     *     DocumentsContract#QUERY_ARG_MIME_TYPES}, {@link
+     *     DocumentsContract#QUERY_ARG_FILE_SIZE_OVER}, {@link
+     *     DocumentsContract#QUERY_ARG_LAST_MODIFIED_AFTER}.
+     * @param signal used by the caller to signal if the request should be cancelled. May be null.
+     * @return cursor containing search result. Include {@link ContentResolver#EXTRA_HONORED_ARGS}
+     *     in {@link Cursor} extras {@link Bundle} when any QUERY_ARG_* value was honored during the
+     *     preparation of the results.
+     * @see Root#COLUMN_QUERY_ARGS
+     * @see ContentResolver#EXTRA_HONORED_ARGS
+     * @see DocumentsContract#EXTRA_LOADING
+     * @see DocumentsContract#EXTRA_INFO
+     * @see DocumentsContract#EXTRA_ERROR
+     * @see Document#FLAG_SUPPORTS_SUBTREE_SEARCH
+     */
+    @FlaggedApi(Flags.FLAG_ENABLE_DOCUMENTSPROVIDER_SEARCH_BY_DOCUMENT_API)
+    @Nullable
+    public Cursor querySearchDocuments(
+            @NonNull String parentDocumentId,
+            @Nullable String[] projection,
+            @NonNull Bundle queryArgs,
+            @Nullable CancellationSignal signal)
+            throws FileNotFoundException {
+        Preconditions.checkNotNull(parentDocumentId, "parentDocumentId can not be null");
+        Preconditions.checkNotNull(queryArgs, "queryArgs can not be null");
+        return querySearchDocuments(
+                parentDocumentId,
+                queryArgs.getString(
+                        DocumentsContract.QUERY_ARG_DISPLAY_NAME, /* defaultValue= */ ""),
+                projection,
+                signal);
     }
 
     /**
@@ -995,6 +1118,17 @@ public abstract class DocumentsProvider extends ContentProvider {
                     }
                 case MATCH_SEARCH:
                     return querySearchDocuments(getRootId(uri), projection, queryArgs);
+                case MATCH_SEARCH_DOCUMENT:
+                case MATCH_SEARCH_TREE:
+                    enforceTree(uri);
+                    if (Flags.enableDocumentsproviderSearchByDocumentApi()) {
+                        final String documentId = getDocumentId(uri);
+                        enforceSearchByDocumentArguments(documentId);
+                        return querySearchDocuments(
+                                documentId, projection, queryArgs, cancellationSignal);
+                    } else {
+                        throw new UnsupportedOperationException("Search by document not supported");
+                    }
                 case MATCH_DOCUMENT:
                 case MATCH_DOCUMENT_TREE:
                     enforceTree(uri);
@@ -1369,6 +1503,7 @@ public abstract class DocumentsProvider extends ContentProvider {
 
             out.putParcelable(DocumentsContract.EXTRA_RESULT, path);
         } else if (METHOD_GET_DOCUMENT_METADATA.equals(method)) {
+            enforceReadPermissionInner(documentUri, getCallingAttributionSource());
             return getDocumentMetadata(documentId);
         } else if (Flags.enableDocumentsTrashApi()) {
             if (METHOD_TRASH_DOCUMENT.equals(method)) {
@@ -1385,7 +1520,7 @@ public abstract class DocumentsProvider extends ContentProvider {
                 // Document moved to trash, clean up any grants.
                 revokeDocumentPermission(documentId);
             } else if (METHOD_RESTORE_DOCUMENT_FROM_TRASH.equals(method)) {
-                enforceReadPermissionInner(documentUri, getCallingAttributionSource());
+                enforceWritePermissionInner(documentUri, getCallingAttributionSource());
 
                 String targetId = null;
                 if (extraTargetUri != null) {
@@ -1552,9 +1687,7 @@ public abstract class DocumentsProvider extends ContentProvider {
         return getDocumentStreamTypes(getDocumentId(uri), mimeTypeFilter);
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     private final AssetFileDescriptor openTypedAssetFileImpl(
             Uri uri, String mimeTypeFilter, Bundle opts, CancellationSignal signal)
             throws FileNotFoundException {

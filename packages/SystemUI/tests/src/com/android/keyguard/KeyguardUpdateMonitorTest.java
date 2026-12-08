@@ -27,7 +27,6 @@ import static android.hardware.biometrics.SensorProperties.STRENGTH_CONVENIENCE;
 import static android.hardware.biometrics.SensorProperties.STRENGTH_STRONG;
 import static android.hardware.fingerprint.FingerprintSensorProperties.TYPE_UDFPS_OPTICAL;
 import static android.security.Flags.FLAG_SECURE_LOCK_DEVICE;
-import static android.security.Flags.FLAG_AUTO_SIM_PIN_MANAGEMENT;
 import static android.telephony.SubscriptionManager.DATA_ROAMING_DISABLE;
 import static android.telephony.SubscriptionManager.NAME_SOURCE_CARRIER_ID;
 import static android.telephony.SubscriptionManager.PROFILE_CLASS_DEFAULT;
@@ -129,6 +128,7 @@ import com.android.internal.jank.InteractionJankMonitor;
 import com.android.internal.logging.InstanceId;
 import com.android.internal.logging.UiEventLogger;
 import com.android.internal.telephony.TelephonyIntents;
+import com.android.internal.telephony.flags.Flags;
 import com.android.internal.util.LatencyTracker;
 import com.android.internal.widget.ILockSettings;
 import com.android.internal.widget.LockPatternUtils;
@@ -146,6 +146,7 @@ import com.android.systemui.communal.domain.interactor.CommunalSceneInteractor;
 import com.android.systemui.deviceentry.data.repository.FaceWakeUpTriggersConfig;
 import com.android.systemui.deviceentry.data.repository.FaceWakeUpTriggersConfigImpl;
 import com.android.systemui.deviceentry.domain.interactor.DeviceEntryFaceAuthInteractor;
+import com.android.systemui.deviceentry.domain.interactor.DeviceEntryInteractor;
 import com.android.systemui.deviceentry.domain.interactor.DeviceUnlockedInteractor;
 import com.android.systemui.deviceentry.domain.interactor.FaceAuthenticationListener;
 import com.android.systemui.deviceentry.shared.model.ErrorFaceAuthenticationStatus;
@@ -158,7 +159,7 @@ import com.android.systemui.keyguard.domain.interactor.KeyguardServiceShowLocksc
 import com.android.systemui.kosmos.KosmosJavaAdapter;
 import com.android.systemui.log.SessionTracker;
 import com.android.systemui.plugins.statusbar.StatusBarStateController;
-import com.android.systemui.scene.domain.interactor.SceneInteractor;
+import com.android.systemui.scene.domain.interactor.LegacySceneInteractor;
 import com.android.systemui.scene.shared.flag.SceneContainerFlag;
 import com.android.systemui.scene.shared.model.Overlays;
 import com.android.systemui.scene.shared.model.Scenes;
@@ -368,14 +369,15 @@ public class KeyguardUpdateMonitorTest extends SysuiTestCase {
     private AlternateBouncerInteractor mAlternateBouncerInteractor;
     @Mock
     private JavaAdapter mJavaAdapter;
-    @Mock
-    private SceneInteractor mSceneInteractor;
+    @Mock private LegacySceneInteractor mLegacySceneInteractor;
     @Mock
     private CommunalSceneInteractor mCommunalSceneInteractor;
     @Mock
     private KeyguardServiceShowLockscreenInteractor mKeyguardServiceShowLockscreenInteractor;
     @Mock
     private DeviceUnlockedInteractor mDeviceUnlockedInteractor;
+    @Mock
+    private DeviceEntryInteractor mDeviceEntryInteractor;
     @Captor
     private ArgumentCaptor<FaceAuthenticationListener> mFaceAuthenticationListener;
 
@@ -1355,6 +1357,20 @@ public class KeyguardUpdateMonitorTest extends SysuiTestCase {
         testMultiUserLockout_whenUserSwitches(BiometricConstants.BIOMETRIC_LOCKOUT_NONE);
     }
 
+    @Test
+    public void testUserSwitching() {
+        assertThat(mKeyguardUpdateMonitor.isSwitchingUser()).isFalse();
+
+        mKeyguardUpdateMonitor.handleBeforeUserSwitching(10 /* user */, () -> {});
+        assertThat(mKeyguardUpdateMonitor.isSwitchingUser()).isTrue();
+
+        mKeyguardUpdateMonitor.handleUserSwitching(10 /* user */, () -> {});
+        assertThat(mKeyguardUpdateMonitor.isSwitchingUser()).isTrue();
+
+        mKeyguardUpdateMonitor.handleUserSwitchComplete(10 /* user */);
+        assertThat(mKeyguardUpdateMonitor.isSwitchingUser()).isFalse();
+    }
+
     private void testMultiUserLockout_whenUserSwitches(
             @BiometricConstants.LockoutMode int fingerprintLockoutMode) {
         final int newUser = 12;
@@ -1413,6 +1429,70 @@ public class KeyguardUpdateMonitorTest extends SysuiTestCase {
                 .getFilteredSubscriptionInfo();
         assertThat(listToVerify.size()).isEqualTo(1);
         assertThat(listToVerify.get(0)).isEqualTo(TEST_SUBSCRIPTION_2);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_HIDE_NON_ACTIVE_OPPORTUNISTIC_SUBSCRIPTIONS)
+    public void testGetSubscriptionInfo_hideNonActiveOppt_inactive_filtersOut() {
+        List<SubscriptionInfo> list = new ArrayList<>();
+        list.add(TEST_SUBSCRIPTION);   // Non-opportunistic, active
+        list.add(TEST_SUBSCRIPTION_2); // Opportunistic (active data is TEST_SUBSCRIPTION)
+        when(mSubscriptionManager.getCompleteActiveSubscriptionInfoList()).thenReturn(list);
+        mKeyguardUpdateMonitor.mPhoneStateListener.onActiveDataSubscriptionIdChanged(
+                TEST_SUBSCRIPTION.getSubscriptionId());
+        mTestableLooper.processAllMessages();
+
+        List<SubscriptionInfo> listToVerify = mKeyguardUpdateMonitor
+                .getFilteredSubscriptionInfo();
+
+        // Filtered subscriptions should exclude inactive oppt sub (TEST_SUBSCRIPTION_2)
+        assertThat(listToVerify.size()).isEqualTo(1);
+        assertThat(listToVerify.get(0)).isEqualTo(TEST_SUBSCRIPTION);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_HIDE_NON_ACTIVE_OPPORTUNISTIC_SUBSCRIPTIONS)
+    public void testGetSubscriptionInfo_hideNonActiveOpportunistic_active_flagEnabled_retains() {
+        List<SubscriptionInfo> list = new ArrayList<>();
+        list.add(TEST_SUBSCRIPTION);
+        list.add(TEST_SUBSCRIPTION_2); // Opportunistic, active
+        when(mSubscriptionManager.getCompleteActiveSubscriptionInfoList()).thenReturn(list);
+        mKeyguardUpdateMonitor.mPhoneStateListener.onActiveDataSubscriptionIdChanged(
+                TEST_SUBSCRIPTION_2.getSubscriptionId());
+        mTestableLooper.processAllMessages();
+
+        List<SubscriptionInfo> listToVerify = mKeyguardUpdateMonitor
+                .getFilteredSubscriptionInfo();
+
+        // It should show TEST_SUBSCRIPTION_2 because it is the active data line
+        assertThat(listToVerify.size()).isEqualTo(1);
+        assertThat(listToVerify.get(0)).isEqualTo(TEST_SUBSCRIPTION_2);
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_HIDE_NON_ACTIVE_OPPORTUNISTIC_SUBSCRIPTIONS)
+    public void testGetSubscriptionInfo_hideNonActiveOpportunistic_inactive_flagDisabled_retains() {
+        List<SubscriptionInfo> list = new ArrayList<>();
+        // Non-grouped pair
+        SubscriptionInfo subStandalone1 = new SubscriptionInfo.Builder(TEST_SUBSCRIPTION)
+                .setGroupUuid(null).build();
+        SubscriptionInfo subStandalone2 = new SubscriptionInfo.Builder(TEST_SUBSCRIPTION_2)
+                .setGroupUuid(null).build();
+
+        list.add(subStandalone1);
+        list.add(subStandalone2); // Standalone opportunistic, non-active
+
+        when(mSubscriptionManager.getCompleteActiveSubscriptionInfoList()).thenReturn(list);
+        mKeyguardUpdateMonitor.mPhoneStateListener.onActiveDataSubscriptionIdChanged(
+                subStandalone1.getSubscriptionId());
+        mTestableLooper.processAllMessages();
+
+        List<SubscriptionInfo> listToVerify = mKeyguardUpdateMonitor
+                .getFilteredSubscriptionInfo();
+
+        // If flag is disabled, standalone opportunistic subscriptions are NOT filtered out
+        assertThat(listToVerify.size()).isEqualTo(2);
+        assertThat(listToVerify).containsExactly(subStandalone1, subStandalone2);
     }
 
     @Test
@@ -2676,14 +2756,12 @@ public class KeyguardUpdateMonitorTest extends SysuiTestCase {
         assertThat(mKeyguardUpdateMonitor.isDreamingWithOverlay()).isFalse();
     }
 
-    @EnableFlags(FLAG_AUTO_SIM_PIN_MANAGEMENT)
     @Test
     public void isPlatformManaged_returnsCorrectlyOnInvalidSubscription() {
         assertThat(mKeyguardUpdateMonitor.isSimPinPlatformManaged(
                 SubscriptionManager.INVALID_SUBSCRIPTION_ID)).isFalse();
     }
 
-    @EnableFlags(FLAG_AUTO_SIM_PIN_MANAGEMENT)
     @Test
     public void isPlatformManaged_returnsCorrectlyOnNonPlatformManaged() {
         TelephonyManager subInstance = mock(TelephonyManager.class);
@@ -2693,7 +2771,6 @@ public class KeyguardUpdateMonitorTest extends SysuiTestCase {
         assertThat(mKeyguardUpdateMonitor.isSimPinPlatformManaged(0)).isFalse();
     }
 
-    @EnableFlags(FLAG_AUTO_SIM_PIN_MANAGEMENT)
     @Test
     public void isPlatformManaged_returnsCorrectlyOnPlatformManaged() {
         TelephonyManager subInstance = mock(TelephonyManager.class);
@@ -2703,14 +2780,52 @@ public class KeyguardUpdateMonitorTest extends SysuiTestCase {
         assertThat(mKeyguardUpdateMonitor.isSimPinPlatformManaged(0)).isTrue();
     }
 
-    @DisableFlags(FLAG_AUTO_SIM_PIN_MANAGEMENT)
     @Test
-    public void isPlatformManaged_returnsFalseIfFlagDisabled() {
-        TelephonyManager subInstance = mock(TelephonyManager.class);
-        when(subInstance.getSimAutoPinManagementEnrollmentStatus()).thenReturn(
-                TelephonyManager.SIM_PIN_ENROLLMENT_STATUS_PLATFORM_MANAGED);
-        when(mTelephonyManager.createForSubscriptionId(0)).thenReturn(subInstance);
-        assertThat(mKeyguardUpdateMonitor.isSimPinPlatformManaged(0)).isFalse();
+    public void testIsUnlockingWithNonStrongBiometricsPossible_weakFace() {
+        when(mAuthController.isFingerprintEnrolled(anyInt())).thenReturn(false);
+        when(mFaceAuthInteractor.isFaceAuthEnabledAndEnrolled()).thenReturn(true);
+        when(mFaceAuthInteractor.isFaceAuthStrong()).thenReturn(false);
+
+        boolean isPossible = mKeyguardUpdateMonitor.isUnlockingWithNonStrongBiometricsPossible(
+                mSelectedUserInteractor.getSelectedUserId());
+
+        assertThat(isPossible).isTrue();
+    }
+
+    @Test
+    public void testIsUnlockingWithNonStrongBiometricsPossible_weakFingerprint()
+            throws RemoteException {
+        setupFingerprintAuth(/* isClass3 */ false);
+        when(mFaceAuthInteractor.isFaceAuthEnabledAndEnrolled()).thenReturn(false);
+
+        boolean isPossible = mKeyguardUpdateMonitor.isUnlockingWithNonStrongBiometricsPossible(
+                mSelectedUserInteractor.getSelectedUserId());
+
+        assertThat(isPossible).isTrue();
+    }
+
+    @Test
+    public void testIsUnlockingWithNonStrongBiometricsPossible_strongFace() {
+        when(mAuthController.isFingerprintEnrolled(anyInt())).thenReturn(false);
+        when(mFaceAuthInteractor.isFaceAuthEnabledAndEnrolled()).thenReturn(true);
+        when(mFaceAuthInteractor.isFaceAuthStrong()).thenReturn(true);
+
+        boolean isPossible = mKeyguardUpdateMonitor.isUnlockingWithNonStrongBiometricsPossible(
+                mSelectedUserInteractor.getSelectedUserId());
+
+        assertThat(isPossible).isFalse();
+    }
+
+    @Test
+    public void testIsUnlockingWithNonStrongBiometricsPossible_strongFingerprint()
+            throws RemoteException {
+        setupFingerprintAuth(/* isClass3 */ true);
+        when(mFaceAuthInteractor.isFaceAuthEnabledAndEnrolled()).thenReturn(false);
+
+        boolean isPossible = mKeyguardUpdateMonitor.isUnlockingWithNonStrongBiometricsPossible(
+                mSelectedUserInteractor.getSelectedUserId());
+
+        assertThat(isPossible).isFalse();
     }
 
     private Intent defaultSimStateChangedIntent() {
@@ -2808,7 +2923,7 @@ public class KeyguardUpdateMonitorTest extends SysuiTestCase {
     }
 
     private void keyguardNotGoingAway() {
-        mKeyguardUpdateMonitor.setKeyguardGoingAway(false);
+        mKeyguardUpdateMonitor.setKeyguardGoingAwayInternal(false);
     }
 
     private void deviceIsInteractive() {
@@ -2920,28 +3035,50 @@ public class KeyguardUpdateMonitorTest extends SysuiTestCase {
         }
 
         protected TestableKeyguardUpdateMonitor(Context context, boolean invokeStart) {
-            super(context, mUserTracker,
+            super(
+                    context,
+                    mUserTracker,
                     TestableLooper.get(KeyguardUpdateMonitorTest.this).getLooper(),
-                    mBroadcastDispatcher, mDumpManager,
-                    mBackgroundExecutor, mMainExecutor,
-                    mStatusBarStateController, mLockPatternUtils,
-                    mAuthController, mTelephonyListenerManager,
-                    mInteractionJankMonitor, mLatencyTracker, mActiveUnlockConfig,
-                    mKeyguardUpdateMonitorLogger, mSimLogger, mUiEventLogger, () -> mSessionTracker,
-                    mTrustManager, mSubscriptionManager, mUserManager,
-                    mDreamManager, mDreamOverlayCallbackController, mDevicePolicyManager,
-                    mSensorPrivacyManager, mTelephonyManager,
-                    mPackageManager, mFingerprintManager, mBiometricManager,
-                    mFaceWakeUpTriggersConfig, mDevicePostureController,
+                    mBroadcastDispatcher,
+                    mDumpManager,
+                    mBackgroundExecutor,
+                    mMainExecutor,
+                    mStatusBarStateController,
+                    mLockPatternUtils,
+                    mAuthController,
+                    mTelephonyListenerManager,
+                    mInteractionJankMonitor,
+                    mLatencyTracker,
+                    mActiveUnlockConfig,
+                    mKeyguardUpdateMonitorLogger,
+                    mSimLogger,
+                    mUiEventLogger,
+                    () -> mSessionTracker,
+                    mTrustManager,
+                    mSubscriptionManager,
+                    mUserManager,
+                    mDreamManager,
+                    mDreamOverlayCallbackController,
+                    mDevicePolicyManager,
+                    mSensorPrivacyManager,
+                    mTelephonyManager,
+                    mPackageManager,
+                    mFingerprintManager,
+                    mBiometricManager,
+                    mFaceWakeUpTriggersConfig,
+                    mDevicePostureController,
                     Optional.of(mInteractiveToAuthProvider),
-                    mTaskStackChangeListeners, mSelectedUserInteractor, mActivityTaskManager,
+                    mTaskStackChangeListeners,
+                    mSelectedUserInteractor,
+                    mActivityTaskManager,
                     () -> mSecureLockDeviceInteractor,
                     () -> mAlternateBouncerInteractor,
                     () -> mJavaAdapter,
-                    () -> mSceneInteractor,
+                    () -> mLegacySceneInteractor,
                     () -> mCommunalSceneInteractor,
                     () -> mKeyguardServiceShowLockscreenInteractor,
-                    () -> mDeviceUnlockedInteractor);
+                    () -> mDeviceUnlockedInteractor,
+                    () -> mDeviceEntryInteractor);
             setAlternateBouncerVisibility(false);
             setPrimaryBouncerVisibility(false);
             setStrongAuthTracker(KeyguardUpdateMonitorTest.this.mStrongAuthTracker);
@@ -2974,8 +3111,8 @@ public class KeyguardUpdateMonitorTest extends SysuiTestCase {
             if (SceneContainerFlag.isEnabled()) {
                 ObservableTransitionState transitionState = new ObservableTransitionState.Idle(
                         Scenes.Lockscreen, isVisible ? Set.of(Overlays.Bouncer) : emptySet());
-                when(mSceneInteractor.getTransitionStateFlow()).thenReturn(
-                        MutableStateFlow(transitionState));
+                when(mLegacySceneInteractor.getTransitionStateFlow())
+                        .thenReturn(MutableStateFlow(transitionState));
                 onTransitionStateChanged(transitionState);
             } else {
                 sendPrimaryBouncerChanged(isVisible, isVisible);

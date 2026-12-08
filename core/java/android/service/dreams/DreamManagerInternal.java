@@ -16,13 +16,16 @@
 
 package android.service.dreams;
 
+import android.annotation.Hide;
+import android.annotation.NonNull;
+import android.app.DreamManager;
 
 /**
  * Dream manager local system service interface.
- *
- * @hide Only for use within the system server.
  */
+@Hide
 public abstract class DreamManagerInternal {
+
     /**
      * Called by the power manager to start a dream.
      *
@@ -30,7 +33,7 @@ public abstract class DreamManagerInternal {
      * otherwise starts the user-specified dream.
      * @param reason The reason to start dreaming, which is logged to help debugging.
      */
-    public abstract void startDream(boolean doze, String reason);
+    public abstract void startDream(boolean doze, @DreamManager.DreamStartReason int reason);
 
     /**
      * Called by the power manager to stop a dream.
@@ -39,7 +42,7 @@ public abstract class DreamManagerInternal {
      * to perform a proper exit transition.
      * @param reason The reason to stop dreaming, which is logged to help debugging.
      */
-    public abstract void stopDream(boolean immediate, String reason);
+    public abstract void stopDream(boolean immediate, @DreamManager.DreamStopReason int reason);
 
     /**
      * Called by the power manager to determine whether a dream is running.
@@ -47,10 +50,12 @@ public abstract class DreamManagerInternal {
     public abstract boolean isDreaming();
 
     /**
-     * Ask the power manager to nap.  It will eventually call back into startDream() if/when it is
+     * Ask the power manager to nap. It will eventually call back into startDream() if/when it is
      * appropriate to start dreaming.
+     *
+     * @param reason The reason to start dreaming.
      */
-    public abstract void requestDream();
+    public abstract void requestDream(@DreamManager.DreamStartReason int reason);
 
     /**
      * Whether dreaming can start given user settings and the current dock/charge state.
@@ -82,27 +87,57 @@ public abstract class DreamManagerInternal {
     public abstract void unregisterDreamManagerStateListener(DreamManagerStateListener listener);
 
     /**
-     * Called when there are changes to dream state.
+     * Register a {@link DreamManagerPolicyListener}, which will be called when there are changes to
+     * dream policy.
+     *
+     * @param listener The listener to register.
      */
+    public abstract void registerDreamManagerPolicyListener(DreamManagerPolicyListener listener);
+
+    /**
+     * Unregister a {@link DreamManagerPolicyListener}, which will be called when there are changes
+     * to dream policy.
+     *
+     * @param listener The listener to unregister.
+     */
+    public abstract void unregisterDreamManagerPolicyListener(DreamManagerPolicyListener listener);
+
+    /** Called when there are changes to dream state. */
     public interface DreamManagerStateListener {
+
+        /**
+         * Called when dreaming has started.
+         *
+         * @param reason The reason to start dreaming.
+         */
+        default void onDreamingStarted(@DreamManager.DreamStartReason int reason) {}
+
+        /**
+         * Called when dreaming has stopped.
+         *
+         * @param reason The reason to stop dreaming.
+         */
+        default void onDreamingStopped(@DreamManager.DreamStopReason int reason) {
+        }
+    }
+
+    /** Called when there are changes to dream policy. */
+    public interface DreamManagerPolicyListener {
         /**
          * Called when keep dreaming when plug has changed.
          *
          * @param keepDreaming True if the current dream should continue when undocking.
          */
+        // TODO(b/458631623): Remove this once flag_dream_policy_enabled is removed.
         default void onKeepDreamingWhenUnpluggingChanged(boolean keepDreaming) {
         }
 
         /**
-         * Called when dreaming has started.
+         * Called when the dream policy has changed by user settings or device state.
+         *
+         * @param newPolicy The new {@link DreamPolicy} to be applied to all dream requests.
          */
-        default void onDreamingStarted() {
-        }
-
-        /**
-         * Called when dreaming has stopped.
-         */
-        default void onDreamingStopped() {
+        default void onDreamPolicyChanged(@NonNull DreamPolicy newPolicy) {
         }
     }
 }

@@ -20,9 +20,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager.NetworkCallback
+import android.net.Network
 import android.net.connectivityManager
-import android.platform.test.annotations.DisableFlags
-import android.platform.test.annotations.EnableFlags
 import android.telephony.AccessNetworkConstants.TRANSPORT_TYPE_WLAN
 import android.telephony.AccessNetworkConstants.TRANSPORT_TYPE_WWAN
 import android.telephony.CarrierConfigManager.KEY_INFLATE_SIGNAL_STRENGTH_BOOL
@@ -72,7 +71,6 @@ import android.telephony.telephonyManager
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
 import com.android.settingslib.mobile.MobileMappings
-import com.android.systemui.Flags
 import com.android.systemui.SysuiTestCase
 import com.android.systemui.flags.Flags.ROAMING_INDICATOR_VIA_DISPLAY_INFO
 import com.android.systemui.flags.fake
@@ -640,7 +638,6 @@ class MobileConnectionRepositoryKairosTest : SysuiTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_STATUS_BAR_SWITCH_TO_SPN_FROM_DATA_SPN)
     fun networkName_usesBroadcastInfo_returnsDerived() = runTest {
         val latest by underTest.networkName.collectLastValue()
 
@@ -654,21 +651,6 @@ class MobileConnectionRepositoryKairosTest : SysuiTestCase() {
     }
 
     @Test
-    @DisableFlags(Flags.FLAG_STATUS_BAR_SWITCH_TO_SPN_FROM_DATA_SPN)
-    fun networkName_usesBroadcastInfo_returnsDerived_flagOff() = runTest {
-        val latest by underTest.networkName.collectLastValue()
-
-        val intent = spnIntent()
-        val captor = argumentCaptor<BroadcastReceiver>()
-        verify(context).registerReceiver(captor.capture(), any())
-        captor.lastValue.onReceive(context, intent)
-
-        // spnIntent() sets all values to true and test strings
-        assertThat(latest).isEqualTo(NetworkNameModel.IntentDerived("$PLMN$SEP$DATA_SPN"))
-    }
-
-    @Test
-    @EnableFlags(Flags.FLAG_STATUS_BAR_SWITCH_TO_SPN_FROM_DATA_SPN)
     fun networkName_broadcastNotForThisSubId_keepsOldValue() = runTest {
         val latest by underTest.networkName.collectLastValue()
 
@@ -689,28 +671,6 @@ class MobileConnectionRepositoryKairosTest : SysuiTestCase() {
     }
 
     @Test
-    @DisableFlags(Flags.FLAG_STATUS_BAR_SWITCH_TO_SPN_FROM_DATA_SPN)
-    fun networkName_broadcastNotForThisSubId_keepsOldValue_flagOff() = runTest {
-        val latest by underTest.networkName.collectLastValue()
-
-        val intent = spnIntent()
-        val captor = argumentCaptor<BroadcastReceiver>()
-        verify(context).registerReceiver(captor.capture(), any())
-        captor.lastValue.onReceive(context, intent)
-
-        assertThat(latest).isEqualTo(NetworkNameModel.IntentDerived("$PLMN$SEP$DATA_SPN"))
-
-        // WHEN an intent with a different subId is sent
-        val wrongSubIntent = spnIntent(subId = 101)
-
-        captor.lastValue.onReceive(context, wrongSubIntent)
-
-        // THEN the previous intent's name is still used
-        assertThat(latest).isEqualTo(NetworkNameModel.IntentDerived("$PLMN$SEP$DATA_SPN"))
-    }
-
-    @Test
-    @EnableFlags(Flags.FLAG_STATUS_BAR_SWITCH_TO_SPN_FROM_DATA_SPN)
     fun networkName_broadcastHasNoData_updatesToDefault() = runTest {
         val latest by underTest.networkName.collectLastValue()
 
@@ -729,26 +689,6 @@ class MobileConnectionRepositoryKairosTest : SysuiTestCase() {
     }
 
     @Test
-    @DisableFlags(Flags.FLAG_STATUS_BAR_SWITCH_TO_SPN_FROM_DATA_SPN)
-    fun networkName_broadcastHasNoData_updatesToDefault_flagOff() = runTest {
-        val latest by underTest.networkName.collectLastValue()
-
-        val intent = spnIntent()
-        val captor = argumentCaptor<BroadcastReceiver>()
-        verify(context).registerReceiver(captor.capture(), any())
-        captor.lastValue.onReceive(context, intent)
-
-        assertThat(latest).isEqualTo(NetworkNameModel.IntentDerived("$PLMN$SEP$DATA_SPN"))
-
-        val intentWithoutInfo = spnIntent(showSpn = false, showPlmn = false)
-
-        captor.lastValue.onReceive(context, intentWithoutInfo)
-
-        assertThat(latest).isEqualTo(DEFAULT_NAME_MODEL)
-    }
-
-    @Test
-    @EnableFlags(Flags.FLAG_STATUS_BAR_SWITCH_TO_SPN_FROM_DATA_SPN)
     fun networkName_usingEagerStrategy_retainsNameBetweenSubscribers() = runTest {
         // Use the [StateFlow.value] getter so we can prove that the collection happens
         // even when there is no [Job]
@@ -767,26 +707,6 @@ class MobileConnectionRepositoryKairosTest : SysuiTestCase() {
     }
 
     @Test
-    @DisableFlags(Flags.FLAG_STATUS_BAR_SWITCH_TO_SPN_FROM_DATA_SPN)
-    fun networkName_usingEagerStrategy_retainsNameBetweenSubscribers_flagOff() = runTest {
-        // Use the [StateFlow.value] getter so we can prove that the collection happens
-        // even when there is no [Job]
-
-        // Starts out default
-        val latest by underTest.networkName.collectLastValue()
-        assertThat(latest).isEqualTo(DEFAULT_NAME_MODEL)
-
-        val intent = spnIntent()
-        val captor = argumentCaptor<BroadcastReceiver>()
-        verify(context).registerReceiver(captor.capture(), any())
-        captor.lastValue.onReceive(context, intent)
-
-        // The value is still there despite no active subscribers
-        assertThat(latest).isEqualTo(NetworkNameModel.IntentDerived("$PLMN$SEP$DATA_SPN"))
-    }
-
-    @Test
-    @EnableFlags(Flags.FLAG_STATUS_BAR_SWITCH_TO_SPN_FROM_DATA_SPN)
     fun networkName_allFieldsSet_prioritizesDataSpnOverSpn() = runTest {
         val latest by underTest.networkName.collectLastValue()
         val captor = argumentCaptor<BroadcastReceiver>()
@@ -806,7 +726,6 @@ class MobileConnectionRepositoryKairosTest : SysuiTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_STATUS_BAR_SWITCH_TO_SPN_FROM_DATA_SPN)
     fun networkName_spnAndPlmn_fallbackToSpnWhenNullDataSpn() = runTest {
         val latest by underTest.networkName.collectLastValue()
         val captor = argumentCaptor<BroadcastReceiver>()
@@ -826,27 +745,6 @@ class MobileConnectionRepositoryKairosTest : SysuiTestCase() {
     }
 
     @Test
-    @DisableFlags(Flags.FLAG_STATUS_BAR_SWITCH_TO_SPN_FROM_DATA_SPN)
-    fun networkName_allFieldsSet_flagOff() = runTest {
-        val latest by underTest.networkName.collectLastValue()
-        val captor = argumentCaptor<BroadcastReceiver>()
-        verify(context).registerReceiver(captor.capture(), any())
-
-        val intent =
-            spnIntent(
-                subId = SUB_1_ID,
-                showSpn = true,
-                spn = SPN,
-                dataSpn = DATA_SPN,
-                showPlmn = true,
-                plmn = PLMN,
-            )
-        captor.lastValue.onReceive(context, intent)
-        assertThat(latest).isEqualTo(NetworkNameModel.IntentDerived("$PLMN$SEP$DATA_SPN"))
-    }
-
-    @Test
-    @EnableFlags(Flags.FLAG_STATUS_BAR_SWITCH_TO_SPN_FROM_DATA_SPN)
     fun networkName_showPlmn_plmnNotNull_showSpn_spnNull_dataSpnNotNull() = runTest {
         val latest by underTest.networkName.collectLastValue()
         val captor = argumentCaptor<BroadcastReceiver>()
@@ -865,7 +763,6 @@ class MobileConnectionRepositoryKairosTest : SysuiTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_STATUS_BAR_SWITCH_TO_SPN_FROM_DATA_SPN)
     fun networkName_showPlmn_plmnNotNull_showSpn_spnNotNull_dataSpnNull() = runTest {
         val latest by underTest.networkName.collectLastValue()
         val captor = argumentCaptor<BroadcastReceiver>()
@@ -881,25 +778,6 @@ class MobileConnectionRepositoryKairosTest : SysuiTestCase() {
             )
         captor.lastValue.onReceive(context, intent)
         assertThat(latest).isEqualTo(NetworkNameModel.IntentDerived("$PLMN$SEP$SPN"))
-    }
-
-    @Test
-    @DisableFlags(Flags.FLAG_STATUS_BAR_SWITCH_TO_SPN_FROM_DATA_SPN)
-    fun networkName_showPlmn_plmnNotNull_showSpn_spnNull_dataSpnNotNull_flagOff() = runTest {
-        val latest by underTest.networkName.collectLastValue()
-        val captor = argumentCaptor<BroadcastReceiver>()
-        verify(context).registerReceiver(captor.capture(), any())
-        val intent =
-            spnIntent(
-                subId = SUB_1_ID,
-                showSpn = true,
-                spn = null,
-                dataSpn = DATA_SPN,
-                showPlmn = true,
-                plmn = PLMN,
-            )
-        captor.lastValue.onReceive(context, intent)
-        assertThat(latest).isEqualTo(NetworkNameModel.IntentDerived("$PLMN$SEP$DATA_SPN"))
     }
 
     @Test
@@ -921,7 +799,6 @@ class MobileConnectionRepositoryKairosTest : SysuiTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_STATUS_BAR_SWITCH_TO_SPN_FROM_DATA_SPN)
     fun networkName_showPlmn_plmnNull_showSpn() = runTest {
         val latest by underTest.networkName.collectLastValue()
         val captor = argumentCaptor<BroadcastReceiver>()
@@ -940,7 +817,6 @@ class MobileConnectionRepositoryKairosTest : SysuiTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_STATUS_BAR_SWITCH_TO_SPN_FROM_DATA_SPN)
     fun networkName_showPlmn_plmnNull_showSpn_dataSpnNull() = runTest {
         val latest by underTest.networkName.collectLastValue()
         val captor = argumentCaptor<BroadcastReceiver>()
@@ -959,7 +835,6 @@ class MobileConnectionRepositoryKairosTest : SysuiTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_STATUS_BAR_SWITCH_TO_SPN_FROM_DATA_SPN)
     fun networkName_showPlmn_plmnNull_showSpn_bothSpnNull() = runTest {
         val latest by underTest.networkName.collectLastValue()
         val captor = argumentCaptor<BroadcastReceiver>()
@@ -977,24 +852,6 @@ class MobileConnectionRepositoryKairosTest : SysuiTestCase() {
         assertThat(latest).isEqualTo(DEFAULT_NAME_MODEL)
     }
 
-    @Test
-    @DisableFlags(Flags.FLAG_STATUS_BAR_SWITCH_TO_SPN_FROM_DATA_SPN)
-    fun networkName_showPlmn_plmnNull_showSpn_flagOff() = runTest {
-        val latest by underTest.networkName.collectLastValue()
-        val captor = argumentCaptor<BroadcastReceiver>()
-        verify(context).registerReceiver(captor.capture(), any())
-        val intent =
-            spnIntent(
-                subId = SUB_1_ID,
-                showSpn = true,
-                spn = SPN,
-                dataSpn = DATA_SPN,
-                showPlmn = true,
-                plmn = null,
-            )
-        captor.lastValue.onReceive(context, intent)
-        assertThat(latest).isEqualTo(NetworkNameModel.IntentDerived("$DATA_SPN"))
-    }
 
     @Test
     fun operatorAlphaShort_tracked() = runTest {
@@ -1198,6 +1055,61 @@ class MobileConnectionRepositoryKairosTest : SysuiTestCase() {
         assertThat(latest).isFalse()
     }
 
+    @Test
+    fun hasPrioritizedCaps_multipleNetworks_trueWhenOneNetworkIsLostAndOneStillExists() = runTest {
+        val latest by underTest.hasPrioritizedNetworkCapabilities.collectLastValue()
+
+        val net1 = testNetwork(netId = 1)
+        val net2 = testNetwork(netId = 2)
+
+        val callback: NetworkCallback =
+            argumentCaptor<NetworkCallback>()
+                .apply { verify(connectivityManager).registerNetworkCallback(any(), capture()) }
+                .lastValue
+
+        // WHEN there are 2 networks that have prioritized capabilities
+        callback.onAvailable(net1)
+        callback.onAvailable(net2)
+
+        assertThat(latest).isTrue()
+
+        // WHEN one of them is lost
+        callback.onLost(net1)
+
+        // THEN we still track the remaining one
+        assertThat(latest).isTrue()
+    }
+
+    @Test
+    fun hasPrioritizedCaps_multipleNetworks_falseOnceAllNetworksAreLost() = runTest {
+        val latest by underTest.hasPrioritizedNetworkCapabilities.collectLastValue()
+
+        val net1 = testNetwork(netId = 1)
+        val net2 = testNetwork(netId = 2)
+
+        val callback: NetworkCallback =
+            argumentCaptor<NetworkCallback>()
+                .apply { verify(connectivityManager).registerNetworkCallback(any(), capture()) }
+                .lastValue
+
+        // WHEN there are 2 networks that have prioritized capabilities
+        callback.onAvailable(net1)
+        callback.onAvailable(net2)
+
+        assertThat(latest).isTrue()
+
+        // WHEN one of them is lost
+        callback.onLost(net1)
+
+        assertThat(latest).isTrue()
+
+        // WHEN the last network is lost
+        callback.onLost(net2)
+
+        // THEN we report false
+        assertThat(latest).isFalse()
+    }
+
     private inline fun <reified T> Kosmos.getTelephonyCallbackForType(): T {
         return MobileTelephonyHelpers.getTelephonyCallbackForType(telephonyManager)
     }
@@ -1223,6 +1135,11 @@ class MobileConnectionRepositoryKairosTest : SysuiTestCase() {
             putExtra(EXTRA_DATA_SPN, dataSpn)
             putExtra(EXTRA_SHOW_PLMN, showPlmn)
             putExtra(EXTRA_PLMN, plmn)
+        }
+
+    private fun testNetwork(netId: Int = 0) =
+        com.android.systemui.util.mockito.mock<Network>().also {
+            com.android.systemui.util.mockito.whenever(it.netId).thenReturn(netId)
         }
 
     companion object {

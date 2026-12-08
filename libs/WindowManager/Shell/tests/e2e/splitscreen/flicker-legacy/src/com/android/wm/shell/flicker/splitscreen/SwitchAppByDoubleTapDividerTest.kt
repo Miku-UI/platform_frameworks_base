@@ -29,7 +29,7 @@ import com.android.wm.shell.flicker.utils.ICommonAssertions
 import com.android.wm.shell.flicker.utils.SPLIT_SCREEN_DIVIDER_COMPONENT
 import com.android.wm.shell.flicker.utils.appWindowIsVisibleAtEnd
 import com.android.wm.shell.flicker.utils.layerIsVisibleAtEnd
-import com.android.wm.shell.flicker.utils.layerKeepVisibleOrOccluded
+import com.android.wm.shell.flicker.utils.layerIsVisibleThenInvisibleThenVisible
 import com.android.wm.shell.flicker.utils.splitAppLayerBoundsIsVisibleAtEnd
 import org.junit.FixMethodOrder
 import org.junit.Test
@@ -58,7 +58,7 @@ class SwitchAppByDoubleTapDividerTest(override val flicker: FlickerTest) :
     @Presubmit
     @Test
     fun splitScreenDividerKeepVisible() =
-        flicker.layerKeepVisibleOrOccluded(SPLIT_SCREEN_DIVIDER_COMPONENT)
+        flicker.layerIsVisibleThenInvisibleThenVisible(SPLIT_SCREEN_DIVIDER_COMPONENT)
 
     @Presubmit @Test fun primaryAppLayerIsVisibleAtEnd() = flicker.layerIsVisibleAtEnd(primaryApp)
 
@@ -71,7 +71,7 @@ class SwitchAppByDoubleTapDividerTest(override val flicker: FlickerTest) :
     fun primaryAppBoundsIsVisibleAtEnd() =
         flicker.splitAppLayerBoundsIsVisibleAtEnd(
             primaryApp,
-            landscapePosLeft = !tapl.isTablet,
+            landscapePosLeft = !tapl.launcherProcessInfo.isLargeScreen,
             portraitPosTop = true,
         )
 
@@ -80,7 +80,7 @@ class SwitchAppByDoubleTapDividerTest(override val flicker: FlickerTest) :
     fun secondaryAppBoundsIsVisibleAtEnd() =
         flicker.splitAppLayerBoundsIsVisibleAtEnd(
             secondaryApp,
-            landscapePosLeft = tapl.isTablet,
+            landscapePosLeft = tapl.launcherProcessInfo.isLargeScreen,
             portraitPosTop = false,
         )
 

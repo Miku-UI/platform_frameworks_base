@@ -18,9 +18,10 @@ package com.android.systemui.statusbar.notification.ui.viewbinder
 
 import android.graphics.RectF
 import com.android.app.tracing.coroutines.launchTraced as launch
+import com.android.systemui.headline.shared.StatusBarHeadline
+import com.android.systemui.notifications.visualalerts.headsup.shared.HeadsUpRowKey
 import com.android.systemui.shade.domain.interactor.ShadeStatusBarComponentsInteractor
 import com.android.systemui.statusbar.notification.row.ExpandableNotificationRow
-import com.android.systemui.statusbar.notification.shared.HeadsUpRowKey
 import com.android.systemui.statusbar.notification.stack.NotificationStackScrollLayout
 import com.android.systemui.statusbar.notification.stack.ui.viewmodel.NotificationListViewModel
 import com.android.systemui.util.kotlin.sample
@@ -46,22 +47,25 @@ constructor(
                         viewModel.pinnedHeadsUpRowKeys,
                         viewModel.activeHeadsUpRowKeys,
                         visibleNotificationChipsWithBounds(),
-                        ::Triple,
-                    )
+                    ) { pinned, active, chips ->
+                        Triple(pinned, active, chips)
+                    }
                     .sample(viewModel.headsUpAnimationsEnabled, ::Pair)
-                    .collect { (newKeys, animationsEnabled) ->
-                        val pinned = newKeys.first
-                        val all = newKeys.second
-                        val statusBarChips: Map<String, RectF> = newKeys.third
+                    .collect { (data, animationsEnabled) ->
+                        val (pinned, all, statusBarChips) = data
 
-                        val added = all.union(pinned) - previousKeys
+                        val added =
+                            if (StatusBarHeadline.isEnabled) {
+                                pinned - previousKeys
+                            } else {
+                                all.union(pinned) - previousKeys
+                            }
                         val removed = previousKeys - pinned
                         previousKeys = pinned
-                        Pair(added, removed)
 
                         if (animationsEnabled) {
-                            added.forEach { key ->
-                                val row = obtainView(key)
+                            for (key in added) {
+                                val row = obtainView(key) ?: continue
                                 val statusBarChipBounds: RectF? = statusBarChips[row.key]
                                 parentView.generateHeadsUpAnimation(
                                     row,
@@ -69,17 +73,22 @@ constructor(
                                     statusBarChipBounds,
                                 )
                             }
-                            removed.forEach { key ->
-                                val row = obtainView(key)
-                                val statusBarChipBounds: RectF? = statusBarChips[row.key]
-                                if (!parentView.isBeingDragged()) {
+                            for (key in removed) {
+                                if (!parentView.isBeingDragged && !parentView.isTrackingHeadsUp) {
+                                    val row = obtainView(key) ?: continue
+                                    val statusBarChipBounds: RectF? = statusBarChips[row.key]
                                     parentView.generateHeadsUpAnimation(
                                         row,
                                         /* isHeadsUp= */ false,
                                         statusBarChipBounds,
                                     )
+                                    row.markHeadsUpSeen()
+                                } else if (StatusBarHeadline.isEnabled) {
+                                    parentView.removeHeadsUpWithoutAnimation(
+                                        obtainNotificationKey(key)
+                                    )
+                                    obtainView(key)?.markHeadsUpSeen()
                                 }
-                                row.markHeadsUpSeen()
                             }
                         }
                     }
@@ -95,10 +104,27 @@ constructor(
             launch {
                 parentView.isHeadsUpAnimatingAway.collect { viewModel.setHeadsUpAnimatingAway(it) }
             }
+            launch {
+                combine(viewModel.isTrackingHeadsUp, viewModel.topHeadsUpRow, ::Pair).collect {
+                    (isTracking, topRow) ->
+                    parentView.setTrackingHeadsUp(
+                        if (isTracking) topRow?.let(::obtainView) else null
+                    )
+                }
+            }
+            launch {
+                viewModel.topHeadsUpRowIfPinned.collect { key ->
+                    parentView.setTopHeadsUpRowIfPinned(key?.let(::obtainView))
+                }
+            }
         }
 
-    private fun obtainView(key: HeadsUpRowKey): ExpandableNotificationRow {
-        return viewModel.elementKeyFor(key) as ExpandableNotificationRow
+    private fun obtainNotificationKey(key: HeadsUpRowKey): String {
+        return viewModel.notificationKey(key) as String
+    }
+
+    private fun obtainView(key: HeadsUpRowKey): ExpandableNotificationRow? {
+        return viewModel.elementKeyFor(key) as? ExpandableNotificationRow
     }
 
     private fun visibleNotificationChipsWithBounds(): Flow<Map<String, RectF>> =

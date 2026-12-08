@@ -28,7 +28,6 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.util.Log
 import android.view.Gravity
-import android.window.TransitionInfo
 import android.view.SurfaceControl
 import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -39,6 +38,7 @@ import android.view.animation.PathInterpolator
 import android.widget.FrameLayout
 import android.widget.TextView
 import android.window.TaskCreationParams
+import android.window.TransitionInfo
 import android.window.WindowAnimationState
 import android.window.WindowContainerToken
 import android.window.WindowContainerTransaction
@@ -50,12 +50,12 @@ import com.android.wm.shell.hierarchy.ContainerHierarchy
 import com.android.wm.shell.hierarchy.containers.Container
 import com.android.wm.shell.hierarchy.containers.ViewOverlayContainer
 import com.android.wm.shell.hierarchy.modes.Mode
-import com.android.wm.shell.hierarchy.modes.handheld.HandheldModeRequester
+import com.android.wm.shell.hierarchy.modes.PresentationState
 import com.android.wm.shell.hierarchy.properties.DisplayContainerProperties
 import com.android.wm.shell.hierarchy.properties.RootContainerProperties
 import com.android.wm.shell.hierarchy.properties.TaskContainerProperties
 import com.android.wm.shell.hierarchy.updates.HierarchySnapshot
-import com.android.wm.shell.hierarchy.utils.HierarchyUtils
+import com.android.wm.shell.hierarchy.updates.HierarchyUpdateRequester
 import com.android.wm.shell.transition.AnimationPlan
 import com.android.wm.shell.transition.DetachResult
 import com.android.wm.shell.transition.ITransitionAnimation
@@ -65,10 +65,13 @@ import java.io.PrintWriter
 class SplitMode(
     private val appContext: Context,
     private val hierarchy: ContainerHierarchy,
-    private val modeRequester: HandheldModeRequester,
+    private val hierarchyUpdateRequester: HierarchyUpdateRequester,
 ) : Mode {
+    // A temporary callback, in general modes should not request other modes.
+    var createPipRequest: ((Int, Container) -> WindowContainerTransaction)? = null
     // Flag for enabling/disabling transitions.
     private val mUseTransitions = true
+    private val modeState = DefaultState()
     private val rootsPerDisplay = mutableMapOf<Int, Container>()
     private lateinit var splitRoot: Container
     private val nodeRoots = mutableMapOf<Container, MutableList<Container>>()
@@ -84,14 +87,14 @@ class SplitMode(
 
     val TAG = SplitMode::class.simpleName
 
-    //TODO: make this per-display instance e.g. Map<Int, SplitdividerController>.
+    // TODO: make this per-display instance e.g. Map<Int, SplitdividerController>.
     private lateinit var splitDividerController: SplitDividerController
 
     private var activeContainerCount = 0
 
-    /** @see Mode.prepareForDisplay */
-    override fun prepareForDisplay(updateContext: Mode.UpdateContext, display: Container) {
-        Log.d(TAG, "prepareForDisplay: $display")
+    /** @see Mode.onDisplayAdded */
+    override fun onDisplayAdded(updateModeParams: Mode.UpdateModeParams, display: Container) {
+        Log.d(TAG, "onDisplayAdded: $display")
         val windowContext = display.displayProps().createWindowContext(appContext)
         val displayId = display.props<DisplayContainerProperties>().displayId
         // Create a top level root task
@@ -101,7 +104,7 @@ class SplitMode(
                 .setDisplayId(displayId)
                 .setWindowingMode(WindowConfiguration.WINDOWING_MODE_FULLSCREEN)
                 .build()
-        splitRoot = hierarchy.update.createTask(params, this)
+        splitRoot = hierarchyUpdateRequester.createTask(params, this)
 
         rootsPerDisplay[displayId] = splitRoot
         nodeRoots[splitRoot] = mutableListOf()
@@ -132,9 +135,9 @@ class SplitMode(
                             }
                         }
                         if (finished) {
-                            hierarchy.update.wm("divider drag finish", TRANSIT_CHANGE, wct)
+                            hierarchyUpdateRequester.wm("divider drag finish", TRANSIT_CHANGE, wct)
                         } else {
-                            hierarchy.update.wm("divider drag", TRANSIT_NONE, wct)
+                            hierarchyUpdateRequester.wm("divider drag", TRANSIT_NONE, wct)
                         }
                     }
 
@@ -147,7 +150,8 @@ class SplitMode(
 
                     override fun getSplitRoot(): Container? = this@SplitMode.splitRoot
 
-                    override fun getActiveContainerCount(): Int = this@SplitMode.activeContainerCount
+                    override fun getActiveContainerCount(): Int =
+                        this@SplitMode.activeContainerCount
 
                     override fun isLeftRightSplit(): Boolean = this@SplitMode.isLeftRightSplit
                 },
@@ -167,7 +171,7 @@ class SplitMode(
                     .setDisplayId(displayId)
                     .setWindowingMode(WindowConfiguration.WINDOWING_MODE_MULTI_WINDOW)
                     .build()
-            val nodeRoot = hierarchy.update.createTask(params)
+            val nodeRoot = hierarchyUpdateRequester.createTask(params)
             Log.d(TAG, "nodeRoot created: $nodeRoot ")
             nodeRoots?.add(nodeRoot)
             wct.reparent(nodeRoot.token, splitRoot.token, true)
@@ -177,9 +181,9 @@ class SplitMode(
         // Set second nodeRoot as launchAdjacentRoot
         wct.setAdjacentRoots(nodeRoots!![0].token, nodeRoots[1].token, nodeRoots[2].token)
         wct.setLaunchAdjacentFlagRoot(nodeRoots[1].token)
-        hierarchy.update.wm("add child container", TRANSIT_CHANGE, wct)
+        hierarchyUpdateRequester.wm("add child container", TRANSIT_CHANGE, wct)
 
-        setupOverlay(updateContext, displayId, windowContext)
+        setupOverlay(updateModeParams, displayId, windowContext)
     }
 
     private fun updateLeftRightSplit(display: DisplayContainerProperties) {
@@ -191,7 +195,11 @@ class SplitMode(
             )
     }
 
-    private fun setupOverlay(updateContext: Mode.UpdateContext, displayId: Int, windowContext: Context) {
+    private fun setupOverlay(
+        updateModeParams: Mode.UpdateModeParams,
+        displayId: Int,
+        windowContext: Context,
+    ) {
         // Create an overlay that can launch tasks into this root
         val overlay =
             ViewOverlayContainer(
@@ -206,7 +214,7 @@ class SplitMode(
         val newBounds = RectF(overlay.props.bounds)
         newBounds.offset(100f, 100f)
 
-        val tx = updateContext.preTransitionTx!!
+        val tx = updateModeParams.preTransitionTx
         overlay.surface.setBounds(tx, newBounds).setLayer(tx, Integer.MAX_VALUE).show(tx)
         overlays[splitRoot.token] = overlay
 
@@ -286,10 +294,9 @@ class SplitMode(
 
         // Sort descending to remove safe
         val indices = indicesToDismiss.sortedDescending()
-        val displayId =
-            splitRoot?.let { it.taskProps().taskInfo.displayId } ?: -1
+        val displayId = splitRoot?.let { it.taskProps().taskInfo.displayId } ?: -1
         if (displayId == -1) return
-        val tda = HierarchyUtils.getTaskDisplayArea(hierarchy.root, displayId)
+        val tda = hierarchy.getTaskDisplayArea(displayId)
         for (indexWrapper in indices) {
             val index = indexWrapper
             if (index < nodeRootContainers.size) {
@@ -335,11 +342,10 @@ class SplitMode(
             )
 
             // Layout with remaining
-            val tokens =
-                nodeRootContainers.take(activeContainerCount).map { it.token }
+            val tokens = nodeRootContainers.take(activeContainerCount).map { it.token }
             layoutChildren(bounds, tokens, wct, true)
         }
-        hierarchy.update.wm("divider dismiss", TRANSIT_CHANGE, wct)
+        hierarchyUpdateRequester.wm("divider dismiss", TRANSIT_CHANGE, wct)
     }
 
     private fun enterPipMode(displayId: Int) {
@@ -354,11 +360,9 @@ class SplitMode(
         }
 
         if (taskToPip != null) {
-            val request = Mode.EnterRequestContext(displayId)
-            val wct = modeRequester.requestEnterPipMode(taskToPip, request)
-            wct?.let {
-                cleanupSplitContent(displayId, it, excludeContainer = taskToPip)
-                hierarchy.update.wm("Enter PIP", TRANSIT_CHANGE, it)
+            createPipRequest?.invoke(displayId, taskToPip)?.let { wct ->
+                cleanupSplitContent(displayId, wct, excludeContainer = taskToPip)
+                hierarchyUpdateRequester.wm("Enter PIP", TRANSIT_CHANGE, wct)
             }
         } else {
             Log.w(TAG, "No task available for PIP")
@@ -383,7 +387,7 @@ class SplitMode(
         splitDividerController.updateDividers(containerCount, bounds.toRect(), isLeftRightSplit)
 
         layoutChildren(bounds, tokenList, wct)
-        hierarchy.update.wm("resize split node roots", TRANSIT_CHANGE, wct)
+        hierarchyUpdateRequester.wm("resize split node roots", TRANSIT_CHANGE, wct)
         launchExampleAppIntoContainer(tokenList)
     }
 
@@ -448,7 +452,7 @@ class SplitMode(
 
         // Layout again
         wct.reorder(root.token, false, true)
-        hierarchy.update.wm("remove child container", TRANSIT_TO_BACK, wct)
+        hierarchyUpdateRequester.wm("remove child container", TRANSIT_TO_BACK, wct)
         activeContainerCount = 0
     }
 
@@ -483,16 +487,15 @@ class SplitMode(
     }
 
     override fun containersChanged(
-        updateContext: Mode.UpdateContext,
+        updateModeParams: Mode.UpdateModeParams,
         enteringContainers: List<Container>,
         changedContainers: List<Container>,
         globalStateChanged: Boolean,
         snapshot: HierarchySnapshot,
-        animationPlan: AnimationPlan?,
     ) {
         val modeContainers =
             (enteringContainers + changedContainers)
-                .groupBy { HierarchyUtils.getModeContainer(it) }
+                .groupBy { it.findParent(Container::hasMode) }
                 .keys
                 .filterNotNull()
         if (modeContainers.isEmpty()) {
@@ -501,12 +504,14 @@ class SplitMode(
         }
 
         for (modeContainer in modeContainers) {
-            var enteringContainersInRoot = enteringContainers.filter { it.parent == splitRoot }
-            var changedContainersInRoot = changedContainers.filter { it.parent == splitRoot }
-            var enteringContainersInNodeRoot =
-                enteringContainers.filter { nodeRoots[splitRoot]?.contains(it.parent) == true }
-            var changedContainersInNodeRoot =
-                changedContainers.filter { nodeRoots[splitRoot]?.contains(it.parent) == true }
+            val enteringContainersInRoot = enteringContainers.filter { it.parent == splitRoot }
+            val changedContainersInRoot = changedContainers.filter { it.parent == splitRoot }
+            val enteringContainersInNodeRoot = enteringContainers.filter {
+                nodeRoots[splitRoot]?.contains(it.parent) == true
+            }
+            val changedContainersInNodeRoot = changedContainers.filter {
+                nodeRoots[splitRoot]?.contains(it.parent) == true
+            }
             if (
                 enteringContainersInRoot.isEmpty() &&
                     changedContainersInRoot.isEmpty() &&
@@ -564,32 +569,27 @@ class SplitMode(
                         listOf(currentNodeRoot.token, addedNodeRoot.token),
                         wct,
                     )
-                    hierarchy.update.wm("resize split node roots launchAdj", TRANSIT_CHANGE, wct)
+                    hierarchyUpdateRequester.wm(
+                        "resize split node roots launchAdj",
+                        TRANSIT_CHANGE,
+                        wct,
+                    )
                 }
                 buttonLaunch = false
             }
         }
-
-        if (animationPlan != null && mUseTransitions) {
-            applySplitAnimation(enteringContainers + changedContainers, snapshot, animationPlan)
-        }
     }
 
-    private fun applySplitAnimation(
-        containers: List<Container>,
-        snapshot: HierarchySnapshot,
-        animationPlan: AnimationPlan,
-    ) {
-        val splitContainers =
-            containers.filter {
-                val isSplitMode = HierarchyUtils.getMode(it) == this
-                val isNotOverlay = !it.name.contains("overlay")
-                val isNotNodeRoot = !it.name.contains("SplitMode_NodeRoot")
-                val isLeaf = it.children.isEmpty()
-                isSplitMode && isLeaf && isNotOverlay && isNotNodeRoot
-            }
+    private fun applySplitAnimation(containers: List<Container>, animationPlan: AnimationPlan) {
+        val splitContainers = containers.filter {
+            val isSplitMode = it.associatedModeOrNull() == this
+            val isNotOverlay = !it.name.contains("overlay")
+            val isNotNodeRoot = !it.name.contains("SplitMode_NodeRoot")
+            val isLeaf = it.children.isEmpty()
+            isSplitMode && isLeaf && isNotOverlay && isNotNodeRoot
+        }
         if (splitContainers.isNotEmpty()) {
-            val animation = SplitAnimation(splitContainers, snapshot)
+            val animation = SplitAnimation(splitContainers)
             for (container in splitContainers) {
                 animationPlan.setAnimation(container.token, animation)
             }
@@ -597,11 +597,10 @@ class SplitMode(
     }
 
     override fun containersRemoved(
-        updateContext: Mode.UpdateContext,
+        updateModeParams: Mode.UpdateModeParams,
         leavingContainers: List<Container>,
         removedContainers: List<Container>,
         snapshot: HierarchySnapshot,
-        animationPlan: AnimationPlan?,
     ) {
         if (leavingContainers.isEmpty() && removedContainers.isEmpty()) {
             Log.d(TAG, "containersRemoved no valid changes")
@@ -612,20 +611,17 @@ class SplitMode(
             "containersRemoved leavingContainers: $leavingContainers\n" +
                 "removedContainers: $removedContainers",
         )
-        if (animationPlan != null && mUseTransitions) {
-            applySplitAnimation(leavingContainers, snapshot, animationPlan)
-        }
     }
 
-    /** @see Mode.cleanupForDisplay */
-    override fun cleanupForDisplay(updateContext: Mode.UpdateContext, display: Container) {
+    /** @see Mode.onDisplayRemoved */
+    override fun onDisplayRemoved(updateModeParams: Mode.UpdateModeParams, display: Container) {
         val displayId = display.props<DisplayContainerProperties>().displayId
         val root = rootsPerDisplay.remove(displayId)
-        hierarchy.update.removeTask(root!!)
+        hierarchyUpdateRequester.removeTask(root!!)
 
         val overlay = overlays.remove(root.token)
         if (overlay != null) {
-            val tx = updateContext.preTransitionTx!!
+            val tx = updateModeParams.preTransitionTx
             overlay.release(tx)
             overlay.parent = null
         }
@@ -663,18 +659,24 @@ class SplitMode(
         layoutChildren(newDisplayProps.bounds, childRoots, wct)
     }
 
-    /** @see Mode.requestEnterMode */
-    override fun requestEnterMode(
-        task: Container,
-        request: Mode.EnterRequestContext,
-        wct: WindowContainerTransaction,
-    ): Boolean {
+    /** @see Mode.createEnterModeTransaction */
+    override fun createEnterModeTransaction(
+        request: Mode.EnterModeParams
+    ): WindowContainerTransaction {
+        val task = request.tasks.first()
         Log.d(TAG, "requestEnter: $task")
         val displayId = request.displayId
-        val root = rootsPerDisplay[displayId] ?: return false
-        val nodeRootContainers = nodeRoots[root] ?: return false
+        val root =
+            rootsPerDisplay[displayId]
+                ?: throw IllegalStateException("No root for display displayId: $displayId")
+        val nodeRootContainers =
+            nodeRoots[root] ?: throw IllegalStateException("No nodes for root root: $root")
 
-        if (nodeRootContainers.isEmpty()) return false
+        if (nodeRootContainers.isEmpty()) {
+            throw IllegalStateException("Nodes are empty")
+        }
+
+        val wct = WindowContainerTransaction()
         cleanupSplitContent(displayId, wct, excludeContainer = task)
 
         // Reparent the task back to the first node root
@@ -689,7 +691,7 @@ class SplitMode(
         splitDividerController.updateDividers(1, bounds.toRect(), isLeftRightSplit)
         layoutChildren(bounds, listOf(firstNodeRoot.token), wct)
 
-        return true
+        return wct
     }
 
     private fun isBrowserTask(container: Container): Boolean {
@@ -697,6 +699,12 @@ class SplitMode(
         val taskInfo = taskProperties.taskInfo
         val packageName = ComponentUtils.getPackageName(taskInfo) ?: return false
         return isBrowserApp(appContext, packageName, taskInfo.userId)
+    }
+
+    /** @see Mode.printShellCommandHelp */
+    override fun printShellCommandHelp(pw: PrintWriter, prefix: String) {
+        pw.println("${prefix}launch_new_activity")
+        pw.println("${prefix}move_focused_task")
     }
 
     override fun onShellCommand(displayId: Int, args: MutableList<String>, pw: PrintWriter) {
@@ -715,14 +723,13 @@ class SplitMode(
                     pw.println("No task with id=$taskId")
                     return
                 }
-                if (HierarchyUtils.getMode(task) == this) {
+                if (task.associatedModeOrNull() == this) {
                     pw.println("Task id=$taskId is already associated with ${getId()}")
                     return
                 }
 
-                val wct = WindowContainerTransaction()
-                requestEnterMode(task, Mode.EnterRequestContext(displayId), wct)
-                hierarchy.update.wm(
+                val wct = createEnterModeTransaction(Mode.EnterModeParams(displayId, listOf(task)))
+                hierarchyUpdateRequester.wm(
                     "Moving focused task $taskId into ${getId()}",
                     TRANSIT_CHANGE,
                     wct,
@@ -813,27 +820,26 @@ class SplitMode(
         )
     }
 
-    private inner class SplitAnimation(
-        val splitContainers: List<Container>,
-        val snapshot: HierarchySnapshot,
-    ) : ITransitionAnimation {
+    private inner class SplitAnimation(val splitContainers: List<Container>) :
+        ITransitionAnimation {
         override fun getDebugName() = "SplitAnimation"
 
         override fun detach(
             tokens: List<WindowContainerToken>,
             startTransaction: SurfaceControl.Transaction,
         ): DetachResult {
-            val states =
-                tokens.map { token ->
-                    val container = splitContainers.find { it.token == token }
-                    WindowAnimationState().apply {
-                        if (container != null) {
-                            bounds = container.props.bounds
-                        }
+            val states = tokens.map { token ->
+                val container = splitContainers.find { it.token == token }
+                WindowAnimationState().apply {
+                    if (container != null) {
+                        bounds = container.props.bounds
                     }
                 }
+            }
             return DetachResult(states)
         }
+
+        override fun end() {}
 
         override fun start(
             info: TransitionInfo,
@@ -843,17 +849,17 @@ class SplitMode(
             // TODO: Use the `from` WindowAnimationState to seamlessly continue mid-animation
             //  transitions.
             Log.d(TAG, "SplitAnimation: starting animation")
-            val targets =
-                splitContainers.map { container ->
-                    val startState = snapshot.snapshots[container]
-                    val startBounds = startState?.props?.bounds
-                    val endBounds = container.props.bounds
-                    AnimTarget(
-                        surf = container.leash,
-                        startBounds = startBounds,
-                        endBounds = endBounds,
-                    )
-                }
+            val targets = mutableListOf<AnimTarget>()
+            // TODO: Move logic into helper util
+            for ((i, change) in info.changes.withIndex()) {
+                val token = change.container ?: continue
+                val container = splitContainers.find { c -> c.token == token } ?: continue
+                AnimTarget(
+                    surf = container.leash,
+                    startBounds = from[i].bounds,
+                    endBounds = container.props.bounds,
+                )
+            }
 
             val anim = ValueAnimator.ofFloat(0f, 1f)
             anim.duration = 700
@@ -916,9 +922,35 @@ class SplitMode(
         tx.close()
     }
 
+    override fun getDefaultState(): PresentationState {
+        return modeState
+    }
+
     private data class AnimTarget(
         val surf: SurfaceControl,
         val startBounds: RectF?,
         val endBounds: RectF,
     )
+
+    inner class DefaultState : PresentationState {
+
+        override fun detachForTransition(container: Container): WindowAnimationState {
+            return WindowAnimationState().apply {
+                // TODO: Fill this properly
+                bounds = RectF(container.props.bounds)
+                scale = 1f
+                timestamp = System.currentTimeMillis()
+            }
+        }
+
+        override fun planTransition(
+            enteringContainers: List<Container>,
+            changedContainers: List<Container>,
+            animationPlan: AnimationPlan,
+        ) {
+            if (mUseTransitions) {
+                applySplitAnimation(enteringContainers + changedContainers, animationPlan)
+            }
+        }
+    }
 }

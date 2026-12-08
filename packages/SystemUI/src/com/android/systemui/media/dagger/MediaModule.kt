@@ -15,6 +15,7 @@
  */
 package com.android.systemui.media.dagger
 
+import android.content.Context
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.log.LogBuffer
 import com.android.systemui.log.LogBufferFactory
@@ -24,9 +25,10 @@ import com.android.systemui.media.controls.ui.controller.MediaCarouselController
 import com.android.systemui.media.controls.ui.controller.MediaCarouselControllerLogger
 import com.android.systemui.media.controls.ui.controller.MediaHierarchyManager
 import com.android.systemui.media.controls.ui.controller.MediaHostStatesManager
+import com.android.systemui.media.controls.ui.controller.MediaReorderController
 import com.android.systemui.media.controls.ui.view.MediaHost
 import com.android.systemui.media.controls.ui.view.MediaHost.MediaHostStateHolder
-import com.android.systemui.media.dream.dagger.MediaComplicationComponent
+import com.android.systemui.media.controls.util.MediaControllerFactory
 import com.android.systemui.media.remedia.data.MediaDataModule
 import com.android.systemui.media.remedia.ui.MediaUiModule
 import com.android.systemui.media.taptotransfer.receiver.MediaTttReceiverLogBuffer
@@ -36,12 +38,16 @@ import dagger.Provides
 import javax.inject.Named
 
 /** Dagger module for the media package. */
-@Module(
-    includes = [MediaDomainModule::class, MediaDataModule::class, MediaUiModule::class],
-    subcomponents = [MediaComplicationComponent::class],
-)
+@Module(includes = [MediaDomainModule::class, MediaDataModule::class, MediaUiModule::class])
 interface MediaModule {
     companion object {
+        /** Provides [MediaControllerFactory] */
+        @JvmStatic
+        @Provides
+        fun providesMediaControllerFactory(context: Context): MediaControllerFactory {
+            return MediaControllerFactory(context)
+        }
+
         /**  */
         @JvmStatic
         @Provides
@@ -94,29 +100,6 @@ interface MediaModule {
         @SysUISingleton
         @Named(KEYGUARD)
         fun providesKeyguardMediaHost(
-            stateHolder: MediaHostStateHolder,
-            hierarchyManager: MediaHierarchyManager,
-            dataManager: MediaDataManager,
-            statesManager: MediaHostStatesManager,
-            carouselController: MediaCarouselController,
-            logger: MediaCarouselControllerLogger,
-        ): MediaHost {
-            return MediaHost(
-                stateHolder,
-                hierarchyManager,
-                dataManager,
-                statesManager,
-                carouselController,
-                logger,
-            )
-        }
-
-        /**  */
-        @JvmStatic
-        @Provides
-        @SysUISingleton
-        @Named(DREAM)
-        fun providesDreamMediaHost(
             stateHolder: MediaHostStateHolder,
             hierarchyManager: MediaHierarchyManager,
             dataManager: MediaDataManager,
@@ -202,10 +185,16 @@ interface MediaModule {
             return factory.create("MediaTttReceiver", 20)
         }
 
+        @JvmStatic
+        @Provides
+        @SysUISingleton
+        fun provideMediaReorderController(): MediaReorderController {
+            return MediaReorderController()
+        }
+
         const val QS_PANEL: String = "media_qs_panel"
         const val QUICK_QS_PANEL: String = "media_quick_qs_panel"
         const val KEYGUARD: String = "media_keyguard"
-        const val DREAM: String = "dream"
         const val COMMUNAL_HUB: String = "communal_Hub"
         const val POPUP: String = "popup"
     }

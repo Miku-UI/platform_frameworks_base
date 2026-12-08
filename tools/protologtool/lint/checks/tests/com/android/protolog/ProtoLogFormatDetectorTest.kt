@@ -45,7 +45,7 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
     private val protologApi: Array<TestFile> =
         arrayOf(
             java(
-                """
+                    """
                 package com.android.internal.protolog;
 
                 public class ProtoLog {
@@ -55,21 +55,73 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
                     public static void w(ProtoLogGroup group, String message, Object... args) {}
                     public static void e(ProtoLogGroup group, String message, Object... args) {}
                     public static void wtf(ProtoLogGroup group, String message, Object... args) {}
+                    public static void v(Throwable tr, ProtoLogGroup group, String message, \
+                    Object... args) {}
+                    public static void d(Throwable tr, ProtoLogGroup group, String message, \
+                    Object... args) {}
+                    public static void i(Throwable tr, ProtoLogGroup group, String message, \
+                    Object... args) {}
+                    public static void w(Throwable tr, ProtoLogGroup group, String message, \
+                    Object... args) {}
+                    public static void e(Throwable tr, ProtoLogGroup group, String message, \
+                    Object... args) {}
+                    public static void wtf(Throwable tr, ProtoLogGroup group, String message, \
+                    Object... args) {}
                 }
-                """.addLineContinuation()
-            )
+                """
+                        .addLineContinuation()
+                )
                 .indented(),
             java(
-                """
+                    """
                 package com.android.internal.protolog;
 
                 public enum ProtoLogGroup {
                     TEST_GROUP,
                     ANOTHER_GROUP
                 }
-                """.addLineContinuation()
-            )
+                """
+                        .addLineContinuation()
+                )
                 .indented(),
+        )
+
+    private val bubbleLogApi: Array<TestFile> =
+        arrayOf(
+            kotlin(
+                    """
+                package com.android.wm.shell.shared.bubbles.logging
+
+                object BubbleLog {
+                    @JvmOverloads
+                    @JvmStatic
+                    fun d(message: String, vararg parameters: Any? = kotlin.emptyArray(), \
+                        eventData: String? = null) {}
+
+                    @JvmOverloads
+                    @JvmStatic
+                    fun v(message: String, vararg parameters: Any? = kotlin.emptyArray(), \
+                        eventData: String? = null) {}
+
+                    @JvmOverloads
+                    @JvmStatic
+                    fun i(message: String, vararg parameters: Any? = kotlin.emptyArray(), \
+                        eventData: String? = null) {}
+
+                    @JvmOverloads
+                    @JvmStatic
+                    fun w(message: String, vararg parameters: Any? = kotlin.emptyArray(), \
+                        eventData: String? = null) {}
+
+                    @JvmOverloads
+                    @JvmStatic
+                    fun e(message: String, vararg parameters: Any? = kotlin.emptyArray(), \
+                        eventData: String? = null) {}
+                }
+                """
+                        .addLineContinuation()
+                )
+                .indented()
         )
 
     @Test
@@ -77,7 +129,7 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
         lint()
             .files(
                 java(
-                    """
+                        """
                     package test.pkg;
 
                     import com.android.internal.protolog.ProtoLog;
@@ -106,8 +158,9 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
                             ProtoLog.d(ProtoLogGroup.TEST_GROUP, "Sci %e and Float %g", f, f);
                         }
                     }
-                    """.addLineContinuation()
-                )
+                    """
+                            .addLineContinuation()
+                    )
                     .indented(),
                 *protologApi,
             )
@@ -120,7 +173,7 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
         lint()
             .files(
                 java(
-                    """
+                        """
                     package test.pkg;
 
                     import com.android.internal.protolog.ProtoLog;
@@ -131,8 +184,9 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
                             ProtoLog.w(ProtoLogGroup.TEST_GROUP, "Failed for user " + userId);
                         }
                     }
-                    """.addLineContinuation()
-                )
+                    """
+                            .addLineContinuation()
+                    )
                     .indented(),
                 *protologApi,
             )
@@ -144,7 +198,8 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
                             ProtoLog.w(ProtoLogGroup.TEST_GROUP, "Failed for user " + userId);
                                                                  ~~~~~~~~~~~~~~~~~~~~~~~~~~~
                     1 errors, 0 warnings
-                    """.addLineContinuation()
+                    """
+                    .addLineContinuation()
             )
     }
 
@@ -153,7 +208,7 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
         lint()
             .files(
                 java(
-                    """
+                        """
                     package test.pkg;
 
                     import com.android.internal.protolog.ProtoLog;
@@ -166,8 +221,9 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
                                 many args
                         }
                     }
-                    """.addLineContinuation()
-                )
+                    """
+                            .addLineContinuation()
+                    )
                     .indented(),
                 *protologApi,
             )
@@ -184,7 +240,8 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
                         args
                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
                 2 errors, 0 warnings
-                """.addLineContinuation()
+                """
+                    .addLineContinuation()
             )
     }
 
@@ -193,7 +250,7 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
         lint()
             .files(
                 java(
-                    """
+                        """
                     package test.pkg;
 
                     import com.android.internal.protolog.ProtoLog;
@@ -222,87 +279,108 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
                             ProtoLog.i(ProtoLogGroup.TEST_GROUP, "Invalid specifier: % d", arg);
                         }
                     }
-                    """.addLineContinuation()
-                )
+                    """
+                            .addLineContinuation()
+                    )
                     .indented(),
                 *protologApi,
-            ).run()
+            )
+            .run()
             .expect(
                 """
                 src/test/pkg/TestClass.java:8: Error: Unsupported format specifier '%z'. \
-                    Supported: [%b, %d, %o, %x, %f, %e, %g, %s]. Use %% to escape. [ProtoLogInvalidFormatSpecifier]
+                    Supported: [%b, %d, %o, %x, %f, %e, %g, %s]. Use %% to escape. \
+                    [ProtoLogInvalidFormatSpecifier]
                         ProtoLog.i(ProtoLogGroup.TEST_GROUP, "Invalid specifier: %z", arg);
                                                              ~~~~~~~~~~~~~~~~~~~~~~~
                 src/test/pkg/TestClass.java:9: Error: Unsupported format specifier '%X'. \
-                    Supported: [%b, %d, %o, %x, %f, %e, %g, %s]. Use %% to escape. [ProtoLogInvalidFormatSpecifier]
+                    Supported: [%b, %d, %o, %x, %f, %e, %g, %s]. Use %% to escape. \
+                    [ProtoLogInvalidFormatSpecifier]
                         ProtoLog.i(ProtoLogGroup.TEST_GROUP, "Invalid specifier: %X", arg);
                                                              ~~~~~~~~~~~~~~~~~~~~~~~
                 src/test/pkg/TestClass.java:10: Error: Unsupported format specifier '%a'. \
-                    Supported: [%b, %d, %o, %x, %f, %e, %g, %s]. Use %% to escape. [ProtoLogInvalidFormatSpecifier]
+                    Supported: [%b, %d, %o, %x, %f, %e, %g, %s]. Use %% to escape. \
+                    [ProtoLogInvalidFormatSpecifier]
                         ProtoLog.i(ProtoLogGroup.TEST_GROUP, "Invalid specifier: %abc", arg);
                                                              ~~~~~~~~~~~~~~~~~~~~~~~~~
                 src/test/pkg/TestClass.java:11: Error: Unsupported format specifier '%u'. \
-                    Supported: [%b, %d, %o, %x, %f, %e, %g, %s]. Use %% to escape. [ProtoLogInvalidFormatSpecifier]
+                    Supported: [%b, %d, %o, %x, %f, %e, %g, %s]. Use %% to escape. \
+                    [ProtoLogInvalidFormatSpecifier]
                         ProtoLog.i(ProtoLogGroup.TEST_GROUP, "Invalid specifier: %ul", arg);
                                                              ~~~~~~~~~~~~~~~~~~~~~~~~
                 src/test/pkg/TestClass.java:12: Error: Unsupported format specifier '%l'. \
-                    Supported: [%b, %d, %o, %x, %f, %e, %g, %s]. Use %% to escape. [ProtoLogInvalidFormatSpecifier]
+                    Supported: [%b, %d, %o, %x, %f, %e, %g, %s]. Use %% to escape. \
+                    [ProtoLogInvalidFormatSpecifier]
                         ProtoLog.i(ProtoLogGroup.TEST_GROUP, "Invalid specifier: %lld", arg);
                                                              ~~~~~~~~~~~~~~~~~~~~~~~~~
                 src/test/pkg/TestClass.java:13: Error: Unsupported format specifier '%B'. \
-                    Supported: [%b, %d, %o, %x, %f, %e, %g, %s]. Use %% to escape. [ProtoLogInvalidFormatSpecifier]
+                    Supported: [%b, %d, %o, %x, %f, %e, %g, %s]. Use %% to escape. \
+                    [ProtoLogInvalidFormatSpecifier]
                         ProtoLog.i(ProtoLogGroup.TEST_GROUP, "Invalid specifier: %B", arg);
                                                              ~~~~~~~~~~~~~~~~~~~~~~~
                 src/test/pkg/TestClass.java:14: Error: Unsupported format specifier '%D'. \
-                    Supported: [%b, %d, %o, %x, %f, %e, %g, %s]. Use %% to escape. [ProtoLogInvalidFormatSpecifier]
+                    Supported: [%b, %d, %o, %x, %f, %e, %g, %s]. Use %% to escape. \
+                    [ProtoLogInvalidFormatSpecifier]
                         ProtoLog.i(ProtoLogGroup.TEST_GROUP, "Invalid specifier: %D", arg);
                                                              ~~~~~~~~~~~~~~~~~~~~~~~
                 src/test/pkg/TestClass.java:15: Error: Unsupported format specifier '%.'. \
-                    Supported: [%b, %d, %o, %x, %f, %e, %g, %s]. Use %% to escape. [ProtoLogInvalidFormatSpecifier]
+                    Supported: [%b, %d, %o, %x, %f, %e, %g, %s]. Use %% to escape. \
+                    [ProtoLogInvalidFormatSpecifier]
                         ProtoLog.i(ProtoLogGroup.TEST_GROUP, "Invalid specifier: %.2f", arg);
                                                              ~~~~~~~~~~~~~~~~~~~~~~~~~
                 src/test/pkg/TestClass.java:16: Error: Unsupported format specifier '%0'. \
-                    Supported: [%b, %d, %o, %x, %f, %e, %g, %s]. Use %% to escape. [ProtoLogInvalidFormatSpecifier]
+                    Supported: [%b, %d, %o, %x, %f, %e, %g, %s]. Use %% to escape. \
+                    [ProtoLogInvalidFormatSpecifier]
                         ProtoLog.i(ProtoLogGroup.TEST_GROUP, "Invalid specifier: %03d", arg);
                                                              ~~~~~~~~~~~~~~~~~~~~~~~~~
                 src/test/pkg/TestClass.java:17: Error: Unsupported format specifier '%1'. \
-                    Supported: [%b, %d, %o, %x, %f, %e, %g, %s]. Use %% to escape. [ProtoLogInvalidFormatSpecifier]
+                    Supported: [%b, %d, %o, %x, %f, %e, %g, %s]. Use %% to escape. \
+                    [ProtoLogInvalidFormatSpecifier]
                         ProtoLog.i(ProtoLogGroup.TEST_GROUP, "Invalid specifier: %1${'$'}s", arg);
                                                              ~~~~~~~~~~~~~~~~~~~~~~~~~
                 src/test/pkg/TestClass.java:18: Error: Unsupported format specifier '%,'. \
-                    Supported: [%b, %d, %o, %x, %f, %e, %g, %s]. Use %% to escape. [ProtoLogInvalidFormatSpecifier]
+                    Supported: [%b, %d, %o, %x, %f, %e, %g, %s]. Use %% to escape. \
+                    [ProtoLogInvalidFormatSpecifier]
                         ProtoLog.i(ProtoLogGroup.TEST_GROUP, "Invalid specifier: %,d", arg);
                                                              ~~~~~~~~~~~~~~~~~~~~~~~~
                 src/test/pkg/TestClass.java:19: Error: Unsupported format specifier '%,'. \
-                    Supported: [%b, %d, %o, %x, %f, %e, %g, %s]. Use %% to escape. [ProtoLogInvalidFormatSpecifier]
+                    Supported: [%b, %d, %o, %x, %f, %e, %g, %s]. Use %% to escape. \
+                    [ProtoLogInvalidFormatSpecifier]
                         ProtoLog.i(ProtoLogGroup.TEST_GROUP, "Invalid specifier: %,f", arg);
                                                              ~~~~~~~~~~~~~~~~~~~~~~~~
                 src/test/pkg/TestClass.java:20: Error: Unsupported format specifier '%,'. \
-                    Supported: [%b, %d, %o, %x, %f, %e, %g, %s]. Use %% to escape. [ProtoLogInvalidFormatSpecifier]
+                    Supported: [%b, %d, %o, %x, %f, %e, %g, %s]. Use %% to escape. \
+                    [ProtoLogInvalidFormatSpecifier]
                         ProtoLog.i(ProtoLogGroup.TEST_GROUP, "Invalid specifier: %,s", arg);
                                                              ~~~~~~~~~~~~~~~~~~~~~~~~
                 src/test/pkg/TestClass.java:21: Error: Unsupported format specifier '%,'. \
-                    Supported: [%b, %d, %o, %x, %f, %e, %g, %s]. Use %% to escape. [ProtoLogInvalidFormatSpecifier]
+                    Supported: [%b, %d, %o, %x, %f, %e, %g, %s]. Use %% to escape. \
+                    [ProtoLogInvalidFormatSpecifier]
                         ProtoLog.i(ProtoLogGroup.TEST_GROUP, "Invalid specifier: %,b", arg);
                                                              ~~~~~~~~~~~~~~~~~~~~~~~~
                 src/test/pkg/TestClass.java:22: Error: Unsupported format specifier '%-'. \
-                    Supported: [%b, %d, %o, %x, %f, %e, %g, %s]. Use %% to escape. [ProtoLogInvalidFormatSpecifier]
+                    Supported: [%b, %d, %o, %x, %f, %e, %g, %s]. Use %% to escape. \
+                    [ProtoLogInvalidFormatSpecifier]
                         ProtoLog.i(ProtoLogGroup.TEST_GROUP, "Invalid specifier: %-d", arg);
                                                              ~~~~~~~~~~~~~~~~~~~~~~~~
                 src/test/pkg/TestClass.java:23: Error: Unsupported format specifier '%+'. \
-                    Supported: [%b, %d, %o, %x, %f, %e, %g, %s]. Use %% to escape. [ProtoLogInvalidFormatSpecifier]
+                    Supported: [%b, %d, %o, %x, %f, %e, %g, %s]. Use %% to escape. \
+                    [ProtoLogInvalidFormatSpecifier]
                         ProtoLog.i(ProtoLogGroup.TEST_GROUP, "Invalid specifier: %+d", arg);
                                                              ~~~~~~~~~~~~~~~~~~~~~~~~
                 src/test/pkg/TestClass.java:24: Error: Unsupported format specifier '%('. \
-                    Supported: [%b, %d, %o, %x, %f, %e, %g, %s]. Use %% to escape. [ProtoLogInvalidFormatSpecifier]
+                    Supported: [%b, %d, %o, %x, %f, %e, %g, %s]. Use %% to escape. \
+                    [ProtoLogInvalidFormatSpecifier]
                         ProtoLog.i(ProtoLogGroup.TEST_GROUP, "Invalid specifier: %(d", arg);
                                                              ~~~~~~~~~~~~~~~~~~~~~~~~
                 src/test/pkg/TestClass.java:25: Error: Unsupported format specifier '% '. \
-                    Supported: [%b, %d, %o, %x, %f, %e, %g, %s]. Use %% to escape. [ProtoLogInvalidFormatSpecifier]
+                    Supported: [%b, %d, %o, %x, %f, %e, %g, %s]. Use %% to escape. \
+                    [ProtoLogInvalidFormatSpecifier]
                         ProtoLog.i(ProtoLogGroup.TEST_GROUP, "Invalid specifier: % d", arg);
                                                              ~~~~~~~~~~~~~~~~~~~~~~~~
                 18 errors, 0 warnings
-                """.addLineContinuation()
+                """
+                    .addLineContinuation()
             )
     }
 
@@ -311,7 +389,7 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
         lint()
             .files(
                 java(
-                    """
+                        """
                     package test.pkg;
 
                     import com.android.internal.protolog.ProtoLog;
@@ -328,8 +406,9 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
                             ProtoLog.i(ProtoLogGroup.TEST_GROUP, "String: %s", b);
                         }
                     }
-                    """.addLineContinuation()
-                )
+                    """
+                            .addLineContinuation()
+                    )
                     .indented(),
                 *protologApi,
             )
@@ -365,7 +444,8 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
                         ProtoLog.i(ProtoLogGroup.TEST_GROUP, "String: %s", b);
                                                                            ~
                 7 errors, 0 warnings
-                """.addLineContinuation()
+                """
+                    .addLineContinuation()
             )
     }
 
@@ -374,7 +454,7 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
         lint()
             .files(
                 kotlin(
-                    """
+                        """
                     package test.pkg
 
                     import com.android.internal.protolog.ProtoLog
@@ -403,8 +483,10 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
                             ProtoLog.d(ProtoLogGroup.TEST_GROUP, "Sci %e and Float %g", f, f)
                         }
                     }
-                    """.addLineContinuation()
-                ).indented(),
+                    """
+                            .addLineContinuation()
+                    )
+                    .indented(),
                 *protologApi,
             )
             .run()
@@ -416,7 +498,7 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
         lint()
             .files(
                 kotlin(
-                    """
+                        """
                     package test.pkg
 
                     import com.android.internal.protolog.ProtoLog
@@ -431,27 +513,33 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
                                 randomArg)
                         }
                     }
-                    """.addLineContinuation()
-                ).indented(),
+                    """
+                            .addLineContinuation()
+                    )
+                    .indented(),
                 *protologApi,
             )
             .run()
             .expect(
                 """
                 src/test/pkg/TestClass.kt:8: Error: Unsupported format specifier '%z'. \
-                    Supported: [%b, %d, %o, %x, %f, %e, %g, %s]. Use %% to escape. [ProtoLogInvalidFormatSpecifier]
+                    Supported: [%b, %d, %o, %x, %f, %e, %g, %s]. Use %% to escape. \
+                    [ProtoLogInvalidFormatSpecifier]
                         ProtoLog.i(ProtoLogGroup.TEST_GROUP, "Invalid specifier: %z", randomArg)
                                                              ~~~~~~~~~~~~~~~~~~~~~~~
                 src/test/pkg/TestClass.kt:9: Error: Unsupported format specifier '%0'. \
-                    Supported: [%b, %d, %o, %x, %f, %e, %g, %s]. Use %% to escape. [ProtoLogInvalidFormatSpecifier]
+                    Supported: [%b, %d, %o, %x, %f, %e, %g, %s]. Use %% to escape. \
+                    [ProtoLogInvalidFormatSpecifier]
                         ProtoLog.i(ProtoLogGroup.TEST_GROUP, "Invalid specifier: %03d", randomArg)
                                                              ~~~~~~~~~~~~~~~~~~~~~~~~~
                 src/test/pkg/TestClass.kt:10: Error: Unsupported format specifier '%.'. \
-                    Supported: [%b, %d, %o, %x, %f, %e, %g, %s]. Use %% to escape. [ProtoLogInvalidFormatSpecifier]
+                    Supported: [%b, %d, %o, %x, %f, %e, %g, %s]. Use %% to escape. \
+                    [ProtoLogInvalidFormatSpecifier]
                         ProtoLog.i(ProtoLogGroup.TEST_GROUP, "Invalid specifier: %.2f", randomArg)
                                                              ~~~~~~~~~~~~~~~~~~~~~~~~~
                 3 errors, 0 warnings
-                """.addLineContinuation()
+                """
+                    .addLineContinuation()
             )
     }
 
@@ -460,7 +548,7 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
         lint()
             .files(
                 kotlin(
-                    """
+                        """
                     package test.pkg
 
                     import com.android.internal.protolog.ProtoLog
@@ -473,8 +561,10 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
                             ProtoLog.i(ProtoLogGroup.TEST_GROUP, "Enabled: %b", i)
                         }
                     }
-                    """.addLineContinuation()
-                ).indented(),
+                    """
+                            .addLineContinuation()
+                    )
+                    .indented(),
                 *protologApi,
             )
             .run()
@@ -493,7 +583,8 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
                         ProtoLog.i(ProtoLogGroup.TEST_GROUP, "Enabled: %b", i)
                                                                             ~
                 3 errors, 0 warnings
-                """.addLineContinuation()
+                """
+                    .addLineContinuation()
             )
     }
 
@@ -502,7 +593,7 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
         lint()
             .files(
                 java(
-                    """
+                        """
                     package test.pkg;
 
                     import com.android.internal.protolog.ProtoLog;
@@ -515,27 +606,33 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
                             ProtoLog.i(ProtoLogGroup.TEST_GROUP, "Dangling % ");
                         }
                     }
-                    """.addLineContinuation()
-                ).indented(),
+                    """
+                            .addLineContinuation()
+                    )
+                    .indented(),
                 *protologApi,
             )
             .run()
             .expect(
                 """
                 src/test/pkg/TestClass.java:8: Error: Unsupported format specifier '%'. \
-                    Supported: [%b, %d, %o, %x, %f, %e, %g, %s]. Use %% to escape. [ProtoLogInvalidFormatSpecifier]
+                    Supported: [%b, %d, %o, %x, %f, %e, %g, %s]. Use %% to escape. \
+                    [ProtoLogInvalidFormatSpecifier]
                         ProtoLog.i(ProtoLogGroup.TEST_GROUP, "Dangling %");
                                                              ~~~~~~~~~~~~
                 src/test/pkg/TestClass.java:9: Error: Unsupported format specifier '% '. \
-                    Supported: [%b, %d, %o, %x, %f, %e, %g, %s]. Use %% to escape. [ProtoLogInvalidFormatSpecifier]
+                    Supported: [%b, %d, %o, %x, %f, %e, %g, %s]. Use %% to escape. \
+                    [ProtoLogInvalidFormatSpecifier]
                         ProtoLog.i(ProtoLogGroup.TEST_GROUP, "Dangling % in middle");
                                                              ~~~~~~~~~~~~~~~~~~~~~~
                 src/test/pkg/TestClass.java:10: Error: Unsupported format specifier '% '. \
-                    Supported: [%b, %d, %o, %x, %f, %e, %g, %s]. Use %% to escape. [ProtoLogInvalidFormatSpecifier]
+                    Supported: [%b, %d, %o, %x, %f, %e, %g, %s]. Use %% to escape. \
+                    [ProtoLogInvalidFormatSpecifier]
                         ProtoLog.i(ProtoLogGroup.TEST_GROUP, "Dangling % ");
                                                              ~~~~~~~~~~~~~
                 3 errors, 0 warnings
-                """.addLineContinuation()
+                """
+                    .addLineContinuation()
             )
     }
 
@@ -544,7 +641,7 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
         lint()
             .files(
                 java(
-                    """
+                        """
                     package test.pkg;
 
                     import com.android.internal.protolog.ProtoLog;
@@ -556,19 +653,23 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
                             ProtoLog.i(ProtoLogGroup.TEST_GROUP, "number%03din", i);
                         }
                     }
-                    """.addLineContinuation()
-                ).indented(),
+                    """
+                            .addLineContinuation()
+                    )
+                    .indented(),
                 *protologApi,
             )
             .run()
             .expect(
                 """
                 src/test/pkg/TestClass.java:9: Error: Unsupported format specifier '%0'. \
-                Supported: [%b, %d, %o, %x, %f, %e, %g, %s]. Use %% to escape. [ProtoLogInvalidFormatSpecifier]
+                    Supported: [%b, %d, %o, %x, %f, %e, %g, %s]. Use %% to escape. \
+                    [ProtoLogInvalidFormatSpecifier]
                         ProtoLog.i(ProtoLogGroup.TEST_GROUP, "number%03din", i);
                                                              ~~~~~~~~~~~~~~
                 1 errors, 0 warnings
-                """.addLineContinuation()
+                """
+                    .addLineContinuation()
             )
     }
 
@@ -577,7 +678,7 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
         lint()
             .files(
                 java(
-                    """
+                        """
                     package test.pkg;
 
                     import com.android.internal.protolog.ProtoLog;
@@ -591,8 +692,10 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
                             ProtoLog.i(ProtoLogGroup.TEST_GROUP, "Null %f", null);
                         }
                     }
-                    """.addLineContinuation()
-                ).indented(),
+                    """
+                            .addLineContinuation()
+                    )
+                    .indented(),
                 *protologApi,
             )
             .run()
@@ -611,7 +714,8 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
                         ProtoLog.i(ProtoLogGroup.TEST_GROUP, "Null %f", null);
                                                                         ~~~~
                 3 errors, 0 warnings
-                """.addLineContinuation()
+                """
+                    .addLineContinuation()
             )
     }
 
@@ -620,7 +724,7 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
         lint()
             .files(
                 kotlin(
-                    """
+                        """
                     package test.pkg
 
                     import com.android.internal.protolog.ProtoLog
@@ -634,8 +738,10 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
                             ProtoLog.i(ProtoLogGroup.TEST_GROUP, FORMAT, i)
                         }
                     }
-                    """.addLineContinuation()
-                ).indented(),
+                    """
+                            .addLineContinuation()
+                    )
+                    .indented(),
                 *protologApi,
             )
             .run()
@@ -647,7 +753,7 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
         lint()
             .files(
                 java(
-                    """
+                        """
                     package test.pkg;
 
                     import com.android.internal.protolog.ProtoLog;
@@ -666,8 +772,10 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
                                 "Format with trailing percent %%", s);
                         }
                     }
-                    """.addLineContinuation()
-                ).indented(),
+                    """
+                            .addLineContinuation()
+                    )
+                    .indented(),
                 *protologApi,
             )
             .run()
@@ -678,11 +786,13 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
                         ProtoLog.i(ProtoLogGroup.TEST_GROUP, "Format with trailing percent %%", s);
                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
                 src/test/pkg/TestClass.java:12: Error: Unsupported format specifier '%'. \
-                Supported: [%b, %d, %o, %x, %f, %e, %g, %s]. Use %% to escape. [ProtoLogInvalidFormatSpecifier]
+                    Supported: [%b, %d, %o, %x, %f, %e, %g, %s]. Use %% to escape. \
+                    [ProtoLogInvalidFormatSpecifier]
                         ProtoLog.i(ProtoLogGroup.TEST_GROUP, "Format with trailing percent %", s);
                                                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
                 2 errors, 0 warnings
-                """.addLineContinuation()
+                """
+                    .addLineContinuation()
             )
     }
 
@@ -691,7 +801,7 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
         lint()
             .files(
                 kotlin(
-                    """
+                        """
                     package test.pkg
 
                     import com.android.internal.protolog.ProtoLog
@@ -702,8 +812,10 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
                             ProtoLog.w(ProtoLogGroup.TEST_GROUP, "Failed for user ${'$'}userId")
                         }
                     }
-                    """.addLineContinuation()
-                ).indented(),
+                    """
+                            .addLineContinuation()
+                    )
+                    .indented(),
                 *protologApi,
             )
             .run()
@@ -714,7 +826,8 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
                         ProtoLog.w(ProtoLogGroup.TEST_GROUP, "Failed for user ${'$'}userId")
                                                              ~~~~~~~~~~~~~~~~~~~~~~~~~
                 1 errors, 0 warnings
-                """.addLineContinuation()
+                """
+                    .addLineContinuation()
             )
     }
 
@@ -723,7 +836,7 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
         lint()
             .files(
                 java(
-                    """
+                        """
                     package test.pkg;
 
                     import com.android.internal.protolog.ProtoLog;
@@ -741,8 +854,10 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
                              ProtoLog.d(ProtoLogGroup.TEST_GROUP, "Test %d", x); // Not constant
                         }
                     }
-                    """.addLineContinuation()
-                ).indented(),
+                    """
+                            .addLineContinuation()
+                    )
+                    .indented(),
                 *protologApi,
             )
             .run()
@@ -765,7 +880,8 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
                         ProtoLog.d(ProtoLogGroup.TEST_GROUP, "Test %f", 3.14);
                                                                         ~~~~
                 4 errors, 0 warnings
-                """.addLineContinuation()
+                """
+                    .addLineContinuation()
             )
     }
 
@@ -774,7 +890,7 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
         lint()
             .files(
                 kotlin(
-                    """
+                        """
                     package test.pkg
 
                     import com.android.internal.protolog.ProtoLog
@@ -789,8 +905,10 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
                             ProtoLog.d(ProtoLogGroup.TEST_GROUP, "Test %d", param)
                         }
                     }
-                    """.addLineContinuation()
-                ).indented(),
+                    """
+                            .addLineContinuation()
+                    )
+                    .indented(),
                 *protologApi,
             )
             .run()
@@ -801,7 +919,8 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
                         ProtoLog.d(ProtoLogGroup.TEST_GROUP, "Test %d", 123)
                                                                         ~~~
                 1 error
-                """.addLineContinuation()
+                """
+                    .addLineContinuation()
             )
     }
 
@@ -810,7 +929,7 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
         lint()
             .files(
                 java(
-                    """
+                        """
                     package test.pkg;
 
                     import com.android.internal.protolog.ProtoLog;
@@ -826,8 +945,10 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
                             ProtoLog.d(ProtoLogGroup.TEST_GROUP, "%%");
                         }
                     }
-                    """.addLineContinuation()
-                ).indented(),
+                    """
+                            .addLineContinuation()
+                    )
+                    .indented(),
                 *protologApi,
             )
             .run()
@@ -850,7 +971,8 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
                         ProtoLog.d(ProtoLogGroup.TEST_GROUP, "%d %s", x, s);
                                                              ~~~~~~~
                 0 errors, 4 warnings
-                """.addLineContinuation()
+                """
+                    .addLineContinuation()
             )
     }
 
@@ -859,7 +981,7 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
         lint()
             .files(
                 kotlin(
-                    """
+                        """
                     package test.pkg
 
                     import com.android.internal.protolog.ProtoLog
@@ -874,8 +996,10 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
                             ProtoLog.d(ProtoLogGroup.TEST_GROUP, "Value: %d", x)
                         }
                     }
-                    """.addLineContinuation()
-                ).indented(),
+                    """
+                            .addLineContinuation()
+                    )
+                    .indented(),
                 *protologApi,
             )
             .run()
@@ -898,7 +1022,8 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
                         ProtoLog.d(ProtoLogGroup.TEST_GROUP, "%d %s", x, s)
                                                              ~~~~~~~
                 0 errors, 4 warnings
-                """.addLineContinuation()
+                """
+                    .addLineContinuation()
             )
     }
 
@@ -907,7 +1032,7 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
         lint()
             .files(
                 java(
-                    """
+                        """
                     package test.pkg;
                     import com.android.internal.protolog.ProtoLog;
                     import com.android.internal.protolog.ProtoLogGroup;
@@ -920,9 +1045,11 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
                                 i, i, i, i, i, i, i, i, i, i, i);
                         }
                     }
-                    """.addLineContinuation()
-                ).indented(),
-                *protologApi
+                    """
+                            .addLineContinuation()
+                    )
+                    .indented(),
+                *protologApi,
             )
             .run()
             .expect(
@@ -933,7 +1060,8 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
                         %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d",
                         ^
                 1 errors, 0 warnings
-                """.addLineContinuation()
+                """
+                    .addLineContinuation()
             )
     }
 
@@ -942,7 +1070,7 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
         lint()
             .files(
                 kotlin(
-                    """
+                        """
                     package test.pkg
 
                     import com.android.internal.protolog.ProtoLog
@@ -963,8 +1091,10 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
                             logV("Test %s", d) // Mismatch
                         }
                     }
-                    """.addLineContinuation()
-                ).indented(),
+                    """
+                            .addLineContinuation()
+                    )
+                    .indented(),
                 *protologApi,
             )
             .run()
@@ -979,7 +1109,8 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
                         logV("Test %s", d) // Mismatch
                                         ~
                 2 errors, 0 warnings
-                """.addLineContinuation()
+                """
+                    .addLineContinuation()
             )
     }
 
@@ -988,7 +1119,7 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
         lint()
             .files(
                 kotlin(
-                    """
+                        """
                     package test.pkg
 
                     import com.android.internal.protolog.ProtoLog
@@ -1009,8 +1140,10 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
                             logV("Test", 123) // Extra argument
                         }
                     }
-                    """.addLineContinuation()
-                ).indented(),
+                    """
+                            .addLineContinuation()
+                    )
+                    .indented(),
                 *protologApi,
             )
             .run()
@@ -1025,7 +1158,8 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
                         logV("Test", 123) // Extra argument
                         ~~~~~~~~~~~~~~~~~
                 2 errors, 0 warnings
-                """.addLineContinuation()
+                """
+                    .addLineContinuation()
             )
     }
 
@@ -1034,7 +1168,7 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
         lint()
             .files(
                 kotlin(
-                    """
+                        """
                     package test.pkg
 
                     import com.android.internal.protolog.ProtoLog
@@ -1051,8 +1185,10 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
                             myLog("My Format %d", d) // Valid
                         }
                     }
-                    """.addLineContinuation()
-                ).indented(),
+                    """
+                            .addLineContinuation()
+                    )
+                    .indented(),
                 *protologApi,
             )
             .run()
@@ -1063,7 +1199,8 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
                         myLog("My Format %d", s) // Mismatch
                                               ~
                 1 errors, 0 warnings
-                """.addLineContinuation()
+                """
+                    .addLineContinuation()
             )
     }
 
@@ -1072,7 +1209,7 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
         lint()
             .files(
                 kotlin(
-                    """
+                        """
                     package test.pkg
 
                     import com.android.internal.protolog.ProtoLog
@@ -1089,8 +1226,10 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
                             logWithPrefix("Error", s) // Mismatch
                         }
                     }
-                    """.addLineContinuation()
-                ).indented(),
+                    """
+                            .addLineContinuation()
+                    )
+                    .indented(),
                 *protologApi,
             )
             .run()
@@ -1101,7 +1240,8 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
                         logWithPrefix("Error", s) // Mismatch
                                                ~
                 1 errors, 0 warnings
-                """.addLineContinuation()
+                """
+                    .addLineContinuation()
             )
     }
 
@@ -1110,7 +1250,7 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
         lint()
             .files(
                 java(
-                    """
+                        """
                     package test.pkg;
 
                     import com.android.internal.protolog.ProtoLog;
@@ -1127,8 +1267,10 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
                             logWrapper("Test %d", s); // Mismatch
                         }
                     }
-                    """.addLineContinuation()
-                ).indented(),
+                    """
+                            .addLineContinuation()
+                    )
+                    .indented(),
                 *protologApi,
             )
             .run()
@@ -1140,7 +1282,8 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
                         logWrapper("Test %d", s); // Mismatch
                                               ~
                 1 errors, 0 warnings
-                """.addLineContinuation()
+                """
+                    .addLineContinuation()
             )
     }
 
@@ -1149,7 +1292,7 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
         lint()
             .files(
                 kotlin(
-                    """
+                        """
                     package test.pkg
 
                     import com.android.internal.protolog.ProtoLog
@@ -1165,8 +1308,10 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
                             log("A message", s)
                         }
                     }
-                    """.addLineContinuation()
-                ).indented(),
+                    """
+                            .addLineContinuation()
+                    )
+                    .indented(),
                 *protologApi,
             )
             .run()
@@ -1177,7 +1322,8 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
                         log("A message", s)
                                          ~
                 1 error
-                """.addLineContinuation()
+                """
+                    .addLineContinuation()
             )
     }
 
@@ -1186,7 +1332,7 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
         lint()
             .files(
                 kotlin(
-                    """
+                        """
                     package test.pkg
 
                     import com.android.internal.protolog.ProtoLog
@@ -1207,8 +1353,10 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
                             complexLog(true, "Test %d", s) // Mismatch
                         }
                     }
-                    """.addLineContinuation()
-                ).indented(),
+                    """
+                            .addLineContinuation()
+                    )
+                    .indented(),
                 *protologApi,
             )
             .run()
@@ -1219,7 +1367,8 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
                         complexLog(true, "Test %d", s) // Mismatch
                                                     ~
                 1 errors, 0 warnings
-                """.addLineContinuation()
+                """
+                    .addLineContinuation()
             )
     }
 
@@ -1228,7 +1377,7 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
         lint()
             .files(
                 kotlin(
-                    """
+                        """
                     package test.pkg
 
                     import com.android.internal.protolog.ProtoLog
@@ -1242,8 +1391,10 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
                                 "Boolean from Any: %b", (value ?: true))
                         }
                     }
-                    """.addLineContinuation()
-                ).indented(),
+                    """
+                            .addLineContinuation()
+                    )
+                    .indented(),
                 *protologApi,
             )
             .run()
@@ -1253,9 +1404,9 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
     @Test
     fun testKotlinDefaultArgumentsFormatMismatch() {
         lint()
-             .files(
-                 kotlin(
-                     """
+            .files(
+                kotlin(
+                        """
                      package test.pkg
 
                      import com.android.internal.protolog.ProtoLog
@@ -1273,20 +1424,23 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
                              log("Value: %b")
                          }
                      }
-                     """.addLineContinuation()
-                 ).indented(),
-                 *protologApi,
-             )
-             .run()
-             .expect(
-                 """
+                     """
+                            .addLineContinuation()
+                    )
+                    .indented(),
+                *protologApi,
+            )
+            .run()
+            .expect(
+                """
                  src/test/pkg/TestClass.kt:13: Error: Incorrect argument type for format specifier \
                  '%d': expected integer, long, short, or byte but got String [ProtoLogArgType]
                          log("Value: %d", s)
                                           ~
                  1 errors, 0 warnings
-                 """.addLineContinuation()
-             )
+                 """
+                    .addLineContinuation()
+            )
     }
 
     @Test
@@ -1294,7 +1448,7 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
         lint()
             .files(
                 kotlin(
-                    """
+                        """
                     package test.pkg
 
                     import com.android.internal.protolog.ProtoLog
@@ -1311,8 +1465,10 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
                             log(msg = "S: %s, I: %d", i = str, s = num)
                         }
                     }
-                    """.addLineContinuation()
-                ).indented(),
+                    """
+                            .addLineContinuation()
+                    )
+                    .indented(),
                 *protologApi,
             )
             .run()
@@ -1327,16 +1483,17 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
                         log(msg = "S: %s, I: %d", i = str, s = num)
                                                                ~~~
                 2 errors, 0 warnings
-                """.addLineContinuation()
+                """
+                    .addLineContinuation()
             )
     }
 
     @Test
     fun testKotlinNamedArgumentsFormatMismatch() {
         lint()
-             .files(
-                 kotlin(
-                     """
+            .files(
+                kotlin(
+                        """
                      package test.pkg
 
                      import com.android.internal.protolog.ProtoLog
@@ -1352,13 +1509,15 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
                              log(msg = "First: %d, Second: %s", param1 = str, param2 = num)
                          }
                      }
-                     """.addLineContinuation()
-                 ).indented(),
-                 *protologApi,
-             )
-             .run()
-             .expect(
-                 """
+                     """
+                            .addLineContinuation()
+                    )
+                    .indented(),
+                *protologApi,
+            )
+            .run()
+            .expect(
+                """
                  src/test/pkg/TestClass.kt:13: Error: Incorrect argument type for format specifier \
                  '%d': expected integer, long, short, or byte but got String [ProtoLogArgType]
                          log(msg = "First: %d, Second: %s", param1 = str, param2 = num)
@@ -1368,8 +1527,9 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
                          log(msg = "First: %d, Second: %s", param1 = str, param2 = num)
                                                                                    ~~~
                  2 errors, 0 warnings
-                 """.addLineContinuation()
-             )
+                 """
+                    .addLineContinuation()
+            )
     }
 
     @Test
@@ -1377,7 +1537,7 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
         lint()
             .files(
                 kotlin(
-                    """
+                        """
                     package test.pkg
 
                     import com.android.internal.protolog.ProtoLog
@@ -1393,8 +1553,10 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
                             log("Value: %d", null)
                         }
                     }
-                    """.addLineContinuation()
-                ).indented(),
+                    """
+                            .addLineContinuation()
+                    )
+                    .indented(),
                 *protologApi,
             )
             .run()
@@ -1405,7 +1567,8 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
                         log("Value: %d", null)
                                          ~~~~
                 1 errors, 0 warnings
-                """.addLineContinuation()
+                """
+                    .addLineContinuation()
             )
     }
 
@@ -1414,7 +1577,7 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
         lint()
             .files(
                 kotlin(
-                    """
+                        """
                     package test.pkg
 
                     import com.android.internal.protolog.ProtoLog
@@ -1435,7 +1598,8 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
                         }
                     }
                     """
-                ).indented(),
+                    )
+                    .indented(),
                 *protologApi,
             )
             .run()
@@ -1446,7 +1610,8 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
                         ProtoLog.d(ProtoLogGroup.TEST_GROUP, "Format %d %d", x)
                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
                 1 errors, 0 warnings
-                """.addLineContinuation()
+                """
+                    .addLineContinuation()
             )
     }
 
@@ -1455,7 +1620,7 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
         lint()
             .files(
                 kotlin(
-                    """
+                        """
                     package test.pkg
 
                     import com.android.internal.protolog.ProtoLog
@@ -1477,7 +1642,8 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
                         }
                     }
                     """
-                ).indented(),
+                    )
+                    .indented(),
                 *protologApi,
             )
             .run()
@@ -1488,7 +1654,8 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
                         ProtoLog.d(ProtoLogGroup.TEST_GROUP, "Prefix: " + format, x)
                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
                 1 errors, 0 warnings
-                """.addLineContinuation()
+                """
+                    .addLineContinuation()
             )
     }
 
@@ -1497,7 +1664,7 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
         lint()
             .files(
                 kotlin(
-                    """
+                        """
                     package test.pkg
 
                     import com.android.internal.protolog.ProtoLog
@@ -1518,7 +1685,8 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
                         }
                     }
                     """
-                ).indented(),
+                    )
+                    .indented(),
                 *protologApi,
             )
             .run()
@@ -1529,7 +1697,8 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
                         wrapper("MyString %d", i)
                         ~~~~~~~~~~~~~~~~~~~~~~~~~
                 1 errors, 0 warnings
-                """.addLineContinuation()
+                """
+                    .addLineContinuation()
             )
     }
 
@@ -1538,7 +1707,7 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
         lint()
             .files(
                 kotlin(
-                    """
+                        """
                     package test.pkg
 
                     import com.android.internal.protolog.ProtoLog
@@ -1558,8 +1727,10 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
                             logE("Non constant string ${'$'}i")
                         }
                     }
-                    """.addLineContinuation()
-                ).indented(),
+                    """
+                            .addLineContinuation()
+                    )
+                    .indented(),
                 *protologApi,
             )
             .run()
@@ -1570,7 +1741,8 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
                         logE("Non constant string ${'$'}i")
                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
                 1 error
-                """.addLineContinuation()
+                """
+                    .addLineContinuation()
             )
     }
 
@@ -1579,7 +1751,7 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
         lint()
             .files(
                 kotlin(
-                    """
+                        """
                     package test.pkg
 
                     import com.android.internal.protolog.ProtoLog
@@ -1596,7 +1768,8 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
                         }
 
                         fun check() {
-                            // These should ideally be ALLOWED, but currently might fail if we are too strict.
+                            // These should ideally be ALLOWED, but currently might fail if we are \
+                                too strict.
                             ProtoLog.d(ProtoLogGroup.TEST_GROUP, "Int: %d", CONST_INT)
                             ProtoLog.d(ProtoLogGroup.TEST_GROUP, "Q: %s", MyEnum.VALUE_ONE)
                             ProtoLog.d(ProtoLogGroup.TEST_GROUP, "Str: %s", CONST_STR)
@@ -1606,24 +1779,560 @@ class ProtoLogFormatDetectorTest : LintDetectorTest() {
                             ProtoLog.d(ProtoLogGroup.TEST_GROUP, "Str: %s", "literal")
                         }
                     }
-                    """.addLineContinuation()
-                ).indented(),
+                    """
+                            .addLineContinuation()
+                    )
+                    .indented(),
                 *protologApi,
             )
             .run()
             .expect(
                 """
-                src/test/pkg/TestClass.kt:23: Error: ProtoLog format string argument should not be a constant. [ProtoLogConstantArgument]
+                src/test/pkg/TestClass.kt:23: Error: ProtoLog format string argument should not be \
+                    a constant. [ProtoLogConstantArgument]
                         ProtoLog.d(ProtoLogGroup.TEST_GROUP, "Int: %d", 42)
                                                                         ~~
-                src/test/pkg/TestClass.kt:24: Error: ProtoLog format string argument should not be a constant. [ProtoLogConstantArgument]
+                src/test/pkg/TestClass.kt:24: Error: ProtoLog format string argument should not be \
+                    a constant. [ProtoLogConstantArgument]
                         ProtoLog.d(ProtoLogGroup.TEST_GROUP, "Str: %s", "literal")
                                                                         ~~~~~~~~~
                 2 errors, 0 warnings
-                """.addLineContinuation()
+                """
+                    .addLineContinuation()
+            )
+    }
+
+    @Test
+    fun testBubbleLogValidCases() {
+        lint()
+            .files(
+                kotlin(
+                        """
+                    package test.pkg
+
+                    import com.android.wm.shell.shared.bubbles.logging.BubbleLog
+
+                    class TestClass {
+                        fun good(s: String, i: Int) {
+                            BubbleLog.d("User %s, id %d", s, i)
+                            BubbleLog.v("Simple message")
+                            BubbleLog.d("Event user %s", s, eventData = "login")
+                        }
+                    }
+                    """
+                            .addLineContinuation()
+                    )
+                    .indented(),
+                *bubbleLogApi,
+            )
+            .run()
+            .expectClean()
+    }
+
+    @Test
+    fun testBubbleLogInvalidCases() {
+        lint()
+            .files(
+                kotlin(
+                        """
+                    package test.pkg
+
+                    import com.android.wm.shell.shared.bubbles.logging.BubbleLog
+
+                    class TestClass {
+                        fun bad(s: String, i: Int) {
+                            BubbleLog.d("User %d", s)
+                            BubbleLog.v("Message %s", s, i)
+                            BubbleLog.d("Missing args %s %d", s)
+                            BubbleLog.v("Too many args %s", s, i)
+                            BubbleLog.d("Event %d", i, s, eventData = "event")
+                            BubbleLog.d("Named args %s", eventData = s, parameters = arrayOf(i))
+                        }
+                    }
+                    """
+                            .addLineContinuation()
+                    )
+                    .indented(),
+                *bubbleLogApi,
+            )
+            .run()
+            .expect(
+                """
+                src/test/pkg/TestClass.kt:8: Error: Incorrect argument count: format string \
+                expects 1 arguments but 2 were provided. [ProtoLogArgCount]
+                        BubbleLog.v("Message %s", s, i)
+                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+                src/test/pkg/TestClass.kt:9: Error: Incorrect argument count: format string \
+                expects 2 arguments but 1 were provided. [ProtoLogArgCount]
+                        BubbleLog.d("Missing args %s %d", s)
+                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+                src/test/pkg/TestClass.kt:10: Error: Incorrect argument count: format string \
+                expects 1 arguments but 2 were provided. [ProtoLogArgCount]
+                        BubbleLog.v("Too many args %s", s, i)
+                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+                src/test/pkg/TestClass.kt:11: Error: Incorrect argument count: format string \
+                expects 1 arguments but 2 were provided. [ProtoLogArgCount]
+                        BubbleLog.d("Event %d", i, s, eventData = "event")
+                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+                src/test/pkg/TestClass.kt:7: Error: Incorrect argument type for format specifier \
+                '%d': expected integer, long, short, or byte but got String [ProtoLogArgType]
+                        BubbleLog.d("User %d", s)
+                                               ~
+                src/test/pkg/TestClass.kt:12: Error: Incorrect argument type for format specifier \
+                '%s': expected String but got int [ProtoLogArgType]
+                        BubbleLog.d("Named args %s", eventData = s, parameters = arrayOf(i))
+                                                                                         ~
+                6 errors, 0 warnings
+                """
+                    .addLineContinuation()
+            )
+    }
+
+    @Test
+    fun testBubbleLogJavaCaller() {
+        lint()
+            .files(
+                java(
+                        """
+                    package test.pkg;
+
+                    import com.android.wm.shell.shared.bubbles.logging.BubbleLog;
+
+                    class TestClass {
+                        void bad(String s, int i, boolean mIsStatusBarShade) {
+                            BubbleLog.d("User %d", s);
+                            BubbleLog.v("Message %s", s, i);
+                            BubbleLog.v(
+                                "BubbleController.updateBubbleViews() mIsStatusBarShade=%s " +
+                                "hasBubbles=%b", mIsStatusBarShade, hasBubbles()
+                            );
+                            BubbleLog.d("Missing args %s %d", s);
+                            BubbleLog.v("Too many args %s", s, i);
+                            BubbleLog.d("Array type mismatch %d", new Object[] { s });
+                        }
+
+                        boolean hasBubbles() { return true; }
+                    }
+                    """
+                            .addLineContinuation()
+                    )
+                    .indented(),
+                *bubbleLogApi,
+            )
+            .run()
+            .expect(
+                """
+                src/test/pkg/TestClass.java:8: Error: Incorrect argument count: format string \
+                    expects 1 arguments but 2 were provided. [ProtoLogArgCount]
+                        BubbleLog.v("Message %s", s, i);
+                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+                src/test/pkg/TestClass.java:13: Error: Incorrect argument count: format string \
+                    expects 2 arguments but 1 were provided. [ProtoLogArgCount]
+                        BubbleLog.d("Missing args %s %d", s);
+                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+                src/test/pkg/TestClass.java:14: Error: Incorrect argument count: format string \
+                    expects 1 arguments but 2 were provided. [ProtoLogArgCount]
+                        BubbleLog.v("Too many args %s", s, i);
+                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+                src/test/pkg/TestClass.java:7: Error: Incorrect argument type for format \
+                    specifier '%d': expected integer, long, short, or byte but got String \
+                    [ProtoLogArgType]
+                        BubbleLog.d("User %d", s);
+                                               ~
+                src/test/pkg/TestClass.java:11: Error: Incorrect argument type for format \
+                    specifier '%s': expected String but got boolean [ProtoLogArgType]
+                            "hasBubbles=%b", mIsStatusBarShade, hasBubbles()
+                                             ~~~~~~~~~~~~~~~~~
+                src/test/pkg/TestClass.java:15: Error: Incorrect argument type for format \
+                    specifier '%d': expected integer, long, short, or byte but got String \
+                    [ProtoLogArgType]
+                        BubbleLog.d("Array type mismatch %d", new Object[] { s });
+                                                                             ~
+                6 errors, 0 warnings
+                """
+                    .addLineContinuation()
+            )
+    }
+
+    @Test
+    fun testDirectLogWithThrowable_ValidJava() {
+        lint()
+            .files(
+                java(
+                        """
+                    package test.pkg;
+                    import com.android.internal.protolog.ProtoLog;
+                    import com.android.internal.protolog.ProtoLogGroup;
+                    import java.io.IOException;
+                    import java.lang.Throwable;
+                    import java.lang.Exception;
+
+                    class TestClass {
+                        void check(String s, int i, boolean b) {
+                            ProtoLog.e(new Throwable(), ProtoLogGroup.TEST_GROUP, "Error %s", s);
+                            ProtoLog.w(new IOException("test"), ProtoLogGroup.TEST_GROUP, \
+                            "IO Error %d", i);
+                            ProtoLog.d(new Exception(), ProtoLogGroup.TEST_GROUP, "Debug %b", b);
+                            ProtoLog.v(new Throwable(), ProtoLogGroup.TEST_GROUP, "Simple");
+                            ProtoLog.i(new Throwable(), ProtoLogGroup.TEST_GROUP, "Info %s %d", \
+                            s, i);
+                            ProtoLog.wtf(new Throwable(), ProtoLogGroup.TEST_GROUP, "WTF");
+                            ProtoLog.e(null, ProtoLogGroup.TEST_GROUP, "Null Throwable %s", s);
+                        }
+                    }
+                    """
+                            .addLineContinuation()
+                    )
+                    .indented(),
+                *protologApi,
+            )
+            .run()
+            .expectClean()
+    }
+
+    @Test
+    fun testDirectLogWithThrowable_TypeMismatchJava() {
+        lint()
+            .files(
+                java(
+                        """
+                    package test.pkg;
+                    import com.android.internal.protolog.ProtoLog;
+                    import com.android.internal.protolog.ProtoLogGroup;
+                    import java.lang.Throwable;
+
+                    class TestClass {
+                        void bad(String s, int i, boolean b) {
+                            ProtoLog.e(new Throwable(), ProtoLogGroup.TEST_GROUP, "Error %d", s); \
+                            // String where int expected
+                            ProtoLog.w(new Throwable(), ProtoLogGroup.TEST_GROUP, "Warning %b", \
+                            i); // int where boolean expected
+                            ProtoLog.d(new Throwable(), ProtoLogGroup.TEST_GROUP, "Debug %s", b); \
+                            // boolean where String expected
+                        }
+                    }
+                    """
+                            .addLineContinuation()
+                    )
+                    .indented(),
+                *protologApi,
+            )
+            .run()
+            .expect(
+                """
+                src/test/pkg/TestClass.java:8: Error: Incorrect argument type for format \
+                specifier '%d': expected integer, long, short, or byte but got String \
+                [ProtoLogArgType]
+                        ProtoLog.e(new Throwable(), ProtoLogGroup.TEST_GROUP, "Error %d", s); \
+                        // String where int expected
+                                                                                          ~
+                src/test/pkg/TestClass.java:9: Error: Incorrect argument type for format \
+                specifier '%b': expected boolean but got int [ProtoLogArgType]
+                        ProtoLog.w(new Throwable(), ProtoLogGroup.TEST_GROUP, "Warning %b", i); \
+                        // int where boolean expected
+                                                                                            ~
+                src/test/pkg/TestClass.java:10: Error: Incorrect argument type for format \
+                specifier '%s': expected String but got boolean [ProtoLogArgType]
+                        ProtoLog.d(new Throwable(), ProtoLogGroup.TEST_GROUP, "Debug %s", b); \
+                        // boolean where String expected
+                                                                                          ~
+                3 errors, 0 warnings
+                """
+                    .addLineContinuation()
+            )
+    }
+
+    @Test
+    fun testDirectLogWithThrowable_ArgCountMismatchJava() {
+        lint()
+            .files(
+                java(
+                        """
+                    package test.pkg;
+                    import com.android.internal.protolog.ProtoLog;
+                    import com.android.internal.protolog.ProtoLogGroup;
+                    import java.lang.Throwable;
+
+                    class TestClass {
+                        void bad(String s) {
+                            ProtoLog.e(new Throwable(), ProtoLogGroup.TEST_GROUP, "Too few %s %s", \
+                            s); // Missing one arg
+                            ProtoLog.w(new Throwable(), ProtoLogGroup.TEST_GROUP, "Too many %s", \
+                            s, s); // Extra arg
+                        }
+                    }
+                    """
+                            .addLineContinuation()
+                    )
+                    .indented(),
+                *protologApi,
+            )
+            .run()
+            .expect(
+                """
+                src/test/pkg/TestClass.java:8: Error: Incorrect argument count: format string \
+                expects 2 arguments but 1 were provided. [ProtoLogArgCount]
+                        ProtoLog.e(new Throwable(), ProtoLogGroup.TEST_GROUP, "Too few %s %s", s); \
+                        // Missing one arg
+                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+                src/test/pkg/TestClass.java:9: Error: Incorrect argument count: format string \
+                expects 1 arguments but 2 were provided. [ProtoLogArgCount]
+                        ProtoLog.w(new Throwable(), ProtoLogGroup.TEST_GROUP, "Too many %s", s, \
+                        s); // Extra arg
+                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+                2 errors, 0 warnings
+                """
+                    .addLineContinuation()
+            )
+    }
+
+    @Test
+    fun testDirectLogWithThrowable_ValidKotlin() {
+        lint()
+            .files(
+                kotlin(
+                        """
+                    package test.pkg
+                    import com.android.internal.protolog.ProtoLog
+                    import com.android.internal.protolog.ProtoLogGroup
+                    import java.io.IOException
+                    import java.lang.Throwable
+                    import java.lang.Exception
+
+                    class TestClass {
+                        fun check(s: String, i: Int, b: Boolean) {
+                            ProtoLog.e(Throwable(), ProtoLogGroup.TEST_GROUP, "Error %s", s)
+                            ProtoLog.w(IOException("test"), ProtoLogGroup.TEST_GROUP, \
+                            "IO Error %d", i)
+                            ProtoLog.d(Exception(), ProtoLogGroup.TEST_GROUP, "Debug %b", b)
+                            ProtoLog.v(Throwable(), ProtoLogGroup.TEST_GROUP, "Simple")
+                            ProtoLog.i(Throwable(), ProtoLogGroup.TEST_GROUP, "Info %s %d", s, i)
+                            ProtoLog.wtf(Throwable(), ProtoLogGroup.TEST_GROUP, "WTF")
+                            ProtoLog.e(null, ProtoLogGroup.TEST_GROUP, "Null Throwable %s", s)
+                        }
+                    }
+                    """
+                            .addLineContinuation()
+                    )
+                    .indented(),
+                *protologApi,
+            )
+            .run()
+            .expectClean()
+    }
+
+    @Test
+    fun testDirectLogWithThrowable_TypeMismatchKotlin() {
+        lint()
+            .files(
+                kotlin(
+                        """
+                    package test.pkg
+                    import com.android.internal.protolog.ProtoLog
+                    import com.android.internal.protolog.ProtoLogGroup
+
+                    class TestClass {
+                        fun bad(s: String, i: Int, b: Boolean) {
+                            ProtoLog.e(Throwable(), ProtoLogGroup.TEST_GROUP, "Error %d", s) \
+                            // String where int expected
+                            ProtoLog.w(Throwable(), ProtoLogGroup.TEST_GROUP, "Warning %b", i) \
+                            // int where boolean expected
+                            ProtoLog.d(Throwable(), ProtoLogGroup.TEST_GROUP, "Debug %s", b) \
+                            // boolean where String expected
+                        }
+                    }
+                    """
+                            .addLineContinuation()
+                    )
+                    .indented(),
+                *protologApi,
+            )
+            .run()
+            .expect(
+                """
+                src/test/pkg/TestClass.kt:7: Error: Incorrect argument type for format specifier \
+                    '%d': expected integer, long, short, or byte but got String [ProtoLogArgType]
+                        ProtoLog.e(Throwable(), ProtoLogGroup.TEST_GROUP, "Error %d", s) \
+                        // String where int expected
+                                                                                      ~
+                src/test/pkg/TestClass.kt:8: Error: Incorrect argument type for format specifier \
+                    '%b': expected boolean but got int [ProtoLogArgType]
+                        ProtoLog.w(Throwable(), ProtoLogGroup.TEST_GROUP, "Warning %b", i) \
+                        // int where boolean expected
+                                                                                        ~
+                src/test/pkg/TestClass.kt:9: Error: Incorrect argument type for format specifier \
+                    '%s': expected String but got boolean [ProtoLogArgType]
+                        ProtoLog.d(Throwable(), ProtoLogGroup.TEST_GROUP, "Debug %s", b) \
+                        // boolean where String expected
+                                                                                      ~
+                3 errors, 0 warnings
+                """
+                    .addLineContinuation()
+            )
+    }
+
+    @Test
+    fun testDirectLogWithThrowable_ArgCountMismatchKotlin() {
+        lint()
+            .files(
+                kotlin(
+                        """
+                    package test.pkg
+                    import com.android.internal.protolog.ProtoLog
+                    import com.android.internal.protolog.ProtoLogGroup
+
+                    class TestClass {
+                        fun bad(s: String) {
+                            ProtoLog.e(Throwable(), ProtoLogGroup.TEST_GROUP, "Too few %s %s", s) \
+                            // Missing one arg
+                            ProtoLog.w(Throwable(), ProtoLogGroup.TEST_GROUP, "Too many %s", s, s) \
+                            // Extra arg
+                        }
+                    }
+                    """
+                            .addLineContinuation()
+                    )
+                    .indented(),
+                *protologApi,
+            )
+            .run()
+            .expect(
+                """
+                src/test/pkg/TestClass.kt:7: Error: Incorrect argument count: format string \
+                    expects 2 arguments but 1 were provided. [ProtoLogArgCount]
+                        ProtoLog.e(Throwable(), ProtoLogGroup.TEST_GROUP, "Too few %s %s", s) \
+                        // Missing one arg
+                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+                src/test/pkg/TestClass.kt:8: Error: Incorrect argument count: format string \
+                    expects 1 arguments but 2 were provided. [ProtoLogArgCount]
+                        ProtoLog.w(Throwable(), ProtoLogGroup.TEST_GROUP, "Too many %s", s, s) \
+                        // Extra arg
+                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+                2 errors, 0 warnings
+                """
+                    .addLineContinuation()
+            )
+    }
+
+    @Test
+    fun testIndirectLogWithThrowable_ValidKotlin() {
+        lint()
+            .files(
+                kotlin(
+                        """
+                    package test.pkg
+                    import com.android.internal.protolog.ProtoLog
+                    import com.android.internal.protolog.ProtoLogGroup
+                    import java.lang.Throwable
+
+                    class TestClass {
+                        @SuppressWarnings("ProtoLogNonConstantFormat")
+                        private fun logError(tr: Throwable?, msg: String, vararg args: Any?) {
+                            ProtoLog.e(tr, ProtoLogGroup.TEST_GROUP, msg, *args)
+                        }
+
+                        fun check(s: String, i: Int) {
+                            logError(Throwable(), "Failed %s", s) // Valid
+                            logError(null, "Warning %d", i) // Valid
+                            logError(IOException(), "IO %d", i) // Valid with subtype
+                        }
+                    }
+                    """
+                    )
+                    .indented(),
+                *protologApi,
+            )
+            .run()
+            .expectClean()
+    }
+
+    @Test
+    fun testIndirectLogWithThrowable_TypeMismatchKotlin() {
+        lint()
+            .files(
+                kotlin(
+                        """
+                    package test.pkg
+                    import com.android.internal.protolog.ProtoLog
+                    import com.android.internal.protolog.ProtoLogGroup
+
+                    class TestClass {
+                         @SuppressWarnings("ProtoLogNonConstantFormat")
+                        private fun logError(tr: Throwable?, msg: String, vararg args: Any?) {
+                            ProtoLog.e(tr, ProtoLogGroup.TEST_GROUP, msg, *args)
+                        }
+
+                        fun check(s: String, i: Int) {
+                            logError(Throwable(), "Failed %d", s) // Mismatch
+                            logError(Throwable(), "Failed %s", i) // Mismatch
+                        }
+                    }
+                    """
+                    )
+                    .indented(),
+                *protologApi,
+            )
+            .run()
+            .expect(
+                """
+                src/test/pkg/TestClass.kt:12: Error: Incorrect argument type for format specifier \
+                '%d': expected integer, long, short, or byte but got String [ProtoLogArgType]
+                        logError(Throwable(), "Failed %d", s) // Mismatch
+                                                           ~
+                src/test/pkg/TestClass.kt:13: Error: Incorrect argument type for format specifier \
+                '%s': expected String but got int [ProtoLogArgType]
+                        logError(Throwable(), "Failed %s", i) // Mismatch
+                                                           ~
+                2 errors, 0 warnings
+                """
+                    .addLineContinuation()
+            )
+    }
+
+    @Test
+    fun testIndirectLogWithThrowable_ArgCountMismatchKotlin() {
+        lint()
+            .files(
+                kotlin(
+                        """
+                    package test.pkg
+                    import com.android.internal.protolog.ProtoLog
+                    import com.android.internal.protolog.ProtoLogGroup
+
+                    class TestClass {
+                         @SuppressWarnings("ProtoLogNonConstantFormat")
+                        private fun logError(tr: Throwable?, msg: String, vararg args: Any?) {
+                            ProtoLog.e(tr, ProtoLogGroup.TEST_GROUP, msg, *args)
+                        }
+
+                        fun check(s: String) {
+                            logError(Throwable(), "Failed %s %s", s) // Missing arg
+                            logError(Throwable(), "Failed %s", s, s) // Extra arg
+                        }
+                    }
+                    """
+                    )
+                    .indented(),
+                *protologApi,
+            )
+            .run()
+            .expect(
+                """
+                src/test/pkg/TestClass.kt:12: Error: Incorrect argument count: format string \
+                expects 2 arguments but 1 were provided. [ProtoLogArgCount]
+                        logError(Throwable(), "Failed %s %s", s) // Missing arg
+                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+                src/test/pkg/TestClass.kt:13: Error: Incorrect argument count: format string \
+                expects 1 arguments but 2 were provided. [ProtoLogArgCount]
+                        logError(Throwable(), "Failed %s", s, s) // Extra arg
+                        ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+                2 errors, 0 warnings
+                """
+                    .addLineContinuation()
             )
     }
 
     // Substitutes "backslash + new line" with an empty string to imitate line continuation
-    private fun String.addLineContinuation(): String = this.trimIndent().replace("""\\ *\n\h*""".toRegex(), "")
+    private fun String.addLineContinuation(): String =
+        this.trimIndent().replace("""\\ *\n\h*""".toRegex(), "")
 }

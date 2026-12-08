@@ -18,6 +18,7 @@ package android.graphics.fonts;
 
 import android.Manifest;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.IntRange;
 import android.annotation.NonNull;
@@ -43,17 +44,14 @@ import java.util.Objects;
  *
  * <p>
  * This class gives you the information of system font configuration and ability of changing them.
- *
- * @hide
  */
 @SystemApi
-@TestApi
 @SystemService(Context.FONT_SERVICE)
 public class FontManager {
     private static final String TAG = "FontManager";
     private final @NonNull IFontManager mIFontManager;
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = "RESULT_",
             value = { RESULT_SUCCESS, RESULT_ERROR_FAILED_TO_WRITE_FONT_FILE,
                     RESULT_ERROR_VERIFICATION_FAILURE, RESULT_ERROR_VERSION_MISMATCH,
@@ -61,7 +59,10 @@ public class FontManager {
                     RESULT_ERROR_DOWNGRADING, RESULT_ERROR_FAILED_UPDATE_CONFIG,
                     RESULT_ERROR_FONT_UPDATER_DISABLED, RESULT_ERROR_FONT_NOT_FOUND,
                     RESULT_ERROR_INVALID_FONT_FAMILY_NAME_TO_INSERT_BEFORE,
-                    RESULT_ERROR_INVALID_ARGUMENT, RESULT_ERROR_INVALID_PRIORITY})
+                    RESULT_ERROR_INVALID_ARGUMENT, RESULT_ERROR_INVALID_PRIORITY,
+                    RESULT_ERROR_OLD_SUPPLEMENTAL_FONT, RESULT_ERROR_BASE_FONT_NOT_FOUND,
+                    RESULT_ERROR_SUPPLEMENTAL_FONT_NOT_FOUND,
+                    RESULT_ERROR_OPERATION_NOT_SUPPORTED})
     @Retention(RetentionPolicy.SOURCE)
     public @interface ResultCode {}
 
@@ -159,75 +160,94 @@ public class FontManager {
     public static final int RESULT_ERROR_INVALID_PRIORITY = -12;
 
     /**
+     * Indicates that a failure occurred because a supplemental font has the same or older revision
+     * as the base font or the existing supplemental font.
+     */
+    @FlaggedApi(com.android.text.flags.Flags.FLAG_ADD_SUPPLEMENTAL_FONT)
+    public static final int RESULT_ERROR_OLD_SUPPLEMENTAL_FONT = -13;
+
+    /**
+     * Indicates a failure occurred because an existing non-supplemental font with the same
+     * PostScript name as the supplemental font could not be found.
+     */
+    @FlaggedApi(com.android.text.flags.Flags.FLAG_ADD_SUPPLEMENTAL_FONT)
+    public static final int RESULT_ERROR_BASE_FONT_NOT_FOUND = -14;
+
+    /**
+     * Indicates a failure occurred because a supplemental font with the specified PostScript name
+     * could not be found when updating the supplemental font family.
+     */
+    @FlaggedApi(com.android.text.flags.Flags.FLAG_ADD_SUPPLEMENTAL_FONT)
+    public static final int RESULT_ERROR_SUPPLEMENTAL_FONT_NOT_FOUND = -15;
+
+    /**
+     * Indicates that the requested operation is not supported.
+     */
+    @FlaggedApi(com.android.text.flags.Flags.FLAG_ADD_SUPPLEMENTAL_FONT)
+    public static final int RESULT_ERROR_OPERATION_NOT_SUPPORTED = -16;
+
+    /**
      * Indicates a failure of opening font file.
      *
      * This error code is only used with the shell command interaction.
-     *
-     * @hide
      */
+    @Hide
     public static final int RESULT_ERROR_FAILED_TO_OPEN_FONT_FILE = -10001;
 
     /**
      * Indicates a failure of opening signature file.
      *
      * This error code is only used with the shell command interaction.
-     *
-     * @hide
      */
+    @Hide
     public static final int RESULT_ERROR_FAILED_TO_OPEN_SIGNATURE_FILE = -10002;
 
     /**
      * Indicates a failure of invalid shell command arguments.
      *
      * This error code is only used with the shell command interaction.
-     *
-     * @hide
      */
+    @Hide
     public static final int RESULT_ERROR_INVALID_SHELL_ARGUMENT = -10003;
 
     /**
      * Indicates a failure of reading signature file.
      *
      * This error code is only used with the shell command interaction.
-     *
-     * @hide
      */
+    @Hide
     public static final int RESULT_ERROR_INVALID_SIGNATURE_FILE = -10004;
 
     /**
      * Indicates a failure due to exceeding allowed signature file size (8kb).
      *
      * This error code is only used with the shell command interaction.
-     *
-     * @hide
      */
+    @Hide
     public static final int RESULT_ERROR_SIGNATURE_TOO_LARGE = -10005;
 
     /**
      * Indicates a failure of opening XML file.
      *
      * This error code is only used with the shell command interaction.
-     *
-     * @hide
      */
+    @Hide
     public static final int RESULT_ERROR_FAILED_TO_OPEN_XML_FILE = -10006;
 
     /**
      * Indicates a failure due to invalid XML file.
      *
      * This error code is only used with the shell command interaction.
-     *
-     * @hide
      */
+    @Hide
     public static final int RESULT_ERROR_INVALID_XML = -10007;
 
     /**
      * Indicates a failure due to invalid debug certificate file.
      *
      * This error code is only used with the shell command interaction.
-     *
-     * @hide
      */
+    @Hide
     public static final int RESULT_ERROR_INVALID_DEBUG_CERTIFICATE = -10008;
 
     private FontManager(@NonNull IFontManager iFontManager) {
@@ -259,13 +279,21 @@ public class FontManager {
         List<FontFileUpdateRequest> fontFileUpdateRequests = request.getFontFileUpdateRequests();
         for (int i = 0; i < fontFileUpdateRequests.size(); i++) {
             FontFileUpdateRequest fontFile = fontFileUpdateRequests.get(i);
+            int requestType = fontFile.getType() == FontFileUpdateRequest.TYPE_SUPPLEMENTAL
+                    ? FontUpdateRequest.TYPE_UPDATE_SUPPLEMENTAL_FONT_FILE
+                    : FontUpdateRequest.TYPE_UPDATE_FONT_FILE;
             requests.add(new FontUpdateRequest(fontFile.getParcelFileDescriptor(),
-                    fontFile.getSignature()));
+                    fontFile.getSignature(), requestType));
         }
         List<FontFamilyUpdateRequest.FontFamily> fontFamilies = request.getFontFamilies();
         for (int i = 0; i < fontFamilies.size(); i++) {
             FontFamilyUpdateRequest.FontFamily fontFamily = fontFamilies.get(i);
-            requests.add(new FontUpdateRequest(fontFamily.getName(), fontFamily.getFonts()));
+            if (!fontFamily.isFallback()) {
+                requests.add(new FontUpdateRequest(fontFamily.getName(), fontFamily.getFonts()));
+            } else {
+                requests.add(
+                        new FontUpdateRequest(fontFamily.getFonts(), fontFamily.isSupplemental()));
+            }
         }
 
         return requests;
@@ -322,6 +350,10 @@ public class FontManager {
      * @see #RESULT_ERROR_FAILED_UPDATE_CONFIG
      * @see #RESULT_ERROR_FONT_UPDATER_DISABLED
      * @see #RESULT_ERROR_FONT_NOT_FOUND
+     * @see #RESULT_ERROR_OLD_SUPPLEMENTAL_FONT
+     * @see #RESULT_ERROR_BASE_FONT_NOT_FOUND
+     * @see #RESULT_ERROR_SUPPLEMENTAL_FONT_NOT_FOUND
+     * @see #RESULT_ERROR_OPERATION_NOT_SUPPORTED
      */
     @RequiresPermission(Manifest.permission.UPDATE_FONTS) public @ResultCode int updateFontFamily(
             @NonNull FontFamilyUpdateRequest request, @IntRange(from = 0) int baseVersion) {
@@ -416,8 +448,8 @@ public class FontManager {
      * Do not use this method directly. Use getSystemService(Context.FONT_SERVICE) instead.
      *
      * @return A new instance of FontManager
-     * @hide
      */
+    @Hide
     public static FontManager create(@NonNull IFontManager iFontManager) {
         Objects.requireNonNull(iFontManager);
         return new FontManager(iFontManager);

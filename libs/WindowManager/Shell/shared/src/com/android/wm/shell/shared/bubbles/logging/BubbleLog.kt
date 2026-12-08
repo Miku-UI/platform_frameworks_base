@@ -18,6 +18,7 @@ package com.android.wm.shell.shared.bubbles.logging
 
 import android.util.Log
 import androidx.annotation.VisibleForTesting
+import com.android.wm.shell.Flags
 import com.android.wm.shell.shared.bubbles.logging.BubbleLog.addLogger
 import com.android.wm.shell.shared.bubbles.logging.BubbleLog.dump
 import java.io.PrintWriter
@@ -40,6 +41,7 @@ object BubbleLog {
     @VisibleForTesting val bubbleEventHistoryLogger = BubbleEventHistoryLogger()
     @VisibleForTesting
     var loggers = CopyOnWriteArrayList<DebugLogger>().apply { add(bubbleEventHistoryLogger) }
+    @JvmStatic var doOnError: Runnable? = null
 
     /**
      * Adds a new [DebugLogger] to the list of loggers used by this class.
@@ -93,6 +95,10 @@ object BubbleLog {
     @JvmStatic
     fun e(message: String, vararg parameters: Any? = emptyArray(), eventData: String? = null) {
         logSafelyForAllLoggers { logger -> logger.e(message, *parameters, eventData = eventData) }
+        if (Flags.bubblesThrowInUnexpectedState()) {
+            doOnError?.run()
+            throw IllegalStateException(message)
+        }
     }
 
     /** Logs a record to be printed on the [dump] only */

@@ -15,13 +15,17 @@
  */
 package android.animation;
 
+import android.annotation.Hide;
+import android.ravenwood.annotation.RavenwoodKeepWholeClass;
+
 import java.util.List;
 
 /**
  * This interface abstracts a collection of Keyframe objects and is called by
  * ValueAnimator to calculate values between those keyframes for a given animation.
- * @hide
  */
+@Hide
+@RavenwoodKeepWholeClass
 public interface Keyframes extends Cloneable {
 
     /**

@@ -16,6 +16,7 @@
 
 package android.app;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.app.AppOpsManager.AttributionFlags;
@@ -35,9 +36,8 @@ import com.android.internal.util.function.UndecFunction;
 
 /**
  * App ops service local interface.
- *
- * @hide Only for use within the system server.
  */
+@Hide
 public abstract class AppOpsManagerInternal {
     /** Interface to override app ops checks via composition */
     public interface CheckOpsDelegate {
@@ -226,6 +226,14 @@ public abstract class AppOpsManagerInternal {
      * Sets a global restriction on an op code.
      */
     public abstract void setGlobalRestriction(int code, boolean restricted, IBinder token);
+
+    /**
+     * Notify about restriction state changes of app ops for a specific UID.
+     *
+     * @param codes The array of app op codes.
+     * @param uid   The UID to update the app ops for.
+     */
+    public abstract void notifyAppOpsChangedForUid(@NonNull int[] codes, int uid);
 
     /**
      * Gets the number of tokens restricting the given appop for a user, package, and

@@ -32,6 +32,8 @@ import android.annotation.Nullable;
 import android.content.res.Configuration;
 import android.graphics.Rect;
 
+import com.android.window.flags.Flags;
+
 import java.io.PrintWriter;
 import java.util.ArrayList;
 import java.util.List;
@@ -186,8 +188,9 @@ class TransparentPolicy {
      * @return The first not finishing opaque activity beneath the current translucent activity
      * if it exists and the strategy is enabled.
      */
-    Optional<ActivityRecord> findOpaqueNotFinishingActivityBelow() {
-        return mTransparentPolicyState.findOpaqueNotFinishingActivityBelow();
+    @Nullable
+    ActivityRecord getOpaqueNotFinishingActivityBelow() {
+        return mTransparentPolicyState.getOpaqueNotFinishingActivityBelow();
     }
 
     void dump(@NonNull PrintWriter pw, @NonNull String prefix) {
@@ -281,12 +284,16 @@ class TransparentPolicy {
                         final Rect bounds = transparentOverrideConfig
                                 .windowConfiguration.getBounds();
                         final Rect letterboxBounds = opaqueConfig.windowConfiguration.getBounds();
-                        // We cannot use letterboxBounds directly here because the position relies
-                        // on letterboxing. Using letterboxBounds directly, would produce a
-                        // double offset.
-                        bounds.set(parentBounds.left, parentBounds.top,
-                                parentBounds.left + letterboxBounds.width(),
-                                parentBounds.top + letterboxBounds.height());
+                        if (Flags.transparentPolicyReachabilityPosition()) {
+                            bounds.set(letterboxBounds);
+                        } else {
+                            // We cannot use letterboxBounds directly here because the position
+                            // relies on letterboxing. Using letterboxBounds directly, would
+                            // produce a double offset.
+                            bounds.set(parentBounds.left, parentBounds.top,
+                                    parentBounds.left + letterboxBounds.width(),
+                                    parentBounds.top + letterboxBounds.height());
+                        }
                         // We need to initialize appBounds to avoid NPE. The actual value will
                         // be set ahead when resolving the Configuration for the activity.
                         transparentOverrideConfig.windowConfiguration.setAppBounds(new Rect());
@@ -354,11 +361,12 @@ class TransparentPolicy {
          * @return The first not finishing opaque activity beneath the current translucent activity
          * if it exists and the strategy is enabled.
          */
-        private Optional<ActivityRecord> findOpaqueNotFinishingActivityBelow() {
+        @Nullable
+        private ActivityRecord getOpaqueNotFinishingActivityBelow() {
             if (!isRunning() || mActivityRecord.getTask() == null) {
-                return Optional.empty();
+                return null;
             }
-            return Optional.ofNullable(mFirstOpaqueActivity);
+            return mFirstOpaqueActivity;
         }
 
         /**
@@ -366,11 +374,12 @@ class TransparentPolicy {
          * opaque activity beneath using the given consumer and returns {@code true}.
          */
         private boolean applyOnOpaqueActivityBelow(@NonNull Consumer<ActivityRecord> consumer) {
-            return findOpaqueNotFinishingActivityBelow()
-                    .map(activityRecord -> {
-                        consumer.accept(activityRecord);
-                        return true;
-                    }).orElse(false);
+            final ActivityRecord activityRecord = getOpaqueNotFinishingActivityBelow();
+            if (activityRecord == null) {
+                return false;
+            }
+            consumer.accept(activityRecord);
+            return true;
         }
     }
 

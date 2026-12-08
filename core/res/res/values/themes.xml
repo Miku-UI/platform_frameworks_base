@@ -356,6 +356,7 @@ please see themes_device_defaults.xml.
         <item name="actionModePasteDrawable">@drawable/ic_menu_paste_holo_dark</item>
         <item name="actionModeSelectAllDrawable">@drawable/ic_menu_selectall_holo_dark</item>
         <item name="actionModeShareDrawable">@drawable/ic_menu_share_holo_dark</item>
+        <item name="actionModeLookUpDrawable">@drawable/ic_menu_search_spark</item>
         <item name="actionModeFindDrawable">@drawable/ic_menu_find_holo_dark</item>
         <item name="actionModeWebSearchDrawable">@drawable/ic_menu_search</item>
         <item name="actionModeUndoDrawable">@drawable/ic_menu_undo_material</item>
@@ -896,6 +897,15 @@ please see themes_device_defaults.xml.
 
     <!-- @hide Special theme for the default system Activity-based Alert dialogs. -->
     <style name="Theme.Dialog.Confirmation" parent="Theme.DeviceDefault.Dialog.Alert.DayNight" />
+
+    <!-- @hide Special theme for ContentSafetyDialogActivity that standardizes
+         layout elements like buttons, dim and shadow elevation. -->
+    <style name="Theme.Dialog.Confirmation.ContentSafety" parent="Theme.Dialog.Confirmation">
+        <item name="buttonBarPositiveButtonStyle">@style/Widget.DeviceDefault.Button.Colored</item>
+        <item name="backgroundDimEnabled">false</item>
+        <item name="windowElevation">8dp</item>
+        <item name="buttonCornerRadius">20dp</item>
+    </style>
 
     <!-- @hide Theme for invisible activity that prevents showing UI and activity transitions. -->
     <style name="Theme.HiddenWindowTrampoline">

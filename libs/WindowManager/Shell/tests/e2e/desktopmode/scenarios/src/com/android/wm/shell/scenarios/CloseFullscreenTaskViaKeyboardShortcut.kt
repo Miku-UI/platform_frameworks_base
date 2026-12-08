@@ -20,10 +20,9 @@ import android.app.ActivityOptions
 import android.app.WindowConfiguration.WINDOWING_MODE_FULLSCREEN
 import android.platform.test.annotations.RequiresFlagsEnabled
 import android.tools.traces.parsers.WindowManagerStateHelper
-import android.view.KeyEvent
 import androidx.test.platform.app.InstrumentationRegistry.getInstrumentation
+import com.android.hardware.input.Flags.FLAG_ENABLE_CLOSE_WINDOW_META_W_BUGFIX
 import com.android.server.wm.flicker.helpers.DesktopModeAppHelper
-import com.android.server.wm.flicker.helpers.KeyEventHelper
 import com.android.server.wm.flicker.helpers.SimpleAppHelper
 import com.android.window.flags.Flags
 import org.junit.After
@@ -32,13 +31,11 @@ import org.junit.Test
 /** Base scenario test for closing a fullscreen task via the keyboard shortcut. */
 @RequiresFlagsEnabled(
     Flags.FLAG_ENABLE_DESKTOP_WINDOWING_MODE,
-    Flags.FLAG_CLOSE_FULLSCREEN_AND_SPLITSCREEN_KEYBOARD_SHORTCUT,
-    Flags.FLAG_ENABLE_DESKTOP_FIRST_POLICY_IN_LPM,
+    FLAG_ENABLE_CLOSE_WINDOW_META_W_BUGFIX,
 )
 abstract class CloseFullscreenTaskViaKeyboardShortcut : TestScenarioBase() {
     private val wmHelper = WindowManagerStateHelper(getInstrumentation())
     private val testApp = DesktopModeAppHelper(SimpleAppHelper(getInstrumentation()))
-    private val keyEventHelper = KeyEventHelper(getInstrumentation())
 
     @Test
     open fun closeTaskViaKeyboardShortcut() {
@@ -50,13 +47,11 @@ abstract class CloseFullscreenTaskViaKeyboardShortcut : TestScenarioBase() {
                 },
         )
 
-        keyEventHelper.press(KeyEvent.KEYCODE_W, KeyEvent.META_META_ON or KeyEvent.META_CTRL_ON)
-
-        wmHelper.StateSyncBuilder().withWindowSurfaceDisappeared(testApp).waitForAndVerify()
+        testApp.closeDesktopAppViaShortcut(wmHelper)
     }
 
     @After
     fun teardown() {
-        testApp.exit(wmHelper)
+        testApp.exit()
     }
 }

@@ -116,6 +116,13 @@ public abstract class PolicyValidator<T> {
                                                 .findFirst());
                     }
 
+                    if (!stringPolicy.isPureWhitespaceAllowed()
+                            && value.isBlank()
+                            && !value.isEmpty()) {
+                        throw new IllegalArgumentException(
+                                "Pure whitespace is not allowed for policy " + policy.getId());
+                    }
+
                     if (value.length() > stringPolicy.getMaxLength()) {
                         throw new IllegalArgumentException(
                                 "The length of string is"
@@ -124,6 +131,14 @@ public abstract class PolicyValidator<T> {
                                         + stringPolicy.getMaxLength()
                                         + " for policy "
                                         + policy.getId());
+                    }
+
+                    if (!stringPolicy.isUnstrippedStringAllowed()
+                            && !value.isEmpty()
+                            && (Character.isWhitespace(value.charAt(0))
+                                    || Character.isWhitespace(value.charAt(value.length() - 1)))) {
+                        throw new IllegalArgumentException(
+                                "Unstripped string is not allowed for policy " + policy.getId());
                     }
                 }
             };
@@ -182,6 +197,9 @@ public abstract class PolicyValidator<T> {
     private static final PolicyValidator<List<String>> LIST_OF_STRING_POLICY_VALIDATOR =
             new ListPolicyValidator<>();
 
+    private static final PolicyValidator<List<PackageIdentifier>> LIST_OF_PACKAGE_POLICY_VALIDATOR =
+            new ListPolicyValidator<>();
+
     @SuppressWarnings({"rawtypes", "unchecked"})
     private static <T> PolicyValidator<List<T>> getListInstance(ListPolicyMetadata<T> listPolicy) {
         // Cast is safe since metadata already checked the type when building.
@@ -190,6 +208,7 @@ public abstract class PolicyValidator<T> {
         return (PolicyValidator)
                 switch (listPolicy.getElementMetadata()) {
                     case StringPolicyMetadata s -> LIST_OF_STRING_POLICY_VALIDATOR;
+                    case PackagePolicyMetadata p -> LIST_OF_PACKAGE_POLICY_VALIDATOR;
                     default ->
                             throw new UnsupportedOperationException(
                                     "Unsupported list policy: " + listPolicy.getId().getId());
@@ -213,6 +232,16 @@ public abstract class PolicyValidator<T> {
             if (value.isEmpty() && !listPolicy.isEmptyListAllowed()) {
                 throw new IllegalArgumentException(
                         "Empty list is not allowed for policy " + policy.getId().getId());
+            }
+
+            if (value.size() > listPolicy.getMaxListLength()) {
+                throw new IllegalArgumentException(
+                        "The list size is "
+                                + value.size()
+                                + ", which is larger than the maximum allowed list length "
+                                + listPolicy.getMaxListLength()
+                                + " for policy "
+                                + policy.getId().getId());
             }
 
             var elementValidator = getInstance(listPolicy.getElementMetadata());

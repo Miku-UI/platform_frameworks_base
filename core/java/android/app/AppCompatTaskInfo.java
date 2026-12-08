@@ -18,12 +18,14 @@ package android.app;
 
 import static android.app.TaskInfo.PROPERTY_VALUE_UNSET;
 
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.graphics.Rect;
 import android.os.Parcel;
 import android.os.Parcelable;
+import android.ravenwood.annotation.RavenwoodKeepWholeClass;
 
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
@@ -31,8 +33,9 @@ import java.util.Objects;
 
 /**
  * Stores App Compat information about a particular Task.
- * @hide
  */
+@Hide
+@RavenwoodKeepWholeClass
 public class AppCompatTaskInfo implements Parcelable {
     /**
      * If {@link #isLetterboxDoubleTapEnabled} it contains the current letterbox vertical position
@@ -79,6 +82,19 @@ public class AppCompatTaskInfo implements Parcelable {
      */
     public float topNonResizableActivityAspectRatio = PROPERTY_VALUE_UNSET;
 
+    /**
+     * Contains the runtime requested orientation of the top activity or
+     * {@link android.content.pm.ActivityInfo#SCREEN_ORIENTATION_UNSPECIFIED} otherwise.
+     *
+     * <p>This field is necessary because (1) when the requested orientation resets to
+     * {@link android.content.pm.ActivityInfo#SCREEN_ORIENTATION_UNSPECIFIED}, the shell
+     * still needs to be notified about the orientation change, and (2) the core logic
+     * needs to traverse from the top activity down to the bottom activity to find the
+     * correct requested orientation, rather than only looking at the top activity.
+     */
+    public int idealTaskOrientation =
+            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
+
     /** Constant indicating no top activity flag has been set. */
     private static final int FLAG_UNDEFINED = 0x0;
     /** Constant base value for top activity flag. */
@@ -117,6 +133,8 @@ public class AppCompatTaskInfo implements Parcelable {
     public static final int FLAG_IS_EXCLUDE_CAPTION_INSETS = FLAG_BASE << 15;
     /** The top activity has letterbox state that is running, but might be hidden. */
     public static final int FLAG_IS_LETTERBOX_RUNNING = FLAG_BASE << 16;
+    /** The top activity is universally resizable. */
+    public static final int FLAG_IS_UNIVERSAL_RESIZEABLE = FLAG_BASE << 17;
 
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(flag = true, value = {
@@ -137,7 +155,8 @@ public class AppCompatTaskInfo implements Parcelable {
             FLAG_IS_LEAF_TASK,
             FLAG_HAS_MAIN_WINDOW_ROUNDED_CORNERS,
             FLAG_IS_EXCLUDE_CAPTION_INSETS,
-            FLAG_IS_LETTERBOX_RUNNING
+            FLAG_IS_LETTERBOX_RUNNING,
+            FLAG_IS_UNIVERSAL_RESIZEABLE
     })
     public @interface TopActivityFlag {}
 
@@ -154,7 +173,8 @@ public class AppCompatTaskInfo implements Parcelable {
             | FLAG_FULLSCREEN_OVERRIDE_USER | FLAG_HAS_MIN_ASPECT_RATIO_OVERRIDE
             | FLAG_OPT_OUT_EDGE_TO_EDGE | FLAG_ENABLE_RESTART_MENU_FOR_DISPLAY_MOVE
             | FLAG_IS_LEAF_TASK | FLAG_HAS_MAIN_WINDOW_ROUNDED_CORNERS
-            | FLAG_IS_EXCLUDE_CAPTION_INSETS | FLAG_IS_LETTERBOX_RUNNING;
+            | FLAG_IS_EXCLUDE_CAPTION_INSETS | FLAG_IS_LETTERBOX_RUNNING
+            | FLAG_IS_UNIVERSAL_RESIZEABLE;
 
     @TopActivityFlag
     private static final int FLAGS_COMPAT_UI_INTERESTED = FLAGS_ORGANIZER_INTERESTED
@@ -174,9 +194,7 @@ public class AppCompatTaskInfo implements Parcelable {
         readFromParcel(source);
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public AppCompatTaskInfo(@NonNull AppCompatTaskInfo other) {
         mTopActivityFlags = other.mTopActivityFlags;
         topActivityLetterboxVerticalPosition = other.topActivityLetterboxVerticalPosition;
@@ -188,6 +206,7 @@ public class AppCompatTaskInfo implements Parcelable {
                 ? new Rect(other.topActivityLetterboxBounds)
                 : null;
         topNonResizableActivityAspectRatio = other.topNonResizableActivityAspectRatio;
+        idealTaskOrientation = other.idealTaskOrientation;
     }
 
     @Override
@@ -469,6 +488,18 @@ public class AppCompatTaskInfo implements Parcelable {
         return isTopActivityFlagEnabled(FLAG_IS_EXCLUDE_CAPTION_INSETS);
     }
 
+    /** Sets the top activity flag for whether the activity is universally resizable. */
+    public void setIsUniversalResizeable(boolean enable) {
+        setTopActivityFlag(FLAG_IS_UNIVERSAL_RESIZEABLE, enable);
+    }
+
+    /**
+     * @return {@code true} if the top activity is universally resizable.
+     */
+    public boolean isUniversalResizeable() {
+        return isTopActivityFlagEnabled(FLAG_IS_UNIVERSAL_RESIZEABLE);
+    }
+
     /** Clear all top activity flags and set to false. */
     public void clearTopActivityFlags() {
         mTopActivityFlags = FLAG_UNDEFINED;
@@ -490,7 +521,8 @@ public class AppCompatTaskInfo implements Parcelable {
                 && topActivityLetterboxWidth == that.topActivityLetterboxWidth
                 && topActivityLetterboxHeight == that.topActivityLetterboxHeight
                 && Objects.equals(topActivityAppBounds, that.topActivityAppBounds)
-                && topNonResizableActivityAspectRatio == that.topNonResizableActivityAspectRatio;
+                && topNonResizableActivityAspectRatio == that.topNonResizableActivityAspectRatio
+                && idealTaskOrientation == that.idealTaskOrientation;
     }
 
     /**
@@ -522,6 +554,7 @@ public class AppCompatTaskInfo implements Parcelable {
         topActivityAppBounds.set(Objects.requireNonNull(source.readTypedObject(Rect.CREATOR)));
         topActivityLetterboxBounds = source.readTypedObject(Rect.CREATOR);
         topNonResizableActivityAspectRatio = source.readFloat();
+        idealTaskOrientation = source.readInt();
     }
 
     /**
@@ -537,6 +570,7 @@ public class AppCompatTaskInfo implements Parcelable {
         dest.writeTypedObject(topActivityAppBounds, flags);
         dest.writeTypedObject(topActivityLetterboxBounds, flags);
         dest.writeFloat(topNonResizableActivityAspectRatio);
+        dest.writeInt(idealTaskOrientation);
     }
 
     @Override
@@ -560,6 +594,7 @@ public class AppCompatTaskInfo implements Parcelable {
                 + " hasMinAspectRatioOverride=" + hasMinAspectRatioOverride()
                 + " topActivityLetterboxBounds=" + topActivityLetterboxBounds
                 + " topNonResizableActivityAspectRatio=" + topNonResizableActivityAspectRatio
+                + " idealTaskOrientation=" + idealTaskOrientation
                 + "}";
     }
 

@@ -21,6 +21,7 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.ConfigurationInfo
 import android.content.pm.FeatureGroupInfo
 import android.content.pm.FeatureInfo
+import android.content.pm.MemoryBudgetInfo
 import android.content.pm.PackageManager
 import android.content.pm.SignedPackage
 import android.content.pm.SigningDetails
@@ -58,10 +59,7 @@ import kotlin.contracts.ExperimentalContracts
 import org.junit.Rule
 
 @ExperimentalContracts
-@EnableFlags(android.content.pm.Flags.FLAG_INCLUDE_FEATURE_FLAGS_IN_PACKAGE_CACHER,
-    android.permission.flags.Flags.FLAG_PPD_INSTALL_TIME_ENABLED,
-    android.os.Flags.FLAG_NATIVE_APP_ZYGOTE
-)
+@EnableFlags(android.permission.flags.Flags.FLAG_PPD_INSTALL_TIME_ENABLED)
 class AndroidPackageTest : ParcelableComponentTest(AndroidPackage::class, PackageImpl::class) {
 
     @get:Rule
@@ -109,6 +107,9 @@ class AndroidPackageTest : ParcelableComponentTest(AndroidPackage::class, Packag
         "writeFeatureFlagState",
         "readUsesPermissionMapping",
         "writeUsesPermissionMapping",
+        "hasProcessMemoryBudget",
+        "getProcessToComponentMapping",
+        "addComponentToProcessMapping",
         // Tested through setting minor/major manually
         "setLongVersionCode",
         "getLongVersionCode",
@@ -271,6 +272,7 @@ class AndroidPackageTest : ParcelableComponentTest(AndroidPackage::class, Packag
         AndroidPackage::isPartiallyDirectBootAware,
         AndroidPackage::isPersistent,
         AndroidPackage::isProfileableByShell,
+        AndroidPackage::isRegisteredAppStoreCandidate,
         AndroidPackage::isRequestLegacyExternalStorage,
         AndroidPackage::isRequiredForAllUsers,
         AndroidPackage::isResizeableActivityViaSdkVersion,
@@ -308,12 +310,12 @@ class AndroidPackageTest : ParcelableComponentTest(AndroidPackage::class, Packag
         getter(PackageImpl::getVersionCode, 3),
         getter(PackageImpl::getVersionCodeMajor, 9),
         getter(AndroidPackage::getUpgradeKeySets, setOf("testUpgradeKeySet")),
-        getter(AndroidPackage::isAnyDensity, false, 0),
-        getter(AndroidPackage::isResizeable, false, 0),
-        getter(AndroidPackage::isSmallScreensSupported, false, 0),
-        getter(AndroidPackage::isNormalScreensSupported, false, 0),
-        getter(AndroidPackage::isLargeScreensSupported, false, 0),
-        getter(AndroidPackage::isExtraLargeScreensSupported, false, 0),
+        getSetByValue(AndroidPackage::isAnyDensity, PackageImpl::setAnyDensity, false, transformSet = { 0 }),
+        getSetByValue(AndroidPackage::isResizeable, PackageImpl::setResizeable, false, transformSet = { 0 }),
+        getSetByValue(AndroidPackage::isSmallScreensSupported, PackageImpl::setSmallScreensSupported, false, transformSet = { 0 }),
+        getSetByValue(AndroidPackage::isNormalScreensSupported, PackageImpl::setNormalScreensSupported, false, transformSet = { 0 }),
+        getSetByValue(AndroidPackage::isLargeScreensSupported, PackageImpl::setLargeScreensSupported, false, transformSet = { 0 }),
+        getSetByValue(AndroidPackage::isExtraLargeScreensSupported, PackageImpl::setExtraLargeScreensSupported, false, transformSet = { 0 }),
         adder(AndroidPackage::getAdoptPermissions, "test.adopt.PERMISSION"),
         adder(AndroidPackage::getOriginalPackages, "com.test.original"),
         adder(AndroidPackage::getImplicitPermissions, "test.implicit.PERMISSION"),
@@ -325,6 +327,13 @@ class AndroidPackageTest : ParcelableComponentTest(AndroidPackage::class, Packag
         adder(AndroidPackage::getUsesNativeLibraries, "testUsesNativeLibrary"),
         adder(AndroidPackage::getUsesOptionalLibraries, "testUsesOptionalLibrary"),
         adder(AndroidPackage::getUsesOptionalNativeLibraries, "testUsesOptionalNativeLibrary"),
+        getSetByValue(
+            AndroidPackage::getMemoryBudgets,
+            PackageImpl::addMemoryBudget,
+            MemoryBudgetInfo(100, MemoryBudgetInfo.STATE_FOREGROUND, MemoryBudgetInfo.FEATURE_WATCH, 10, 4),
+            transformGet = { it.singleOrNull() },
+            compare = { first, second -> first == second }
+        ),
         getSetByValue(
             AndroidPackage::isAttributionsUserVisible,
             PackageImpl::setAttributionsAreUserVisible,

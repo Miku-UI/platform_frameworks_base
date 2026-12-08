@@ -26,6 +26,7 @@ import android.app.Notification;
 import android.app.NotificationChannel;
 import android.os.Bundle;
 import android.os.UserHandle;
+import android.platform.test.annotations.EnableFlags;
 import android.platform.test.flag.junit.SetFlagsRule;
 import android.service.notification.Adjustment;
 import android.service.notification.StatusBarNotification;
@@ -44,26 +45,7 @@ public class NotificationRecordExtractorDataTest extends UiServiceTestCase {
     public void testHasDiffs_noDiffs() {
         NotificationRecord r = generateRecord();
 
-        NotificationRecordExtractorData extractorData = new NotificationRecordExtractorData(
-                1,
-                r.getPackageVisibilityOverride(),
-                r.canShowBadge(),
-                r.canBubble(),
-                r.getNotification().isBubbleNotification(),
-                r.getChannel(),
-                r.getGroupKey(),
-                r.getPeopleOverride(),
-                r.getSnoozeCriteria(),
-                r.getUserSentiment(),
-                r.getSuppressedVisualEffects(),
-                r.getSystemGeneratedSmartActions(),
-                r.getSmartReplies(),
-                r.getImportance(),
-                r.getRankingScore(),
-                r.isConversation(),
-                r.getProposedImportance(),
-                r.hasSensitiveContent(),
-                r.getSummarization());
+        NotificationRecordExtractorData extractorData = new NotificationRecordExtractorData(1, r);
 
         assertFalse(extractorData.hasDiffForRankingLocked(r, 1));
         assertFalse(extractorData.hasDiffForLoggingLocked(r, 1));
@@ -73,26 +55,7 @@ public class NotificationRecordExtractorDataTest extends UiServiceTestCase {
     public void testHasDiffs_proposedImportanceChange() {
         NotificationRecord r = generateRecord();
 
-        NotificationRecordExtractorData extractorData = new NotificationRecordExtractorData(
-                1,
-                r.getPackageVisibilityOverride(),
-                r.canShowBadge(),
-                r.canBubble(),
-                r.getNotification().isBubbleNotification(),
-                r.getChannel(),
-                r.getGroupKey(),
-                r.getPeopleOverride(),
-                r.getSnoozeCriteria(),
-                r.getUserSentiment(),
-                r.getSuppressedVisualEffects(),
-                r.getSystemGeneratedSmartActions(),
-                r.getSmartReplies(),
-                r.getImportance(),
-                r.getRankingScore(),
-                r.isConversation(),
-                r.getProposedImportance(),
-                r.hasSensitiveContent(),
-                r.getSummarization());
+        NotificationRecordExtractorData extractorData = new NotificationRecordExtractorData(1, r);
 
         Bundle signals = new Bundle();
         signals.putInt(Adjustment.KEY_IMPORTANCE_PROPOSAL, IMPORTANCE_HIGH);
@@ -108,34 +71,18 @@ public class NotificationRecordExtractorDataTest extends UiServiceTestCase {
     public void testHasDiffs_autoBundled() {
         NotificationRecord r = generateRecord();
 
-        NotificationRecordExtractorData extractorData = new NotificationRecordExtractorData(
-                1,
-                r.getPackageVisibilityOverride(),
-                r.canShowBadge(),
-                r.canBubble(),
-                r.getNotification().isBubbleNotification(),
-                r.getChannel(),
-                r.getGroupKey(),
-                r.getPeopleOverride(),
-                r.getSnoozeCriteria(),
-                r.getUserSentiment(),
-                r.getSuppressedVisualEffects(),
-                r.getSystemGeneratedSmartActions(),
-                r.getSmartReplies(),
-                r.getImportance(),
-                r.getRankingScore(),
-                r.isConversation(),
-                r.getProposedImportance(),
-                r.hasSensitiveContent(),
-                r.getSummarization());
+        NotificationRecordExtractorData extractorData = new NotificationRecordExtractorData(1, r);
 
         Bundle signals = new Bundle();
         signals.putString(Adjustment.KEY_GROUP_KEY, "ranker_group");
         Adjustment adjustment = new Adjustment("pkg", r.getKey(), signals, "", 0);
         r.addAdjustment(adjustment);
-        NotificationAdjustmentExtractor adjustmentExtractor = new NotificationAdjustmentExtractor();
-        adjustmentExtractor.process(r);
-
+        if (android.app.Flags.nmContextualDisplayLaunch()) {
+            r.applyGroupingAdjustment();
+        } else {
+            NotificationAdjustmentExtractor adjustmentExtractor = new NotificationAdjustmentExtractor();
+            adjustmentExtractor.process(null, r);
+        }
         assertTrue(extractorData.hasDiffForRankingLocked(r, 1));
         assertTrue(extractorData.hasDiffForLoggingLocked(r, 1));
     }
@@ -144,26 +91,7 @@ public class NotificationRecordExtractorDataTest extends UiServiceTestCase {
     public void testHasDiffs_sensitiveContentChange() {
         NotificationRecord r = generateRecord();
 
-        NotificationRecordExtractorData extractorData = new NotificationRecordExtractorData(
-                1,
-                r.getPackageVisibilityOverride(),
-                r.canShowBadge(),
-                r.canBubble(),
-                r.getNotification().isBubbleNotification(),
-                r.getChannel(),
-                r.getGroupKey(),
-                r.getPeopleOverride(),
-                r.getSnoozeCriteria(),
-                r.getUserSentiment(),
-                r.getSuppressedVisualEffects(),
-                r.getSystemGeneratedSmartActions(),
-                r.getSmartReplies(),
-                r.getImportance(),
-                r.getRankingScore(),
-                r.isConversation(),
-                r.getProposedImportance(),
-                r.hasSensitiveContent(),
-                r.getSummarization());
+        NotificationRecordExtractorData extractorData = new NotificationRecordExtractorData(1, r);
 
         Bundle signals = new Bundle();
         signals.putBoolean(Adjustment.KEY_SENSITIVE_CONTENT, true);
@@ -179,26 +107,7 @@ public class NotificationRecordExtractorDataTest extends UiServiceTestCase {
     public void testHasDiffs_summarization() {
         NotificationRecord r = generateRecord();
 
-        NotificationRecordExtractorData extractorData = new NotificationRecordExtractorData(
-                1,
-                r.getPackageVisibilityOverride(),
-                r.canShowBadge(),
-                r.canBubble(),
-                r.getNotification().isBubbleNotification(),
-                r.getChannel(),
-                r.getGroupKey(),
-                r.getPeopleOverride(),
-                r.getSnoozeCriteria(),
-                r.getUserSentiment(),
-                r.getSuppressedVisualEffects(),
-                r.getSystemGeneratedSmartActions(),
-                r.getSmartReplies(),
-                r.getImportance(),
-                r.getRankingScore(),
-                r.isConversation(),
-                r.getProposedImportance(),
-                r.hasSensitiveContent(),
-                r.getSummarization());
+        NotificationRecordExtractorData extractorData = new NotificationRecordExtractorData(1, r);
 
         Bundle signals = new Bundle();
         signals.putString(Adjustment.KEY_SUMMARIZATION, "SUMMARIZED!");
@@ -208,6 +117,24 @@ public class NotificationRecordExtractorDataTest extends UiServiceTestCase {
 
         assertTrue(extractorData.hasDiffForRankingLocked(r, 1));
         assertTrue(extractorData.hasDiffForLoggingLocked(r, 1));
+    }
+
+    @Test
+    @EnableFlags(android.app.Flags.FLAG_NM_CONTEXTUAL_DISPLAY_LAUNCH)
+    public void testHasDiffs_highestPriorityRuleId() {
+        NotificationRecord r = generateRecord();
+        NotificationRecordExtractorData orig = new NotificationRecordExtractorData(1, r);
+
+        r.setHighestPriorityMatchingRule(101);
+        assertTrue(orig.hasDiffForRankingLocked(r, 1));
+        assertTrue(orig.hasDiffForLoggingLocked(r, 1));
+
+        // keep extractor data after this set of adjustments
+        NotificationRecordExtractorData adj1Data = new NotificationRecordExtractorData(1, r);
+
+        r.setHighestPriorityMatchingRule(103);
+        assertTrue(adj1Data.hasDiffForRankingLocked(r, 1));
+        assertTrue(adj1Data.hasDiffForLoggingLocked(r, 1));
     }
 
     private NotificationRecord generateRecord() {

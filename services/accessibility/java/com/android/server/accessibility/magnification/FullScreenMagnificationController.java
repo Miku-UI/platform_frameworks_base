@@ -52,6 +52,7 @@ import android.view.DisplayInfo;
 import android.view.MagnificationSpec;
 import android.view.View;
 import android.view.WindowManager;
+import android.view.accessibility.AccessibilityManager;
 import android.view.accessibility.MagnificationAnimationCallback;
 import android.view.animation.DecelerateInterpolator;
 import android.widget.Scroller;
@@ -119,7 +120,7 @@ public class FullScreenMagnificationController implements
     // Whether the following typing focus feature for magnification is enabled.
     private boolean mMagnificationFollowTypingEnabled = true;
     // Whether the following keyboard focus feature for magnification is enabled.
-    private boolean mMagnificationFollowKeyboardEnabled = false;
+    private boolean mMagnificationFollowKeyboardEnabled = true;
     private final MagnificationSystemClock mSystemClock;
     private final AtomicLong mLastCursorMovedViewportTime = new AtomicLong(0);
     // Whether the always on magnification feature is enabled.
@@ -257,6 +258,7 @@ public class FullScreenMagnificationController implements
         private final Region mMagnificationRegion = Region.obtain();
         private final Rect mMagnificationBounds = new Rect();
         private final Region mImeRegion = Region.obtain();
+        private final Region mGestureExclusionRegion = Region.obtain();
 
         private final Rect mTempRect = new Rect();
         private final Rect mTempRect1 = new Rect();
@@ -465,8 +467,16 @@ public class FullScreenMagnificationController implements
         @Override
         public void onImeRegionChanged(Region imeRegion) {
             final Message m = PooledLambda.obtainMessage(
-                    DisplayMagnification::updateImeRegion, this,
-                    Region.obtain(imeRegion));
+                    FullScreenMagnificationController::onImeRegionChanged,
+                    FullScreenMagnificationController.this, mDisplayId, Region.obtain(imeRegion));
+            mControllerCtx.getHandler().sendMessage(m);
+        }
+
+        @Override
+        public void onNavigationBarPanelRegionChanged(Region region) {
+            final Message m = PooledLambda.obtainMessage(
+                    FullScreenMagnificationController::onNavigationBarPanelRegionChanged,
+                    FullScreenMagnificationController.this, mDisplayId, Region.obtain(region));
             mControllerCtx.getHandler().sendMessage(m);
         }
 
@@ -499,7 +509,7 @@ public class FullScreenMagnificationController implements
         @Override
         public void onImeWindowVisibilityChanged(boolean shown) {
             final Message m = PooledLambda.obtainMessage(
-                    FullScreenMagnificationController::notifyImeWindowVisibilityChanged,
+                    FullScreenMagnificationController::onImeWindowVisibilityChanged,
                     FullScreenMagnificationController.this, mDisplayId, shown);
             mControllerCtx.getHandler().sendMessage(m);
         }
@@ -533,12 +543,29 @@ public class FullScreenMagnificationController implements
             }
         }
 
-        void updateImeRegion(Region imeRegion) {
-            synchronized (mLock) {
-                if (!mRegistered) {
-                    return;
-                }
-                mImeRegion.set(imeRegion);
+        @GuardedBy("mLock")
+        void updateImeRegionLocked(Region imeRegion) {
+            if (!mRegistered) {
+                return;
+            }
+            mImeRegion.set(imeRegion);
+        }
+
+        @GuardedBy("mLock")
+        void updateMagnificationGestureExclusionBoundsLocked(
+                @AccessibilityManager.MagnificationGestureExclusionType int type,
+                @Nullable Rect bounds) {
+            // Note: Currently, only TYPE_KEYGUARD_PIN is supported. If multiple exclusion types
+            // are introduced in the future, this logic must be updated to store and merge
+            // bounds per type so they don't overwrite each other.
+            if (type != AccessibilityManager.MAGNIFICATION_GESTURE_EXCLUSION_TYPE_KEYGUARD_PIN) {
+                throw new IllegalArgumentException("Unsupported exclusion type: " + type);
+            }
+
+            if (bounds == null || bounds.isEmpty()) {
+                mGestureExclusionRegion.setEmpty();
+            } else {
+                mGestureExclusionRegion.set(bounds);
             }
         }
 
@@ -661,11 +688,41 @@ public class FullScreenMagnificationController implements
 
         @GuardedBy("mLock")
         boolean imeRegionContains(float x, float y) {
-            // mImeRegion uses global unmagnified coordinates, so convert screen-relative
+            return regionContainsUnmagnified(mImeRegion, x, y);
+        }
+
+        @GuardedBy("mLock")
+        boolean magnificationGestureExclusionRegionContains(
+                @AccessibilityManager.MagnificationGestureExclusionType int type,
+                float x, float y) {
+            if (type != AccessibilityManager.MAGNIFICATION_GESTURE_EXCLUSION_TYPE_KEYGUARD_PIN) {
+                throw new IllegalArgumentException("Unsupported exclusion type: " + type);
+            }
+            return regionContainsUnmagnified(mGestureExclusionRegion, x, y);
+        }
+
+        /**
+         * Checks whether the given unmagnified {@link Region} contains the specified point.
+         *
+         * <p>The input coordinates ({@code x}, {@code y}) are screen-relative touch coordinates.
+         * If magnification is active, they are inverse-mapped using the current magnification spec
+         * (scale and offset) to unmagnified screen coordinates before testing containment.
+         *
+         * @param region The region in global unmagnified screen coordinates.
+         * @param x The screen-relative X touch coordinate.
+         * @param y The screen-relative Y touch coordinate.
+         * @return {@code true} if the unmagnified region contains the point.
+         */
+        @GuardedBy("mLock")
+        private boolean regionContainsUnmagnified(Region region, float x, float y) {
+            if (region.isEmpty()) {
+                return false;
+            }
+            // region uses global unmagnified coordinates, so convert screen-relative
             // coordinates (x,y) to global unmagnified coordinates first.
             x = (x - mCurrentMagnificationSpec.offsetX) / mCurrentMagnificationSpec.scale;
             y = (y - mCurrentMagnificationSpec.offsetY) / mCurrentMagnificationSpec.scale;
-            return mImeRegion.contains((int) x, (int) y);
+            return region.contains((int) x, (int) y);
         }
 
         @GuardedBy("mLock")
@@ -1368,8 +1425,8 @@ public class FullScreenMagnificationController implements
     }
 
     /**
-     * if the magnifier with given displayId is activated:
-     * 1. if {@link #isAlwaysOnMagnificationEnabled()}, zoom the magnifier to 100%,
+     * if magnification with given displayId is activated:
+     * 1. if {@link #isAlwaysOnMagnificationEnabled()}, zoom magnification to 100%,
      * 2. otherwise, reset the magnification.
      *
      * @param displayId The logical display id.
@@ -1472,6 +1529,30 @@ public class FullScreenMagnificationController implements
                 return false;
             }
             return display.imeRegionContains(x, y);
+        }
+    }
+
+    /**
+     * Returns whether the magnification gesture exclusion region contains the specified
+     * screen-relative coordinates.
+     *
+     * @param displayId The logical display id.
+     * @param x the screen-relative X coordinate to check
+     * @param y the screen-relative Y coordinate to check
+     * @return {@code true} if the coordinate is contained within the
+     *         magnification gesture exclusion region, otherwise {@code false}
+     */
+    @SuppressWarnings("GuardedBy")
+    // error prone cannot recognize an inner class guarded by an outer class member.
+    public boolean magnificationGestureExclusionRegionContains(int displayId,
+            @AccessibilityManager.MagnificationGestureExclusionType int type,
+            float x, float y) {
+        synchronized (mLock) {
+            final DisplayMagnification display = mDisplays.get(displayId);
+            if (display == null) {
+                return false;
+            }
+            return display.magnificationGestureExclusionRegionContains(type, x, y);
         }
     }
 
@@ -1749,6 +1830,26 @@ public class FullScreenMagnificationController implements
                 return false;
             }
             return display.reset(animationCallback);
+        }
+    }
+
+    /**
+     * Updates the magnification gesture exclusion bounds for a specific exclusion type.
+     *
+     * @param displayId The logical display id.
+     * @param type The specific type of the magnification gesture exclusion.
+     * @param bounds The bounds of the exclusion area.
+     */
+    @SuppressWarnings("GuardedBy")
+    // error prone cannot recognize an inner class guarded by an outer class member.
+    public void setMagnificationGestureExclusionBounds(int displayId,
+            @AccessibilityManager.MagnificationGestureExclusionType int type,
+            @Nullable Rect bounds) {
+        synchronized (mLock) {
+            final DisplayMagnification display = mDisplays.get(displayId);
+            if (display != null) {
+                display.updateMagnificationGestureExclusionBoundsLocked(type, bounds);
+            }
         }
     }
 
@@ -2066,7 +2167,7 @@ public class FullScreenMagnificationController implements
      */
     public void notifyScaleForInput(int displayId, float scale) {
         mControllerCtx.getInputManager()
-            .setAccessibilityPointerIconScaleFactor(displayId, scale);
+                .setAccessibilityPointerIconScaleFactor(displayId, scale);
     }
 
     /**
@@ -2119,18 +2220,46 @@ public class FullScreenMagnificationController implements
         }
     }
 
-    /**
-     * Notifies that the IME window visibility changed.
-     *
-     * @param displayId the logical display id
-     * @param shown {@code true} means the IME window shows on the screen. Otherwise it's
-     *                           hidden.
-     */
-    void notifyImeWindowVisibilityChanged(int displayId, boolean shown) {
+    void onImeWindowVisibilityChanged(int displayId, boolean shown) {
         synchronized (mLock) {
+            final DisplayMagnification display = mDisplays.get(displayId);
+            if (Flags.enableMagnificationSkipTripleTapOnImeAndPanel()
+                    && (display == null || !display.isRegistered())) {
+                return;
+            }
+
             mMagnificationInfoChangedCallbacks.forEach(callback -> {
                 callback.onImeWindowVisibilityChanged(displayId, shown);
             });
+        }
+    }
+
+    @SuppressWarnings("GuardedBy")
+    void onImeRegionChanged(int displayId, Region imeRegion) {
+        synchronized (mLock) {
+            final DisplayMagnification display = mDisplays.get(displayId);
+            if (display != null && display.isRegistered()) {
+                display.updateImeRegionLocked(imeRegion);
+                if (Flags.enableMagnificationSkipTripleTapOnImeAndPanel()) {
+                    mMagnificationInfoChangedCallbacks.forEach(callback -> {
+                        callback.onImeRegionChanged(displayId, imeRegion);
+                    });
+                }
+            }
+            imeRegion.recycle();
+        }
+    }
+
+    void onNavigationBarPanelRegionChanged(int displayId, Region navBaregion) {
+        synchronized (mLock) {
+            final DisplayMagnification display = mDisplays.get(displayId);
+            if (display != null && display.isRegistered()
+                    && Flags.enableMagnificationSkipTripleTapOnImeAndPanel()) {
+                mMagnificationInfoChangedCallbacks.forEach(callback -> {
+                    callback.onNavBarPanelRegionChanged(displayId, navBaregion);
+                });
+            }
+            navBaregion.recycle();
         }
     }
 
@@ -2659,6 +2788,22 @@ public class FullScreenMagnificationController implements
          *                           hidden.
          */
         void onImeWindowVisibilityChanged(int displayId, boolean shown);
+
+        /**
+         * Called when the IME region changed.
+         *
+         * @param displayId the logical display id
+         * @param imeRegion the new IME region
+         */
+        void onImeRegionChanged(int displayId, @NonNull Region imeRegion);
+
+        /**
+         * Called when the region of the navigation bar panel has changed.
+         *
+         * @param displayId the logical display id
+         * @param navBarRegion the updated region occupied by the navigation bar panel
+         */
+        void onNavBarPanelRegionChanged(int displayId, @NonNull Region navBarRegion);
 
         /**
          * Called when the magnification spec changed.

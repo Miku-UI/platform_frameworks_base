@@ -18,10 +18,9 @@ package com.android.settingslib.metadata.preferencesapi.types
 
 import android.content.Context
 import android.telephony.SubscriptionManager
+import com.android.settingslib.datastore.ApiContext
 import com.android.settingslib.metadata.KeyParametersSchema
-import com.android.settingslib.metadata.preferencesapi.types.AnyBoolean
-import com.android.settingslib.metadata.preferencesapi.types.DirectFiniteOptionsType
-import com.android.settingslib.metadata.preferencesapi.types.EType
+import com.android.settingslib.metadata.preferencesapi.ApiDslValidationException
 import com.android.settingslib.metadata.preferencesapi.safe
 import com.android.settingslib.metadata.preferencesapi.unsafe
 import com.android.settingslib.metadata.preferencesapi.SafetyAnnotated
@@ -33,8 +32,8 @@ open class SubscriptionId(
     private val includeInactive: Boolean = false,
 ) : DirectFiniteOptionsType<Int> {
     init {
-        require(includeActive && !includeInactive) {
-            "SubscriptionId currently only supports active subscriptions."
+        if (!includeActive || includeInactive) {
+            throw ApiDslValidationException("SubscriptionId currently only supports active subscriptions.")
         }
     }
 
@@ -67,7 +66,7 @@ open class SubscriptionId(
         else -> "SubscriptionId_None"
     }
 
-    override suspend fun getOptions(context: Context): List<Pair<SafetyAnnotated<Int>, SafetyAnnotated<String>>> {
+    override suspend fun getOptions(context: Context, apiContext: ApiContext): List<Pair<SafetyAnnotated<Int>, SafetyAnnotated<String>>> {
         return try {
             val subscriptionManager = context.getSystemService(SubscriptionManager::class.java)
 

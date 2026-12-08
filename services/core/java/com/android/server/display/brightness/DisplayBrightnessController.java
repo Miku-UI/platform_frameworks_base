@@ -41,7 +41,8 @@ import com.android.server.display.ScreenOffBrightnessSensorController;
 import com.android.server.display.brightness.strategy.AutoBrightnessFallbackStrategy;
 import com.android.server.display.brightness.strategy.AutomaticBrightnessStrategy;
 import com.android.server.display.brightness.strategy.DisplayBrightnessStrategy;
-import com.android.server.display.feature.DisplayManagerFlags;
+import com.android.server.display.brightness.strategy.OverrideBrightnessStrategy;
+import com.android.server.display.feature.flags.Flags;
 
 import java.io.PrintWriter;
 
@@ -129,22 +130,27 @@ public final class DisplayBrightnessController {
     // True if the stylus is being used
     private boolean mIsStylusBeingUsed;
 
+    // True if the user has manually bypassed the app-requested window brightness override.
+    // This is typically set when the user drags the brightness slider while an override is active.
+    @GuardedBy("mLock")
+    private boolean mAppOverrideBypassed = false;
+
     /**
      * The constructor of DisplayBrightnessController.
      */
     public DisplayBrightnessController(Context context, int displayId,
             float defaultScreenBrightness, BrightnessSetting brightnessSetting,
             Runnable onBrightnessChangeRunnable, HandlerExecutor brightnessChangeExecutor,
-            DisplayManagerFlags flags, DisplayDeviceConfig config) {
+            DisplayDeviceConfig config) {
         this(context, new Injector(), displayId, defaultScreenBrightness, brightnessSetting,
-                onBrightnessChangeRunnable, brightnessChangeExecutor, flags, config);
+                onBrightnessChangeRunnable, brightnessChangeExecutor, config);
     }
 
     @VisibleForTesting
     DisplayBrightnessController(Context context, Injector injector, int displayId,
             float defaultScreenBrightness, BrightnessSetting brightnessSetting,
             Runnable onBrightnessChangeRunnable, HandlerExecutor brightnessChangeExecutor,
-            DisplayManagerFlags flags, DisplayDeviceConfig config) {
+            DisplayDeviceConfig config) {
         mDisplayId = displayId;
         // TODO: b/186428377 update brightness setting when display changes
         mBrightnessSetting = brightnessSetting;
@@ -156,7 +162,7 @@ public final class DisplayBrightnessController {
         mCurrentMinBrightness = PowerManager.BRIGHTNESS_MIN;
         mOnBrightnessChangeRunnable = onBrightnessChangeRunnable;
         mDisplayBrightnessStrategySelector = injector.getDisplayBrightnessStrategySelector(context,
-                displayId, flags, config);
+                displayId, config);
         mBrightnessChangeExecutor = brightnessChangeExecutor;
         mPersistBrightnessNitsForDefaultDisplay = context.getResources().getBoolean(
                 com.android.internal.R.bool.config_persistBrightnessNitsForDefaultDisplay);
@@ -180,6 +186,7 @@ public final class DisplayBrightnessController {
             boolean isChargingModeEnabled) {
         DisplayBrightnessState state;
         synchronized (mLock) {
+
             mDisplayBrightnessStrategy = mDisplayBrightnessStrategySelector.selectStrategy(
                     constructStrategySelectionRequest(displayPowerRequest, targetDisplayState,
                             displayOffloadSession, isBedtimeModeWearEnabled,
@@ -210,14 +217,17 @@ public final class DisplayBrightnessController {
     /**
      * Updates the brightness override from WindowManager.
      *
-     * @param request The request to override the brightness
+     * @param request The request to override the brightness. If null, the override is removed.
      * @return whether this request will result in a change of the brightness
      */
-    public boolean updateWindowManagerBrightnessOverride(
-            DisplayManagerInternal.DisplayBrightnessOverrideRequest request) {
+    public boolean updateWindowManagerBrightnessOverride(@Nullable BrightnessOverride request) {
         synchronized (mLock) {
-            return mDisplayBrightnessStrategySelector.getOverrideBrightnessStrategy()
+            boolean changed = mDisplayBrightnessStrategySelector.getOverrideBrightnessStrategy()
                     .updateWindowManagerBrightnessOverride(request);
+            if (request == null || Float.isNaN(request.brightness())) {
+                mAppOverrideBypassed = false;
+            }
+            return changed;
         }
     }
 
@@ -314,7 +324,6 @@ public final class DisplayBrightnessController {
     /**
      * Returns if the system has adjusted the brightness based on the user suggested value. Will
      * be false if the brightness change is coming from a non-user source.
-     *
      * Todo: 294444204 This is a temporary workaround, and should be moved to the manual brightness
      * strategy once that is introduced
      */
@@ -369,21 +378,34 @@ public final class DisplayBrightnessController {
     }
 
     /**
+     * @return The user's manual brightness setting scaled for doze.
+     */
+    public float getManualDozeBrightnessSetting() {
+        float brightnessSetting = getScreenBrightnessSettingConstrained();
+        synchronized (mLock) {
+            return mDisplayBrightnessStrategySelector.getDozeBrightnessStrategy()
+                    .getManualDozeBrightness(brightnessSetting);
+        }
+    }
+
+    /**
      * Notifies the brightnessSetting to persist the supplied brightness value.
      */
-    private void setBrightnessInternal(float brightnessValue, float maxBrightness) {
+    private void setBrightnessInternal(float brightnessValue, float minBrightness,
+            float maxBrightness) {
         // Update the setting, which will eventually call back into DPC to have us actually
         // update the display with the new value.
         mBrightnessSetting.setBrightness(brightnessValue);
         if (mDisplayId == Display.DEFAULT_DISPLAY && mPersistBrightnessNitsForDefaultDisplay) {
             float nits = convertToNits(brightnessValue);
             float currentlyStoredNits = mBrightnessSetting.getBrightnessNitsForDefaultDisplay();
-            // Don't override settings if the brightness is set to max, but the currently
-            // stored value is greater. On multi-screen device, when switching between a
-            // screen with a wider brightness range and one with a narrower brightness range,
-            // the stored value shouldn't change.
-            if (nits != INVALID_NITS && !(brightnessValue >= maxBrightness
-                    && currentlyStoredNits > nits)) {
+            // Don't override settings if the brightness is set to max or min, but the currently
+            // stored value is greater/less than the current display limit. On multi-screen device,
+            // when switching between a screen with a wider brightness range and one with a
+            // narrower brightness range, the stored value shouldn't change.
+            if (nits != INVALID_NITS
+                    && !(brightnessValue >= maxBrightness && currentlyStoredNits > nits)
+                    && !(brightnessValue <= minBrightness && currentlyStoredNits < nits)) {
                 mBrightnessSetting.setBrightnessNitsForDefaultDisplay(nits);
             }
         }
@@ -401,11 +423,13 @@ public final class DisplayBrightnessController {
      * Notifies the brightnessSetting to persist the supplied brightness value.
      */
     public void setBrightness(float brightnessValue) {
+        float minBrightness;
         float maxBrightness;
         synchronized (mLock) {
+            minBrightness = mCurrentMinBrightness;
             maxBrightness = mCurrentMaxBrightness;
         }
-        setBrightnessInternal(brightnessValue, maxBrightness);
+        setBrightnessInternal(brightnessValue, minBrightness, maxBrightness);
     }
 
     /**
@@ -445,7 +469,17 @@ public final class DisplayBrightnessController {
             notifyCurrentScreenBrightness();
         }
         if (rawBrightnessChanged) {
-            setBrightnessInternal(brightnessValue, maxBrightness);
+            setBrightnessInternal(brightnessValue, minBrightness, maxBrightness);
+        }
+    }
+
+    /**
+     * Sets the current screen brightness constaints
+     */
+    public void updateScreenBrightnessConstraints(float minBrightness, float maxBrightness) {
+        synchronized (mLock) {
+            mCurrentMaxBrightness = maxBrightness;
+            mCurrentMinBrightness = minBrightness;
         }
     }
 
@@ -665,9 +699,9 @@ public final class DisplayBrightnessController {
     @VisibleForTesting
     static class Injector {
         DisplayBrightnessStrategySelector getDisplayBrightnessStrategySelector(Context context,
-                int displayId, DisplayManagerFlags flags, DisplayDeviceConfig config) {
+                int displayId, DisplayDeviceConfig config) {
             return new DisplayBrightnessStrategySelector(context, /* injector= */ null, displayId,
-                    flags, config);
+                    config);
         }
     }
 
@@ -730,6 +764,16 @@ public final class DisplayBrightnessController {
     private void setTemporaryBrightnessLocked(float temporaryBrightness) {
         mDisplayBrightnessStrategySelector.getTemporaryDisplayBrightnessStrategy()
                 .setTemporaryScreenBrightness(temporaryBrightness);
+        if (Flags.brightnessSliderConstraintBypass()
+                && BrightnessUtils.isValidBrightnessValue(temporaryBrightness)
+                && mDisplayBrightnessStrategy != null
+                && mDisplayBrightnessStrategy instanceof OverrideBrightnessStrategy) {
+            float wmsOverride = mDisplayBrightnessStrategySelector.getOverrideBrightnessStrategy()
+                    .getWindowManagerBrightnessOverride();
+            if (BrightnessUtils.isValidBrightnessValue(wmsOverride)) {
+                mAppOverrideBypassed = true;
+            }
+        }
     }
 
     private void notifyCurrentScreenBrightness() {
@@ -761,22 +805,21 @@ public final class DisplayBrightnessController {
 
         synchronized (mLock) {
             mCurrentScreenBrightness = currentBrightnessSetting;
+            mCurrentUnthrottledBrightness = currentBrightnessSetting;
         }
     }
 
+    @GuardedBy("mLock")
     private StrategySelectionRequest constructStrategySelectionRequest(
             DisplayManagerInternal.DisplayPowerRequest displayPowerRequest,
             int targetDisplayState,
             DisplayManagerInternal.DisplayOffloadSession displayOffloadSession,
             boolean isBedtimeModeEnabled, boolean isChargingModeEnabled) {
         boolean userSetBrightnessChanged = updateUserSetScreenBrightness();
-        float lastUserSetScreenBrightness;
-        synchronized (mLock) {
-            lastUserSetScreenBrightness = mLastUserSetScreenBrightness;
-        }
         return new StrategySelectionRequest(displayPowerRequest, targetDisplayState,
-                lastUserSetScreenBrightness, userSetBrightnessChanged, displayOffloadSession,
-                mIsStylusBeingUsed, isBedtimeModeEnabled, isChargingModeEnabled);
+                mLastUserSetScreenBrightness, userSetBrightnessChanged, displayOffloadSession,
+                mIsStylusBeingUsed, isBedtimeModeEnabled, isChargingModeEnabled,
+                mAppOverrideBypassed);
     }
 
     @GuardedBy("mLock")

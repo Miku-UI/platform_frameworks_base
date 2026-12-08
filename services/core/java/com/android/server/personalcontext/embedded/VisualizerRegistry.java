@@ -16,19 +16,20 @@
 
 package com.android.server.personalcontext.embedded;
 
-import static android.Manifest.permission.BIND_INSIGHT_SURFACE_VISUALIZER_SERVICE;
 import static android.service.personalcontext.embedded.InsightSurfaceSessionException.ERROR_FAILED_TO_CREATE_SESSION;
 
+import android.annotation.Hide;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ResolveInfo;
 import android.content.pm.ServiceInfo;
 import android.os.UserHandle;
+import android.service.personalcontext.Flags;
 import android.service.personalcontext.RenderToken;
 import android.service.personalcontext.embedded.InsightSurfaceClientInfo;
 import android.service.personalcontext.embedded.InsightSurfaceVisualizerService;
-import android.service.personalcontext.insight.PublishedContextInsight;
+import android.service.personalcontext.insight.ContextInsight;
 import android.util.Slog;
 
 import androidx.annotation.NonNull;
@@ -56,43 +57,56 @@ import java.util.function.Consumer;
 /**
  * A registry used to track {@link VisualizerConnection}s. Connections are stored and retrieved by
  * their {@link ComponentName}.
- *
- * TODO(b/467086671): Use PersonalContextManagerService's PackageMonitor instead, and then move the
- * rest of the functionality of this class into EmbeddedInsightRenderer. Then this class should no
- * longer be needed.
- *
- * @hide
  */
+@Hide
 public class VisualizerRegistry {
     private static final String TAG = "VisualizerRegistry";
 
     private final Injector mInjector;
     private final Map<ComponentName, VisualizerConnection> mVisualizers = new HashMap<>();
     private Consumer<Set<UUID>> mOnVisualizerDiedCallback;
+    private boolean mCurrentlyRegisteringVisualizers;
 
     private final PackageMonitor mMonitor = new PackageMonitor() {
         @Override
         public void onPackageAdded(String packageName, int uid) {
-            registerVisualizers(packageName, mOnVisualizerDiedCallback);
+            if (Flags.visualizerExecutorBugfix()) {
+                mInjector.queueAction(() ->
+                        registerVisualizers(packageName, mOnVisualizerDiedCallback));
+            } else {
+                registerVisualizers(packageName, mOnVisualizerDiedCallback);
+            }
         }
 
         @Override
         public void onPackageRemoved(String packageName, int uid) {
-            unregisterVisualizers(packageName);
+            if (Flags.visualizerExecutorBugfix()) {
+                mInjector.queueAction(() ->
+                        unregisterVisualizers(packageName));
+            } else {
+                unregisterVisualizers(packageName);
+            }
         }
 
         @Override
         public boolean onPackageChanged(String packageName, int uid, String[] components) {
-            unregisterVisualizers(packageName);
-            registerVisualizers(packageName, mOnVisualizerDiedCallback);
+            if (Flags.visualizerExecutorBugfix()) {
+                mInjector.queueAction(() -> {
+                    unregisterVisualizers(packageName);
+                    registerVisualizers(packageName, mOnVisualizerDiedCallback);
+                });
+            } else {
+                unregisterVisualizers(packageName);
+                registerVisualizers(packageName, mOnVisualizerDiedCallback);
+            }
             return false;
         }
     };
 
     /**
      * A helper object to inject dependencies into {@link VisualizerRegistry}.
-     * @hide
      */
+    @Hide
     @VisibleForTesting
     public interface Injector {
         /**
@@ -112,7 +126,7 @@ public class VisualizerRegistry {
         List<ServiceInfo> fetchVisualizerServiceInfos(@Nullable String packageName);
 
         /**
-         * Register the {@link PackageMonitor} that will be used detect visualizer services as
+         * Register the {@link PackageMonitor} that will be used to detect visualizer services as
          * packages come and go.
          */
         void registerPackageMonitor(PackageMonitor monitor);
@@ -161,16 +175,9 @@ public class VisualizerRegistry {
                     mContext.getPackageManager().queryIntentServices(intent, 0);
             final List<ServiceInfo> result = new ArrayList<>(services.size());
             for (ResolveInfo resolveInfo : services) {
-                if (!BIND_INSIGHT_SURFACE_VISUALIZER_SERVICE
-                        .equals(resolveInfo.serviceInfo.permission)) {
-                    Slog.w(TAG, resolveInfo.serviceInfo.packageName
-                            + " does not have the BIND_INSIGHT_SURFACE_VISUALIZER_SERVICE "
-                            + "permission");
-                    continue;
-                }
-
                 int permissions =
-                        AccessController.ACCESS_REGISTER_VISUALIZER
+                        AccessController.ACCESS_REGISTER_VISUALIZER_ALLOWLIST
+                                | AccessController.ACCESS_BIND_INSIGHT_SURFACE_VISUALIZER_SERVICE
                                 | AccessController.ACCESS_RECEIVE_INSIGHTS_PERMISSION
                                 | AccessController.ACCESS_RECEIVE_INSIGHTS_ALLOWLIST;
                 if (!mAccessController.isServiceAllowed(
@@ -226,9 +233,14 @@ public class VisualizerRegistry {
         return mVisualizers.isEmpty();
     }
 
+    /** Return the registry's {@link PackageMonitor}. */
+    public PackageMonitor getPackageMonitor() {
+        return mMonitor;
+    }
+
     /**
-     * Tell the registry to start registering visualizers. The registry will also begin monitoring
-     * package changes so that visualizers can be automatically added and removed as necessary.
+     * Tell the registry to start registering visualizers. The registry will also do an initial
+     * fetch of existing visualizers to register.
      *
      * @param onVisualizerDiedCallback a callback to be called if a visualizer dies
      */
@@ -237,16 +249,24 @@ public class VisualizerRegistry {
         mInjector.queueAction(() -> {
             mVisualizers.clear();
 
+            mCurrentlyRegisteringVisualizers = true;
             registerVisualizers(null, mOnVisualizerDiedCallback);
-            mInjector.registerPackageMonitor(mMonitor);
+            if (!Flags.useSharedPackageMonitorInEmbeddedRenderer()) {
+                mInjector.registerPackageMonitor(mMonitor);
+            }
         });
     }
 
     /**
-     * Stop monitoring package changes in order to add new visualizer services.
+     * Tell the registry to stop registering visualizers.
      */
-    public void stopMonitoringPackagesForVisualizers() {
-        mInjector.queueAction(() -> mInjector.unregisterPackageMonitor(mMonitor));
+    public void stopRegisteringVisualizers() {
+        mInjector.queueAction(() -> {
+            mCurrentlyRegisteringVisualizers = false;
+            if (!Flags.useSharedPackageMonitorInEmbeddedRenderer()) {
+                mInjector.unregisterPackageMonitor(mMonitor);
+            }
+        });
     }
 
     /** Perform the given action on all visualizers. */
@@ -259,12 +279,12 @@ public class VisualizerRegistry {
      * a visualizer that can accept the given insights.
      */
     public void createVisualizationForClient(
-            PublishedContextInsight publishedContextInsight,
+            ContextInsight insight,
             InsightSurfaceClientInfo client,
             RenderToken renderToken) {
         mInjector.queueAction(() ->
                 createVisualizationForClient(
-                        publishedContextInsight, client, renderToken,
+                        insight, client, renderToken,
                         mVisualizers.values().iterator()));
     }
 
@@ -281,6 +301,10 @@ public class VisualizerRegistry {
     private void registerVisualizers(
             @Nullable String packageName, Consumer<Set<UUID>> onVisualizerDiedCallback) {
         mInjector.queueAction(() -> {
+            if (!mCurrentlyRegisteringVisualizers) {
+                return;
+            }
+
             for (ServiceInfo serviceInfo :
                     mInjector.fetchVisualizerServiceInfos(packageName)) {
                 final ComponentName visualizerComponentName =
@@ -314,7 +338,7 @@ public class VisualizerRegistry {
     }
 
     private void createVisualizationForClient(
-            PublishedContextInsight publishedInsight,
+            ContextInsight insight,
             InsightSurfaceClientInfo client,
             RenderToken renderToken,
             Iterator<VisualizerConnection> visualizers) {
@@ -326,12 +350,12 @@ public class VisualizerRegistry {
 
         final VisualizerConnection nextVisualizer = visualizers.next();
         nextVisualizer.createVisualizationForClient(
-                publishedInsight,
+                insight,
                 client,
                 renderToken,
                 (success) -> {
                     if (!success) {
-                        createVisualizationForClient(publishedInsight, client, renderToken,
+                        createVisualizationForClient(insight, client, renderToken,
                                 visualizers);
                     }
                 });

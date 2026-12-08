@@ -133,8 +133,8 @@ public class ApplicationsState {
     final IPackageManager mIpm;
     final UserManager mUm;
     final StorageStatsManager mStats;
-    final int mAdminRetrieveFlags;
-    final int mRetrieveFlags;
+    final long mAdminRetrieveFlags;
+    final long mRetrieveFlags;
     PackageIntentReceiver mPackageIntentReceiver;
     PackageIntentReceiver mClonePackageIntentReceiver;
 
@@ -221,11 +221,13 @@ public class ApplicationsState {
         mBackgroundHandler = new BackgroundHandler(mThread.getLooper());
 
         // Only the owner can see all apps.
-        mAdminRetrieveFlags = PackageManager.MATCH_ANY_USER |
-                PackageManager.MATCH_DISABLED_COMPONENTS |
-                PackageManager.MATCH_DISABLED_UNTIL_USED_COMPONENTS;
-        mRetrieveFlags = PackageManager.MATCH_DISABLED_COMPONENTS |
-                PackageManager.MATCH_DISABLED_UNTIL_USED_COMPONENTS;
+        mAdminRetrieveFlags = PackageManager.MATCH_ANY_USER
+                | PackageManager.MATCH_DISABLED_COMPONENTS
+                | PackageManager.MATCH_DISABLED_UNTIL_USED_COMPONENTS
+                | getAppLockInfoFlag();
+        mRetrieveFlags = PackageManager.MATCH_DISABLED_COMPONENTS
+                | PackageManager.MATCH_DISABLED_UNTIL_USED_COMPONENTS
+                | getAppLockInfoFlag();
 
         if (!Flags.removeHiddenModuleUsage()) {
             final List<ModuleInfo> moduleInfos = mPm.getInstalledModules(0 /* flags */);
@@ -298,7 +300,26 @@ public class ApplicationsState {
 
         final List<ApplicationInfo> prevApplications = mApplications;
         mApplications = new ArrayList<>();
-        for (UserInfo user : mUm.getProfiles(UserHandle.myUserId())) {
+        int myUserId = UserHandle.myUserId();
+        List<UserInfo> users = mUm.getProfiles(myUserId);
+
+        // In Headless System User Mode (HSUM), user 0 (system user) is not a profile of the
+        // current user (e.g. user 10). When HSU app management is enabled, explicitly include
+        // user 0 so HSU apps are loaded into ApplicationsState and available for display.
+        if (android.multiuser.Flags.hsuAppManagement()
+                && UserManager.isHeadlessSystemUserMode()
+                && myUserId != UserHandle.USER_SYSTEM) {
+            UserInfo systemUser = mUm.getUserInfo(UserHandle.USER_SYSTEM);
+            if (systemUser != null) {
+                users = new ArrayList<>(users);
+                users.add(systemUser);
+            } else {
+                Log.e(TAG, "Failed to retrieve system user info for HSUM");
+            }
+        }
+
+        for (int i = 0; i < users.size(); i++) {
+            UserInfo user = users.get(i);
             try {
                 // If this user is new, it needs a map created.
                 if (mEntriesMap.indexOfKey(user.id) < 0) {
@@ -809,12 +830,24 @@ public class ApplicationsState {
         return null;
     }
 
-    private int getFlagsForApplicationInfo(int userId) {
-        if (android.multiuser.Flags.dontShowOtherUsersAppsToAdmin()) {
+    private long getFlagsForApplicationInfo(int userId) {
+        if (android.multiuser.Flags.dontShowOtherUsersAppsToAdmin()
+                && UserManager.isMultipleAdminEnabled()) {
             return mRetrieveFlags;
         } else {
             return mUm.isUserAdmin(userId) ? mAdminRetrieveFlags : mRetrieveFlags;
         }
+    }
+
+    private long getAppLockInfoFlag() {
+        // Passing GET_APP_LOCK_INFO without having the LOCK_APPS permission will result in a
+        // SecurityException. Since SettingsLib is a library built into an app, it's not guaranteed
+        // to always have the LOCK_APPS permission, hence GET_APP_LOCK_INFO should be added when the
+        // current context has the permission.
+        return android.security.Flags.appLockApis() && android.security.Flags.appLockCore()
+                && mContext.checkPermission(android.Manifest.permission.LOCK_APPS, Process.myPid(),
+                Process.myUid()) == PackageManager.PERMISSION_GRANTED
+                ? PackageManager.GET_APP_LOCK_INFO : 0L;
     }
 
     private static boolean isAppIconCacheEnabled(Context context) {
@@ -1394,6 +1427,9 @@ public class ApplicationsState {
                                                                 mCurComputingSizePkg,
                                                                 UserHandle.of(
                                                                         mCurComputingSizeUserId));
+                                                if (stats == null) {
+                                                    throw new IOException("StorageStats is null!");
+                                                }
                                                 final PackageStats legacy = new PackageStats(
                                                         mCurComputingSizePkg,
                                                         mCurComputingSizeUserId);
@@ -1930,8 +1966,31 @@ public class ApplicationsState {
         }
 
         @Override
-        public boolean filterApp(AppEntry entry) {
+        public boolean filterApp(@NonNull AppEntry entry) {
+            // In Headless System User Mode, allow HSU (user 0) apps to pass FILTER_PERSONAL
+            // so they can be shown when "Show System" is enabled (or filtered out by
+            // FILTER_NOT_HSU_USER when "Show System" is disabled).
+            if (android.multiuser.Flags.hsuAppManagement()
+                    && UserManager.isHeadlessSystemUserMode()
+                    && UserHandle.getUserId(entry.info.uid) == UserHandle.USER_SYSTEM
+                    && (entry.mProfileType == null
+                            || entry.mProfileType.equals(UserManager.USER_TYPE_FULL_SYSTEM))) {
+                return true;
+            }
             return entry.showInPersonalTab;
+        }
+    };
+
+    /**
+     * Filters out apps belonging to the Headless System User (user 0).
+     */
+    public static final AppFilter FILTER_NOT_HSU_USER = new AppFilter() {
+        @Override
+        public void init() {}
+
+        @Override
+        public boolean filterApp(@NonNull AppEntry entry) {
+            return UserHandle.getUserId(entry.info.uid) != UserHandle.USER_SYSTEM;
         }
     };
 

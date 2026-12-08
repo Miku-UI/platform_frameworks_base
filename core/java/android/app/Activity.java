@@ -26,6 +26,8 @@ import static android.app.WindowConfiguration.WINDOWING_MODE_PINNED;
 import static android.app.WindowConfiguration.inMultiWindowMode;
 import static android.os.Process.myUid;
 
+import static com.android.hardware.input.Flags.enableCtrlWFallback;
+
 import static java.lang.Character.MIN_VALUE;
 
 import android.Manifest;
@@ -35,6 +37,7 @@ import android.annotation.CallbackExecutor;
 import android.annotation.ColorInt;
 import android.annotation.DrawableRes;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IdRes;
 import android.annotation.IntDef;
 import android.annotation.LayoutRes;
@@ -785,17 +788,24 @@ public class Activity extends ContextThemeWrapper
     /** Start of user-defined activity results. */
     public static final int RESULT_FIRST_USER   = 1;
 
-    /** @hide Task isn't finished when activity is finished */
-    public static final int DONT_FINISH_TASK_WITH_ACTIVITY = 0;
     /**
-     * @hide Task is finished if the finishing activity is the root of the task. To preserve the
+     * Task isn't finished when activity is finished
+     */
+    @Hide
+    public static final int DONT_FINISH_TASK_WITH_ACTIVITY = 0;
+
+    /**
+     * Task is finished if the finishing activity is the root of the task. To preserve the
      * past behavior the task is also removed from recents.
      */
+    @Hide
     public static final int FINISH_TASK_WITH_ROOT_ACTIVITY = 1;
+
     /**
-     * @hide Task is finished along with the finishing activity, but it is not removed from
+     * Task is finished along with the finishing activity, but it is not removed from
      * recents.
      */
+    @Hide
     public static final int FINISH_TASK_WITH_ACTIVITY = 2;
 
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
@@ -840,11 +850,13 @@ public class Activity extends ContextThemeWrapper
         Bundle mArgs;
     }
 
-    /** @hide */ public static final String DUMP_ARG_AUTOFILL = "--autofill";
-    /** @hide */ public static final String DUMP_ARG_CONTENT_CAPTURE = "--contentcapture";
-    /** @hide */ public static final String DUMP_ARG_TRANSLATION = "--translation";
-    /** @hide */ @TestApi public static final String DUMP_ARG_LIST_DUMPABLES = "--list-dumpables";
-    /** @hide */ @TestApi public static final String DUMP_ARG_DUMP_DUMPABLE = "--dump-dumpable";
+    @Hide public static final String DUMP_ARG_AUTOFILL = "--autofill";
+
+    @Hide public static final String DUMP_ARG_CONTENT_CAPTURE = "--contentcapture";
+
+    @Hide public static final String DUMP_ARG_TRANSLATION = "--translation";
+    @TestApi public static final String DUMP_ARG_LIST_DUMPABLES = "--list-dumpables";
+    @TestApi public static final String DUMP_ARG_DUMP_DUMPABLE = "--dump-dumpable";
 
     private SparseArray<ManagedDialog> mManagedDialogs;
 
@@ -1035,10 +1047,11 @@ public class Activity extends ContextThemeWrapper
     private AutofillClientController mAutofillClientController;
 
     private boolean mIsInMultiWindowMode;
-    /** @hide */
+
+    @Hide
     boolean mIsInPictureInPictureMode;
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = { "FULLSCREEN_REQUEST_" }, value = {
             FULLSCREEN_MODE_REQUEST_EXIT,
             FULLSCREEN_MODE_REQUEST_ENTER
@@ -1055,7 +1068,7 @@ public class Activity extends ContextThemeWrapper
      */
     public static final int FULLSCREEN_MODE_REQUEST_ENTER = 1;
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = { "OVERRIDE_TRANSITION_" }, value = {
             OVERRIDE_TRANSITION_OPEN,
             OVERRIDE_TRANSITION_CLOSE
@@ -1091,12 +1104,12 @@ public class Activity extends ContextThemeWrapper
 
     private final WindowControllerCallback mWindowControllerCallback =
             new WindowControllerCallback() {
+
         /**
          * Moves the activity between {@link WindowConfiguration#WINDOWING_MODE_FREEFORM} windowing
          * mode and {@link WindowConfiguration#WINDOWING_MODE_FULLSCREEN}.
-         *
-         * @hide
          */
+        @Hide
         @Override
         public void toggleFreeformWindowingMode() {
             ActivityClient.getInstance().toggleFreeformWindowingMode(mToken);
@@ -1105,8 +1118,8 @@ public class Activity extends ContextThemeWrapper
         /**
          * Puts the activity in picture-in-picture mode if the activity supports.
          * @see android.R.attr#supportsPictureInPicture
-         * @hide
          */
+        @Hide
         @Override
         public void enterPictureInPictureModeIfPossible() {
             if (mActivityInfo.supportsPictureInPicture()) {
@@ -1122,8 +1135,8 @@ public class Activity extends ContextThemeWrapper
 
         /**
          * Update the forced status bar color.
-         * @hide
          */
+        @Hide
         @Override
         public void updateStatusBarColor(int color) {
             mTaskDescription.setStatusBarColor(color);
@@ -1132,8 +1145,8 @@ public class Activity extends ContextThemeWrapper
 
         /**
          * Update the forced status bar appearance.
-         * @hide
          */
+        @Hide
         @Override
         public void updateSystemBarsAppearance(int appearance) {
             mTaskDescription.setSystemBarsAppearance(appearance);
@@ -1142,8 +1155,8 @@ public class Activity extends ContextThemeWrapper
 
         /**
          * Update the forced navigation bar color.
-         * @hide
          */
+        @Hide
         @Override
         public void updateNavigationBarColor(int color) {
             mTaskDescription.setNavigationBarColor(color);
@@ -1393,12 +1406,15 @@ public class Activity extends ContextThemeWrapper
         return mContentCaptureManager;
     }
 
-    /** @hide */ private static final int CONTENT_CAPTURE_START = 1;
-    /** @hide */ private static final int CONTENT_CAPTURE_RESUME = 2;
-    /** @hide */ private static final int CONTENT_CAPTURE_PAUSE = 3;
-    /** @hide */ private static final int CONTENT_CAPTURE_STOP = 4;
+    @Hide private static final int CONTENT_CAPTURE_START = 1;
 
-    /** @hide */
+    @Hide private static final int CONTENT_CAPTURE_RESUME = 2;
+
+    @Hide private static final int CONTENT_CAPTURE_PAUSE = 3;
+
+    @Hide private static final int CONTENT_CAPTURE_STOP = 4;
+
+    @Hide
     @IntDef(prefix = { "CONTENT_CAPTURE_" }, value = {
             CONTENT_CAPTURE_START,
             CONTENT_CAPTURE_RESUME,
@@ -1482,7 +1498,7 @@ public class Activity extends ContextThemeWrapper
         }
     }
 
-    /** @hide */
+    @Hide
     @Override
     public final AutofillClient getAutofillClient() {
         return getAutofillClientController();
@@ -1495,7 +1511,7 @@ public class Activity extends ContextThemeWrapper
         return mAutofillClientController;
     }
 
-    /** @hide */
+    @Hide
     @Override
     public final ContentCaptureClient getContentCaptureClient() {
         return this;
@@ -1974,9 +1990,7 @@ public class Activity extends ContextThemeWrapper
      *     recently supplied in {@link #onSaveInstanceState}.
      *     <b><i>Note: Otherwise it is null.</i></b>
      * @param persistentState if the activity is being re-initialized after
-     *     previously being shut down{@if (flag
-     *     (com.android.window.flags.Flags.FLAG_ENABLE_APP_RESTART_AFTER_UPDATE))
-     *     {, powered off or updated to a new version} else { or powered off}} then this Bundle
+     *     previously being shut down, powered off or updated to a new version then this Bundle
      *     contains the data it most recently supplied to outPersistentState in
      *     {@link #onSaveInstanceState}.
      *     <b><i>Note: Otherwise it is null.</i></b>
@@ -2381,11 +2395,10 @@ public class Activity extends ContextThemeWrapper
      *
      * <p>All IDs will be bigger than {@link View#LAST_APP_AUTOFILL_ID}. All IDs returned
      * will be unique.
-     *
-     * @hide
      */
+    @Hide
     @Override
-    public int getNextAutofillId() {
+    public final int getNextAutofillId() {
         return getAutofillClientController().getNextAutofillId();
     }
 
@@ -2626,13 +2639,11 @@ public class Activity extends ContextThemeWrapper
      * created with the attribute {@link android.R.attr#persistableMode} set to
      * <code>persistAcrossReboots</code>. The {@link android.os.PersistableBundle} passed
      * in will be saved and presented in {@link #onCreate(Bundle, PersistableBundle)}
-     * the first time that this activity is restarted following the next device reboot{@if
-     * (flag(com.android.window.flags.Flags.FLAG_ENABLE_APP_RESTART_AFTER_UPDATE)){ or after an
-     * update}}.
+     * the first time that this activity is restarted following the next device reboot or after an
+     * update.
      *
      * @param outState Bundle in which to place your saved state.
-     * @param outPersistentState State which will be saved across reboots{@if (
- flag(com.android.window.flags.Flags.FLAG_ENABLE_APP_RESTART_AFTER_UPDATE)){ and updates}}.
+     * @param outPersistentState State which will be saved across reboots and updates.
      *
      * @see #onSaveInstanceState(Bundle)
      * @see #onCreate
@@ -3289,14 +3300,28 @@ public class Activity extends ContextThemeWrapper
         return ActivityTaskManager.getMaxNumPictureInPictureActions(this);
     }
 
+    /**
+     * Returns the maximum number of overlay actions that will be displayed in the
+     * picture-in-picture window.
+     *
+     * <p>Any overlay actions set via
+     * {@link PictureInPictureParams.Builder#setOverlayActions(List, RemoteAction)} that exceed
+     * this number will not be shown.</p>
+     *
+     * @return the maximum number of overlay actions.
+     *
+     * @see PictureInPictureParams.Builder#setOverlayActions(List, RemoteAction)
+     */
+    @FlaggedApi(android.app.Flags.FLAG_ENABLE_PIP_OVERLAY_ACTIONS)
+    public final int getMaxNumPictureInPictureOverlayActions() {
+        return ActivityTaskManager.getMaxNumPictureInPictureOverlayActions(this);
+    }
+
     private boolean isTvImplicitEnterPipProhibited() {
         PackageManager pm = getPackageManager();
-        if (android.app.Flags.enableTvImplicitEnterPipRestriction()) {
-            return pm.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
-                    && pm.checkPermission(Manifest.permission.TV_IMPLICIT_ENTER_PIP,
-                    getPackageName()) == PackageManager.PERMISSION_DENIED;
-        }
-        return false;
+        return pm.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+                && pm.checkPermission(Manifest.permission.TV_IMPLICIT_ENTER_PIP,
+                getPackageName()) == PackageManager.PERMISSION_DENIED;
     }
 
     /**
@@ -3414,7 +3439,6 @@ public class Activity extends ContextThemeWrapper
      *
      * @see #onConfigurationChanged(Configuration)
      * @see View#onMovedToDisplay(int, Configuration)
-     * @hide
      */
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     @TestApi
@@ -3696,10 +3720,10 @@ public class Activity extends ContextThemeWrapper
      *
      * @see ContentResolver#query(android.net.Uri , String[], String, String[], String)
      * @see #startManagingCursor
-     * @hide
      *
      * @deprecated Use {@link CursorLoader} instead.
      */
+    @Hide
     @Deprecated
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     public final Cursor managedQuery(Uri uri, String[] projection, String selection,
@@ -3819,11 +3843,11 @@ public class Activity extends ContextThemeWrapper
     /**
      * @deprecated As of {@link android.os.Build.VERSION_CODES#GINGERBREAD}
      * this is a no-op.
-     * @hide
      */
+    @Hide
     @Deprecated
     @UnsupportedAppUsage
-    public void setPersistent(boolean isPersistent) {
+    public final void setPersistent(boolean isPersistent) {
     }
 
     /**
@@ -4054,7 +4078,7 @@ public class Activity extends ContextThemeWrapper
         mWindow.setCloseOnTouchOutside(finish);
     }
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = { "DEFAULT_KEYS_" }, value = {
             DEFAULT_KEYS_DISABLE,
             DEFAULT_KEYS_DIALER,
@@ -4195,6 +4219,15 @@ public class Activity extends ContextThemeWrapper
             return true;
         }
 
+        if (enableCtrlWFallback()
+                && (keyCode == KeyEvent.KEYCODE_CLOSE
+                        || (keyCode == KeyEvent.KEYCODE_W && event.isCtrlPressed()))
+                && mWindow.shouldCloseOnTouchOutside()) {
+            event.startTracking();
+            finish();
+            return true;
+        }
+
         if (mDefaultKeyMode == DEFAULT_KEYS_DISABLE) {
             return false;
         } else if (mDefaultKeyMode == DEFAULT_KEYS_SHORTCUT) {
@@ -4292,6 +4325,12 @@ public class Activity extends ContextThemeWrapper
         }
 
         if (keyCode == KeyEvent.KEYCODE_ESCAPE
+                && event.isTracking()) {
+            return true;
+        }
+
+        if (enableCtrlWFallback()
+                && (keyCode == KeyEvent.KEYCODE_CLOSE || keyCode == KeyEvent.KEYCODE_W)
                 && event.isTracking()) {
             return true;
         }
@@ -4597,8 +4636,8 @@ public class Activity extends ContextThemeWrapper
 
     /**
      * Called when the main window associated with the activity has been dismissed.
-     * @hide
      */
+    @Hide
     @Override
     public void onWindowDismissed(boolean finishTask, boolean suppressWindowTransition) {
         finish(finishTask ? FINISH_TASK_WITH_ACTIVITY : DONT_FINISH_TASK_WITH_ACTIVITY);
@@ -5871,35 +5910,33 @@ public class Activity extends ContextThemeWrapper
         }
 
         final Context context = getDeviceId() == deviceId ? this : createDeviceContext(deviceId);
-        if (Flags.permissionRequestShortCircuitEnabled()) {
-            int[] permissionsState = getPermissionRequestStates(context, permissions);
-            boolean hasRequestablePermission = false;
+        int[] permissionsState = getPermissionRequestStates(context, permissions);
+        boolean hasRequestablePermission = false;
+        for (int i = 0; i < permissionsState.length; i++) {
+            if (permissionsState[i] == Context.PERMISSION_REQUEST_STATE_REQUESTABLE) {
+                hasRequestablePermission = true;
+                break;
+            }
+        }
+        // If none of the permissions is requestable, finish the request here.
+        if (!hasRequestablePermission) {
+            mHasCurrentPermissionsRequest = true;
+            Log.v(TAG, "No requestable permission in the request.");
+            int[] results = new int[permissionsState.length];
             for (int i = 0; i < permissionsState.length; i++) {
-                if (permissionsState[i] == Context.PERMISSION_REQUEST_STATE_REQUESTABLE) {
-                    hasRequestablePermission = true;
-                    break;
+                if (permissionsState[i] == Context.PERMISSION_REQUEST_STATE_GRANTED) {
+                    results[i] = PackageManager.PERMISSION_GRANTED;
+                } else {
+                    results[i] = PackageManager.PERMISSION_DENIED;
                 }
             }
-            // If none of the permissions is requestable, finish the request here.
-            if (!hasRequestablePermission) {
-                mHasCurrentPermissionsRequest = true;
-                Log.v(TAG, "No requestable permission in the request.");
-                int[] results = new int[permissionsState.length];
-                for (int i = 0; i < permissionsState.length; i++) {
-                    if (permissionsState[i] == Context.PERMISSION_REQUEST_STATE_GRANTED) {
-                        results[i] = PackageManager.PERMISSION_GRANTED;
-                    } else {
-                        results[i] = PackageManager.PERMISSION_DENIED;
-                    }
-                }
-                // Currently permission request result is passed to the client app asynchronously
-                // in onRequestPermissionsResult, lets keep async behavior here as well.
-                mHandler.post(() -> {
-                    mHasCurrentPermissionsRequest = false;
-                    onRequestPermissionsResult(requestCode, permissions, results, deviceId);
-                });
-                return;
-            }
+            // Currently permission request result is passed to the client app asynchronously
+            // in onRequestPermissionsResult, lets keep async behavior here as well.
+            mHandler.post(() -> {
+                mHasCurrentPermissionsRequest = false;
+                onRequestPermissionsResult(requestCode, permissions, results, deviceId);
+            });
+            return;
         }
 
         final PackageManager packageManager = context.getPackageManager();
@@ -6164,7 +6201,6 @@ public class Activity extends ContextThemeWrapper
      *                    onActivityResult() when the activity exits;
      *                    If < 0, no result will return when the activity exits.
      * @param user        The user to start the intent as.
-     * @hide Implement to provide correct calling token.
      */
     @SystemApi
     @RequiresPermission(anyOf = {INTERACT_ACROSS_USERS, INTERACT_ACROSS_USERS_FULL})
@@ -6203,7 +6239,6 @@ public class Activity extends ContextThemeWrapper
      * @param options     Additional options for how the Activity should be started. See {@link
      *                    android.content.Context#startActivity(Intent, Bundle)} for more details.
      * @param user        The user to start the intent as.
-     * @hide Implement to provide correct calling token.
      */
     @SystemApi
     @RequiresPermission(anyOf = {INTERACT_ACROSS_USERS, INTERACT_ACROSS_USERS_FULL})
@@ -6242,7 +6277,6 @@ public class Activity extends ContextThemeWrapper
      * @param options     Additional options for how the Activity should be started. See {@link
      *                    android.content.Context#startActivity(Intent, Bundle)} for more details.
      * @param user        The user to start the intent as.
-     * @hide Implement to provide correct calling token.
      */
     @SystemApi
     @RequiresPermission(anyOf = {INTERACT_ACROSS_USERS, INTERACT_ACROSS_USERS_FULL})
@@ -6275,10 +6309,12 @@ public class Activity extends ContextThemeWrapper
     }
 
     /**
-     * @hide Implement to provide correct calling token.
+     * Implement to provide correct calling token.
      */
+    @SystemApi
     @Override
-    public void startActivityAsUser(Intent intent, @CanBeCURRENT UserHandle user) {
+    public void startActivityAsUser(@NonNull Intent intent,
+            @NonNull @CanBeCURRENT UserHandle user) {
         startActivityAsUser(intent, null, user);
     }
 
@@ -6294,8 +6330,8 @@ public class Activity extends ContextThemeWrapper
      *          for how to build the Bundle supplied here; there are no supported definitions
      *          for building it manually.
      * @throws ActivityNotFoundException &nbsp;
-     * @hide
      */
+    @SystemApi
     @RequiresPermission(anyOf = {INTERACT_ACROSS_USERS, INTERACT_ACROSS_USERS_FULL})
     public void startActivityAsUser(@NonNull Intent intent,
             @Nullable Bundle options, @NonNull @CanBeCURRENT UserHandle user) {
@@ -6328,8 +6364,8 @@ public class Activity extends ContextThemeWrapper
      * If you set this to true, you must set an explicit component in the Intent and do any
      * appropriate security checks yourself.
      * @param userId The user the new activity should run as.
-     * @hide
      */
+    @Hide
     public void startActivityAsCaller(Intent intent, @Nullable Bundle options,
             boolean ignoreTargetSecurity, int userId) {
         startActivityAsCaller(intent, options, ignoreTargetSecurity, userId, -1);
@@ -6339,8 +6375,8 @@ public class Activity extends ContextThemeWrapper
      * @see #startActivityAsCaller(Intent, Bundle, boolean, int)
      * @param requestCode The request code used for returning a result or -1 if no result should be
      *                    returned.
-     * @hide
      */
+    @Hide
     public void startActivityAsCaller(Intent intent, @Nullable Bundle options,
             boolean ignoreTargetSecurity, int userId, int requestCode) {
         if (mParent != null) {
@@ -6383,9 +6419,8 @@ public class Activity extends ContextThemeWrapper
 
     /**
      * Like {@link #startIntentSenderForResult} but taking {@code who} as an additional identifier.
-     *
-     * @hide
      */
+    @Hide
     public void startIntentSenderForResult(IntentSender intent, String who, int requestCode,
             Intent fillInIntent, int flagsMask, int flagsValues, Bundle options)
             throws IntentSender.SendIntentException {
@@ -6436,9 +6471,7 @@ public class Activity extends ContextThemeWrapper
         }
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public void startIntentSenderForResultInner(IntentSender intent, String who, int requestCode,
             Intent fillInIntent, int flagsMask, int flagsValues,
             @Nullable Bundle options)
@@ -6900,9 +6933,7 @@ public class Activity extends ContextThemeWrapper
         startActivityForResultAsUser(intent, fragment.mWho, requestCode, options, user);
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     @Override
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     public void startActivityForResult(
@@ -6924,9 +6955,7 @@ public class Activity extends ContextThemeWrapper
         cancelInputsAndStartExitTransition(options);
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     @Override
     public boolean canStartActivityForResult() {
         return true;
@@ -7194,9 +7223,8 @@ public class Activity extends ContextThemeWrapper
      *
      * <p>Should be invoked alongside {@link #setResult(int, Intent)}, so the provided results are
      * in place before finishing. Must only be invoked during MediaProjection setup.
-     *
-     * @hide
      */
+    @Hide
     @RequiresPermission(android.Manifest.permission.MANAGE_MEDIA_PROJECTION)
     public final void setForceSendResultForMediaProjection() {
         ActivityClient.getInstance().setForceSendResultForMediaProjection(mToken);
@@ -7995,7 +8023,7 @@ public class Activity extends ContextThemeWrapper
         return mComponent;
     }
 
-    /** @hide */
+    @Hide
     @Override
     public final ComponentName contentCaptureClientGetComponentName() {
         return getComponentName();
@@ -8409,8 +8437,6 @@ public class Activity extends ContextThemeWrapper
 
     /**
      * See {@link android.util.DumpableContainer#addDumpable(Dumpable)}.
-     *
-     * @hide
      */
     @SystemApi(client = SystemApi.Client.MODULE_LIBRARIES)
     @TestApi
@@ -8424,8 +8450,6 @@ public class Activity extends ContextThemeWrapper
     /**
      * This is the real method called by {@code ActivityThread}, but it's also exposed so
      * CTS can test for the special args cases.
-     *
-     * @hide
      */
     @TestApi
     @VisibleForTesting
@@ -8603,8 +8627,6 @@ public class Activity extends ContextThemeWrapper
      * @see #convertToTranslucent(android.app.Activity.TranslucentConversionListener,
      * ActivityOptions)
      * @see TranslucentConversionListener
-     *
-     * @hide
      */
     @SystemApi
     public void convertFromTranslucent() {
@@ -8640,8 +8662,6 @@ public class Activity extends ContextThemeWrapper
      *
      * @see #convertFromTranslucent()
      * @see TranslucentConversionListener
-     *
-     * @hide
      */
     @SystemApi
     public boolean convertToTranslucent(TranslucentConversionListener callback,
@@ -8658,7 +8678,7 @@ public class Activity extends ContextThemeWrapper
         return mChangeCanvasToTranslucent;
     }
 
-    /** @hide */
+    @Hide
     void onTranslucentConversionComplete(boolean drawComplete) {
         if (mTranslucentCallback != null) {
             mTranslucentCallback.onTranslucentConversionComplete(drawComplete);
@@ -8669,7 +8689,7 @@ public class Activity extends ContextThemeWrapper
         }
     }
 
-    /** @hide */
+    @Hide
     public void onNewSceneTransitionInfo(ActivityOptions.SceneTransitionInfo info) {
         mActivityTransitionState.setEnterSceneTransitionInfo(this, info);
         if (!mStopped) {
@@ -8684,8 +8704,8 @@ public class Activity extends ContextThemeWrapper
      *
      * @return The {@link SceneTransitionInfo} which based on the ActivityOptions that originally
      *         passed to {@link #convertToTranslucent}.
-     * @hide
      */
+    @Hide
     SceneTransitionInfo getSceneTransitionInfo() {
         final SceneTransitionInfo sceneTransitionInfo = mSceneTransitionInfo;
         // The info only applies once.
@@ -8769,7 +8789,6 @@ public class Activity extends ContextThemeWrapper
      * @see #requestVisibleBehind(boolean)
      * @see #onVisibleBehindCanceled()
      * @see #onBackgroundVisibleBehindChanged(boolean)
-     * @hide
      */
     @Deprecated
     @SystemApi
@@ -8791,7 +8810,6 @@ public class Activity extends ContextThemeWrapper
      *
      * @see #requestVisibleBehind(boolean)
      * @see #onVisibleBehindCanceled()
-     * @hide
      */
     @Deprecated
     @SystemApi
@@ -8806,10 +8824,8 @@ public class Activity extends ContextThemeWrapper
     public void onEnterAnimationComplete() {
     }
 
-    /**
-     * @hide
-     */
-    public void dispatchEnterAnimationComplete() {
+    @Hide
+    public final void dispatchEnterAnimationComplete() {
         onEnterAnimationComplete();
         if (getWindow() != null && getWindow().getDecorView() != null) {
             View decorView = getWindow().getDecorView();
@@ -9287,29 +9303,29 @@ public class Activity extends ContextThemeWrapper
         }
     }
 
-    /** @hide */
+    @Hide
     @UnsupportedAppUsage
     public final IBinder getActivityToken() {
         return mParent != null ? mParent.getActivityToken() : mToken;
     }
 
-    /** @hide */
+    @Hide
     public final IBinder getAssistToken() {
         return mParent != null ? mParent.getAssistToken() : mAssistToken;
     }
 
-    /** @hide */
+    @Hide
     public final IBinder getShareableActivityToken() {
         return mParent != null ? mParent.getShareableActivityToken() : mShareableActivityToken;
     }
 
-    /** @hide */
+    @Hide
     @VisibleForTesting
     public final ActivityThread getActivityThread() {
         return mMainThread;
     }
 
-    /** @hide */
+    @Hide
     public final ActivityInfo getActivityInfo() {
         return mActivityInfo;
     }
@@ -9697,9 +9713,6 @@ public class Activity extends ContextThemeWrapper
         onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig);
     }
 
-    /**
-     * @hide
-     */
     @UnsupportedAppUsage
     @FlaggedApi(android.nfc.Flags.FLAG_ENABLE_NFC_MAINLINE)
     @SystemApi(client = SystemApi.Client.MODULE_LIBRARIES)
@@ -9844,9 +9857,9 @@ public class Activity extends ContextThemeWrapper
      * @return True if caption is displayed on content, false if it pushes the content down.
      *
      * @see #setOverlayWithDecorCaptionEnabled(boolean)
-     * @hide
      */
-    public boolean isOverlayWithDecorCaptionEnabled() {
+    @Hide
+    public final boolean isOverlayWithDecorCaptionEnabled() {
         return mWindow.isOverlayWithDecorCaptionEnabled();
     }
 
@@ -9856,9 +9869,9 @@ public class Activity extends ContextThemeWrapper
      * This affects only freeform windows since they display the caption and only the main
      * window of the activity. The caption is used to drag the window around and also shows
      * maximize and close action buttons.
-     * @hide
      */
-    public void setOverlayWithDecorCaptionEnabled(boolean enabled) {
+    @Hide
+    public final void setOverlayWithDecorCaptionEnabled(boolean enabled) {
         mWindow.setOverlayWithDecorCaptionEnabled(enabled);
     }
 
@@ -9869,8 +9882,6 @@ public class Activity extends ContextThemeWrapper
      * translucent again following a call to {@link
      * Activity#convertToTranslucent(android.app.Activity.TranslucentConversionListener,
      * ActivityOptions)}
-     *
-     * @hide
      */
     @SystemApi
     public interface TranslucentConversionListener {
@@ -9911,16 +9922,12 @@ public class Activity extends ContextThemeWrapper
         fragment.onRequestPermissionsResult(requestCode, permissions, grantResults);
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public final boolean isVisibleForAutofill() {
         return !mStopped;
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.S,
             publicAlternatives = "Use {@link #setRecentsScreenshotEnabled(boolean)} instead.")
     public void setDisablePreviewScreenshots(boolean disable) {
@@ -10032,8 +10039,8 @@ public class Activity extends ContextThemeWrapper
      *
      * @param definition The remote animation definition that defines which transition would run
      *                   which remote animation.
-     * @hide
      */
+    @Hide
     @RequiresPermission(CONTROL_REMOTE_APP_TRANSITION_ANIMATIONS)
     public void registerRemoteAnimations(RemoteAnimationDefinition definition) {
         ActivityClient.getInstance().registerRemoteAnimations(mToken, definition);
@@ -10041,9 +10048,8 @@ public class Activity extends ContextThemeWrapper
 
     /**
      * Unregisters all remote animations for this activity.
-     *
-     * @hide
      */
+    @Hide
     @RequiresPermission(CONTROL_REMOTE_APP_TRANSITION_ANIMATIONS)
     public void unregisterRemoteAnimations() {
         ActivityClient.getInstance().unregisterRemoteAnimations(mToken);
@@ -10051,8 +10057,8 @@ public class Activity extends ContextThemeWrapper
 
     /**
      * Notify {@link UiTranslationController} the ui translation state is changed.
-     * @hide
      */
+    @Hide
     public void updateUiTranslationState(int state, TranslationSpec sourceSpec,
             TranslationSpec targetSpec, List<AutofillId> viewIds,
             UiTranslationSpec uiTranslationSpec) {
@@ -10075,19 +10081,18 @@ public class Activity extends ContextThemeWrapper
      * activity embedding feature</a> will align the locale with root activity automatically, but
      * it doesn't land on the phone yet. If activity embedding land on the phone in the future,
      * please consider adapting activity embedding directly.</p>
-     *
-     * @hide
      */
-    public void enableTaskLocaleOverride() {
+    @Hide
+    public final void enableTaskLocaleOverride() {
         ActivityClient.getInstance().enableTaskLocaleOverride(mToken);
     }
 
     /**
      * Request ActivityRecordInputSink to enable or disable blocking input events.
-     * @hide
      */
+    @Hide
     @RequiresPermission(INTERNAL_SYSTEM_WINDOW)
-    public void setActivityRecordInputSinkEnabled(boolean enabled) {
+    public final void setActivityRecordInputSinkEnabled(boolean enabled) {
         ActivityClient.getInstance().setActivityRecordInputSinkEnabled(mToken, enabled);
     }
 
@@ -10367,7 +10372,7 @@ public class Activity extends ContextThemeWrapper
                 });
     }
 
-    /** @hide */
+    @Hide
     public static String fullscreenModeRequestToString(@FullscreenModeRequest int request) {
         switch (request) {
             case FULLSCREEN_MODE_REQUEST_ENTER:

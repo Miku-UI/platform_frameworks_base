@@ -35,6 +35,7 @@ import android.content.pm.PackageManager;
 import android.content.pm.ProviderInfo;
 import android.content.pm.ResolveInfo;
 import android.content.pm.ServiceInfo;
+import android.os.Binder;
 import android.os.UserHandle;
 import android.util.ArrayMap;
 import android.util.ArraySet;
@@ -490,8 +491,9 @@ public class ComponentResolver extends ComponentResolverLocked implements
      * <em>NOTE:</em> There is one exception. For security reasons, the setup wizard is
      * allowed to obtain any priority on any action.
      */
-    private void adjustPriority(@NonNull Computer computer, List<ParsedActivity> systemActivities,
-            ParsedActivity activity, ParsedIntentInfo intentInfo, String setupWizardPackage) {
+    private void adjustPriority(@NonNull Computer computer,
+            @Nullable List<ParsedActivity> systemActivities, ParsedActivity activity,
+            ParsedIntentInfo intentInfo, @Nullable String setupWizardPackage) {
         // nothing to do; priority is fine as-is
         IntentFilter intentFilter = intentInfo.getIntentFilter();
         if (intentFilter.getPriority() <= 0) {
@@ -891,7 +893,7 @@ public class ComponentResolver extends ComponentResolverLocked implements
             return !equalLists(oldTypes, newTypes);
         }
 
-        private boolean equalLists(List<String> first, List<String> second) {
+        private boolean equalLists(@Nullable List<String> first, @Nullable List<String> second) {
             if (first == null) {
                 return second == null;
             } else if (second == null) {
@@ -1023,7 +1025,7 @@ public class ComponentResolver extends ComponentResolverLocked implements
         }
 
         protected void addActivity(@NonNull Computer computer, ParsedActivity a, String type,
-                List<Pair<ParsedActivity, ParsedIntentInfo>> newIntents) {
+                @Nullable List<Pair<ParsedActivity, ParsedIntentInfo>> newIntents) {
             mActivities.put(a.getComponentName(), a);
             if (DEBUG_SHOW_INFO) {
                 Log.v(TAG, "  " + type + ":");
@@ -1127,8 +1129,12 @@ public class ComponentResolver extends ComponentResolverLocked implements
                 return null;
             }
             final PackageUserStateInternal userState = packageState.getUserStateOrDefault(userId);
+            final boolean shouldFixSystemAppInstalledInUserBehavior =
+                    computer.shouldFixSystemAppInstalledInUserBehavior(
+                            packageState, customFlags, Binder.getCallingUid());
             ActivityInfo ai = PackageInfoUtils.generateActivityInfo(packageState.getPkg(), activity,
-                    customFlags, userState, userId, packageState);
+                    customFlags, userState, userId, packageState,
+                    shouldFixSystemAppInstalledInUserBehavior);
             if (ai == null) {
                 if (DEBUG) {
                     log("Failed to create ActivityInfo based on " + activity, info, match,
@@ -1457,13 +1463,18 @@ public class ComponentResolver extends ComponentResolverLocked implements
             if (userState.isInstantApp() && packageState.isUpdateAvailable()) {
                 return null;
             }
+            final boolean shouldFixSystemAppInstalledInUserBehavior =
+                    computer.shouldFixSystemAppInstalledInUserBehavior(
+                            packageState, customFlags, Binder.getCallingUid());
             final ApplicationInfo appInfo = PackageInfoUtils.generateApplicationInfo(
-                    packageState.getPkg(), customFlags, userState, userId, packageState);
+                    packageState.getPkg(), customFlags, userState, userId, packageState,
+                    shouldFixSystemAppInstalledInUserBehavior);
             if (appInfo == null) {
                 return null;
             }
             ProviderInfo pi = PackageInfoUtils.generateProviderInfo(packageState.getPkg(), provider,
-                    customFlags, userState, appInfo, userId, packageState);
+                    customFlags, userState, appInfo, userId, packageState,
+                    shouldFixSystemAppInstalledInUserBehavior);
             if (pi == null) {
                 return null;
             }
@@ -1565,7 +1576,8 @@ public class ComponentResolver extends ComponentResolverLocked implements
         }
 
         List<ResolveInfo> queryIntentForPackage(@NonNull Computer computer, Intent intent,
-                String resolvedType, long flags, List<ParsedService> packageServices, int userId) {
+                String resolvedType, long flags, @Nullable List<ParsedService> packageServices,
+                int userId) {
             if (!mUserManager.exists(userId)) return null;
             if (packageServices == null) {
                 return Collections.emptyList();
@@ -1676,8 +1688,12 @@ public class ComponentResolver extends ComponentResolverLocked implements
             }
 
             final PackageUserStateInternal userState = packageState.getUserStateOrDefault(userId);
+            final boolean shouldFixSystemAppInstalledInUserBehavior =
+                    computer.shouldFixSystemAppInstalledInUserBehavior(
+                            packageState, customFlags, Binder.getCallingUid());
             ServiceInfo si = PackageInfoUtils.generateServiceInfo(packageState.getPkg(), service,
-                    customFlags, userState, userId, packageState);
+                    customFlags, userState, userId, packageState,
+                    shouldFixSystemAppInstalledInUserBehavior);
             if (si == null) {
                 return null;
             }

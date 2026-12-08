@@ -18,11 +18,13 @@ package android.app;
 
 import android.annotation.CurrentTimeMillisLong;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.app.ActivityManager.RunningAppProcessInfo.Importance;
 import android.app.AnrTypes.AnrType;
+import android.content.pm.PackageManager;
 import android.icu.text.SimpleDateFormat;
 import android.os.Parcel;
 import android.os.ParcelFileDescriptor;
@@ -61,6 +63,7 @@ import java.util.zip.GZIPInputStream;
  */
 public final class ApplicationExitInfo implements Parcelable {
 
+    // LINT.IfChange(ReasonCodes)
     /**
      * Application process died due to unknown reason.
      */
@@ -185,11 +188,26 @@ public final class ApplicationExitInfo implements Parcelable {
     public static final int REASON_PACKAGE_UPDATED = 16;
 
     /**
+     * Application process was killed because it exceeded the system memory limits.
+     */
+    @FlaggedApi(Flags.FLAG_MEMORY_LIMITER_APP_EXITINFO)
+    public static final int REASON_MEMORY_LIMITER = 17;
+
+    /**
+     * Application process violated a system resource anomaly rule and was terminated.
+     */
+    @FlaggedApi(Flags.FLAG_ANOMALY_TREATMENTS_PLATFORM)
+    public static final int REASON_ANOMALY = 18;
+    // LINT.ThenChange(:ReasonToString, :ReasonIntDef)
+
+    // LINT.IfChange(SubReasons)
+
+    /**
      * Application process kills subreason is unknown.
      *
      * <p>For internal use only.
-     * @hide
      */
+    @Hide
     public static final int SUBREASON_UNKNOWN = 0;
 
     /**
@@ -197,8 +215,8 @@ public final class ApplicationExitInfo implements Parcelable {
      * this would be set when the reason is {@link #REASON_OTHER}.
      *
      * <p>For internal use only.
-     * @hide
      */
+    @Hide
     public static final int SUBREASON_WAIT_FOR_DEBUGGER = 1;
 
     /**
@@ -206,8 +224,8 @@ public final class ApplicationExitInfo implements Parcelable {
      * processes; this would be set only when the reason is {@link #REASON_OTHER}.
      *
      * <p>For internal use only.
-     * @hide
      */
+    @Hide
     public static final int SUBREASON_TOO_MANY_CACHED = 2;
 
     /**
@@ -215,8 +233,8 @@ public final class ApplicationExitInfo implements Parcelable {
      * processes; this would be set only when the reason is {@link #REASON_OTHER}.
      *
      * <p>For internal use only.
-     * @hide
      */
+    @Hide
     public static final int SUBREASON_TOO_MANY_EMPTY = 3;
 
     /**
@@ -225,8 +243,8 @@ public final class ApplicationExitInfo implements Parcelable {
      * this would be set only when the reason is {@link #REASON_OTHER}.
      *
      * <p>For internal use only.
-     * @hide
      */
+    @Hide
     public static final int SUBREASON_TRIM_EMPTY = 4;
 
     /**
@@ -235,8 +253,8 @@ public final class ApplicationExitInfo implements Parcelable {
      * this would be set only when the reason is {@link #REASON_OTHER}.
      *
      * <p>For internal use only.
-     * @hide
      */
+    @Hide
     public static final int SUBREASON_LARGE_CACHED = 5;
 
     /**
@@ -245,8 +263,8 @@ public final class ApplicationExitInfo implements Parcelable {
      * this would be set only when the reason is {@link #REASON_OTHER}.
      *
      * <p>For internal use only.
-     * @hide
      */
+    @Hide
     public static final int SUBREASON_MEMORY_PRESSURE = 6;
 
     /**
@@ -254,8 +272,8 @@ public final class ApplicationExitInfo implements Parcelable {
      * this would be set only when the reason is {@link #REASON_EXCESSIVE_RESOURCE_USAGE}.
      *
      * <p>For internal use only.
-     * @hide
      */
+    @Hide
     public static final int SUBREASON_EXCESSIVE_CPU = 7;
 
     /**
@@ -263,8 +281,8 @@ public final class ApplicationExitInfo implements Parcelable {
      * this would be set only when the reason is {@link #REASON_OTHER}.
      *
      * <p>For internal use only.
-     * @hide
      */
+    @Hide
     public static final int SUBREASON_SYSTEM_UPDATE_DONE = 8;
 
     /**
@@ -273,8 +291,8 @@ public final class ApplicationExitInfo implements Parcelable {
      * this would be set only when the reason is {@link #REASON_OTHER}.
      *
      * <p>For internal use only.
-     * @hide
      */
+    @Hide
     public static final int SUBREASON_KILL_ALL_FG = 9;
 
     /**
@@ -283,8 +301,8 @@ public final class ApplicationExitInfo implements Parcelable {
      * this would be set only when the reason is {@link #REASON_OTHER}.
      *
      * <p>For internal use only.
-     * @hide
      */
+    @Hide
     public static final int SUBREASON_KILL_ALL_BG_EXCEPT = 10;
 
     /**
@@ -293,8 +311,8 @@ public final class ApplicationExitInfo implements Parcelable {
      * this would be set only when the reason is {@link #REASON_OTHER}.
      *
      * <p>For internal use only.
-     * @hide
      */
+    @Hide
     public static final int SUBREASON_KILL_UID = 11;
 
     /**
@@ -303,8 +321,8 @@ public final class ApplicationExitInfo implements Parcelable {
      * this would be set only when the reason is {@link #REASON_OTHER}.
      *
      * <p>For internal use only.
-     * @hide
      */
+    @Hide
     public static final int SUBREASON_KILL_PID = 12;
 
     /**
@@ -312,8 +330,8 @@ public final class ApplicationExitInfo implements Parcelable {
      * this would be set only when the reason is {@link #REASON_OTHER}.
      *
      * <p>For internal use only.
-     * @hide
      */
+    @Hide
     public static final int SUBREASON_INVALID_START = 13;
 
     /**
@@ -322,8 +340,8 @@ public final class ApplicationExitInfo implements Parcelable {
      * this would be set only when the reason is {@link #REASON_OTHER}.
      *
      * <p>For internal use only.
-     * @hide
      */
+    @Hide
     public static final int SUBREASON_INVALID_STATE = 14;
 
     /**
@@ -332,8 +350,8 @@ public final class ApplicationExitInfo implements Parcelable {
      * this would be set only when the reason is {@link #REASON_OTHER}.
      *
      * <p>For internal use only.
-     * @hide
      */
+    @Hide
     public static final int SUBREASON_IMPERCEPTIBLE = 15;
 
     /**
@@ -341,8 +359,8 @@ public final class ApplicationExitInfo implements Parcelable {
      * this would be set only when the reason is {@link #REASON_OTHER}.
      *
      * <p>For internal use only.
-     * @hide
      */
+    @Hide
     public static final int SUBREASON_REMOVE_LRU = 16;
 
     /**
@@ -350,8 +368,8 @@ public final class ApplicationExitInfo implements Parcelable {
      * this would be set only when the reason is {@link #REASON_OTHER}.
      *
      * <p>For internal use only.
-     * @hide
      */
+    @Hide
     public static final int SUBREASON_ISOLATED_NOT_NEEDED = 17;
 
     /**
@@ -359,8 +377,8 @@ public final class ApplicationExitInfo implements Parcelable {
      * its uid state is idle; this would be set only when the reason is {@link #REASON_OTHER}.
      *
      * <p>For internal use only.
-     * @hide
      */
+    @Hide
     public static final int SUBREASON_CACHED_IDLE_FORCED_APP_STANDBY = 18;
 
     /**
@@ -369,8 +387,8 @@ public final class ApplicationExitInfo implements Parcelable {
      * this would be set only when the reason is {@link #REASON_FREEZER}.
      *
      * <p>For internal use only.
-     * @hide
      */
+    @Hide
     public static final int SUBREASON_FREEZER_BINDER_IOCTL = 19;
 
     /**
@@ -379,8 +397,8 @@ public final class ApplicationExitInfo implements Parcelable {
      * this would be set only when the reason is {@link #REASON_FREEZER}.
      *
      * <p>For internal use only.
-     * @hide
      */
+    @Hide
     public static final int SUBREASON_FREEZER_BINDER_TRANSACTION = 20;
 
     /**
@@ -389,17 +407,19 @@ public final class ApplicationExitInfo implements Parcelable {
      * this would be set only when the reason is {@link #REASON_USER_REQUESTED}.
      *
      * <p>For internal use only.
-     * @hide
      */
+    @Hide
     public static final int SUBREASON_FORCE_STOP = 21;
 
     /**
-     * The process was killed because the user removed the application away from Recents;
-     * this would be set only when the reason is {@link #REASON_USER_REQUESTED}.
+     * The process was killed because its task was removed, either explicitly by the user
+     * (e.g. swiped away from Recents) or by the system (e.g. task trimmed or dismissed).
+     * This would be set when the reason is {@link #REASON_USER_REQUESTED} or
+     * {@link #REASON_OTHER}.
      *
      * <p>For internal use only.
-     * @hide
      */
+    @Hide
     public static final int SUBREASON_REMOVE_TASK = 22;
 
     /**
@@ -407,8 +427,8 @@ public final class ApplicationExitInfo implements Parcelable {
      * this would be set only when the reason is {@link #REASON_USER_REQUESTED}.
      *
      * <p>For internal use only.
-     * @hide
      */
+    @Hide
     public static final int SUBREASON_STOP_APP = 23;
 
     /**
@@ -417,8 +437,8 @@ public final class ApplicationExitInfo implements Parcelable {
      * {@link #REASON_USER_REQUESTED}.
      *
      * <p>For internal use only.
-     * @hide
      */
+    @Hide
     public static final int SUBREASON_KILL_BACKGROUND = 24;
 
     /**
@@ -430,9 +450,8 @@ public final class ApplicationExitInfo implements Parcelable {
      * @deprecated starting {@link android.os.Build.VERSION_CODES#UPSIDE_DOWN_CAKE},
      * an app being killed due to a package update will have the reason
      * {@link #REASON_PACKAGE_UPDATED}
-     *
-     * @hide
      */
+    @Hide
     public static final int SUBREASON_PACKAGE_UPDATE = 25;
 
     /**
@@ -440,8 +459,8 @@ public final class ApplicationExitInfo implements Parcelable {
      * reason is {@link #REASON_OTHER}.
      *
      * <p>For internal use only.
-     * @hide
      */
+    @Hide
     public static final int SUBREASON_UNDELIVERED_BROADCAST = 26;
 
     /**
@@ -449,8 +468,8 @@ public final class ApplicationExitInfo implements Parcelable {
      * had died; this would be set only when the reason is {@link #REASON_DEPENDENCY_DIED}.
      *
      * <p>For internal use only.
-     * @hide
      */
+    @Hide
     public static final int SUBREASON_SDK_SANDBOX_DIED = 27;
 
     /**
@@ -458,16 +477,16 @@ public final class ApplicationExitInfo implements Parcelable {
      * was no longer being used; this would be set only when the reason is {@link #REASON_OTHER}.
      *
      * <p>For internal use only.
-     * @hide
      */
+    @Hide
     public static final int SUBREASON_SDK_SANDBOX_NOT_NEEDED = 28;
 
     /**
      * The process was killed because the binder proxy limit for system server was exceeded.
      *
      * <p>For internal use only.
-     * @hide
      */
+    @Hide
     public static final int SUBREASON_EXCESSIVE_BINDER_OBJECTS = 29;
 
     /**
@@ -475,8 +494,8 @@ public final class ApplicationExitInfo implements Parcelable {
      * would be set only when the reason is {@link #REASON_LOW_MEMORY}.
      *
      * <p>For internal use only.
-     * @hide
      */
+    @Hide
     public static final int SUBREASON_OOM_KILL = 30;
 
     /**
@@ -485,8 +504,8 @@ public final class ApplicationExitInfo implements Parcelable {
      * this would be set only when the reason is {@link #REASON_FREEZER}.
      *
      * <p>For internal use only.
-     * @hide
      */
+    @Hide
     public static final int SUBREASON_FREEZER_BINDER_ASYNC_FULL = 31;
 
     /**
@@ -494,129 +513,206 @@ public final class ApplicationExitInfo implements Parcelable {
      * Cached state. This would be set only when the reason is {@link #REASON_OTHER}.
      *
      * <p>For internal use only.
-     * @hide
      */
+    @Hide
     public static final int SUBREASON_EXCESSIVE_OUTGOING_BROADCASTS_WHILE_CACHED = 32;
 
     /**
      * The app itself due to its own internal logic or behavior has triggered an ANR.
-     *
-     * @hide
      */
+    @Hide
     public static final int SUBREASON_ANR_TYPE_APP_TRIGGERED = 33;
 
     /**
      * The app took too long to start up.
-     *
-     * @hide
      */
+    @Hide
     public static final int SUBREASON_ANR_TYPE_BIND_APPLICATION = 34;
 
     /**
      * The app's broadcast receiver took too long to process the message.
-     *
-     * @hide
      */
+    @Hide
     public static final int SUBREASON_ANR_TYPE_BROADCAST_OF_INTENT = 35;
 
     /**
      * The app's content provider took too long to respond.
-     *
-     * @hide
      */
+    @Hide
     public static final int SUBREASON_ANR_TYPE_CONTENT_PROVIDER_NOT_RESPONDING = 36;
 
     /**
      * The app's service took too long to finish Service.onCreate() and Service.onStartCommand() /
      * Service.onBind()
-     *
-     * @hide
      */
+    @Hide
     public static final int SUBREASON_ANR_TYPE_EXECUTING_SERVICE = 37;
 
     /**
      * Foreground service took too long to respond to onTimeout().
-     *
-     * @hide
      */
+    @Hide
     public static final int SUBREASON_ANR_TYPE_FOREGROUND_SERVICE_TIMEOUT = 38;
 
     /**
      * A foreground short service took too long to respond to onTimeout().
-     *
-     * @hide
      */
+    @Hide
     public static final int SUBREASON_ANR_TYPE_FOREGROUND_SHORT_SERVICE_TIMEOUT = 39;
 
     /**
      * Triggered when BLASTbufferQueue processing is hung.
-     *
-     * @hide
      */
+    @Hide
     public static final int SUBREASON_ANR_TYPE_GPU_HANG = 40;
 
     /**
      * The app took too long to respond to an input event.
-     *
-     * @hide
      */
+    @Hide
     public static final int SUBREASON_ANR_TYPE_INPUT_DISPATCHING_TIMEOUT = 41;
 
     /**
      * The app took too long to respond to an input event because no window was focused.
-     *
-     * @hide
      */
+    @Hide
     public static final int SUBREASON_ANR_TYPE_INPUT_DISPATCHING_TIMEOUT_NO_FOCUSED_WINDOW = 42;
 
     /**
      * Job service took too long to bind.
-     *
-     * @hide
      */
+    @Hide
     public static final int SUBREASON_ANR_TYPE_JOB_SERVICE_BIND = 43;
 
     /**
      * The job service took too long to send a notification.
-     *
-     * @hide
      */
+    @Hide
     public static final int SUBREASON_ANR_TYPE_JOB_SERVICE_NOTIFICATION_NOT_PROVIDED = 44;
 
     /**
      * The job service took too long to start.
-     *
-     * @hide
      */
+    @Hide
     public static final int SUBREASON_ANR_TYPE_JOB_SERVICE_START = 45;
 
     /**
      * The job service took too long to stop.
-     *
-     * @hide
      */
+    @Hide
     public static final int SUBREASON_ANR_TYPE_JOB_SERVICE_STOP = 46;
 
     /**
      * The foreground service took too long to start.
-     *
-     * @hide
      */
+    @Hide
     public static final int SUBREASON_ANR_TYPE_START_FOREGROUND_SERVICE = 47;
 
     /**
      * System server watchdog triggered ANR
-     *
-     * @hide
      */
+    @Hide
     public static final int SUBREASON_ANR_TYPE_SYSTEM_SERVER_WATCHDOG_TIMEOUT = 48;
 
     /**
      * The process was killed because it had enqueued too many broadcasts.
-     *
-     * @hide
      */
+    @Hide
     public static final int SUBREASON_EXCESSIVE_ENQUEUED_BROADCASTS_COUNT = 49;
+
+    /**
+     * The process was killed because the storage volume it was on was being mounted; this
+     * would be set only when the reason is {@link #REASON_OTHER}.
+     */
+    @Hide
+    public static final int SUBREASON_VOLUME_MOUNT = 50;
+
+    /**
+     * The process was killed because the storage volume it was on was being unmounted; this
+     * would be set only when the reason is {@link #REASON_OTHER}.
+     */
+    @Hide
+    public static final int SUBREASON_VOLUME_UNMOUNT = 51;
+
+    /**
+     * The process was killed because its package was hidden (via
+     * {@link PackageManager#setApplicationHiddenSettingAsUser}); this would be set only
+     * when the reason is {@link #REASON_OTHER}.
+     */
+    @Hide
+    public static final int SUBREASON_PACKAGE_HIDDEN = 52;
+
+    /**
+     * The process was killed because its package was deleted (e.g., uninstalled by the
+     * user or the system); this would be set only when the reason is {@link #REASON_OTHER}.
+     */
+    @Hide
+    public static final int SUBREASON_PACKAGE_DELETED = 53;
+
+    /**
+     * The process was killed because its package was moved between storage volumes; this would
+     * be set only when the reason is {@link #REASON_USER_REQUESTED}.
+     */
+    @Hide
+    public static final int SUBREASON_PACKAGE_MOVED = 54;
+
+    /**
+     * The process was killed because its data was being cleared; this would
+     * be set only when the reason is {@link #REASON_USER_REQUESTED}.
+     */
+    @Hide
+    public static final int SUBREASON_APP_DATA_CLEARED = 55;
+
+    /**
+     * The process was killed because the storage session for the user was being reset. This is
+     * done as a last resort if a storage session fails to exit (typically when vold resets or the
+     * system needs to forget volumes) gracefully; this would be set only when the reason
+     * is {@link #REASON_OTHER}.
+     */
+    @Hide
+    public static final int SUBREASON_STORAGE_SESSION_RESET = 56;
+
+    /**
+     * The process was killed because it failed to launch an activity twice; this
+     * would be set only when the reason is {@link #REASON_OTHER}.
+     */
+    @Hide
+    public static final int SUBREASON_ACTIVITY_LAUNCH_FAILURE = 57;
+
+    /**
+     * The process was killed because its activity is being restarted; this would be
+     * set only when the reason is {@link #REASON_OTHER}.
+     */
+    @Hide
+    public static final int SUBREASON_RESTART_ACTIVITY_PROCESS_TIMEOUT = 58;
+
+    /**
+     * The process was killed because it was launching activities too rapidly; this
+     * would be set only when the reason is {@link #REASON_OTHER}.
+     */
+    @Hide
+    public static final int SUBREASON_RAPID_ACTIVITY_LAUNCH = 59;
+
+    /**
+     * The process was killed because it needed to be restarted due to a configuration change; this
+     * would be set only when the reason is {@link #REASON_OTHER}.
+     */
+    @Hide
+    public static final int SUBREASON_CONFIG_RESET_RESTART = 60;
+
+    /**
+     * The process was killed because the client app interacting with the content provider
+     * process noticed it is not available and informed the system.
+     */
+    @Hide
+    public static final int SUBREASON_PROVIDER_CLIENT_REPORTED_DEATH = 61;
+
+    /**
+     * Generic subreason to ensure AppErrors retains dynamic anomaly descriptions.
+     */
+    @Hide
+    public static final int SUBREASON_ANOMALY_GENERIC = 62;
+    // LINT.ThenChange(:SubReasonToString, :SubReasonIntDef)
 
     // If there is any OEM code which involves additional app kill reasons, it should
     // be categorized in {@link #REASON_OTHER}, with subreason code starting from 1000.
@@ -625,6 +721,11 @@ public final class ApplicationExitInfo implements Parcelable {
      * @see #getPid
      */
     private int mPid;
+
+    /**
+     * @see #getStartSeq
+     */
+    private long mStartSeq;
 
     /**
      * @see #getRealUid
@@ -767,7 +868,9 @@ public final class ApplicationExitInfo implements Parcelable {
     @Nullable
     private AnrInfo mAnrInfo;
 
-    /** @hide */
+    // LINT.IfChange(ReasonIntDef)
+
+    @Hide
     @IntDef(prefix = { "REASON_" }, value = {
         REASON_UNKNOWN,
         REASON_EXIT_SELF,
@@ -786,12 +889,17 @@ public final class ApplicationExitInfo implements Parcelable {
         REASON_FREEZER,
         REASON_PACKAGE_STATE_CHANGE,
         REASON_PACKAGE_UPDATED,
+        REASON_MEMORY_LIMITER,
+        REASON_ANOMALY,
     })
     @Retention(RetentionPolicy.SOURCE)
     public @interface Reason {
     }
+    // LINT.ThenChange(:ReasonCodes)
 
-    /** @hide */
+    // LINT.IfChange(SubReasonIntDef)
+
+    @Hide
     @IntDef(prefix = { "SUBREASON_" }, value = {
         SUBREASON_UNKNOWN,
         SUBREASON_WAIT_FOR_DEBUGGER,
@@ -843,16 +951,54 @@ public final class ApplicationExitInfo implements Parcelable {
         SUBREASON_ANR_TYPE_START_FOREGROUND_SERVICE,
         SUBREASON_ANR_TYPE_SYSTEM_SERVER_WATCHDOG_TIMEOUT,
         SUBREASON_EXCESSIVE_ENQUEUED_BROADCASTS_COUNT,
+        SUBREASON_VOLUME_MOUNT,
+        SUBREASON_VOLUME_UNMOUNT,
+        SUBREASON_PACKAGE_HIDDEN,
+        SUBREASON_PACKAGE_DELETED,
+        SUBREASON_PACKAGE_MOVED,
+        SUBREASON_APP_DATA_CLEARED,
+        SUBREASON_STORAGE_SESSION_RESET,
+        SUBREASON_ACTIVITY_LAUNCH_FAILURE,
+        SUBREASON_RESTART_ACTIVITY_PROCESS_TIMEOUT,
+        SUBREASON_RAPID_ACTIVITY_LAUNCH,
+        SUBREASON_CONFIG_RESET_RESTART,
+        SUBREASON_PROVIDER_CLIENT_REPORTED_DEATH,
+        SUBREASON_ANOMALY_GENERIC,
     })
     @Retention(RetentionPolicy.SOURCE)
     public @interface SubReason {
     }
+    // LINT.ThenChange(:SubReasons)
 
     /**
      * The process id of the process that died.
      */
     public int getPid() {
         return mPid;
+    }
+
+    /**
+     * The sequence number associated with the start of this process.
+     * This monotonically increasing number is generated by
+     * {@link com.android.server.am.ProcessList} in the Activity Manager service when the process
+     * is started. It uniquely identifies a specific process instance across its lifecycle,
+     * differentiating instances when process IDs (PIDs) are reused by the system.
+     *
+     * <p>For internal use only.
+     */
+    @Hide
+    public long getStartSeq() {
+        return mStartSeq;
+    }
+
+    /**
+     * Sets the sequence number associated with the start of this process.
+     *
+     * <p>For internal use only.
+     */
+    @Hide
+    public void setStartSeq(long startSeq) {
+        mStartSeq = startSeq;
     }
 
     /**
@@ -1043,9 +1189,8 @@ public final class ApplicationExitInfo implements Parcelable {
      * Similar to {@link #getTraceInputStream} but return the File object.
      *
      * <p>For internal use only.
-     *
-     * @hide
      */
+    @Hide
     @Nullable
     public File getTraceFile() {
         return mTraceFile;
@@ -1055,9 +1200,8 @@ public final class ApplicationExitInfo implements Parcelable {
      * A subtype reason in conjunction with {@link #mReason}.
      *
      * <p>For internal use only.
-     *
-     * @hide
      */
+    @Hide
     @SubReason
     public int getSubReason() {
         return mSubReason;
@@ -1069,18 +1213,16 @@ public final class ApplicationExitInfo implements Parcelable {
      * <p>For internal use only.
      *
      * @see android.content.Context#updateServiceGroup
-     *
-     * @hide
      */
+    @Hide
     public int getConnectionGroup() {
         return mConnectionGroup;
     }
 
     /**
      * Name of first package running in this process;
-     *
-     * @hide
      */
+    @Hide
     @Nullable
     public String getPackageName() {
         return mPackageName;
@@ -1090,9 +1232,8 @@ public final class ApplicationExitInfo implements Parcelable {
      * List of packages running in this process;
      *
      * <p>For system internal use only, will not retain across processes.
-     *
-     * @hide
      */
+    @Hide
     @Nullable
     public String[] getPackageList() {
         return mPackageList;
@@ -1107,180 +1248,160 @@ public final class ApplicationExitInfo implements Parcelable {
 
     /**
      * @see #getPid
-     *
-     * @hide
      */
+    @Hide
     public void setPid(final int pid) {
         mPid = pid;
     }
 
     /**
      * @see #getRealUid
-     *
-     * @hide
      */
+    @Hide
     public void setRealUid(final int uid) {
         mRealUid = uid;
     }
 
     /**
      * @see #getPackageUid
-     *
-     * @hide
      */
+    @Hide
     public void setPackageUid(final int uid) {
         mPackageUid = uid;
     }
 
     /**
      * @see #getDefiningUid
-     *
-     * @hide
      */
+    @Hide
     public void setDefiningUid(final int uid) {
         mDefiningUid = uid;
     }
 
     /**
      * @see #getProcessName
-     *
-     * @hide
      */
+    @Hide
     public void setProcessName(@Nullable final String processName) {
         mProcessName = intern(processName);
     }
 
     /**
      * @see #getReason
-     *
-     * @hide
      */
+    @Hide
     public void setReason(@Reason final int reason) {
         mReason = reason;
     }
 
     /**
      * @see #getStatus
-     *
-     * @hide
      */
+    @Hide
     public void setStatus(final int status) {
         mStatus = status;
     }
 
     /**
      * @see #getImportance
-     *
-     * @hide
      */
+    @Hide
     public void setImportance(@Importance final int importance) {
         mImportance = importance;
     }
 
     /**
      * @see #getPss
-     *
-     * @hide
      */
+    @Hide
     public void setPss(final long pss) {
         mPss = pss;
     }
 
     /**
      * @see #getRss
-     *
-     * @hide
      */
+    @Hide
     public void setRss(final long rss) {
         mRss = rss;
     }
 
     /**
      * @see #getTimestamp
-     *
-     * @hide
      */
+    @Hide
     public void setTimestamp(@CurrentTimeMillisLong final long timestamp) {
         mTimestamp = timestamp;
     }
 
     /**
      * @see #getDescription
-     *
-     * @hide
      */
+    @Hide
     public void setDescription(@Nullable final String description) {
         mDescription = intern(description);
     }
 
     /**
      * @see #getSubReason
-     *
-     * @hide
      */
+    @Hide
     public void setSubReason(@SubReason final int subReason) {
         mSubReason = subReason;
     }
 
     /**
      * @see #getConnectionGroup
-     *
-     * @hide
      */
+    @Hide
     public void setConnectionGroup(final int connectionGroup) {
         mConnectionGroup = connectionGroup;
     }
 
     /**
      * @see #getPackageName
-     *
-     * @hide
      */
+    @Hide
     public void setPackageName(@Nullable final String packageName) {
         mPackageName = intern(packageName);
     }
 
     /**
      * @see #getPackageList
-     *
-     * @hide
      */
+    @Hide
     public void setPackageList(@Nullable final String[] packageList) {
         mPackageList = packageList;
     }
 
     /**
      * @see #getProcessStateSummary
-     *
-     * @hide
      */
+    @Hide
     public void setProcessStateSummary(@Nullable final byte[] state) {
         mState = state;
     }
 
     /**
      * @see #getTraceFile
-     *
-     * @hide
      */
+    @Hide
     public void setTraceFile(@Nullable final File traceFile) {
         mTraceFile = traceFile;
     }
 
     /**
      * @see #mAppTraceRetriever
-     *
-     * @hide
      */
+    @Hide
     public void setAppTraceRetriever(@Nullable final IAppTraceRetriever retriever) {
         mAppTraceRetriever = retriever;
     }
 
     /**
      * @see #mNativeTombstoneRetriever
-     *
-     * @hide
      */
+    @Hide
     public void setNativeTombstoneRetriever(
             @Nullable final IParcelFileDescriptorRetriever retriever) {
         mNativeTombstoneRetriever = retriever;
@@ -1288,62 +1409,56 @@ public final class ApplicationExitInfo implements Parcelable {
 
     /**
      * @see #mLoggedInStatsd
-     *
-     * @hide
      */
+    @Hide
     public boolean isLoggedInStatsd() {
         return mLoggedInStatsd;
     }
 
     /**
      * @see #mLoggedInStatsd
-     *
-     * @hide
      */
+    @Hide
     public void setLoggedInStatsd(boolean loggedInStatsd) {
         mLoggedInStatsd = loggedInStatsd;
     }
 
     /**
      * @see #mHasForegroundServices
-     *
-     * @hide
      */
+    @Hide
     public boolean hasForegroundServices() {
         return mHasForegroundServices;
     }
 
     /**
      * @see #mHasForegroundServices
-     *
-     * @hide
      */
+    @Hide
     public void setHasForegroundServices(boolean hasForegroundServices) {
         mHasForegroundServices = hasForegroundServices;
     }
 
     /**
      * @see #mHasShownUi
-     *
-     * @hide
      */
+    @Hide
     public boolean hasShownUi() {
         return mHasShownUi;
     }
 
     /**
      * @see #mHasShownUi
-     *
-     * @hide
      */
+    @Hide
     public void setHasShownUi(boolean hasShownUi) {
         mHasShownUi = hasShownUi;
     }
 
     /**
      * @see #getAnrInfo
-     * @hide
      */
+    @Hide
     public void setAnrInfo(@Nullable AnrInfo anrInfo) {
         mAnrInfo = anrInfo;
     }
@@ -1385,15 +1500,17 @@ public final class ApplicationExitInfo implements Parcelable {
         }
 
         dest.writeTypedObject(mAnrInfo, flags);
+        dest.writeLong(mStartSeq);
     }
 
-    /** @hide */
+    @Hide
     public ApplicationExitInfo() {
     }
 
-    /** @hide */
+    @Hide
     public ApplicationExitInfo(@NonNull ApplicationExitInfo other) {
         mPid = other.mPid;
+        mStartSeq = other.mStartSeq;
         mRealUid = other.mRealUid;
         mPackageUid = other.mPackageUid;
         mDefiningUid = other.mDefiningUid;
@@ -1445,6 +1562,7 @@ public final class ApplicationExitInfo implements Parcelable {
                     in.readStrongBinder());
         }
         mAnrInfo = in.readTypedObject(AnrInfo.CREATOR);
+        mStartSeq = in.readLong();
     }
 
     @Nullable
@@ -1465,7 +1583,7 @@ public final class ApplicationExitInfo implements Parcelable {
         }
     };
 
-    /** @hide */
+    @Hide
     public void dump(@NonNull IndentingPrintWriter pw, @Nullable String seqSuffix,
             @NonNull SimpleDateFormat sdf) {
         pw.increaseIndent();
@@ -1483,6 +1601,7 @@ public final class ApplicationExitInfo implements Parcelable {
                 .append(" packageUid=").append(mPackageUid)
                 .append(" definingUid=").append(mDefiningUid)
                 .append(" user=").append(UserHandle.getUserId(mPackageUid))
+                .append(" startSeq=").append(mStartSeq)
                 .append('\n');
         sb.append("process=").append(mProcessName)
                 .append(" reason=").append(mReason)
@@ -1520,6 +1639,7 @@ public final class ApplicationExitInfo implements Parcelable {
         sb.append("ApplicationExitInfo(timestamp=");
         sb.append(new SimpleDateFormat().format(new Date(mTimestamp)));
         sb.append(" pid=").append(mPid);
+        sb.append(" startSeq=").append(mStartSeq);
         sb.append(" realUid=").append(mRealUid);
         sb.append(" packageUid=").append(mPackageUid);
         sb.append(" definingUid=").append(mDefiningUid);
@@ -1546,7 +1666,8 @@ public final class ApplicationExitInfo implements Parcelable {
         return sb.toString();
     }
 
-    /** @hide */
+    @Hide
+    // LINT.IfChange(ReasonToString)
     @NonNull
     public static String reasonCodeToString(@Reason int reason) {
         switch (reason) {
@@ -1582,13 +1703,19 @@ public final class ApplicationExitInfo implements Parcelable {
                 return "STATE CHANGE";
             case REASON_PACKAGE_UPDATED:
                 return "PACKAGE UPDATED";
+            case REASON_MEMORY_LIMITER:
+                return "SYSTEM MEMORY LIMIT EXCEEDED";
+            case REASON_ANOMALY:
+                return "ANOMALY";
             case REASON_UNKNOWN:
             default:
                 return "UNKNOWN";
         }
     }
+    // LINT.ThenChange(:ReasonCodes)
 
-    /** @hide */
+    @Hide
+    // LINT.IfChange(SubReasonToString)
     @NonNull
     public static String subreasonToString(@SubReason int subreason) {
         switch (subreason) {
@@ -1690,11 +1817,38 @@ public final class ApplicationExitInfo implements Parcelable {
                 return "SYSTEM SERVER WATCHDOG TIMEOUT ANR";
             case SUBREASON_EXCESSIVE_ENQUEUED_BROADCASTS_COUNT:
                 return "EXCESSIVE_ENQUEUED_BROADCASTS_COUNT";
+            case SUBREASON_VOLUME_MOUNT:
+                return "VOLUME MOUNT";
+            case SUBREASON_VOLUME_UNMOUNT:
+                return "VOLUME UNMOUNT";
+            case SUBREASON_PACKAGE_HIDDEN:
+                return "PACKAGE HIDDEN";
+            case SUBREASON_PACKAGE_DELETED:
+                return "PACKAGE DELETED";
+            case SUBREASON_PACKAGE_MOVED:
+                return "PACKAGE MOVED";
+            case SUBREASON_APP_DATA_CLEARED:
+                return "APP DATA CLEARED";
+            case SUBREASON_STORAGE_SESSION_RESET:
+                return "STORAGE SESSION RESET";
+            case SUBREASON_ACTIVITY_LAUNCH_FAILURE:
+                return "ACTIVITY LAUNCH FAILURE";
+            case SUBREASON_RESTART_ACTIVITY_PROCESS_TIMEOUT:
+                return "RESTART ACTIVITY PROCESS TIMEOUT";
+            case SUBREASON_RAPID_ACTIVITY_LAUNCH:
+                return "RAPID ACTIVITY LAUNCH";
+            case SUBREASON_CONFIG_RESET_RESTART:
+                return "CONFIG CHANGE RESTART";
+            case SUBREASON_PROVIDER_CLIENT_REPORTED_DEATH:
+                return "PROVIDER CLIENT REPORTED DEATH";
+            case SUBREASON_ANOMALY_GENERIC:
+                return "GENERIC ANOMALY";
             case SUBREASON_UNKNOWN:
             default:
                 return "UNKNOWN";
         }
     }
+    // LINT.ThenChange(:SubReasons)
 
     /**
      * Write to a protocol buffer output stream.
@@ -1702,11 +1856,12 @@ public final class ApplicationExitInfo implements Parcelable {
      *
      * @param proto    Stream to write the ApplicationExitInfo object to.
      * @param fieldId  Field Id of the ApplicationExitInfo as defined in the parent message
-     * @hide
      */
+    @Hide
     public void writeToProto(@NonNull ProtoOutputStream proto, long fieldId) {
         final long token = proto.start(fieldId);
         proto.write(ApplicationExitInfoProto.PID, mPid);
+        proto.write(ApplicationExitInfoProto.START_SEQ_ID, mStartSeq);
         proto.write(ApplicationExitInfoProto.REAL_UID, mRealUid);
         proto.write(ApplicationExitInfoProto.PACKAGE_UID, mPackageUid);
         proto.write(ApplicationExitInfoProto.DEFINING_UID, mDefiningUid);
@@ -1737,8 +1892,8 @@ public final class ApplicationExitInfo implements Parcelable {
      *
      * @param proto   Stream to read the ApplicationExitInfo object from.
      * @param fieldId Field Id of the ApplicationExitInfo as defined in the parent message
-     * @hide
      */
+    @Hide
     public void readFromProto(@NonNull ProtoInputStream proto, long fieldId)
             throws IOException, WireTypeMismatchException {
         final long token = proto.start(fieldId);
@@ -1746,6 +1901,9 @@ public final class ApplicationExitInfo implements Parcelable {
             switch (proto.getFieldNumber()) {
                 case (int) ApplicationExitInfoProto.PID:
                     mPid = proto.readInt(ApplicationExitInfoProto.PID);
+                    break;
+                case (int) ApplicationExitInfoProto.START_SEQ_ID:
+                    mStartSeq = proto.readLong(ApplicationExitInfoProto.START_SEQ_ID);
                     break;
                 case (int) ApplicationExitInfoProto.REAL_UID:
                     mRealUid = proto.readInt(ApplicationExitInfoProto.REAL_UID);
@@ -1816,7 +1974,8 @@ public final class ApplicationExitInfo implements Parcelable {
                 && mPss == o.mPss && mRss == o.mRss
                 && TextUtils.equals(mProcessName, o.mProcessName)
                 && TextUtils.equals(mDescription, o.mDescription)
-                && Objects.equals(mAnrInfo, o.mAnrInfo);
+                && Objects.equals(mAnrInfo, o.mAnrInfo)
+                && mStartSeq == o.mStartSeq;
     }
 
     @Override
@@ -1836,6 +1995,7 @@ public final class ApplicationExitInfo implements Parcelable {
         result = 31 * result + Objects.hashCode(mProcessName);
         result = 31 * result + Objects.hashCode(mDescription);
         result = 31 * result + Objects.hashCode(mAnrInfo);
+        result = 31 * result + Long.hashCode(mStartSeq);
         return result;
     }
 
@@ -1862,9 +2022,7 @@ public final class ApplicationExitInfo implements Parcelable {
                     }
                 };
 
-        /**
-         * @hide
-         */
+        @Hide
         public AnrInfo(int anrId, @AnrType int anrType, long timeoutMillis,
                 boolean isUserPerceptible) {
             this.mAnrId = anrId;

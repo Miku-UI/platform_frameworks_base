@@ -18,23 +18,27 @@ package com.android.server.devicepolicy;
 
 import android.annotation.NonNull;
 import android.annotation.Nullable;
-import android.app.admin.PolicyValue;
 import android.app.admin.PackageSetPolicyValue;
+import android.app.admin.PolicyValue;
 import android.util.Log;
 
 import com.android.modules.utils.TypedXmlPullParser;
 import com.android.modules.utils.TypedXmlSerializer;
 
 import java.io.IOException;
+import java.util.Arrays;
+import java.util.HashSet;
 import java.util.Objects;
 import java.util.Set;
 
 // TODO(scottjonathan): Replace with generic set implementation
-final class PackageSetPolicySerializer extends PolicySerializer<Set<String>> {
+public final class PackageSetPolicySerializer implements PolicySerializer<Set<String>> {
     private static final String ATTR_VALUES = "strings";
     private static final String ATTR_VALUES_SEPARATOR = ";";
+
     @Override
-    void saveToXml(TypedXmlSerializer serializer, @NonNull Set<String> value) throws IOException {
+    public void saveToXml(TypedXmlSerializer serializer, @NonNull Set<String> value)
+            throws IOException {
         Objects.requireNonNull(value);
         serializer.attribute(
                 /* namespace= */ null, ATTR_VALUES, String.join(ATTR_VALUES_SEPARATOR, value));
@@ -42,13 +46,22 @@ final class PackageSetPolicySerializer extends PolicySerializer<Set<String>> {
 
     @Nullable
     @Override
-    PolicyValue<Set<String>> readFromXml(TypedXmlPullParser parser) {
+    public PolicyValue<Set<String>> readFromXml(TypedXmlPullParser parser) {
         String valuesStr = parser.getAttributeValue(/* namespace= */ null, ATTR_VALUES);
         if (valuesStr == null) {
             Log.e(DevicePolicyEngine.TAG, "Error parsing PackageSet policy value.");
             return null;
         }
-        Set<String> values = Set.of(valuesStr.split(ATTR_VALUES_SEPARATOR));
+        String[] valuesArray = valuesStr.split(ATTR_VALUES_SEPARATOR);
+        Set<String> values = new HashSet<>(Arrays.asList(valuesArray));
+        if (values.size() != valuesArray.length) {
+            Log.e(DevicePolicyEngine.TAG, "Duplicate values found in PackageSet policy");
+        }
         return new PackageSetPolicyValue(values);
+    }
+
+    @Override
+    public PolicyValue<Set<String>> makePolicyValue(Set<String> value) {
+        return new PackageSetPolicyValue(value);
     }
 }

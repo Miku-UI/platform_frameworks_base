@@ -25,10 +25,9 @@ import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.app.ActivityManager.RunningTaskInfo;
 import android.app.ActivityManagerInternal;
-import android.app.ActivityTaskManager;
 import android.app.IActivityManager;
 import android.app.IActivityTaskManager;
-import android.app.IProcessObserver;
+import android.app.ProcessObserver;
 import android.app.TaskStackListener;
 import android.content.ComponentName;
 import android.content.Context;
@@ -158,9 +157,9 @@ final class GameServiceProviderInstanceImpl implements GameServiceProviderInstan
      * have at most one task). If processes for a given package are started up again, the destroyed
      * game sessions will be re-created.
      */
-    private final IProcessObserver mProcessObserver = new IProcessObserver.Stub() {
+    private final ProcessObserver mProcessObserver = new ProcessObserver() {
         @Override
-        public void onForegroundActivitiesChanged(int pid, int uid, boolean fg) {
+        public void onForegroundActivitiesChanged(int pid, int uid, boolean foregroundActivities) {
             // This callback is used to track how many processes are running for a given package.
             // Then, when a process dies, we will know if it was the only process running for that
             // package and the associated game sessions should be destroyed.
@@ -174,15 +173,6 @@ final class GameServiceProviderInstanceImpl implements GameServiceProviderInstan
             mBackgroundExecutor.execute(() -> {
                 GameServiceProviderInstanceImpl.this.onProcessDied(pid);
             });
-        }
-
-        @Override
-        public void onProcessStarted(int pid, int processUid, int packageUid, String packageName,
-                String processName) {
-        }
-
-        @Override
-        public void onForegroundServicesChanged(int pid, int uid, int serviceTypes) {
         }
     };
 
@@ -580,14 +570,18 @@ final class GameServiceProviderInstanceImpl implements GameServiceProviderInstan
     }
 
     private void setGameSessionFocusedIfNecessary(int taskId, IGameSession gameSession) {
-        try {
-            final ActivityTaskManager.RootTaskInfo rootTaskInfo =
-                    mActivityTaskManager.getFocusedRootTaskInfo();
-            if (rootTaskInfo != null && rootTaskInfo.taskId == taskId) {
+        final RunningTaskInfo taskInfo = mGameTaskInfoProvider.getRunningTaskInfo(taskId);
+        final boolean isFocused = taskInfo != null && taskInfo.isFocused;
+        if (DEBUG) {
+            Slog.d(TAG, "Updating focused task=" + taskId
+                    + " for attached game session. isFocused=" + isFocused);
+        }
+        if (isFocused) {
+            try {
                 gameSession.onTaskFocusChanged(true);
+            } catch (RemoteException ex) {
+                Slog.w(TAG, "Failed to set task focused for ID: " + taskId);
             }
-        } catch (RemoteException ex) {
-            Slog.w(TAG, "Failed to set task focused for ID: " + taskId);
         }
     }
 

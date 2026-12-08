@@ -57,8 +57,10 @@ oneway interface IKeyguardService {
 
     /**
      * Called when dreaming has started.
+     *
+     * @param reason the reason for starting dreaming.
      */
-    void onDreamingStarted();
+    void onDreamingStarted(int reason);
 
     /**
      * Called when dreaming has stopped.
@@ -160,12 +162,7 @@ oneway interface IKeyguardService {
     @UnsupportedAppUsage
     void doKeyguardTimeout(in @nullable Bundle options);
 
-    /**
-     * Sets whether a user switch is in progress.
-     *
-     * @param switching the new switching state.
-     */
-    void setSwitchingUser(boolean switching);
+
 
     /**
      * Sets the current user (or user profile) to the given one.

@@ -21,7 +21,6 @@ import static android.service.notification.NotificationStats.DISMISS_SENTIMENT_N
 
 import static com.android.app.animation.Interpolators.STANDARD;
 import static com.android.internal.jank.InteractionJankMonitor.CUJ_NOTIFICATION_SHADE_SCROLL_FLING;
-import static com.android.server.notification.Flags.screenshareNotificationHiding;
 import static com.android.systemui.Dependency.ALLOW_NOTIFICATION_LONG_PRESS_NAME;
 import static com.android.systemui.statusbar.StatusBarState.KEYGUARD;
 import static com.android.systemui.statusbar.notification.stack.NotificationStackScrollLayout.OnEmptySpaceClickListener;
@@ -34,7 +33,6 @@ import android.animation.ObjectAnimator;
 import android.content.res.Configuration;
 import android.graphics.Point;
 import android.graphics.RectF;
-import android.graphics.RenderEffect;
 import android.graphics.Shader;
 import android.os.Trace;
 import android.os.UserHandle;
@@ -52,6 +50,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import com.android.internal.annotations.VisibleForTesting;
+import com.android.internal.jank.Cuj;
 import com.android.internal.jank.InteractionJankMonitor;
 import com.android.internal.logging.MetricsLogger;
 import com.android.internal.logging.UiEvent;
@@ -62,11 +61,17 @@ import com.android.internal.view.OneShotPreDrawListener;
 import com.android.systemui.Dumpable;
 import com.android.systemui.ExpandHelper;
 import com.android.systemui.Gefingerpoken;
+import com.android.systemui.animation.Expandable;
+import com.android.systemui.animation.SharedContainerTransitionAnimator;
+import com.android.systemui.blur.RenderEffect;
 import com.android.systemui.classifier.Classifier;
 import com.android.systemui.classifier.FalsingCollector;
 import com.android.systemui.dagger.SysUISingleton;
+import com.android.systemui.display.domain.interactor.DisplayStateInteractor;
 import com.android.systemui.dump.DumpManager;
+import com.android.systemui.headline.shared.StatusBarHeadline;
 import com.android.systemui.media.controls.ui.controller.KeyguardMediaController;
+import com.android.systemui.notifications.visualalerts.shared.PinnedStatus;
 import com.android.systemui.plugins.ActivityStarter;
 import com.android.systemui.plugins.FalsingManager;
 import com.android.systemui.plugins.statusbar.NotificationMenuRowPlugin;
@@ -108,6 +113,8 @@ import com.android.systemui.statusbar.notification.collection.provider.Notificat
 import com.android.systemui.statusbar.notification.collection.provider.VisibilityLocationProviderDelegator;
 import com.android.systemui.statusbar.notification.collection.render.GroupExpansionManager;
 import com.android.systemui.statusbar.notification.collection.render.NotificationVisibilityProvider;
+import com.android.systemui.statusbar.notification.domain.interactor.HeadsUpNotificationInteractor;
+import com.android.systemui.statusbar.notification.headsup.AlertModel;
 import com.android.systemui.statusbar.notification.headsup.HeadsUpManager;
 import com.android.systemui.statusbar.notification.headsup.HeadsUpNotificationViewControllerEmptyImpl;
 import com.android.systemui.statusbar.notification.headsup.HeadsUpTouchHelper;
@@ -120,7 +127,6 @@ import com.android.systemui.statusbar.notification.row.ExpandableView;
 import com.android.systemui.statusbar.notification.row.NotificationGuts;
 import com.android.systemui.statusbar.notification.row.NotificationGutsManager;
 import com.android.systemui.statusbar.notification.row.NotificationSnooze;
-import com.android.systemui.statusbar.notification.shared.GroupHunAnimationFix;
 import com.android.systemui.statusbar.notification.shared.NsslTouchDispatchFix;
 import com.android.systemui.statusbar.notification.stack.ui.viewbinder.NotificationListViewBinder;
 import com.android.systemui.statusbar.phone.HeadsUpAppearanceController;
@@ -130,7 +136,12 @@ import com.android.systemui.statusbar.policy.ConfigurationController.Configurati
 import com.android.systemui.statusbar.policy.SensitiveNotificationProtectionController;
 import com.android.systemui.statusbar.policy.SplitShadeStateController;
 import com.android.systemui.tuner.TunerService;
+import com.android.systemui.util.kotlin.JavaAdapter;
 import com.android.systemui.util.settings.SecureSettings;
+
+import kotlin.Unit;
+
+import kotlinx.coroutines.Job;
 
 import java.io.PrintWriter;
 import java.util.ArrayList;
@@ -152,7 +163,6 @@ import javax.inject.Provider;
 public class NotificationStackScrollLayoutController implements Dumpable {
     private static final String TAG = "StackScrollerController";
     private static final boolean DEBUG = Log.isLoggable(TAG, Log.DEBUG);
-    private static final String HIGH_PRIORITY = "high_priority";
     /** Delay in milli-seconds before shade closes for clear all. */
     private static final int DELAY_BEFORE_SHADE_CLOSE = 200;
 
@@ -192,6 +202,10 @@ public class NotificationStackScrollLayoutController implements Dumpable {
     private final NotificationStackScrollLogger mLogger;
     private final MagneticNotificationRowManager mMagneticNotificationRowManager;
     private final NotificationSectionsManager mSectionsManager;
+    private final HeadsUpNotificationInteractor mHeadsUpNotificationInteractor;
+    private final DisplayStateInteractor mDisplayStateInteractor;
+    private final SharedContainerTransitionAnimator mSharedContainerTransitionAnimator;
+    private final JavaAdapter mJavaAdapter;
 
     private final GroupExpansionManager mGroupExpansionManager;
     private NotificationStackScrollLayout mView;
@@ -215,6 +229,10 @@ public class NotificationStackScrollLayoutController implements Dumpable {
 
     private View mLongPressedView;
 
+    @Nullable
+    private Job mIsLargeScreenJob;
+    private boolean mIsLargeScreen;
+
     private final NotificationListContainerImpl mNotificationListContainer =
             new NotificationListContainerImpl();
 
@@ -232,6 +250,11 @@ public class NotificationStackScrollLayoutController implements Dumpable {
                     }
                     mStatusBarStateController.addCallback(
                             mStateListener, SysuiStatusBarStateController.RANK_STACK_SCROLLER);
+                    if (StatusBarHeadline.isEnabled()) {
+                        mIsLargeScreenJob = mJavaAdapter.alwaysCollectFlow(
+                                mDisplayStateInteractor.isLargeScreen(),
+                                (isLargeScreen) -> mIsLargeScreen = isLargeScreen);
+                    }
                 }
 
                 @Override
@@ -239,6 +262,10 @@ public class NotificationStackScrollLayoutController implements Dumpable {
                     mColorUpdateLogger.logTriggerEvent("NSSLC.onViewDetachedFromWindow()");
                     mConfigurationController.removeCallback(mConfigurationListener);
                     mStatusBarStateController.removeCallback(mStateListener);
+                    if (mIsLargeScreenJob != null) {
+                        mIsLargeScreenJob.cancel(null);
+                        mIsLargeScreenJob = null;
+                    }
                 }
             };
 
@@ -336,6 +363,9 @@ public class NotificationStackScrollLayoutController implements Dumpable {
      */
     private Map<String, RectF> mVisibleStatusBarNotificationChips = new HashMap<>();
 
+    private final Map<String, Expandable> mHunExpandables = new HashMap<>();
+    private final Map<String, Expandable> mChipExpandables = new HashMap<>();
+
     private final NotificationListViewBinder mViewBinder;
 
     private void updateResources() {
@@ -391,24 +421,18 @@ public class NotificationStackScrollLayoutController implements Dumpable {
 
     private void updateSensitivenessWithAnimation(boolean animate) {
         Trace.beginSection("NSSLC.updateSensitivenessWithAnimation");
-        if (screenshareNotificationHiding()) {
-            boolean isAnyProfilePublic = mLockscreenUserManager.isAnyProfilePublicMode();
-            boolean isSensitiveContentProtectionActive =
-                    mSensitiveNotificationProtectionController.isSensitiveStateActive();
-            boolean isSensitive = isAnyProfilePublic || isSensitiveContentProtectionActive;
+        boolean isAnyProfilePublic = mLockscreenUserManager.isAnyProfilePublicMode();
+        boolean isSensitiveContentProtectionActive =
+                mSensitiveNotificationProtectionController.isSensitiveStateActive();
+        boolean isSensitive = isAnyProfilePublic || isSensitiveContentProtectionActive;
 
-            // Only animate if in a non-sensitive state (not screen sharing)
-            boolean shouldAnimate = animate && !isSensitiveContentProtectionActive;
-            mLogger.logUpdateSensitivenessWithAnimation(shouldAnimate,
-                    isSensitive,
-                    isSensitiveContentProtectionActive,
-                    isAnyProfilePublic);
-            mView.updateSensitiveness(shouldAnimate, isSensitive);
-        } else {
-            boolean anyProfilePublicMode = mLockscreenUserManager.isAnyProfilePublicMode();
-            mLogger.logUpdateSensitivenessWithAnimation(animate, anyProfilePublicMode);
-            mView.updateSensitiveness(animate, anyProfilePublicMode);
-        }
+        // Only animate if in a non-sensitive state (not screen sharing)
+        boolean shouldAnimate = animate && !isSensitiveContentProtectionActive;
+        mLogger.logUpdateSensitivenessWithAnimation(shouldAnimate,
+                isSensitive,
+                isSensitiveContentProtectionActive,
+                isAnyProfilePublic);
+        mView.updateSensitiveness(shouldAnimate, isSensitive);
         Trace.endSection();
     }
 
@@ -516,6 +540,16 @@ public class NotificationStackScrollLayoutController implements Dumpable {
                                 endVelocity);
                     } else {
                         return false;
+                    }
+                }
+
+                @Override
+                public String getMagneticViewRejectionReason(View view, float endVelocity) {
+                    if (view instanceof ExpandableNotificationRow row) {
+                        return mMagneticNotificationRowManager.getMagneticRowSwipeRejectionReason(
+                                row, endVelocity);
+                    } else {
+                        return "not_expandable_row";
                     }
                 }
 
@@ -723,6 +757,12 @@ public class NotificationStackScrollLayoutController implements Dumpable {
                     }
                 }
 
+                @Override
+                public void onSwipeNotDismissed(View v, String reason) {
+                    if (mLogger != null && v instanceof ExpandableNotificationRow row) {
+                        mLogger.logOnSwipeNotDismissed(row.getLoggingKey(), reason);
+                    }
+                }
 
                 @Override
                 public void setMagneticAndRoundableTargets(View v) {
@@ -789,7 +829,8 @@ public class NotificationStackScrollLayoutController implements Dumpable {
 
                 @Override
                 public boolean canChildBeDismissedInDirection(View v, boolean isRightOrDown) {
-                    //TODO: b/131242807 for why this doesn't do anything with direction
+                    // This method ignores the swipe direction parameter and behaves
+                    // identically to canChildBeDismissed. See b/131242807 for context.
                     return canChildBeDismissed(v);
                 }
             };
@@ -810,17 +851,28 @@ public class NotificationStackScrollLayoutController implements Dumpable {
     private final OnHeadsUpChangedListener mOnHeadsUpChangedListener =
             new OnHeadsUpChangedListener() {
                 @Override
-                public void onHeadsUpPinnedModeChanged(boolean inPinnedMode) {
+                public void onHeadsUpPinnedModeChanged(PinnedStatus pinnedStatus) {
                     SceneContainerFlag.assertInLegacyMode();
-                    mView.setInHeadsUpPinnedMode(inPinnedMode);
+                    mView.setInHeadsUpPinnedMode(pinnedStatus.isPinned());
                 }
 
                 @Override
-                public void onHeadsUpStateChanged(NotificationEntry entry, boolean isHeadsUp) {
+                public void onHeadsUpStateChanged(@NonNull AlertModel alert,
+                        boolean isHeadsUp) {
                     SceneContainerFlag.assertInLegacyMode();
-                    NotificationEntry topEntry = mHeadsUpManager.getTopEntry();
-                    mView.setTopHeadsUpRow(topEntry != null ? topEntry.getRow() : null);
-                    generateHeadsUpAnimation(entry, isHeadsUp);
+                    final NotificationEntry entry = alert.getEntry();
+                    final AlertModel topAlert = mHeadsUpManager.getTopEntry();
+                    if (topAlert != null) {
+                        final NotificationEntry topEntry = topAlert.getEntry();
+                        if (topEntry != null) {
+                            mView.setTopHeadsUpRow(topEntry.getRow());
+                        } else {
+                            mView.setTopHeadsUpRow(null);
+                        }
+                    }
+                    if (entry != null) {
+                        generateHeadsUpAnimation(entry, isHeadsUp);
+                    }
                 }
             };
 
@@ -869,7 +921,11 @@ public class NotificationStackScrollLayoutController implements Dumpable {
             SplitShadeStateController splitShadeStateController,
             SensitiveNotificationProtectionController sensitiveNotificationProtectionController,
             MagneticNotificationRowManager magneticNotificationRowManager,
-            NotificationSectionsManager sectionsManager) {
+            NotificationSectionsManager sectionsManager,
+            HeadsUpNotificationInteractor headsUpNotificationInteractor,
+            DisplayStateInteractor displayStateInteractor,
+            SharedContainerTransitionAnimator sharedContainerTransitionAnimator,
+            JavaAdapter javaAdapter) {
         mView = view;
         mViewBinder = viewBinder;
         mStackStateLogger = stackLogger;
@@ -883,6 +939,7 @@ public class NotificationStackScrollLayoutController implements Dumpable {
         if (SceneContainerFlag.isEnabled()) {
             mHeadsUpTouchHelper = new HeadsUpTouchHelper(
                     mHeadsUpManager,
+                    headsUpNotificationInteractor,
                     statusBarService.get(),
                     getHeadsUpCallback(),
                     getHeadsUpNotificationViewController()
@@ -923,6 +980,10 @@ public class NotificationStackScrollLayoutController implements Dumpable {
         }
         mMagneticNotificationRowManager = magneticNotificationRowManager;
         mSectionsManager = sectionsManager;
+        mHeadsUpNotificationInteractor = headsUpNotificationInteractor;
+        mDisplayStateInteractor = displayStateInteractor;
+        mSharedContainerTransitionAnimator = sharedContainerTransitionAnimator;
+        mJavaAdapter = javaAdapter;
         if (SceneContainerFlag.isEnabled()) {
             mWakeUpCoordinator.setStackScroller(this);
         }
@@ -993,12 +1054,8 @@ public class NotificationStackScrollLayoutController implements Dumpable {
                         case Settings.Secure.NOTIFICATION_HISTORY_ENABLED:
                             mHistoryEnabled = null;  // invalidate
                             break;
-                        case HIGH_PRIORITY:
-                            mView.setHighPriorityBeforeSpeedBump("1".equals(newValue));
-                            break;
                     }
                 },
-                HIGH_PRIORITY,
                 Settings.Secure.NOTIFICATION_HISTORY_ENABLED);
 
         mKeyguardMediaController.setVisibilityChangedListener(visible -> {
@@ -1013,10 +1070,8 @@ public class NotificationStackScrollLayoutController implements Dumpable {
             return kotlin.Unit.INSTANCE;
         });
 
-        if (screenshareNotificationHiding()) {
-            mSensitiveNotificationProtectionController
-                    .registerSensitiveStateListener(mSensitiveStateChangedListener);
-        }
+        mSensitiveNotificationProtectionController
+                .registerSensitiveStateListener(mSensitiveStateChangedListener);
 
         if (mView.isAttachedToWindow()) {
             mOnAttachStateChangeListener.onViewAttachedToWindow(mView);
@@ -1027,6 +1082,146 @@ public class NotificationStackScrollLayoutController implements Dumpable {
                 (changedRow, expanded) -> mView.onGroupExpandChanged(changedRow, expanded));
 
         mViewBinder.bindWhileAttached(mView, this);
+    }
+
+    /**
+     * Adds the given notification row view's Expandable to the list of currently active HUNs. If
+     * the row's key is already in the list, this is a no-op.
+     */
+    public void addActiveHun(ExpandableNotificationRow row) {
+        StatusBarHeadline.expectInNewMode();
+        mHunExpandables.put(row.getKey(), row.getViewState().getExpandable());
+        mHeadsUpNotificationInteractor.setHunExpandables(mHunExpandables);
+    }
+
+    /**
+     * Removes the Expandable associated with the given notification key from the list of currently
+     * active HUNs. If the key is not currently in the list, this is a no-op.
+     */
+    public void removeActiveHun(String key) {
+        StatusBarHeadline.expectInNewMode();
+        mHunExpandables.remove(key);
+        mHeadsUpNotificationInteractor.removeVisibleHun(key);
+        mHeadsUpNotificationInteractor.setHunExpandables(mHunExpandables);
+    }
+
+    /** Updates the collection of currently active chip expandables to reflect the given map. */
+    public void setChipExpandables(Map<String, Expandable> expandables) {
+        mChipExpandables.clear();
+        mChipExpandables.putAll(expandables);
+    }
+
+    public boolean isLargeScreen() {
+        return mIsLargeScreen;
+    }
+
+    /**
+     * Triggers an origin appear animation for the given notification row from the matching chip.
+     *
+     * @param row The notification view to animate from the chip.
+     * @return true if the origin animation was successfully requested, and false otherwise.
+     */
+    public boolean performOriginAppearAnimation(ExpandableNotificationRow row) {
+        StatusBarHeadline.expectInNewMode();
+
+        Expandable chipExpandable = mChipExpandables.get(row.getKey());
+        Expandable hunExpandable = row.getViewState().getExpandable();
+        if (chipExpandable == null || hunExpandable == null) {
+            // The origin animation won't run, so this state needs to be reset here.
+            onOriginAnimationAborted(row, /* chip= */ null, /* cuj= */ null);
+            return false;
+        }
+
+        // Make sure that the HUN is marked to be invisible to avoid flickers before the animation
+        // starts.
+        hunExpandable.markWaitingToAnimateIn();
+
+        int cuj = Cuj.CUJ_NOTIFICATION_HEADS_UP_EXPAND_FROM_STATUS_BAR;
+        mJavaAdapter.runSuspend(
+                mSharedContainerTransitionAnimator.createRunAnimationTask(
+                        chipExpandable,
+                        hunExpandable,
+                        /* onStart= */ () -> {
+                            mHeadsUpNotificationInteractor.addVisibleHun(row.getKey());
+                            mJankMonitor.begin(row, cuj);
+                        },
+                        /* onEnd= */ () -> mJankMonitor.end(cuj)),
+                unused -> Unit.INSTANCE,
+                exception -> {
+                    onOriginAnimationAborted(row, chipExpandable, cuj);
+                    return Unit.INSTANCE;
+                },
+                throwable -> {
+                    onOriginAnimationAborted(row, chipExpandable, cuj);
+                    return Unit.INSTANCE;
+                });
+
+        return true;
+    }
+
+    /**
+     * Triggers an origin disappear animation for the given notification row into the matching chip,
+     * then executes the requested follow-up. If no chip is available, the follow-up is executed
+     * directly.
+     *
+     * @param row The notification view to animate into the chip.
+     * @param then The follow-up task to execute at the end of the animation, which consumes a
+     *             success boolean.
+     */
+    public void performOriginDisappearAnimation(
+            ExpandableNotificationRow row, Consumer<Boolean> then) {
+        StatusBarHeadline.expectInNewMode();
+
+        Expandable chipExpandable = mChipExpandables.get(row.getKey());
+        Expandable hunExpandable = row.getViewState().getExpandable();
+        if (chipExpandable == null || hunExpandable == null) {
+            // The origin animation won't run, so this state needs to be reset here.
+            onOriginAnimationAborted(row, /* chip= */ null, /* cuj= */ null);
+            then.accept(/* success= */ false);
+            return;
+        }
+
+        // Make sure that the chip expandable is present and marked to be invisible for the
+        // animation start.
+        chipExpandable.markWaitingToAnimateIn();
+        mHeadsUpNotificationInteractor.removeVisibleHun(row.getKey());
+
+        int cuj = Cuj.CUJ_NOTIFICATION_HEADS_UP_COLLAPSE_INTO_STATUS_BAR;
+        mJavaAdapter.runSuspend(
+                mSharedContainerTransitionAnimator.createRunAnimationTask(
+                        hunExpandable,
+                        chipExpandable,
+                        /* onStart= */ () -> mJankMonitor.begin(row, cuj),
+                        /* onEnd= */ () -> {
+                            then.accept(/* success= */ true);
+                            mJankMonitor.end(cuj);
+                        }),
+                unused -> Unit.INSTANCE,
+                exception -> {
+                    onOriginAnimationAborted(row, chipExpandable, cuj);
+                    then.accept(/* success= */ false);
+                    return Unit.INSTANCE;
+                },
+                throwable -> {
+                    onOriginAnimationAborted(row, chipExpandable, cuj);
+                    then.accept(/* success= */ false);
+                    return Unit.INSTANCE;
+                });
+    }
+
+    /** Resets a row's internal state following a failure to run or complete an origin animation. */
+    public void onOriginAnimationAborted(
+            ExpandableNotificationRow row, @Nullable Expandable chip, @Nullable Integer cuj) {
+        row.setSharedContainerAnimationRunning(false);
+        if (row.getViewState().getExpandable() != null) {
+            row.getViewState().getExpandable().resetVisibilityOverrides();
+        }
+        if (chip != null) {
+            chip.resetVisibilityOverrides();
+        }
+        if (cuj != null) {
+            mJankMonitor.cancel(cuj);
+        }
     }
 
     public void setApplyHunTranslation(boolean apply) {
@@ -1200,10 +1395,6 @@ public class NotificationStackScrollLayoutController implements Dumpable {
 
     public void setDozeAmount(float amount) {
         mView.setDozeAmount(amount);
-    }
-
-    public int getSpeedBumpIndex() {
-        return mView.getSpeedBumpIndex();
     }
 
     public void setHideAmount(float linearAmount, float amount) {
@@ -1480,15 +1671,19 @@ public class NotificationStackScrollLayoutController implements Dumpable {
      * @param blurRadius Radius of blur
      */
     public void setBlurRadius(float blurRadius) {
+        String blurTrackName =
+                "NotificationStackScrollLayoutController";
         if (blurRadius > 0.0f) {
             debugLog(() ->
                     "Setting blur RenderEffect for NotificationStackScrollLayoutController with "
                             + "radius " + blurRadius);
             mView.setRenderEffect(RenderEffect.createBlurEffect(
+                    blurTrackName,
                     blurRadius,
                     blurRadius,
                     Shader.TileMode.CLAMP));
         } else {
+            RenderEffect.endTracing(blurTrackName);
             debugLog(() ->
                     "Resetting blur RenderEffect for NotificationStackScrollLayoutController");
             mView.setRenderEffect(null);
@@ -2100,7 +2295,8 @@ public class NotificationStackScrollLayoutController implements Dumpable {
             row.setHeadsUpAnimatingAwayListener(animatingAway -> {
                 mHeadsUpAppearanceController.updateHeader(row);
                 mHeadsUpAppearanceController.updateHeadsUpAndPulsingRoundness(row);
-                if (GroupHunAnimationFix.isEnabled() && !animatingAway) {
+                mHeadsUpManager.onAlertAnimatingAwayChanged(row);
+                if (!animatingAway) {
                     // invalidate list to make sure the row is sorted to the correct section
                     row.getEntryAdapter().onEntryAnimatingAwayEnded();
                 }

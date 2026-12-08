@@ -16,6 +16,7 @@
 
 package android.service.autofill;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.credentials.GetCredentialResponse;
 import android.os.Bundle;
@@ -28,9 +29,8 @@ import com.android.internal.util.DataClass;
 /**
  * This class represents a request to an autofill service to convert the credential manager response
  * to a dataset.
- *
- * @hide
  */
+@Hide
 @DataClass(
         genToString = true,
         genHiddenConstructor = true,
@@ -57,18 +57,16 @@ public final class ConvertCredentialRequest implements Parcelable {
     /**
      * Creates a new ConvertCredentialRequest.
      *
-     * @hide
      */
+    @Hide
     @DataClass.Generated.Member
     public ConvertCredentialRequest(
             @NonNull GetCredentialResponse getCredentialResponse,
             @NonNull Bundle clientState) {
         this.mGetCredentialResponse = getCredentialResponse;
-        com.android.internal.util.AnnotationValidations.validate(
-                NonNull.class, null, mGetCredentialResponse);
+        java.util.Objects.requireNonNull(mGetCredentialResponse);
         this.mClientState = clientState;
-        com.android.internal.util.AnnotationValidations.validate(
-                NonNull.class, null, mClientState);
+        java.util.Objects.requireNonNull(mClientState);
 
         // onConstructed(); // You can define this method to get a callback
     }
@@ -109,7 +107,7 @@ public final class ConvertCredentialRequest implements Parcelable {
     @DataClass.Generated.Member
     public int describeContents() { return 0; }
 
-    /** @hide */
+    @Hide
     @SuppressWarnings({"unchecked", "RedundantCast"})
     @DataClass.Generated.Member
     /* package-private */ ConvertCredentialRequest(@NonNull Parcel in) {
@@ -120,11 +118,9 @@ public final class ConvertCredentialRequest implements Parcelable {
         Bundle clientState = in.readBundle();
 
         this.mGetCredentialResponse = getCredentialResponse;
-        com.android.internal.util.AnnotationValidations.validate(
-                NonNull.class, null, mGetCredentialResponse);
+        java.util.Objects.requireNonNull(mGetCredentialResponse);
         this.mClientState = clientState;
-        com.android.internal.util.AnnotationValidations.validate(
-                NonNull.class, null, mClientState);
+        java.util.Objects.requireNonNull(mClientState);
 
         // onConstructed(); // You can define this method to get a callback
     }
@@ -144,7 +140,7 @@ public final class ConvertCredentialRequest implements Parcelable {
     };
 
     @DataClass.Generated(
-            time = 1706132305002L,
+            time = 1783571610185L,
             codegenVersion = "1.0.23",
             sourceFile = "frameworks/base/core/java/android/service/autofill/ConvertCredentialRequest.java",
             inputSignatures = "private final @android.annotation.NonNull android.credentials.GetCredentialResponse mGetCredentialResponse\nprivate final @android.annotation.NonNull android.os.Bundle mClientState\nclass ConvertCredentialRequest extends java.lang.Object implements [android.os.Parcelable]\n@com.android.internal.util.DataClass(genToString=true, genHiddenConstructor=true, genHiddenConstDefs=true)")

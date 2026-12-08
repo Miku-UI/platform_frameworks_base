@@ -21,6 +21,7 @@ import static com.android.server.Watchdog.HandlerCheckerAndTimeout.withDefaultTi
 
 import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.app.AnrTypes;
 import android.app.IActivityController;
 import android.content.BroadcastReceiver;
 import android.content.Context;
@@ -53,11 +54,12 @@ import android.util.SparseBooleanArray;
 
 import com.android.internal.os.BackgroundThread;
 import com.android.internal.os.ProcessCpuTracker;
+import com.android.internal.os.TimeoutRecord;
+import com.android.internal.os.TimeoutRecordTracker;
 import com.android.internal.os.ZygoteConnectionConstants;
 import com.android.internal.util.FrameworkStatsLog;
 import com.android.server.am.ActivityManagerService;
 import com.android.server.am.StackTracesDumpHelper;
-import com.android.server.am.TraceErrorLogger;
 import com.android.server.criticalevents.CriticalEventLog;
 import com.android.server.wm.SurfaceAnimationThread;
 
@@ -182,6 +184,7 @@ public class Watchdog implements Dumpable {
             "android.hardware.biometrics.fingerprint.IFingerprint/",
             "android.hardware.bluetooth.IBluetoothHci/",
             "android.hardware.camera.provider.ICameraProvider/",
+            "android.hardware.contexthub.IContextHub/",
             "android.hardware.drm.IDrmFactory/",
             "android.hardware.gnss.IGnss/",
             "android.hardware.graphics.allocator.IAllocator/",
@@ -218,7 +221,11 @@ public class Watchdog implements Dumpable {
     // once the settings provider is initialized.
     private volatile long mWatchdogTimeoutMillis = DEFAULT_TIMEOUT;
     private final List<Integer> mInterestingJavaPids = new ArrayList<>();
-    private final TraceErrorLogger mTraceErrorLogger;
+    private final TimeoutRecordTracker mTimeoutRecordTracker;
+
+    // Last ANR id triggered if any, this is used to track to link pre-watchdog and post-watchdog
+    // and keep the same ANR for both.
+    private int mAnrId;
 
     /** Holds a checker and its timeout. */
     static final class HandlerCheckerAndTimeout {
@@ -543,7 +550,7 @@ public class Watchdog implements Dumpable {
         assert DB || Build.IS_USERDEBUG ||
                 DEFAULT_TIMEOUT > ZygoteConnectionConstants.WRAPPED_PID_TIMEOUT_MILLIS;
 
-        mTraceErrorLogger = new TraceErrorLogger();
+        mTimeoutRecordTracker = new TimeoutRecordTracker();
     }
 
     /**
@@ -909,6 +916,7 @@ public class Watchdog implements Dumpable {
                 if (waitState == COMPLETED) {
                     // The monitors have returned; reset
                     preWatchdogTriggered = false;
+                    mAnrId = TimeoutRecord.NO_ORIGINATION_ID;
                     continue;
                 } else if (waitState == WAITING) {
                     // still waiting but within their configured intervals; back off and recheck
@@ -923,6 +931,7 @@ public class Watchdog implements Dumpable {
                         subject = describeCheckersLocked(blockedCheckers);
                         pids = new ArrayList<>(mInterestingJavaPids);
                         doWaitedPreDump = true;
+                        mAnrId = TimeoutRecord.NO_ORIGINATION_ID;
                     } else {
                         continue;
                     }
@@ -1003,12 +1012,17 @@ public class Watchdog implements Dumpable {
     }
 
     private UUID logWatchdog(boolean preWatchdog, String subject) {
-        final UUID errorId = mTraceErrorLogger.generateErrorId();
-        if (mTraceErrorLogger.isAddErrorIdEnabled()) {
-            mTraceErrorLogger.addProcessInfoAndErrorIdToTrace("system_server", Process.myPid(),
-                    errorId);
-            mTraceErrorLogger.addSubjectToTrace(subject, errorId);
+        int pid = Process.myPid();
+        final int oldAnrId = mAnrId;
+        TimeoutRecord record = mTimeoutRecordTracker.getOrCreateTimeoutRecord(oldAnrId,
+                AnrTypes.ANR_TYPE_OTHER, SystemClock.uptimeMillis());
+        record.setReason(subject);
+        record.setAnrProcess("system_server", pid);
+        if (oldAnrId == TimeoutRecord.NO_ORIGINATION_ID) {
+            mAnrId = record.getOriginationId();
         }
+        final UUID errorId = record.getErrorId();
+        record.traceAnr();
 
         if (preWatchdog) {
             CriticalEventLog.getInstance().logHalfWatchdog(subject);
@@ -1192,5 +1206,6 @@ public class Watchdog implements Dumpable {
     public void dump(@NonNull PrintWriter pw, @Nullable String[] args) {
         pw.print("WatchdogTimeoutMillis=");
         pw.println(mWatchdogTimeoutMillis);
+        mTimeoutRecordTracker.dump(pw);
     }
 }

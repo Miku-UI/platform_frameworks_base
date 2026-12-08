@@ -2,19 +2,10 @@ package: "android.tracing"
 container: "system"
 
 flag {
-    name: "imetracker_protolog"
+    name: "betterbug_seamless_integration"
     namespace: "windowing_tools"
-    description: "Execute protologging in IMETracker"
-    is_fixed_read_only: true
-    bug: "410517697"
-}
-
-flag {
-    name: "native_proto_logging"
-    namespace: "windowing_tools"
-    description: "Add support for native protologging"
-    is_fixed_read_only: true
-    bug: "419809577"
+    description: "Gates seamless BetterBug integration in Issue Recording"
+    bug: "520302734"
 }
 
 flag {
@@ -25,10 +16,10 @@ flag {
 }
 
 flag {
-    name: "surface_control_registry_protolog"
+    name: "issue_recording_use_screen_recording_service"
     namespace: "windowing_tools"
-    description: "Enable protologging for SurfaceControlRegistry"
-    bug: "399468864"
+    description: "Enables IssueRecordingService to use the new ScreenRecordingService binding."
+    bug: "476328961"
 }
 
 flag {
@@ -57,4 +48,11 @@ flag {
     namespace: "windowing_tools"
     description: "Always-on IME service (IMS) tracing"
     bug: "470926070"
+}
+
+flag {
+    name: "perfetto_wm_aot"
+    namespace: "windowing_tools"
+    description: "Always-on incremental WindowManager tracing"
+    bug: "512718675"
 }

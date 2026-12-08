@@ -36,3 +36,31 @@ flag {
      description: "Remove AdServicesManagerService from Wear"
      bug: "340928611"
 }
+
+flag {
+     name: "disable_display_offload"
+     namespace: "watch_software_performance"
+     description: "Disable display-offload to measure impact on power and performance."
+     bug: "483742408"
+}
+
+flag {
+     name: "immutable_background_data_and_data_saver_toggles"
+     namespace: "package_manager_service"
+     description: "Controls whether background data and data saver toggles are frozen for immutable apps."
+     bug: "482105566"
+}
+
+flag {
+     name: "remove_ad_services_manager_service_from_tv"
+     namespace: "tv_os"
+     description: "Remove AdServicesManagerService from Tv"
+     bug: "551638577"
+}
+
+flag {
+    name: "enable_wear_activity_prewarming_service"
+    namespace: "watch_software_performance"
+    description: "Enable the Activity prewarming service on wearable devices."
+    bug: "448356479"
+}

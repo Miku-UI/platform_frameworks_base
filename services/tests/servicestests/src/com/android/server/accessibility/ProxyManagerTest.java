@@ -28,6 +28,7 @@ import static com.google.common.truth.Truth.assertThat;
 import static org.junit.Assert.fail;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.times;
@@ -45,6 +46,7 @@ import android.companion.virtual.IVirtualDeviceManager;
 import android.companion.virtual.VirtualDeviceManager;
 import android.content.ComponentName;
 import android.content.Context;
+import android.content.pm.PackageManager;
 import android.content.res.Resources;
 import android.graphics.Region;
 import android.os.IBinder;
@@ -78,9 +80,10 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
-import org.mockito.Mockito;
 import org.mockito.MockitoAnnotations;
 
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -93,6 +96,7 @@ public class ProxyManagerTest {
     private static final int DISPLAY_2_ID = 1001;
     private static final int DEVICE_ID = 10;
     private static final int STREAMED_CALLING_UID = 9876;
+    private static final int TEST_USER_ID = 100;
 
     @Rule
     public SetFlagsRule mSetFlagsRule = new SetFlagsRule();
@@ -101,7 +105,7 @@ public class ProxyManagerTest {
     @Mock private AccessibilitySecurityPolicy mMockSecurityPolicy;
     @Mock private AccessibilityWindowManager mMockA11yWindowManager;
     @Mock private ProxyManager.SystemSupport mMockProxySystemSupport;
-    @Mock private AbstractAccessibilityServiceConnection.SystemSupport mMockConnectionSystemSupport;
+    @Mock private AccessibilitySystemSupport mMockConnectionSystemSupport;
     @Mock private AccessibilityTrace mMockA11yTrace;
     @Mock private WindowManagerInternal mMockWindowManagerInternal;
     @Mock private IAccessibilityServiceClient mMockAccessibilityServiceClient;
@@ -132,11 +136,12 @@ public class ProxyManagerTest {
                 .thenReturn(mFakePermissionEnforcer);
         when(mMockVirtualDeviceManagerInternal.getDeviceIdsForUid(anyInt())).thenReturn(
                 new ArraySet(Set.of(DEVICE_ID)));
+        when(mMockVirtualDeviceManagerInternal.getDeviceIdForDisplayId(anyInt())).thenReturn(
+                DEVICE_ID);
         LocalServices.removeServiceForTest(VirtualDeviceManagerInternal.class);
         LocalServices.addService(VirtualDeviceManagerInternal.class,
                 mMockVirtualDeviceManagerInternal);
 
-        when(mMockIVirtualDeviceManager.getDeviceIdForDisplayId(anyInt())).thenReturn(DEVICE_ID);
         final VirtualDeviceManager virtualDeviceManager =
                 new VirtualDeviceManager(mMockIVirtualDeviceManager, mMockContext);
         when(mMockContext.getSystemServiceName(VirtualDeviceManager.class)).thenReturn(
@@ -156,8 +161,7 @@ public class ProxyManagerTest {
         when(mMockAccessibilityServiceClient.asBinder()).thenReturn(mMockServiceAsBinder);
 
         mProxyManager = new ProxyManager(new Object(), mMockA11yWindowManager, mMockContext,
-                mMessageCapturingHandler, new UiAutomationManager(new Object()),
-                mMockProxySystemSupport);
+                mMessageCapturingHandler, mMockProxySystemSupport);
     }
 
     @After
@@ -238,13 +242,8 @@ public class ProxyManagerTest {
      */
     @Test
     public void testUpdateProxyOfRunningAppsChange_changedUidIsStreamedApp_propagatesChange() {
-        final VirtualDeviceManagerInternal localVdm =
-                Mockito.mock(VirtualDeviceManagerInternal.class);
-        when(localVdm.getDeviceIdsForUid(anyInt())).thenReturn(new ArraySet(Set.of(DEVICE_ID)));
-
-        mProxyManager.setLocalVirtualDeviceManager(localVdm);
         registerProxy(DISPLAY_ID);
-        verify(localVdm).registerAppsOnVirtualDeviceListener(any());
+        verify(mMockVirtualDeviceManagerInternal).registerAppsOnVirtualDeviceListener(any());
 
         final ArraySet<Integer> runningUids = new ArraySet(Set.of(STREAMED_CALLING_UID));
 
@@ -261,7 +260,7 @@ public class ProxyManagerTest {
         assertThat(mMessageCapturingHandler.hasMessages()).isTrue();
 
         mProxyManager.unregisterProxy(DISPLAY_ID);
-        verify(localVdm).unregisterAppsOnVirtualDeviceListener(any());
+        verify(mMockVirtualDeviceManagerInternal).unregisterAppsOnVirtualDeviceListener(any());
     }
 
     /**
@@ -276,10 +275,67 @@ public class ProxyManagerTest {
     }
 
     /**
+     * Tests that computeRelevantEventTypesLocked returns the combined event types of the proxy
+     * and UiAutomation for the specified user.
+     */
+    @Test
+    @SuppressWarnings("GuardedBy")
+    public void testComputeRelevantEventTypesLocked_returnsCombinedTypes() throws Exception {
+        registerProxy(DISPLAY_ID);
+
+        AccessibilityManagerService mockAms = mock(AccessibilityManagerService.class);
+        PackageManager mockPm = mock(PackageManager.class);
+        when(mockPm.getPackagesForUid(anyInt())).thenReturn(new String[]{"package 1"});
+        when(mMockContext.getPackageManager()).thenReturn(mockPm);
+        Field pmField =
+                AccessibilityManagerService.class.getDeclaredField("mPackageManager");
+        pmField.setAccessible(true);
+        pmField.set(mockAms, mockPm);
+
+        Field lockField = AccessibilityManagerService.class.getDeclaredField("mLock");
+        lockField.setAccessible(true);
+        lockField.set(mockAms, new Object());
+
+        Field proxyMgrField = AccessibilityManagerService.class.getDeclaredField("mProxyManager");
+        proxyMgrField.setAccessible(true);
+        proxyMgrField.set(mockAms, mProxyManager);
+
+        AccessibilityUserState userState =
+                new AccessibilityUserState(TEST_USER_ID, mMockContext, mockAms, new Object());
+
+        Constructor<AccessibilityManagerService.Client> constructor =
+                AccessibilityManagerService.Client.class.getDeclaredConstructor(
+                        AccessibilityManagerService.class, IAccessibilityManagerClient.class,
+                        int.class, AccessibilityUserState.class, int.class);
+        constructor.setAccessible(true);
+        AccessibilityManagerService.Client client = constructor.newInstance(
+                mockAms, mock(IAccessibilityManagerClient.class), STREAMED_CALLING_UID,
+                userState, DEVICE_ID);
+
+        AccessibilityServiceInfo uiAutomationInfo = new AccessibilityServiceInfo();
+        uiAutomationInfo.packageNames = new String[]{"package 1"};
+        when(mMockProxySystemSupport.getUiAutomationServiceInfoLocked(TEST_USER_ID))
+                .thenReturn(uiAutomationInfo);
+
+        int relevantTypeForUiAutomation = AccessibilityEvent.TYPE_VIEW_CLICKED;
+        // Default from AbstractAccessibilityServiceConnection#getRelevantEventTypes
+        int relevantTypeForProxy = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED;
+
+        when(mMockProxySystemSupport.getUiAutomationRelevantEventTypesLocked(TEST_USER_ID))
+                .thenReturn(relevantTypeForUiAutomation);
+
+        int relevantEventTypes = mProxyManager.computeRelevantEventTypesLocked(client);
+
+        assertThat(relevantEventTypes)
+                .isEqualTo(relevantTypeForUiAutomation | relevantTypeForProxy);
+    }
+
+    /**
      * Tests that the app client state retrieved for a device reflects that touch exploration is
      * enabled since a proxy info has requested touch exploration.
      */
     @Test
+    @SuppressWarnings("GuardedBy")
     public void testGetClientState_proxyWantsTouchExploration_returnsTouchExplorationEnabled() {
         registerProxy(DISPLAY_ID);
 
@@ -289,7 +345,7 @@ public class ProxyManagerTest {
                 secondDisplayInfo);
         registerProxy(DISPLAY_2_ID, client);
 
-        final int deviceClientState = mProxyManager.getStateLocked(DEVICE_ID);
+        final int deviceClientState = mProxyManager.getStateLocked(DEVICE_ID, TEST_USER_ID);
         assertThat((deviceClientState
                 & AccessibilityManager.STATE_FLAG_TOUCH_EXPLORATION_ENABLED) != 0).isTrue();
     }
@@ -341,10 +397,11 @@ public class ProxyManagerTest {
      * enabled.
      */
     @Test
+    @SuppressWarnings("GuardedBy")
     public void testGetClientState_always_returnsAccessibilityEnabled() {
         registerProxy(DISPLAY_ID);
 
-        final int deviceClientState = mProxyManager.getStateLocked(DEVICE_ID);
+        final int deviceClientState = mProxyManager.getStateLocked(DEVICE_ID, TEST_USER_ID);
         assertThat((deviceClientState
                 & AccessibilityManager.STATE_FLAG_ACCESSIBILITY_ENABLED) != 0).isTrue();
     }

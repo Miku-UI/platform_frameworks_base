@@ -21,6 +21,7 @@ import androidx.compose.animation.core.DurationBasedAnimationSpec
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.unit.Dp
 import com.android.compose.animation.scene.content.state.TransitionState
 import com.android.compose.animation.scene.transformation.AnchoredSize
@@ -35,6 +36,8 @@ import com.android.compose.animation.scene.transformation.TransformationMatcher
 import com.android.compose.animation.scene.transformation.TransformationRange
 import com.android.compose.animation.scene.transformation.Translate
 import com.android.internal.jank.Cuj.CujType
+
+private const val TAG = "TransitionDslImpl"
 
 internal fun transitionsImpl(builder: SceneTransitionsBuilder.() -> Unit): SceneTransitions {
     val impl = SceneTransitionsBuilderImpl().apply(builder)
@@ -186,8 +189,8 @@ internal abstract class BaseTransitionBuilderImpl : BaseTransitionBuilder {
         )
     }
 
-    override fun fade(matcher: ElementMatcher) {
-        addTransformation(matcher, Fade.Factory)
+    override fun fade(matcher: ElementMatcher, compositingStrategy: CompositingStrategy) {
+        addTransformation(matcher, Fade.Factory(compositingStrategy))
     }
 
     override fun translate(matcher: ElementMatcher, x: Dp, y: Dp) {
@@ -250,27 +253,9 @@ internal class TransitionBuilderImpl(override val transition: TransitionState.Tr
         reversed = false
     }
 
-    override fun sharedElement(
-        matcher: ElementMatcher,
-        enabled: Boolean,
-        elevateInContent: ContentKey?,
-    ) {
-        check(
-            elevateInContent == null ||
-                elevateInContent == transition.fromContent ||
-                elevateInContent == transition.toContent
-        ) {
-            "elevateInContent (${elevateInContent?.debugName}) should be either fromContent " +
-                "(${transition.fromContent.debugName}) or toContent " +
-                "(${transition.toContent.debugName})"
-        }
-
+    override fun sharedElement(matcher: ElementMatcher, enabled: Boolean) {
         check(range == null) { "sharedElement() transformation can not be applied inside a range" }
-
-        addTransformation(
-            matcher,
-            SharedElementTransformation.Factory(matcher, enabled, elevateInContent),
-        )
+        addTransformation(matcher, SharedElementTransformation.Factory(matcher, enabled))
     }
 
     override fun timestampRange(

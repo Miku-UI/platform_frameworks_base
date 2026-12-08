@@ -25,6 +25,7 @@ import android.util.Spline;
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.server.LocalServices;
 import com.android.server.display.DisplayDeviceConfig;
+import com.android.server.display.color.ColorDisplayService;
 import com.android.server.display.color.ColorDisplayService.ColorDisplayServiceInternal;
 import com.android.server.display.config.SensorData;
 import com.android.server.display.feature.flags.Flags;
@@ -119,6 +120,10 @@ public class DisplayWhiteBalanceController implements
     private float mLatestLowLightBias;
     private float mLatestHighLightBias;
 
+    // Used to disable the function to prevent the drop of peak brightness.
+    private boolean mHighLightAmbientDisabled;
+    private boolean mIsHighLightAmbientMax;
+
     private boolean mEnabled;
 
     // Whether a higher-strength adjustment should be applied; this must be enabled in addition to
@@ -175,6 +180,8 @@ public class DisplayWhiteBalanceController implements
      *      highLightAmbientColorTemperature.
      * @param highLightAmbientColorTemperature
      *      The ambient color temperature to which we interpolate to based on the high light curve.
+     * @param highLightAmbientDisabled
+     *      Whether the function should be disabled at peak highlight.
      * @param ambientColorTemperatures
      *      The ambient color tempeartures used to map the ambient color temperature to the display
      *      color temperature (or null if no mapping is necessary).
@@ -203,9 +210,10 @@ public class DisplayWhiteBalanceController implements
             float lowLightAmbientColorTemperatureStrong, float[] highLightAmbientBrightnesses,
             float[] highLightAmbientBrightnessesStrong, float[] highLightAmbientBiases,
             float[] highLightAmbientBiasesStrong, float highLightAmbientColorTemperature,
-            float highLightAmbientColorTemperatureStrong, float[] ambientColorTemperatures,
-            float[] displayColorTemperatures, float[] strongAmbientColorTemperatures,
-            float[] strongDisplayColorTemperatures, boolean lightModeAllowed) {
+            float highLightAmbientColorTemperatureStrong, boolean highLightAmbientDisabled,
+            float[] ambientColorTemperatures, float[] displayColorTemperatures,
+            float[] strongAmbientColorTemperatures, float[] strongDisplayColorTemperatures,
+            boolean lightModeAllowed) {
         validateArguments(brightnessSensor, brightnessFilter, colorTemperatureSensor,
                 colorTemperatureFilter, throttler);
         mBrightnessSensor = brightnessSensor;
@@ -218,6 +226,8 @@ public class DisplayWhiteBalanceController implements
         mLowLightAmbientColorTemperatureStrong = lowLightAmbientColorTemperatureStrong;
         mHighLightAmbientColorTemperature = highLightAmbientColorTemperature;
         mHighLightAmbientColorTemperatureStrong = highLightAmbientColorTemperatureStrong;
+        mHighLightAmbientDisabled = highLightAmbientDisabled;
+        mIsHighLightAmbientMax = false;
         mAmbientColorTemperature = -1.0f;
         mPendingAmbientColorTemperature = -1.0f;
         mLastAmbientColorTemperature = -1.0f;
@@ -385,13 +395,9 @@ public class DisplayWhiteBalanceController implements
      * Reconfigure the controller when the display changes.
      */
     public void onDisplayChanged(DisplayDeviceConfig config) {
-        if (!Flags.whiteBalanceControllerDdcConfig()) {
-            return;
-        }
         SensorData colorSensorData = config.getColorSensor();
         SensorData ambientLightSensorData = config.getAmbientLightSensor();
-        // with flag remove, have logging only if mLoggingEnabled
-        if (mLoggingEnabled || Flags.whiteBalanceControllerDdcConfig()) {
+        if (mLoggingEnabled) {
             Slog.d(TAG, "onDisplayChanged: colorSensor="
                     + colorSensorData + "; lightSensor=" + ambientLightSensorData);
         }
@@ -541,12 +547,15 @@ public class DisplayWhiteBalanceController implements
         float ambientBrightness = mBrightnessFilter.getEstimate(time);
         mLatestAmbientBrightness = ambientBrightness;
 
-        if (ambientColorTemperature != -1.0f && ambientBrightness != -1.0f
-                && lowLightAmbientBrightnessToBiasSpline != null) {
+        if (ambientBrightness != -1.0f && lowLightAmbientBrightnessToBiasSpline != null) {
             float bias = lowLightAmbientBrightnessToBiasSpline.interpolate(ambientBrightness);
-            ambientColorTemperature =
-                    bias * ambientColorTemperature + (1.0f - bias)
-                    * lowLightAmbientColorTemperature;
+            if (ambientColorTemperature != -1.0f) {
+                ambientColorTemperature =
+                        bias * ambientColorTemperature + (1.0f - bias)
+                        * lowLightAmbientColorTemperature;
+            } else if (bias == 0.0f) {
+                ambientColorTemperature = lowLightAmbientColorTemperature;
+            }
             mLatestLowLightBias = bias;
         }
         if (ambientColorTemperature != -1.0f && ambientBrightness != -1.0f
@@ -556,6 +565,16 @@ public class DisplayWhiteBalanceController implements
                     (1.0f - bias) * ambientColorTemperature + bias
                     * highLightAmbientColorTemperature;
             mLatestHighLightBias = bias;
+
+            if (Flags.whiteBalanceControllerHighlightDisabled() && mHighLightAmbientDisabled) {
+                final boolean isHighLightAmbientMax = bias >= 1.0f;
+                if (mIsHighLightAmbientMax != isHighLightAmbientMax) {
+                    mIsHighLightAmbientMax = isHighLightAmbientMax;
+                    boolean allowed = !isHighLightAmbientMax
+                            && (mLightModeAllowed || mStrongModeEnabled);
+                    mColorDisplayServiceInternal.setDisplayWhiteBalanceAllowed(allowed);
+                }
+            }
         }
 
         if (mAmbientColorTemperatureOverride != -1.0f) {
@@ -639,11 +658,8 @@ public class DisplayWhiteBalanceController implements
      */
     public float calculateAdjustedBrightnessNits(float requestedBrightnessNits) {
         float luminance = mColorDisplayServiceInternal.getDisplayWhiteBalanceLuminance();
-        if (luminance == -1) {
-            return requestedBrightnessNits;
-        }
-        float effectiveBrightness = requestedBrightnessNits * luminance;
-        return (requestedBrightnessNits - effectiveBrightness) + requestedBrightnessNits;
+        return ColorDisplayService.calculateAdjustedBrightnessNits(
+                requestedBrightnessNits, luminance);
     }
 
     /**

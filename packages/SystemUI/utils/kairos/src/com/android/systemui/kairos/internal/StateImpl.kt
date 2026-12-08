@@ -16,11 +16,13 @@
 
 package com.android.systemui.kairos.internal
 
+import androidx.collection.ScatterSet
 import com.android.systemui.kairos.internal.store.ArrayMapK
 import com.android.systemui.kairos.internal.store.FastIterable
 import com.android.systemui.kairos.internal.store.HashMapK
 import com.android.systemui.kairos.internal.store.MapK
 import com.android.systemui.kairos.internal.store.MutableMapK
+import com.android.systemui.kairos.internal.store.NoValue
 import com.android.systemui.kairos.internal.store.asArrayMapK
 import com.android.systemui.kairos.internal.store.asFastIterable
 import com.android.systemui.kairos.internal.store.asHashMapK
@@ -47,7 +49,7 @@ internal open class StateImpl<out A>(
     }
 
     @Suppress("NOTHING_TO_INLINE")
-    inline fun getCurrentWithEpoch(evalScope: EvalScope): Pair<A, Long> =
+    inline fun getCurrentWithEpoch(evalScope: EvalScope): ValueWithEpoch<A> =
         store.getCurrentWithEpoch(evalScope)
 
     override fun toString(): String = "${this::class.simpleName}@$hashString[$nameData]"
@@ -63,12 +65,18 @@ internal sealed class StateDerived<A> : CachedStateStore<A>() {
     protected var cache: Any? = EmptyCache
         private set
 
-    private val transactionCache = TransactionCache<Lazy<Pair<A, Long>>>()
+    private val transactionCache = TransactionCache<Lazy<ValueWithEpoch<A>>>()
 
-    override fun getCurrentWithEpoch(evalScope: EvalScope): Pair<A, Long> =
-        transactionCache.getOrPut(evalScope) { evalScope.deferAsync { pull(evalScope) } }.value
+    override fun getCurrentWithEpoch(evalScope: EvalScope): ValueWithEpoch<A> =
+        transactionCache
+            .getOrPut(evalScope) {
+                val deferred = DeferredPull(this, evalScope)
+                evalScope.deferAction(deferred)
+                deferred
+            }
+            .value
 
-    fun pull(evalScope: EvalScope): Pair<A, Long> {
+    fun pull(evalScope: EvalScope): ValueWithEpoch<A> {
         @Suppress("UNCHECKED_CAST")
         val result =
             recalc(evalScope)?.let { (newValue, epoch) ->
@@ -82,7 +90,7 @@ internal sealed class StateDerived<A> : CachedStateStore<A>() {
                     }
                 }
             } ?: (cache as A)
-        return result to invalidatedEpoch
+        return ValueWithEpoch(result, invalidatedEpoch)
     }
 
     fun getCachedUnsafe(): Maybe<A> {
@@ -90,7 +98,7 @@ internal sealed class StateDerived<A> : CachedStateStore<A>() {
         return if (cache === EmptyCache) maybeOf() else Maybe.present(cache as A)
     }
 
-    protected abstract fun recalc(evalScope: EvalScope): Pair<A, Long>?
+    protected abstract fun recalc(evalScope: EvalScope): ValueWithEpoch<A>?
 
     override fun setCacheFromPush(value: A, epoch: Long) {
         cache = value
@@ -101,22 +109,32 @@ internal sealed class StateDerived<A> : CachedStateStore<A>() {
     private data object EmptyCache
 }
 
+internal data class ValueWithEpoch<out A>(val value: A, val epoch: Long) {
+    inline val first: A
+        get() = value
+
+    inline val second: Long
+        get() = epoch
+}
+
 internal sealed class StateStore<out S> {
-    abstract fun getCurrentWithEpoch(evalScope: EvalScope): Pair<S, Long>
+    abstract fun getCurrentWithEpoch(evalScope: EvalScope): ValueWithEpoch<S>
 }
 
 internal sealed class CachedStateStore<S> : StateStore<S>() {
     abstract fun setCacheFromPush(value: S, epoch: Long)
 }
 
-internal class StateSource<S>(init: Lazy<S>, val nameData: NameData) : CachedStateStore<S>() {
+internal class StateSource<S>(init: Lazy<S>, val nameData: NameData) :
+    CachedStateStore<S>(), SchedulableTarget {
+
     constructor(init: S, nameData: NameData) : this(lazyOf(init), nameData)
 
     init {
         nameData.forceInit()
     }
 
-    private val transactionCache = TransactionCache<Pair<S, Long>>()
+    private val transactionCache = TransactionCache<ValueWithEpoch<S>>()
 
     var upstreamConnection: NodeConnection<S>? = null
 
@@ -124,12 +142,56 @@ internal class StateSource<S>(init: Lazy<S>, val nameData: NameData) : CachedSta
 
     private var writeEpoch = 0L
 
-    override fun getCurrentWithEpoch(evalScope: EvalScope): Pair<S, Long> =
-        transactionCache.getOrPut(evalScope) { _current.value to writeEpoch }
+    override fun getCurrentWithEpoch(evalScope: EvalScope): ValueWithEpoch<S> =
+        transactionCache.getOrPut(evalScope) { ValueWithEpoch(_current.value, writeEpoch) }
 
     override fun setCacheFromPush(value: S, epoch: Long) {
         _current = lazyOf(value)
         writeEpoch = epoch + 1
+    }
+
+    override fun addTo(downstreamSet: DownstreamSet) {
+        downstreamSet.addStateWriter(this)
+    }
+
+    override fun removeFrom(downstreamSet: DownstreamSet) {
+        error("WTF: state sources are never removed")
+    }
+
+    override fun adjustDirectUpstream(scheduler: Scheduler, oldDepth: Int, newDepth: Int) {}
+
+    override fun moveIndirectUpstreamToDirect(
+        scheduler: Scheduler,
+        oldIndirectDepth: Int,
+        oldIndirectSet: ScatterSet<MuxDeferredNode<*, *, *, *>>,
+        newDirectDepth: Int,
+    ) {}
+
+    override fun adjustIndirectUpstream(
+        scheduler: Scheduler,
+        oldDepth: Int,
+        newDepth: Int,
+        removals: ScatterSet<MuxDeferredNode<*, *, *, *>>,
+        additions: ScatterSet<MuxDeferredNode<*, *, *, *>>,
+    ) {}
+
+    override fun moveDirectUpstreamToIndirect(
+        scheduler: Scheduler,
+        oldDirectDepth: Int,
+        newIndirectDepth: Int,
+        newIndirectSet: ScatterSet<MuxDeferredNode<*, *, *, *>>,
+    ) {}
+
+    override fun removeIndirectUpstream(
+        scheduler: Scheduler,
+        depth: Int,
+        indirectSet: ScatterSet<MuxDeferredNode<*, *, *, *>>,
+    ) {
+        kill()
+    }
+
+    override fun removeDirectUpstream(scheduler: Scheduler, depth: Int) {
+        kill()
     }
 
     override fun toString(): String =
@@ -142,7 +204,7 @@ internal class StateSource<S>(init: Lazy<S>, val nameData: NameData) : CachedSta
         upstreamConnection = null
     }
 
-    fun schedule(logIndent: Int, evalScope: EvalScope) {
+    override fun schedule(logIndent: Int, evalScope: EvalScope) {
         // Note: this *relies* on the calm node (created in [activatedStateSource]) querying the
         //  current value of this state, thus caching it within the current transaction
         upstreamConnection!!.getPushEvent(logIndent, evalScope)
@@ -162,10 +224,11 @@ internal inline fun <A> activatedStateSource(
     val calm = distinctChanges(getChanges, nameData + "calm", store)
     evalScope.scheduleOutput(
         OneShot(nameData + "activateState") {
-            calm.activate(evalScope = this, downstream = Schedulable.S(store))?.let {
-                (connection, needsEval) ->
+            calm.activate(evalScope = this, downstream = store)?.let {
+                (connection, evalStatus, postWork) ->
                 store.upstreamConnection = connection
-                if (needsEval) {
+                postWork?.invoke()
+                if (evalStatus == EvalStatus.HasResult) {
                     store.schedule(0, this)
                 }
             }
@@ -218,9 +281,9 @@ internal class DerivedMapCheap<A, B>(
         nameData.forceInit()
     }
 
-    override fun getCurrentWithEpoch(evalScope: EvalScope): Pair<B, Long> {
+    override fun getCurrentWithEpoch(evalScope: EvalScope): ValueWithEpoch<B> {
         val (a, epoch) = upstream.connect(evalScope).getCurrentWithEpoch(evalScope)
-        return evalScope.transform(a) to epoch
+        return ValueWithEpoch(evalScope.transform(a), epoch)
     }
 
     override fun toString(): String = "${this::class.simpleName}@$hashString[$nameData]"
@@ -248,10 +311,10 @@ internal class DerivedMap<A, B>(
         nameData.forceInit()
     }
 
-    override fun recalc(evalScope: EvalScope): Pair<B, Long>? {
+    override fun recalc(evalScope: EvalScope): ValueWithEpoch<B>? {
         val (a, epoch) = evalScope.upstream().getCurrentWithEpoch(evalScope)
         return if (epoch > validatedEpoch) {
-            evalScope.transform(a) to epoch
+            ValueWithEpoch(evalScope.transform(a), epoch)
         } else {
             null
         }
@@ -273,13 +336,11 @@ internal fun <A> flattenStateImpl(
     // current value if a new state is *not* being emitted this transaction
     val innerChanges: EventsImpl<EventsImpl<A>> =
         mapImpl({ stateImpl().changes }, nameData + "innerChanges") { newInner, _ ->
-            mergeNodes(
+            mergeNodesLeft(
                 nameData + { "innerChanges[inner=${newInner.nameData}]" },
-                { switchEvents },
                 { newInner.changes },
-            ) { _, new ->
-                new
-            }
+                { switchEvents },
+            )
         }
     val switchedChanges: EventsImpl<A> =
         switchPromptImplSingle(
@@ -304,10 +365,10 @@ internal class DerivedFlatten<A>(
         nameData.forceInit()
     }
 
-    override fun recalc(evalScope: EvalScope): Pair<A, Long> {
+    override fun recalc(evalScope: EvalScope): ValueWithEpoch<A>? {
         val (inner, epoch0) = evalScope.upstream().getCurrentWithEpoch(evalScope)
         val (a, epoch1) = inner.getCurrentWithEpoch(evalScope)
-        return a to maxOf(epoch0, epoch1)
+        return ValueWithEpoch(a, maxOf(epoch0, epoch1))
     }
 
     override fun toString(): String = "${this::class.simpleName}@$hashString[$nameData]"
@@ -771,7 +832,7 @@ internal class DerivedZipped2<A, B, Z>(
         nameData.forceInit()
     }
 
-    override fun recalc(evalScope: EvalScope): Pair<Z, Long>? {
+    override fun recalc(evalScope: EvalScope): ValueWithEpoch<Z>? {
         var newEpoch = 0L
 
         val (a, epochA) = sa.connect(evalScope).getCurrentWithEpoch(evalScope)
@@ -779,7 +840,8 @@ internal class DerivedZipped2<A, B, Z>(
         val (b, epochB) = sb.connect(evalScope).getCurrentWithEpoch(evalScope)
         newEpoch = maxOf(newEpoch, epochB)
 
-        return if (newEpoch > validatedEpoch) evalScope.transform(a, b) to newEpoch else null
+        return if (newEpoch > validatedEpoch) ValueWithEpoch(evalScope.transform(a, b), newEpoch)
+        else null
     }
 
     override fun toString(): String = "${this::class.simpleName}@$hashString[$nameData]"
@@ -797,7 +859,7 @@ internal class DerivedZipped3<A, B, C, Z>(
         nameData.forceInit()
     }
 
-    override fun recalc(evalScope: EvalScope): Pair<Z, Long>? {
+    override fun recalc(evalScope: EvalScope): ValueWithEpoch<Z>? {
         var newEpoch = 0L
 
         val (a, epochA) = sa.connect(evalScope).getCurrentWithEpoch(evalScope)
@@ -807,7 +869,8 @@ internal class DerivedZipped3<A, B, C, Z>(
         val (c, epochC) = sc.connect(evalScope).getCurrentWithEpoch(evalScope)
         newEpoch = maxOf(newEpoch, epochC)
 
-        return if (newEpoch > validatedEpoch) evalScope.transform(a, b, c) to newEpoch else null
+        return if (newEpoch > validatedEpoch) ValueWithEpoch(evalScope.transform(a, b, c), newEpoch)
+        else null
     }
 
     override fun toString(): String = "${this::class.simpleName}@$hashString[$nameData]"
@@ -826,7 +889,7 @@ internal class DerivedZipped4<A, B, C, D, Z>(
         nameData.forceInit()
     }
 
-    override fun recalc(evalScope: EvalScope): Pair<Z, Long>? {
+    override fun recalc(evalScope: EvalScope): ValueWithEpoch<Z>? {
         var newEpoch = 0L
 
         val (a, epochA) = sa.connect(evalScope).getCurrentWithEpoch(evalScope)
@@ -838,7 +901,9 @@ internal class DerivedZipped4<A, B, C, D, Z>(
         val (d, epochD) = sd.connect(evalScope).getCurrentWithEpoch(evalScope)
         newEpoch = maxOf(newEpoch, epochD)
 
-        return if (newEpoch > validatedEpoch) evalScope.transform(a, b, c, d) to newEpoch else null
+        return if (newEpoch > validatedEpoch)
+            ValueWithEpoch(evalScope.transform(a, b, c, d), newEpoch)
+        else null
     }
 
     override fun toString(): String = "${this::class.simpleName}@$hashString[$nameData]"
@@ -858,7 +923,7 @@ internal class DerivedZipped5<A, B, C, D, E, Z>(
         nameData.forceInit()
     }
 
-    override fun recalc(evalScope: EvalScope): Pair<Z, Long>? {
+    override fun recalc(evalScope: EvalScope): ValueWithEpoch<Z>? {
         var newEpoch = 0L
 
         val (a, epochA) = sa.connect(evalScope).getCurrentWithEpoch(evalScope)
@@ -873,7 +938,7 @@ internal class DerivedZipped5<A, B, C, D, E, Z>(
         newEpoch = maxOf(newEpoch, epochE)
 
         return if (newEpoch > validatedEpoch) {
-            evalScope.transform(a, b, c, d, e) to newEpoch
+            ValueWithEpoch(evalScope.transform(a, b, c, d, e), newEpoch)
         } else {
             null
         }
@@ -897,7 +962,7 @@ internal class DerivedZipped6<A, B, C, D, E, F, Z>(
         nameData.forceInit()
     }
 
-    override fun recalc(evalScope: EvalScope): Pair<Z, Long>? {
+    override fun recalc(evalScope: EvalScope): ValueWithEpoch<Z>? {
         var newEpoch = 0L
 
         val (a, epochA) = sa.connect(evalScope).getCurrentWithEpoch(evalScope)
@@ -914,7 +979,7 @@ internal class DerivedZipped6<A, B, C, D, E, F, Z>(
         newEpoch = maxOf(newEpoch, epochF)
 
         return if (newEpoch > validatedEpoch) {
-            evalScope.transform(a, b, c, d, e, f) to newEpoch
+            ValueWithEpoch(evalScope.transform(a, b, c, d, e, f), newEpoch)
         } else {
             null
         }
@@ -939,7 +1004,7 @@ internal class DerivedZipped7<A, B, C, D, E, F, G, Z>(
         nameData.forceInit()
     }
 
-    override fun recalc(evalScope: EvalScope): Pair<Z, Long>? {
+    override fun recalc(evalScope: EvalScope): ValueWithEpoch<Z>? {
         var newEpoch = 0L
 
         val (a, epochA) = sa.connect(evalScope).getCurrentWithEpoch(evalScope)
@@ -958,7 +1023,7 @@ internal class DerivedZipped7<A, B, C, D, E, F, G, Z>(
         newEpoch = maxOf(newEpoch, epochG)
 
         return if (newEpoch > validatedEpoch) {
-            evalScope.transform(a, b, c, d, e, f, g) to newEpoch
+            ValueWithEpoch(evalScope.transform(a, b, c, d, e, f, g), newEpoch)
         } else {
             null
         }
@@ -978,7 +1043,7 @@ internal class DerivedZippedMap<W, K, V>(
         nameData.forceInit()
     }
 
-    override fun recalc(evalScope: EvalScope): Pair<MapK<W, K, V>, Long>? {
+    override fun recalc(evalScope: EvalScope): ValueWithEpoch<MapK<W, K, V>>? {
         var newEpoch = 0L
         val result = storeFactory.create<V>(numStates)
         upstream.connect(evalScope).forEach { k, state ->
@@ -986,7 +1051,7 @@ internal class DerivedZippedMap<W, K, V>(
             newEpoch = maxOf(newEpoch, epoch)
             result[k] = v
         }
-        return if (newEpoch > validatedEpoch) result to newEpoch else null
+        return if (newEpoch > validatedEpoch) ValueWithEpoch(result, newEpoch) else null
     }
 
     override fun toString(): String = "${this::class.simpleName}@$hashString[$nameData]"
@@ -1001,7 +1066,7 @@ internal class DerivedZippedList<V>(
         nameData.forceInit()
     }
 
-    override fun recalc(evalScope: EvalScope): Pair<List<V>, Long> {
+    override fun recalc(evalScope: EvalScope): ValueWithEpoch<List<V>> {
         var newEpoch = 0L
         val result = buildList {
             upstream.connect(evalScope).fastForEach { state ->
@@ -1010,7 +1075,7 @@ internal class DerivedZippedList<V>(
                 add(v)
             }
         }
-        return result to newEpoch
+        return ValueWithEpoch(result, newEpoch)
     }
 
     override fun toString(): String = "${this::class.simpleName}@$hashString[$nameData]"
@@ -1023,7 +1088,7 @@ internal class MutableStateImpl<T>(internal val nameData: NameData, initialValue
         nameData.forceInit()
     }
 
-    private val transactionCache = TransactionCache<Pair<T, Long>>()
+    private val transactionCache = TransactionCache<ValueWithEpoch<T>>()
     private val dataRef =
         AtomicReference(Data(initialValue, readEpoch = null, connectedData = null))
 
@@ -1073,43 +1138,46 @@ internal class MutableStateImpl<T>(internal val nameData: NameData, initialValue
 
     fun update(block: (T) -> T) {
         // update local storage, regardless of network connection
-        val data =
-            dataRef.getAndUpdate { data ->
-                val newEmit = lazyOf(block(data.lastEmit.value))
-                // if connected to the network, track emit scheduled
-                val connData = data.connectedData?.copy(emitScheduled = true)
-                // reset readEpoch for the new value
-                data.copy(lastEmit = newEmit, readEpoch = null, connectedData = connData)
-            }
+        val data = dataRef.getAndUpdate { data ->
+            val newEmit = lazyOf(block(data.lastEmit.value))
+            // if connected to the network, track emit scheduled
+            val connData = data.connectedData?.copy(emitScheduled = true)
+            // reset readEpoch for the new value
+            data.copy(lastEmit = newEmit, readEpoch = null, connectedData = connData)
+        }
         // if connected to network, go through input event emitter
         @Suppress("DeferredResultUnused")
         data.connectedData
             // no need to schedule more than once
             ?.takeUnless { it.emitScheduled }
-            ?.let { it.network.transaction("MutableState.update") { pushUpdate(this) } }
+            ?.let {
+                it.network.transaction({ "MutableState($nameData).update" }) { pushUpdate(this) }
+            }
     }
 
     private fun pushUpdate(evalScope: EvalScope) {
         var changed = false
-        val data =
-            dataRef.getAndUpdate { data ->
-                val new = data.lastEmit
-                val newConnData =
-                    data.connectedData?.let { connData ->
-                        val current = connData.currentValue
-                        changed = new.value != current.value
-                        connData.copy(
-                            emitScheduled = false,
-                            currentValue = if (changed) new else current,
-                            writeEpoch =
-                                if (changed) evalScope.epoch + 1 else data.connectedData.writeEpoch,
-                        )
-                    }
-                data.copy(readEpoch = evalScope.epoch, connectedData = newConnData)
-            }
+        val data = dataRef.getAndUpdate { data ->
+            val new = data.lastEmit
+            val newConnData =
+                data.connectedData?.let { connData ->
+                    val current = connData.currentValue
+                    changed = new.value != current.value
+                    connData.copy(
+                        emitScheduled = false,
+                        currentValue = if (changed) new else current,
+                        writeEpoch =
+                            if (changed) evalScope.epoch + 1 else data.connectedData.writeEpoch,
+                    )
+                }
+            data.copy(readEpoch = evalScope.epoch, connectedData = newConnData)
+        }
         data.connectedData?.let { connData ->
             // cache the old value, for sampling within this transaction
-            transactionCache.put(evalScope, connData.currentValue.value to connData.writeEpoch)
+            transactionCache.put(
+                evalScope,
+                ValueWithEpoch(connData.currentValue.value, connData.writeEpoch),
+            )
             // push the new value if it changed
             val new = data.lastEmit.value
             if (changed) {
@@ -1120,13 +1188,34 @@ internal class MutableStateImpl<T>(internal val nameData: NameData, initialValue
 
     override fun toString(): String = "${super.toString()}[$nameData]"
 
-    override fun getCurrentWithEpoch(evalScope: EvalScope): Pair<T, Long> =
+    override fun getCurrentWithEpoch(evalScope: EvalScope): ValueWithEpoch<T> =
         transactionCache.getOrPut(evalScope) {
-            val data =
-                dataRef.updateAndGet { data ->
-                    if (data.readEpoch == null) data.copy(readEpoch = evalScope.epoch) else data
-                }
-            data.connectedData?.let { it.currentValue.value to it.writeEpoch }
-                ?: (data.lastEmit.value to data.readEpoch!!)
+            val data = dataRef.updateAndGet { data ->
+                if (data.readEpoch == null) data.copy(readEpoch = evalScope.epoch) else data
+            }
+            data.connectedData?.let { ValueWithEpoch(it.currentValue.value, it.writeEpoch) }
+                ?: ValueWithEpoch(data.lastEmit.value, data.readEpoch!!)
         }
+}
+
+internal class DeferredPull<A>(
+    private val node: StateDerived<A>,
+    private val evalScope: EvalScope,
+) : Lazy<ValueWithEpoch<A>>, DeferredAction {
+    private var _value: Any? = NoValue
+
+    override val value: ValueWithEpoch<A>
+        get() {
+            if (_value === NoValue) {
+                _value = node.pull(evalScope)
+            }
+            @Suppress("UNCHECKED_CAST")
+            return _value as ValueWithEpoch<A>
+        }
+
+    override fun isInitialized(): Boolean = _value !== NoValue
+
+    override fun run() {
+        value
+    }
 }

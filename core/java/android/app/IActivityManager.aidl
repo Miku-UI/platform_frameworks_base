@@ -334,7 +334,7 @@ interface IActivityManager {
     @UnsupportedAppUsage
     void setRequestedOrientation(in IBinder token, int requestedOrientation);
     void unbindFinished(in IBinder token, in IBinder bindToken);
-    @UnsupportedAppUsage
+    @UnsupportedAppUsage(maxTargetSdk = 36, publicAlternatives = "Use {@code ActivityManagerInternal#setIsToastActive} instead")
     void setProcessImportant(in IBinder token, int pid, boolean isForeground, String reason);
     void setServiceForeground(in ComponentName className, in IBinder token,
             int id, in Notification notification, int flags, int foregroundServiceType);
@@ -377,7 +377,7 @@ interface IActivityManager {
             boolean requireFull, in String name, in String callerPackage);
     void addPackageDependency(in String packageName);
     void killApplication(in String pkg, int appId, int userId, in String reason,
-            int exitInfoReason);
+            int exitInfoReason, int exitInfoSubReason);
     @UnsupportedAppUsage
     void closeSystemDialogs(in String reason);
     @UnsupportedAppUsage
@@ -694,13 +694,13 @@ interface IActivityManager {
      * active instrumenation. An active instrumentation is one running and
      * started from the shell.
      */
-    void stopDelegateShellPermissionIdentity();
+    void stopDelegateShellPermissionIdentity(int uid);
 
     /**
      * Method for the shell UID to get currently adopted permissions for an active instrumentation.
      * An active instrumentation is one running and started from the shell.
      */
-    List<String> getDelegatedShellPermissions();
+    List<String> getDelegatedShellPermissions(int uid);
 
     /** Returns a file descriptor that'll be closed when the system server process dies. */
     ParcelFileDescriptor getLifeMonitor();
@@ -739,13 +739,14 @@ interface IActivityManager {
     /**
      * Sets a callback for {@link ApplicationStartInfo} upon completion of collecting startup data.
      *
-     * <p class="note"> Note: completion of startup is no guaranteed and as such this callback may not occur.</p>
+     * <p class="note"> Note: completion of startup is not guaranteed and as such this callback may not occur.</p>
      *
      * @param listener    A listener to for the callback upon completion of startup data collection.
+     * @param packageName The package name to listen for.
      * @param userId      The userId in the multi-user environment.
      */
     void addApplicationStartInfoCompleteListener(IApplicationStartInfoCompleteListener listener,
-            int userId);
+            in String packageName, int userId);
 
 
     /**
@@ -1072,4 +1073,24 @@ interface IActivityManager {
      * Unregisters the listener previously registered for ANR warning.
      */
     void unregisterAnrWarningListener(in IAnrWarningCallback callback);
+
+    /**
+     * Registers a ProcessObserver with a bitmask of events to observe.
+     * If the observer is already registered, calling this method updates its active event mask.
+     */
+    void registerProcessObserverForEvents(in IProcessObserver observer, int which);
+
+    /**
+     * Sets the prewarmed apps in OomAdjuster.
+     *
+     * @param added               List of package names to add to the prewarmed set, or {@code null}
+     *                            if none.
+     * @param removed             List of package names to remove from the prewarmed set, or
+     *                            {@code null} if none.
+     * @param userId              Target user ID.
+     * @param triggerOomAdjUpdate Whether ActivityManager should immediately recompute OOM scores.
+     */
+    @EnforcePermission("MANAGE_ACTIVITY_TASKS")
+    void setPrewarmedApps(in @nullable List<String> added, in @nullable List<String> removed,
+            int userId, boolean triggerOomAdjUpdate);
 }

@@ -16,6 +16,7 @@
 
 package android.window;
 
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.IntRange;
 import android.annotation.NonNull;
@@ -47,8 +48,8 @@ import java.util.function.Consumer;
 
 /**
  * Represents a task snapshot.
- * @hide
  */
+@Hide
 public class TaskSnapshot implements Parcelable {
     private static final String TAG = "TaskSnapshot";
     // Identifier of this snapshot
@@ -106,6 +107,8 @@ public class TaskSnapshot implements Parcelable {
     public static final int REFERENCE_CONVERT_RESOLUTION = 1 << 5;
     /** This snapshot object should be update to cache at some point. */
     public static final int REFERENCE_WILL_UPDATE_TO_CACHE = 1 << 6;
+    /** This snapshot object will be used to create starting window. */
+    public static final int REFERENCE_ADD_STARTING = 1 << 7;
 
     @IntDef(flag = true, prefix = { "REFERENCE_" }, value = {
             REFERENCE_NONE,
@@ -115,7 +118,8 @@ public class TaskSnapshot implements Parcelable {
             REFERENCE_CONTENT_SUGGESTION,
             REFERENCE_WRITE_TO_PARCEL,
             REFERENCE_CONVERT_RESOLUTION,
-            REFERENCE_WILL_UPDATE_TO_CACHE
+            REFERENCE_WILL_UPDATE_TO_CACHE,
+            REFERENCE_ADD_STARTING
     })
     @Retention(RetentionPolicy.SOURCE)
     public @interface ReferenceFlags {}

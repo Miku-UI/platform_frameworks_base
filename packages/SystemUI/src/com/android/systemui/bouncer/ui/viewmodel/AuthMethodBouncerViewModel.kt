@@ -17,6 +17,9 @@
 package com.android.systemui.bouncer.ui.viewmodel
 
 import android.annotation.StringRes
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.key.KeyEventType
 import com.android.systemui.authentication.shared.model.AuthenticationMethodModel
 import com.android.systemui.authentication.shared.model.AuthenticationResult
@@ -25,9 +28,6 @@ import com.android.systemui.bouncer.ui.helper.BouncerHapticPlayer
 import com.android.systemui.lifecycle.HydratedActivatable
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.receiveAsFlow
 
@@ -40,19 +40,19 @@ sealed class AuthMethodBouncerViewModel(
      * If `false`, user input should be completely ignored in the UI as the user is "locked out" of
      * being able to attempt to unlock the device.
      */
-    val isInputEnabled: StateFlow<Boolean>,
+    val isInputEnabled: () -> Boolean,
 
     /** Name to use for performance tracing purposes. */
     val traceName: String,
     protected val bouncerHapticPlayer: BouncerHapticPlayer,
 ) : HydratedActivatable() {
 
-    private val _animateFailure = MutableStateFlow(false)
     /**
      * Whether a failure animation should be shown. Once consumed, the UI must call
      * [onFailureAnimationShown] to consume this state.
      */
-    val animateFailure: StateFlow<Boolean> = _animateFailure.asStateFlow()
+    var animateFailure: Boolean by mutableStateOf(false)
+        private set
 
     /** The authentication method that corresponds to this view model. */
     abstract val authenticationMethod: AuthenticationMethodModel
@@ -65,23 +65,23 @@ sealed class AuthMethodBouncerViewModel(
      */
     @get:StringRes abstract val lockoutMessageId: Int
 
-    protected abstract val _readyToTryAuthenticate: MutableStateFlow<Boolean>
-
     /** This will be true if an authentication attempt was successful. */
-    protected var wasSuccessfullyAuthenticated = false
+    protected var wasSuccessfullyAuthenticated: Boolean by mutableStateOf(false)
 
     /**
      * Whether the authentication method is ready to be invoked.
      *
      * For example, a password bouncer is ready when the password input field is not empty. If the
-     * bouncer requests a sign-in button
+     * bouncer requests a sign-in button.
+     *
+     * Child classes must set this to turn on and off the ability to authenticate.
      */
-    val readyToTryAuthenticate: StateFlow<Boolean>
-        get() = _readyToTryAuthenticate.asStateFlow()
+    var readyToTryAuthenticate: Boolean by mutableStateOf(false)
+        protected set
 
     /**
      * If true, the Bouncer Overlay should show a "sign-in button" in its bottom bar. The button
-     * enablement will then be controlled by [readyToAuthenticate]. A button click will lead to a
+     * enablement will then be controlled by [readyToTryAuthenticate]. A button click will lead to a
      * [tryAuthenticate] call.
      */
     open val showSignInButton: Boolean = false
@@ -91,7 +91,7 @@ sealed class AuthMethodBouncerViewModel(
     override suspend fun onActivated(): Nothing {
         try {
             authenticationRequests.receiveAsFlow().collectLatest { request ->
-                if (!isInputEnabled.value) {
+                if (!isInputEnabled()) {
                     return@collectLatest
                 }
 
@@ -107,9 +107,17 @@ sealed class AuthMethodBouncerViewModel(
                     return@collectLatest
                 }
 
-                performAuthenticationHapticFeedback(authenticationResult)
+                val useMultisensoryFeedback =
+                    com.android.systemui.Flags.useMultisensoryManagerFeedback() &&
+                        android.os.multisensory.Flags.enableMultisensoryFeedback()
 
-                _animateFailure.value = authenticationResult != AuthenticationResult.SUCCEEDED
+                if (useMultisensoryFeedback) {
+                    performMultisensoryAuthenticationFeedback(authenticationResult)
+                } else {
+                    performAuthenticationHapticFeedback(authenticationResult)
+                }
+
+                animateFailure = authenticationResult != AuthenticationResult.SUCCEEDED
                 clearInput()
                 if (authenticationResult == AuthenticationResult.SUCCEEDED) {
                     wasSuccessfullyAuthenticated = true
@@ -137,7 +145,7 @@ sealed class AuthMethodBouncerViewModel(
      * value in [animateFailure].
      */
     fun onFailureAnimationShown() {
-        _animateFailure.value = false
+        animateFailure = false
     }
 
     /** Clears any previously-entered input. */
@@ -156,12 +164,27 @@ sealed class AuthMethodBouncerViewModel(
      */
     open fun onKeyEvent(type: KeyEventType, keyCode: Int): Boolean = false
 
+    /**
+     * Invoked when hasFocus changes for the BouncerContent, i.e. when focus enters or leaves the
+     * BouncerContent.
+     */
+    open fun onBouncerContentFocusChanged(hasFocus: Boolean) = Unit
+
     /** Perform authentication result haptics */
     private fun performAuthenticationHapticFeedback(result: AuthenticationResult) {
         if (result == AuthenticationResult.SKIPPED) return
 
         bouncerHapticPlayer.playAuthenticationFeedback(
             authenticationSucceeded = result == AuthenticationResult.SUCCEEDED
+        )
+    }
+
+    private fun performMultisensoryAuthenticationFeedback(result: AuthenticationResult) {
+        if (result == AuthenticationResult.SKIPPED) return
+
+        bouncerHapticPlayer.playMultisensoryAuthenticationFeedback(
+            authenticationSucceeded = result == AuthenticationResult.SUCCEEDED,
+            playAudio = interactor.shouldPlayUnlockSound(),
         )
     }
 

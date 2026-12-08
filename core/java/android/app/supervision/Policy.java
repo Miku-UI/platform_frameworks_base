@@ -16,12 +16,12 @@
 
 package android.app.supervision;
 
-import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.StringDef;
 import android.annotation.SuppressLint;
 import android.annotation.SystemApi;
-import android.app.supervision.flags.Flags;
+import android.os.BadParcelableException;
 import android.os.Parcel;
 import android.os.Parcelable;
 import android.os.Parcelable.Creator;
@@ -29,43 +29,27 @@ import android.os.Parcelable.Creator;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 
-/**
- * Base class for supervision policies.
- *
- * @hide
- */
+/** Base class for supervision policies. */
 @SystemApi
 @SuppressLint({"ParcelNotFinal", "ParcelCreator"})
-@FlaggedApi(Flags.FLAG_ENABLE_SUPERVISION_MANAGER_POLICY_APIS)
 public abstract class Policy implements Parcelable {
+
     /**
      * The identifier of the package policy. This is used to identify the policy type when
      * reconstructing the policy from storage, parcel or deserializing.
-     *
-     * @hide
      */
-    public static final String PACKAGE_POLICY_IDENTIFIER = "package";
+    @Hide public static final String PACKAGE_POLICY_IDENTIFIER = "package";
 
     /**
      * The identifier of the policy. This is used to identify the policy type when reconstructing
      * the policy from storage, parcel or deserializing.
-     *
-     * @hide
      */
+    @Hide
     @StringDef({PACKAGE_POLICY_IDENTIFIER})
     @Retention(RetentionPolicy.SOURCE)
     public @interface PolicyIdentifier {}
 
-    private long mVersion;
-
-    /**
-     * Increments the version of this policy.
-     *
-     * @hide
-     */
-    public final void incrementVersion() {
-        mVersion++;
-    }
+    private final long mVersion;
 
     /**
      * Returns the version of the policy.
@@ -80,8 +64,8 @@ public abstract class Policy implements Parcelable {
      * Constructs a new policy.
      *
      * @param version the version of the policy
-     * @hide
      */
+    @Hide
     Policy(long version) {
         mVersion = version;
     }
@@ -93,17 +77,19 @@ public abstract class Policy implements Parcelable {
      * when unmarshalling a parcel.
      *
      * @param in the source parcel
-     * @hide
      */
+    @Hide
     Policy(@NonNull Parcel in) {
         mVersion = in.readLong();
     }
 
-    /**
-     * Returns the identifier of the policy to be used to identify the policy type.
-     *
-     * @hide
-     */
+    /** Returns a builder initialized with the values of this policy. */
+    @Hide
+    @NonNull
+    public abstract Builder<? extends Policy, ?> toBuilder();
+
+    /** Returns the identifier of the policy to be used to identify the policy type. */
+    @Hide
     @NonNull
     public @PolicyIdentifier String getIdentifier() {
         return switch (this) {
@@ -120,11 +106,8 @@ public abstract class Policy implements Parcelable {
         parcel.writeLong(mVersion);
     }
 
-    /**
-     * Returns the key of the policy.
-     *
-     * @hide
-     */
+    /** Returns the key of the policy. */
+    @Hide
     @NonNull
     public PolicyKey getPolicyKey() {
         return PolicyKey.builder().setType(getIdentifier()).build();
@@ -140,7 +123,7 @@ public abstract class Policy implements Parcelable {
                     return switch (policyIdentifier) {
                         case PACKAGE_POLICY_IDENTIFIER -> new PackageUsagePolicy(in);
                         default ->
-                                throw new IllegalArgumentException(
+                                throw new BadParcelableException(
                                         "Unsupported policy identifier value: " + policyIdentifier);
                     };
                 }
@@ -156,11 +139,9 @@ public abstract class Policy implements Parcelable {
      *
      * @param <P> the type of {@link Policy} this builder builds
      * @param <B> the concrete builder implementation
-     * @hide
      */
     @SuppressLint("StaticFinalBuilder")
     @SystemApi
-    @FlaggedApi(Flags.FLAG_ENABLE_SUPERVISION_MANAGER_POLICY_APIS)
     public abstract static class Builder<P extends Policy, B extends Builder<P, B>> {
         long mVersion = 0;
 
@@ -199,7 +180,7 @@ public abstract class Policy implements Parcelable {
             return performBuild();
         }
 
-        /** @hide */
+        @Hide
         abstract P performBuild();
     }
 }

@@ -108,6 +108,8 @@ import kotlin.math.roundToInt
  *   Views may need a manual update.
  * @param dialogGravity is one of the [android.view.Gravity] and determines dialog position on the
  *   screen.
+ * @param isTransient transient dialogs pass through touches and should take care of dismissing
+ *   themselves.
  */
 fun SystemUIDialogFactory.create(
     context: Context = this.applicationContext,
@@ -124,7 +126,7 @@ fun SystemUIDialogFactory.create(
         },
     isTransient: Boolean = false,
     content: @Composable (SystemUIDialog) -> Unit,
-): ComponentSystemUIDialog {
+): SystemUIDialog {
     return create(
         context = context,
         theme = theme,
@@ -143,10 +145,11 @@ fun SystemUIDialogFactory.createBottomSheet(
     dismissOnDeviceLock: Boolean = SystemUIDialog.DEFAULT_DISMISS_ON_DEVICE_LOCK,
     content: @Composable (SystemUIDialog) -> Unit,
     isDraggable: Boolean = true,
+    shouldStashTaskbar: Boolean = true,
     // TODO(b/337205027): remove maxWidth parameter when aligned to M3 spec
     maxWidth: Dp = Dp.Unspecified,
     containerColorProvider: @Composable () -> Color = { MaterialTheme.colorScheme.surfaceContainer },
-): ComponentSystemUIDialog {
+): SystemUIDialog {
     return create(
         context = context,
         theme = theme,
@@ -154,7 +157,7 @@ fun SystemUIDialogFactory.createBottomSheet(
         // TODO(b/475196806): Expose refreshBackgroundOnThemeChange as an argument (default true)
         //  after fixing duplicate BottomSheet background drawing.
         refreshBackgroundOnThemeChange = false,
-        delegate = EdgeToEdgeDialogDelegate(),
+        delegate = EdgeToEdgeDialogDelegate(shouldStashTaskbar = shouldStashTaskbar),
         content = { dialog ->
             val dragState =
                 if (isDraggable)
@@ -313,7 +316,7 @@ private fun SystemUIDialogFactory.create(
     delegate: DialogDelegate<SystemUIDialog>,
     isTransient: Boolean = false,
     content: @Composable (SystemUIDialog) -> Unit,
-): ComponentSystemUIDialog {
+): SystemUIDialog {
     val dialog =
         create(
             context = context,
@@ -368,7 +371,6 @@ private fun Modifier.bottomSheetPaddings(): Modifier {
  *
  * TODO(b/334870995) revert this to Modifier.clickable
  */
-@Composable
 private fun Modifier.bottomSheetClickable(onClick: () -> Unit) =
     pointerInput(onClick) { detectTapGestures { onClick() } }
 

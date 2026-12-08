@@ -33,23 +33,23 @@ import kotlinx.coroutines.coroutineScope
 class LockscreenContentViewModel
 @AssistedInject
 constructor(
-    shadeModeInteractor: ShadeModeInteractor,
+    private val shadeModeInteractor: ShadeModeInteractor,
     private val keyguardTransitionAnimationCallbackDelegator:
         KeyguardTransitionAnimationCallbackDelegator,
     private val notificationStackAppearanceInteractor: NotificationStackAppearanceInteractor,
     private val lockscreenAlphaViewModelFactory: LockscreenAlphaViewModel.Factory,
     @Assisted private val keyguardTransitionAnimationCallback: KeyguardTransitionAnimationCallback,
-    @Assisted private val viewStateAccessor: ViewStateAccessor,
 ) : HydratedActivatable() {
     /** @see ShadeModeInteractor.shadeMode */
-    val shadeMode: ShadeMode by shadeModeInteractor.shadeMode.hydratedStateOf()
+    val shadeMode: ShadeMode
+        get() = shadeModeInteractor.shadeMode
 
     /** Alpha value applied to all LockscreenElements. */
     val alpha: Float
         get() = lockscreenAlphaViewModel.alpha
 
     private val lockscreenAlphaViewModel: LockscreenAlphaViewModel by lazy {
-        lockscreenAlphaViewModelFactory.create(viewStateAccessor)
+        lockscreenAlphaViewModelFactory.create()
     }
 
     /** Alpha value applied to all nonAuthUI LockscreenElements. */
@@ -84,8 +84,7 @@ constructor(
     @AssistedFactory
     interface Factory {
         fun create(
-            keyguardTransitionAnimationCallback: KeyguardTransitionAnimationCallback,
-            viewState: ViewStateAccessor,
+            keyguardTransitionAnimationCallback: KeyguardTransitionAnimationCallback
         ): LockscreenContentViewModel
     }
 }

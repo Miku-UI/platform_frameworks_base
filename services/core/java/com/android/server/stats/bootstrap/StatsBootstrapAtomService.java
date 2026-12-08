@@ -15,6 +15,7 @@
  */
 package com.android.server.stats.bootstrap;
 
+import android.annotation.Hide;
 import android.content.Context;
 import android.os.Binder;
 import android.os.IStatsBootstrapAtomService;
@@ -28,9 +29,8 @@ import com.android.server.SystemService;
 
 /**
  * Proxy service for logging pushed atoms to statsd
- *
- * @hide
  */
+@Hide
 public class StatsBootstrapAtomService extends IStatsBootstrapAtomService.Stub {
 
     private static final String TAG = "StatsBootstrapAtomService";
@@ -85,6 +85,14 @@ public class StatsBootstrapAtomService extends IStatsBootstrapAtomService.Stub {
             case 948 -> {
                 if (Binder.getCallingUid() != 1000) {
                     Slog.e(TAG, "Atom ID 948 sent from non-system app.");
+                    return false;
+                }
+                return true;
+            }
+            // dm_verity_fec_reported atom (from Vold)
+            case 1422 -> {
+                if (Binder.getCallingUid() != 0) {
+                    Slog.e(TAG, "Atom ID 1422 sent from non-root app.");
                     return false;
                 }
                 return true;

@@ -76,6 +76,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 @Presubmit
 public class ActivityOptionsTest {
 
+    private static final String TAG = "ActivityOptionsTest";
+
     @Test
     public void testMerge_NoClobber() {
         // Construct some options with set values
@@ -166,6 +168,7 @@ public class ActivityOptionsTest {
         final TaskOrganizer organizer = new TaskOrganizer() {
             @Override
             public void onTaskAppeared(RunningTaskInfo taskInfo, SurfaceControl leash) {
+                Log.i(TAG, "testTransferLaunchCookie onTaskAppeared " + taskInfo.taskId);
                 try (SurfaceControl.Transaction t = new SurfaceControl.Transaction()) {
                     t.show(leash).apply();
                 }
@@ -192,7 +195,7 @@ public class ActivityOptionsTest {
                 mainLatch.await(10, TimeUnit.SECONDS);
             } catch (InterruptedException ignored) {
             }
-            mainActivity = monitor.getLastActivity();
+            mainActivity = monitor.waitForActivityWithTimeout(TimeUnit.SECONDS.toMillis(5));
 
             assertNotNull(mainActivity);
             assertNotEquals(TrampolineActivity.sTaskId, mainActivity.getTaskId());
@@ -303,7 +306,6 @@ public class ActivityOptionsTest {
                 case "android:activity.overrideTaskTransition": // KEY_OVERRIDE_TASK_TRANSITION
                 case "android.activity.removeWithTaskOrganizer": // KEY_REMOVE_WITH_TASK_ORGANIZER
                 case "android.activity.launchTypeBubble": // KEY_LAUNCHED_FROM_BUBBLE
-                case "android.activity.launchNextToBubble": // KEY_LAUNCH_NEXT_TO_BUBBLE
                 case "android.activity.splashScreenStyle": // KEY_SPLASH_SCREEN_STYLE
                 case "android.activity.launchIntoPipParams": // KEY_LAUNCH_INTO_PIP_PARAMS
                 case "android.activity.dismissKeyguardIfInsecure": // KEY_DISMISS_KEYGUARD_IF_INSECURE
@@ -325,7 +327,7 @@ public class ActivityOptionsTest {
 
         // Report if any unknown key exists.
         for (String key : unknownKeys) {
-            Log.e("ActivityOptionsTests", "Unknown key " + key + " is found. "
+            Log.e(TAG, "Unknown key " + key + " is found. "
                     + "Please review if the given bundle should be protected with permissions.");
         }
         assertThat(unknownKeys).isEmpty();

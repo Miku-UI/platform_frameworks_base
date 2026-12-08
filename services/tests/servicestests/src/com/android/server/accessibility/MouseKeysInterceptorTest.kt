@@ -18,12 +18,12 @@ package com.android.server.accessibility
 
 import android.Manifest
 import android.content.Context
+import android.hardware.input.BaseVirtualInputDeviceConfig
 import android.hardware.input.IInputManager
 import android.hardware.input.IVirtualMouse
 import android.hardware.input.InputManager
 import android.hardware.input.InputManagerGlobal
 import android.hardware.input.VirtualMouseButtonEvent
-import android.hardware.input.VirtualMouseConfig
 import android.hardware.input.VirtualMouseRelativeEvent
 import android.hardware.input.VirtualMouseScrollEvent
 import android.os.IBinder
@@ -156,7 +156,7 @@ class MouseKeysInterceptorTest {
         Mockito.`when`(
             iInputManager.createVirtualMouse(
                 any(IBinder::class.java),
-                any(VirtualMouseConfig::class.java))
+                any(BaseVirtualInputDeviceConfig::class.java))
             )
             .thenReturn(mockVirtualMouse)
 
@@ -1151,7 +1151,7 @@ class MouseKeysInterceptorTest {
 
     @Test
     fun whenMultipleInterceptorsCreated_virtualDeviceNamesAreUnique() {
-        val vmcCaptor = ArgumentCaptor.forClass(VirtualMouseConfig::class.java)
+        val vmcCaptor = ArgumentCaptor.forClass(BaseVirtualInputDeviceConfig::class.java)
 
         setupMouseKeysInterceptor(usePrimaryKeys = true)
         setupMouseKeysInterceptor(usePrimaryKeys = true)
@@ -1198,6 +1198,22 @@ class MouseKeysInterceptorTest {
 
         // Verify that the virtual mouse didn't get a second event after the map was cleared
         verify(mockVirtualMouse, times(1)).sendMouseRelativeEvent(any())
+    }
+
+    /**
+     * Verifies that destroying the interceptor correctly cleans up the virtual mouse device.
+     * This ensures that the subclass correctly calls `super.onDestroy()` and the base class
+     * handles the resource cleanup.
+     */
+    @Test
+    fun onDestroy_closesVirtualMouse() {
+        setupMouseKeysInterceptor(usePrimaryKeys = true)
+
+        // Call onDestroy to simulate the interceptor being destroyed
+        mouseKeysInterceptor.onDestroy()
+
+        // Verify that the virtual mouse is closed, which is handled by the superclass
+        verify(mockVirtualMouse).close()
     }
 
     private fun testDirectionalKey(

@@ -19,7 +19,8 @@ package com.android.server.appfunctions;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.app.UriGrantsManager;
-import android.app.appfunctions.AppFunctionAccessServiceInterface;
+
+import android.app.AppInteractionManagerInternal;
 import android.app.appfunctions.AppFunctionManagerConfiguration;
 import android.app.appfunctions.flags.Flags;
 import android.content.Context;
@@ -42,49 +43,64 @@ import java.util.Objects;
 /** Service that manages app functions. */
 public class AppFunctionManagerService extends SystemService {
     private final AppFunctionManagerServiceImpl mServiceImpl;
+    private final AppFunctionManagerInternal mLocalService;
 
     @Nullable private AppInteractionService mAppInteractionService = null;
+    @Nullable private AppInteractionManagerInternal mAppInteractionManagerInternal = null;
 
     public AppFunctionManagerService(Context context) {
         super(context);
-        AppFunctionAccessServiceInterface appFunctionAccessService = null;
-        if (accessCheckFlagsEnabled()) {
-            appFunctionAccessService =
-                    LocalServices.getService(AppFunctionAccessServiceInterface.class);
-        }
+
         if (Flags.enableAppInteractionApi()) {
             mAppInteractionService = new AppInteractionServiceImpl(context);
         }
-        AppFunctionAllowlistReader allowlistReader = null;
-        if (Flags.enableAppFunctionPermissionV2()) {
-            allowlistReader = SystemAppFunctionAllowlistReader.getInstance(context);
+        AppFunctionAllowlistReader allowlistReader =
+                SystemAppFunctionAllowlistReader.getInstance(context);
+        AppFunctionMetadataReader metadataReader =
+                new AppFunctionMetadataReader(
+                        MultiUserDynamicAppFunctionRegistry.getInstance(),
+                        new AppFunctionsMetadataCache(context),
+                        new ServiceConfigImpl());
+        mLocalService =
+                new AppFunctionManagerInternalImpl(
+                        context, allowlistReader, metadataReader, new PackageUtilsImpl(context));
+        if (android.permission.flags.Flags.appInteractionAccessControlEnabled()) {
+            mAppInteractionManagerInternal =
+                    LocalServices.getService(AppInteractionManagerInternal.class);
         }
         mServiceImpl =
                 new AppFunctionManagerServiceImpl(
                         context,
                         LocalServices.getService(PackageManagerInternal.class),
-                        appFunctionAccessService,
                         UriGrantsManager.getService(),
                         LocalServices.getService(UriGrantsManagerInternal.class),
                         new AppFunctionsLoggerWrapper(context),
                         MultiUserDynamicAppFunctionRegistry.getInstance(),
                         mAppInteractionService,
-                        new AppFunctionMetadataReader(
-                                MultiUserDynamicAppFunctionRegistry.getInstance(),
-                                new AppFunctionsMetadataCache(context),
-                                new ServiceConfigImpl()),
+                        metadataReader,
                         LocalServices.getService(ActivityTaskManagerInternal.class),
-                        allowlistReader);
+                        allowlistReader,
+                        mAppInteractionManagerInternal);
     }
 
     @Override
     public void onStart() {
         if (AppFunctionManagerConfiguration.isSupported(getContext())) {
             publishBinderService(Context.APP_FUNCTION_SERVICE, mServiceImpl);
+            if (android.permission.flags.Flags.appInteractionAccessControlEnabled()) {
+                publishLocalService(AppFunctionManagerInternal.class, mLocalService);
+            }
         }
         if (Flags.enableAppInteractionApi()) {
             publishLocalService(
                     AppInteractionService.class, Objects.requireNonNull(mAppInteractionService));
+        }
+    }
+
+    @Override
+    public void onBootPhase(int phase) {
+        if (phase == SystemService.PHASE_SYSTEM_SERVICES_READY) {
+            mServiceImpl.onSystemServicesReady();
         }
     }
 
@@ -103,13 +119,5 @@ public class AppFunctionManagerService extends SystemService {
         mServiceImpl.onUserStopped(user);
     }
 
-    @Override
-    public void onUserStarting(@NonNull TargetUser user) {
-        mServiceImpl.onUserStarting(user);
-    }
 
-    private boolean accessCheckFlagsEnabled() {
-        return android.permission.flags.Flags.appFunctionAccessApiEnabled()
-                && android.permission.flags.Flags.appFunctionAccessServiceEnabled();
-    }
 }

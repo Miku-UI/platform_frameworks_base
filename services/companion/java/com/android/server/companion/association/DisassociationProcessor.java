@@ -17,13 +17,12 @@
 package com.android.server.companion.association;
 
 import static android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND;
-import static android.companion.AssociationRequest.DEVICE_PROFILE_AUTOMOTIVE_PROJECTION;
-
 import static com.android.internal.util.CollectionUtils.any;
 import static com.android.internal.util.CollectionUtils.filter;
 import static com.android.server.companion.utils.PermissionsUtils.PERM_SET_TO_PERMS;
 import static com.android.server.companion.utils.RolesUtils.NLS_PROFILES;
 import static com.android.server.companion.utils.RolesUtils.isRoleInUseByAssociations;
+import static com.android.server.companion.utils.RolesUtils.isRolelessProfile;
 import static com.android.server.companion.utils.RolesUtils.removeRoleHolderForAssociation;
 
 import static java.util.Objects.requireNonNull;
@@ -52,6 +51,7 @@ import com.android.server.companion.datatransfer.SystemDataTransferRequestStore;
 import com.android.server.companion.devicepresence.CompanionAppBinder;
 import com.android.server.companion.devicepresence.DevicePresenceProcessor;
 import com.android.server.companion.devicetrust.TrustedDeviceStore;
+import com.android.server.companion.devicetrust.TrustKeyStore;
 import com.android.server.companion.transport.CompanionTransportManager;
 import com.android.server.companion.utils.PermissionsUtils;
 import com.android.server.companion.utils.RolesUtils;
@@ -99,6 +99,8 @@ public class DisassociationProcessor {
     private final CompanionTransportManager mTransportManager;
     @NonNull
     private final TrustedDeviceStore mTrustedDeviceStore;
+    @NonNull
+    private final TrustKeyStore mTrustKeyStore;
     private final OnPackageVisibilityChangeListener mOnPackageVisibilityChangeListener;
     private final ActivityManager mActivityManager;
     private final NotificationManager mNotificationManager;
@@ -112,7 +114,8 @@ public class DisassociationProcessor {
             @NonNull SystemDataTransferRequestStore systemDataTransferRequestStore,
             @NonNull CompanionTransportManager companionTransportManager,
             @NonNull TrustedDeviceStore trustedDeviceStore,
-            @NonNull NotificationManager notificationManager) {
+            @NonNull NotificationManager notificationManager,
+            @NonNull TrustKeyStore trustKeyStore) {
         mContext = context;
         mActivityManager = activityManager;
         mAssociationStore = associationStore;
@@ -124,6 +127,7 @@ public class DisassociationProcessor {
         mSystemDataTransferRequestStore = systemDataTransferRequestStore;
         mTransportManager = companionTransportManager;
         mTrustedDeviceStore = trustedDeviceStore;
+        mTrustKeyStore = trustKeyStore;
         mNotificationManager = notificationManager;
         mPackageManager = context.getPackageManager();
     }
@@ -181,6 +185,7 @@ public class DisassociationProcessor {
         mSystemDataTransferRequestStore.removeRequestsByAssociationId(userId, id);
         mAssociationStore.removeAssociation(association.getId(), reason);
         mTrustedDeviceStore.removeSessionKey(userId, id);
+        mTrustKeyStore.removeSessionUnique(userId, id);
 
         // Revoke NLS if the last association has been removed for the package
         Binder.withCleanCallingIdentity(() -> {
@@ -211,8 +216,8 @@ public class DisassociationProcessor {
 
         // If role is not in use by other associations, revoke the role.
         // Do not need to remove the system role since it was pre-granted by the system.
-        if (!isRoleInUseByOtherAssociations && deviceProfile != null && !deviceProfile.equals(
-                DEVICE_PROFILE_AUTOMOTIVE_PROJECTION)) {
+        if (!isRoleInUseByOtherAssociations && deviceProfile != null
+                && !isRolelessProfile(deviceProfile)) {
             removeRoleHolderForAssociation(mContext, association.getUserId(),
                     association.getPackageName(), association.getDeviceProfile(), (success) -> {
                         if (success) {
@@ -225,6 +230,12 @@ public class DisassociationProcessor {
         // Handle unbind in DevicePresenceProcessor instead.
         if (!Flags.notifyAssociationRemoved()) {
             // Unbind the app if needed.
+            final boolean hasPackageAssociations = !mAssociationStore
+                    .getActiveAssociationsByPackage(userId, packageName).isEmpty();
+            if (!hasPackageAssociations) {
+                mCompanionAppController.unbindCompanionApp(userId, packageName);
+                return;
+            }
             final boolean wasPresent = mDevicePresenceMonitor.isDevicePresent(id);
             if (!wasPresent || !association.isNotifyOnDeviceNearby()) {
                 return;
@@ -304,8 +315,8 @@ public class DisassociationProcessor {
         for (AssociationInfo association : mAssociationStore.getAssociations()) {
             if (!association.isSelfManaged()) continue;
 
-            final boolean isInactive =
-                    currentTime - association.getLastTimeConnectedMs() >= removalWindow;
+            final long delta = currentTime - association.getLastTimeConnectedMs();
+            final boolean isInactive = delta >= 0 && delta >= removalWindow;
             if (!isInactive) continue;
 
             final int id = association.getId();
@@ -372,12 +383,14 @@ public class DisassociationProcessor {
         requireNonNull(packageName);
 
         Binder.withCleanCallingIdentity(() -> {
-            final PackageManager packageManager = mContext.getPackageManager();
             final UserHandle user = UserHandle.of(userId);
+            final PackageManager userPackageManager = mContext.createContextAsUser(
+                user, 0).getPackageManager();
+            final PackageManager packageManager = mContext.getPackageManager();
 
             PermissionsUtils.getIndividualPermissionsFromKeys(permissionSetKeys).stream()
                     .filter(permission ->
-                            packageManager.checkPermission(permission, packageName)
+                            userPackageManager.checkPermission(permission, packageName)
                                 == PackageManager.PERMISSION_GRANTED
                             && !checkIfOtherAssociationsNeedPermission(
                                     packageName, userId, permission))
@@ -416,8 +429,9 @@ public class DisassociationProcessor {
 
     private void reconcileNonProfileDevicesPermissions(String packageName, int userId) {
         Binder.withCleanCallingIdentity(() -> {
-            final PackageManager packageManager = mContext.getPackageManager();
             final UserHandle user = UserHandle.of(userId);
+            final PackageManager userPackageManager = mContext.createContextAsUser(user, 0).getPackageManager();
+            final PackageManager packageManager = mContext.getPackageManager();
 
             PermissionsUtils.getIndividualPermissionsFromKeys(
                     mAssociationStore.getAssociationsByPackage(userId, packageName).stream()
@@ -430,7 +444,7 @@ public class DisassociationProcessor {
                             .collect(Collectors.toSet())
                     ).stream()
                     .filter(permission ->
-                            packageManager.checkPermission(permission, packageName)
+                            userPackageManager.checkPermission(permission, packageName)
                                     != PackageManager.PERMISSION_GRANTED
                     )
                     .forEach(permission ->

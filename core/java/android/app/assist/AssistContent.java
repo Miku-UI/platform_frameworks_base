@@ -1,6 +1,7 @@
 package android.app.assist;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.Nullable;
 import android.compat.annotation.UnsupportedAppUsage;
 import android.content.ClipData;
@@ -27,7 +28,6 @@ public class AssistContent implements Parcelable {
      *
      * @see android.app.appfunctions.AppFunctionManager
      */
-    @FlaggedApi(android.app.appfunctions.flags.Flags.FLAG_ENABLE_APP_FUNCTION_MANAGER)
     public static final String EXTRA_APP_FUNCTION_DATA =
             "android.app.assist.extra.APP_FUNCTION_DATA";
 
@@ -52,9 +52,8 @@ public class AssistContent implements Parcelable {
 
     /**
      * Create an AssistContent with extras initialized.
-     *
-     * @hide
      */
+    @Hide
     public AssistContent(@android.annotation.NonNull Bundle extras) {
         mExtras = extras;
     }
@@ -65,9 +64,8 @@ public class AssistContent implements Parcelable {
      *
      * <p>Automatically populates {@link #mUri} if that Intent is an {@link Intent#ACTION_VIEW}
      * of a web (http or https scheme) URI.</p>
-     *
-     * @hide
      */
+    @Hide
     public void setDefaultIntent(Intent intent) {
         mIntent = intent;
         mIsAppProvidedIntent = false;

@@ -31,6 +31,7 @@ import android.graphics.Color;
 import android.graphics.Outline;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.Typeface;
 import android.graphics.drawable.Icon;
 import android.text.TextUtils;
 import android.util.ArrayMap;
@@ -60,6 +61,8 @@ public class PeopleHelper {
     private static final Pattern IGNORABLE_CHAR_PATTERN = Pattern.compile("[\\p{C}\\p{Z}]");
     private static final Pattern SPECIAL_CHAR_PATTERN =
             Pattern.compile("[!@#$%&*()_+=|<>?{}\\[\\]~-]");
+    private static final Typeface TYPEFACE =
+            Typeface.create("variable-title-large-emphasized", Typeface.NORMAL);
 
     private Context mContext;
     private int mAvatarSize;
@@ -71,9 +74,11 @@ public class PeopleHelper {
      */
     public void init(Context context) {
         mContext = context;
-        mAvatarSize = context.getResources().getDimensionPixelSize(R.dimen.messaging_avatar_size);
+        mAvatarSize = context.getResources().getDimensionPixelSize(
+                R.dimen.notification_icon_circle_size);
         mTextPaint.setTextAlign(Paint.Align.CENTER);
         mTextPaint.setAntiAlias(true);
+        mTextPaint.setTypeface(TYPEFACE);
     }
 
     /**

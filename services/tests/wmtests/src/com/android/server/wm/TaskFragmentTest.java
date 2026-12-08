@@ -28,6 +28,7 @@ import static android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT;
 import static android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSET;
 import static android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
 import static android.content.pm.PackageManager.PERMISSION_GRANTED;
+import static android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND;
 import static android.view.WindowManager.LayoutParams.TYPE_BASE_APPLICATION;
 
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.any;
@@ -63,6 +64,7 @@ import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Rect;
 import android.os.Binder;
+import android.platform.test.annotations.DisableFlags;
 import android.platform.test.annotations.EnableFlags;
 import android.platform.test.annotations.Presubmit;
 import android.view.SurfaceControl;
@@ -164,16 +166,7 @@ public class TaskFragmentTest extends WindowTestsBase {
         mTaskFragment.recomputeConfiguration();
         spyOn(mDisplayContent.mTransitionController);
 
-        // For Shell transition, we don't want to take snapshot when the bounds are not resized
-        doReturn(true).when(mDisplayContent.mTransitionController)
-                .isShellTransitionsEnabled();
         assertFalse(mTaskFragment.shouldStartChangeTransition(startBounds, relStartBounds));
-
-        // For legacy transition, we want to request a change transition even if it is just relative
-        // bounds change.
-        doReturn(false).when(mDisplayContent.mTransitionController)
-                .isShellTransitionsEnabled();
-        assertTrue(mTaskFragment.shouldStartChangeTransition(startBounds, relStartBounds));
     }
 
     @Test
@@ -973,6 +966,59 @@ public class TaskFragmentTest extends WindowTestsBase {
     }
 
     @Test
+    @EnableFlags(Flags.FLAG_FIX_FOCUS_MOVED_WHILE_DIMMING_TASK)
+    public void testMoveFocusToAdjacentWindow_modalDialogCoversAdjacent() {
+        // Setup two activities in ActivityEmbedding split.
+        final Task task = createTask(mDisplayContent);
+        final TaskFragment taskFragmentLeft = new TaskFragmentBuilder(mAtm)
+                .setParentTask(task)
+                .createActivityCount(1)
+                .setOrganizer(mOrganizer)
+                .setFragmentToken(new Binder())
+                .build();
+        final TaskFragment taskFragmentRight = new TaskFragmentBuilder(mAtm)
+                .setParentTask(task)
+                .createActivityCount(1)
+                .setOrganizer(mOrganizer)
+                .setFragmentToken(new Binder())
+                .build();
+        taskFragmentLeft.setAdjacentTaskFragments(
+                new TaskFragment.AdjacentSet(taskFragmentLeft, taskFragmentRight));
+        taskFragmentLeft.setWindowingMode(WINDOWING_MODE_MULTI_WINDOW);
+        taskFragmentRight.setWindowingMode(WINDOWING_MODE_MULTI_WINDOW);
+        taskFragmentLeft.setEmbeddedDimArea(TaskFragment.EMBEDDED_DIM_AREA_PARENT_TASK);
+        task.mDimmer.mDimState = mock(Dimmer.DimState.class);
+        task.setBounds(0, 0, 1200, 1000);
+        taskFragmentLeft.setBounds(0, 0, 600, 1000);
+        taskFragmentRight.setBounds(600, 0, 1200, 1000);
+        final ActivityRecord appLeftTop = taskFragmentLeft.getTopMostActivity();
+        final ActivityRecord appRightTop = taskFragmentRight.getTopMostActivity();
+
+        final WindowState winLeftTop = createAppWindow(appLeftTop, "winLeftTop");
+        final WindowState winRightTop = createAppWindow(appRightTop, "winRightTop");
+
+        // Create a dialog in left fragment.
+        final WindowState dialog = newWindowBuilder("dialog",
+                android.view.WindowManager.LayoutParams.TYPE_APPLICATION)
+                .setWindowToken(appLeftTop)
+                .setClientWindow(new TestIWindow())
+                .build();
+        dialog.mAttrs.flags &= ~android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL;
+        dialog.setBounds(taskFragmentLeft.getBounds());
+
+        winLeftTop.setHasSurface(true);
+        winRightTop.setHasSurface(true);
+        dialog.setHasSurface(true);
+
+        // Focus the dialog.
+        mWm.mWindowMap.put(dialog.mClient.asBinder(), dialog);
+        appLeftTop.moveFocusableActivityToTop("test");
+
+        // Attempt to move focus to right fragment.
+        assertFalse(mWm.moveFocusToAdjacentWindow(dialog, View.FOCUS_RIGHT));
+    }
+
+    @Test
     public void testSetResumedActivity() {
         // Setup two activities in ActivityEmbedding split.
         final Task task = createTask(mDisplayContent);
@@ -997,6 +1043,46 @@ public class TaskFragmentTest extends WindowTestsBase {
         taskFragmentLeft.setResumedActivity(appLeftTop, "test");
         assertEquals(appRightTop, task.getDisplayContent().mFocusedApp);
     }
+
+    @Test
+    @EnableFlags(Flags.FLAG_UPDATE_FOCUSED_APP_IN_AE)
+    public void testSetResumedActivity_updateFocusedAppInAe() {
+        // Setup two activities in ActivityEmbedding split.
+        final Task task = createTask(mDisplayContent);
+        final TaskFragment taskFragmentLeft = new TaskFragmentBuilder(mAtm)
+                .setParentTask(task)
+                .createActivityCount(1)
+                .build();
+        final TaskFragment taskFragmentRight = new TaskFragmentBuilder(mAtm)
+                .setParentTask(task)
+                .createActivityCount(1)
+                .build();
+        taskFragmentRight.setAdjacentTaskFragments(
+                new TaskFragment.AdjacentSet(taskFragmentLeft, taskFragmentRight));
+        final ActivityRecord appLeftTop = taskFragmentLeft.getTopMostActivity();
+        final ActivityRecord appRightTop = taskFragmentRight.getTopMostActivity();
+
+        // In order to simplify the test, set focus to the right one initially
+        taskFragmentRight.setResumedActivity(appRightTop, "test");
+        assertEquals(appRightTop, task.getDisplayContent().mFocusedApp);
+
+        // Mock transition controller to simulate an OPEN transition for the left activity with
+        // existence change
+        final TransitionController controller = taskFragmentLeft.mTransitionController;
+        final Transition transition = new Transition(android.view.WindowManager.TRANSIT_OPEN,
+                0 /* flags */, controller, controller.mSyncEngine);
+        final Transition.ChangeInfo info = new Transition.ChangeInfo(appLeftTop);
+        info.mExistenceChanged = true;
+        transition.mChanges.put(appLeftTop, info);
+
+        spyOn(controller);
+        doReturn(transition).when(controller).getCollectingTransition();
+
+        // Ensure the focused app is updated when the left activity resumes in adjacent TF
+        taskFragmentLeft.setResumedActivity(appLeftTop, "test");
+        assertEquals(appLeftTop, task.getDisplayContent().mFocusedApp);
+    }
+
 
     @Test
     public void testTaskFragmentSmallestScreenWidthDp() {
@@ -1144,6 +1230,93 @@ public class TaskFragmentTest extends WindowTestsBase {
     }
 
     @Test
+    @EnableFlags(Flags.FLAG_SHOW_HOME_BEHIND_DESKTOP)
+    public void testResumeTopActivity_doesNotUpdateFocusIfTransient() {
+        final Task task = createTask(mDisplayContent, WINDOWING_MODE_MULTI_WINDOW,
+                ACTIVITY_TYPE_STANDARD);
+        final TaskFragment taskFragment = new TaskFragmentBuilder(mAtm)
+                .setParentTask(task)
+                .createActivityCount(1)
+                .build();
+        final ActivityRecord activity = taskFragment.getTopMostActivity();
+        final TaskDisplayArea taskDisplayArea = task.getDisplayArea();
+
+        spyOn(taskDisplayArea);
+        doReturn(true).when(taskDisplayArea).allResumedActivitiesComplete();
+        doReturn(true).when(taskDisplayArea).inMultiWindowMode();
+        spyOn(taskFragment.mTransitionController);
+
+        taskFragment.setResumedActivity(activity, "test");
+        activity.setState(RESUMED, "test");
+
+        // The activity is transient
+        doReturn(true).when(taskFragment.mTransitionController).isTransientCollect(activity);
+
+        mDisplayContent.mFocusedApp = null;
+        taskFragment.resumeTopActivity(null /* prev */, null /* options */, true /* skipPause */);
+
+        assertNull(mDisplayContent.mFocusedApp);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_SHOW_HOME_BEHIND_DESKTOP)
+    public void testResumeTopActivity_updatesFocusIfNotTransient() {
+        final Task task = createTask(mDisplayContent, WINDOWING_MODE_MULTI_WINDOW,
+                ACTIVITY_TYPE_STANDARD);
+        final TaskFragment taskFragment = new TaskFragmentBuilder(mAtm)
+                .setParentTask(task)
+                .createActivityCount(1)
+                .build();
+        final ActivityRecord activity = taskFragment.getTopMostActivity();
+        final TaskDisplayArea taskDisplayArea = task.getDisplayArea();
+
+        spyOn(taskDisplayArea);
+        doReturn(true).when(taskDisplayArea).allResumedActivitiesComplete();
+        doReturn(true).when(taskDisplayArea).inMultiWindowMode();
+        spyOn(taskFragment.mTransitionController);
+
+        taskFragment.setResumedActivity(activity, "test");
+        activity.setState(RESUMED, "test");
+
+        // Not transient
+        doReturn(false).when(taskFragment.mTransitionController).isTransientCollect(activity);
+
+        mDisplayContent.mFocusedApp = null;
+        taskFragment.resumeTopActivity(null /* prev */, null /* options */, true /* skipPause */);
+
+        assertEquals(activity, mDisplayContent.mFocusedApp);
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_SHOW_HOME_BEHIND_DESKTOP)
+    public void testResumeTopActivity_updatesFocusIfTransient_whenFlagDisabled() {
+        final Task task = createTask(mDisplayContent, WINDOWING_MODE_MULTI_WINDOW,
+                ACTIVITY_TYPE_STANDARD);
+        final TaskFragment taskFragment = new TaskFragmentBuilder(mAtm)
+                .setParentTask(task)
+                .createActivityCount(1)
+                .build();
+        final ActivityRecord activity = taskFragment.getTopMostActivity();
+        final TaskDisplayArea taskDisplayArea = task.getDisplayArea();
+
+        spyOn(taskDisplayArea);
+        doReturn(true).when(taskDisplayArea).allResumedActivitiesComplete();
+        doReturn(true).when(taskDisplayArea).inMultiWindowMode();
+        spyOn(taskFragment.mTransitionController);
+
+        taskFragment.setResumedActivity(activity, "test");
+        activity.setState(RESUMED, "test");
+
+        // The activity is transient
+        doReturn(true).when(taskFragment.mTransitionController).isTransientCollect(activity);
+
+        mDisplayContent.mFocusedApp = null;
+        taskFragment.resumeTopActivity(null /* prev */, null /* options */, true /* skipPause */);
+
+        assertEquals(activity, mDisplayContent.mFocusedApp);
+    }
+
+    @Test
     @EnableFlags({android.security.Flags.FLAG_APP_LOCK_APIS,
             android.security.Flags.FLAG_APP_LOCK_CORE})
     public void resumeTopActivity_topActivityNotLockedByAppLock_resumesNormally() {
@@ -1171,5 +1344,110 @@ public class TaskFragmentTest extends WindowTestsBase {
                 app).setClientWindow(new TestIWindow()).build();
         mWm.mWindowMap.put(win.mClient.asBinder(), win);
         return win;
+    }
+
+    @Test
+    public void testFindFocusedWindowWithDimmingTaskFragment() {
+        final Task task = createTask(mDisplayContent);
+
+        final TaskFragmentOrganizer organizer = new TaskFragmentOrganizer(Runnable::run);
+        registerTaskFragmentOrganizer(
+                ITaskFragmentOrganizer.Stub.asInterface(organizer.getOrganizerToken().asBinder()));
+        final TaskFragment tf0 = new TaskFragmentBuilder(mAtm)
+                .setParentTask(task)
+                .createActivityCount(1)
+                .setOrganizer(organizer)
+                .setFragmentToken(new Binder())
+                .build();
+        final TaskFragment tf1 = new TaskFragmentBuilder(mAtm)
+                .setParentTask(task)
+                .createActivityCount(1)
+                .setOrganizer(organizer)
+                .setFragmentToken(new Binder())
+                .build();
+        tf0.setAdjacentTaskFragments(new TaskFragment.AdjacentSet(tf0, tf1));
+        tf0.setWindowingMode(WINDOWING_MODE_MULTI_WINDOW);
+        tf1.setWindowingMode(WINDOWING_MODE_MULTI_WINDOW);
+        task.setBounds(0, 0, 1200, 1000);
+        tf0.setBounds(0, 0, 600, 1000);
+        tf1.setBounds(600, 0, 1200, 1000);
+
+        final ActivityRecord activity0 = tf0.getTopMostActivity();
+        final ActivityRecord activity1 = tf1.getTopMostActivity();
+        final WindowState win0 = newWindowBuilder("win0", TYPE_BASE_APPLICATION)
+                .setWindowToken(activity0)
+                .build();
+        final WindowState win1 = newWindowBuilder("win1", TYPE_BASE_APPLICATION)
+                .setWindowToken(activity1)
+                .build();
+        activity0.setVisibleRequested(true);
+        activity1.setVisibleRequested(true);
+        win0.setVisibleRequested(true);
+        win1.setVisibleRequested(true);
+
+        // tf0 is dimming on parent Task and has a dimming window
+        doReturn(true).when(tf0).isDimmingOnParentTask();
+        win0.mAttrs.flags |= FLAG_DIM_BEHIND;
+
+        // The Task of the TaskFragments must have focus
+        mDisplayContent.setFocusedApp(activity1);
+
+        // The window in the dimming TaskFragment should be the focused window, even if the
+        // focused app is activity1 in the adjacent TaskFragment.
+        assertEquals(win0, mDisplayContent.findFocusedWindow());
+    }
+
+    @Test
+    public void testFindFocusedWindowWithDimmingTaskFragment_TaskNotFocused() {
+        final Task task = createTask(mDisplayContent);
+
+        final TaskFragmentOrganizer organizer = new TaskFragmentOrganizer(Runnable::run);
+        registerTaskFragmentOrganizer(
+                ITaskFragmentOrganizer.Stub.asInterface(organizer.getOrganizerToken().asBinder()));
+        final TaskFragment tf0 = new TaskFragmentBuilder(mAtm)
+                .setParentTask(task)
+                .createActivityCount(1)
+                .setOrganizer(organizer)
+                .setFragmentToken(new Binder())
+                .build();
+        final TaskFragment tf1 = new TaskFragmentBuilder(mAtm)
+                .setParentTask(task)
+                .createActivityCount(1)
+                .setOrganizer(organizer)
+                .setFragmentToken(new Binder())
+                .build();
+        tf0.setAdjacentTaskFragments(new TaskFragment.AdjacentSet(tf0, tf1));
+        tf0.setWindowingMode(WINDOWING_MODE_MULTI_WINDOW);
+        tf1.setWindowingMode(WINDOWING_MODE_MULTI_WINDOW);
+
+        final ActivityRecord activity0 = tf0.getTopMostActivity();
+        final ActivityRecord activity1 = tf1.getTopMostActivity();
+        final WindowState win0 = newWindowBuilder("win0", TYPE_BASE_APPLICATION)
+                .setWindowToken(activity0)
+                .build();
+        final WindowState win1 = newWindowBuilder("win1", TYPE_BASE_APPLICATION)
+                .setWindowToken(activity1)
+                .build();
+        activity0.setVisibleRequested(true);
+        activity1.setVisibleRequested(true);
+        win0.setVisibleRequested(true);
+        win1.setVisibleRequested(true);
+
+        // tf0 is dimming on parent Task and has a dimming window
+        doReturn(true).when(tf0).isDimmingOnParentTask();
+        win0.mAttrs.flags |= FLAG_DIM_BEHIND;
+
+        // Focused app is NOT in the task
+        final ActivityRecord activityOther = createActivityRecord(mDisplayContent);
+        final WindowState winOther = newWindowBuilder("winOther", TYPE_BASE_APPLICATION)
+                .setWindowToken(activityOther)
+                .build();
+        activityOther.setVisibleRequested(true);
+        winOther.setVisibleRequested(true);
+        mDisplayContent.setFocusedApp(activityOther);
+
+        // The window in the dimming TaskFragment should NOT be the focused window because its
+        // Task is not the focused task.
+        assertEquals(winOther, mDisplayContent.findFocusedWindow());
     }
 }

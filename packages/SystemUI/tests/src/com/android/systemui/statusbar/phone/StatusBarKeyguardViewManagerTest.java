@@ -87,8 +87,6 @@ import com.android.systemui.keyguard.domain.interactor.KeyguardDismissActionInte
 import com.android.systemui.keyguard.domain.interactor.KeyguardDismissTransitionInteractor;
 import com.android.systemui.keyguard.domain.interactor.KeyguardTransitionInteractor;
 import com.android.systemui.keyguard.shared.model.KeyguardState;
-import com.android.systemui.keyguard.shared.model.TransitionState;
-import com.android.systemui.keyguard.shared.model.TransitionStep;
 import com.android.systemui.navigationbar.NavigationModeController;
 import com.android.systemui.navigationbar.TaskbarDelegate;
 import com.android.systemui.plugins.ActivityStarter;
@@ -115,6 +113,10 @@ import com.google.common.truth.Truth;
 
 import kotlin.Unit;
 
+import kotlinx.coroutines.channels.BufferOverflow;
+import kotlinx.coroutines.flow.MutableSharedFlow;
+import kotlinx.coroutines.flow.SharedFlowKt;
+
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
@@ -127,6 +129,7 @@ import org.mockito.Mockito;
 import org.mockito.MockitoAnnotations;
 
 import java.util.Optional;
+import java.util.function.Consumer;
 
 @SmallTest
 @RunWith(AndroidJUnit4.class)
@@ -171,6 +174,11 @@ public class StatusBarKeyguardViewManagerTest extends SysuiTestCase {
     @Mock private BouncerInteractor mBouncerInteractor;
     @Mock private CommunalSceneInteractor mCommunalSceneInteractor;
     @Mock private SecureLockDeviceInteractor mSecureLockDeviceInteractor;
+    @Mock private StatusBarKeyguardViewManagerInteractor mStatusBarKeyguardViewManagerInteractor;
+    @Mock private JavaAdapter mJavaAdapter;
+
+    private final MutableSharedFlow<Unit> mLockNowEventFlow =
+            SharedFlowKt.MutableSharedFlow(0, 1, BufferOverflow.DROP_OLDEST);
 
     private StatusBarKeyguardViewManager mStatusBarKeyguardViewManager;
     private PrimaryBouncerCallbackInteractor.PrimaryBouncerExpansionCallback
@@ -197,9 +205,12 @@ public class StatusBarKeyguardViewManagerTest extends SysuiTestCase {
     public final CheckFlagsRule mCheckFlagsRule = DeviceFlagsValueProvider.createCheckFlagsRule();
 
     @Before
-    @DisableFlags(Flags.FLAG_KEYGUARD_WM_STATE_REFACTOR)
+    @DisableFlags(Flags.FLAG_SCENE_CONTAINER)
     public void setUp() {
         MockitoAnnotations.initMocks(this);
+        when(mStatusBarKeyguardViewManagerInteractor
+                        .getNotifyKeyguardStateControllerKeyguardWillBeShowing())
+                .thenReturn(mLockNowEventFlow);
         when(mContainer.findViewById(anyInt())).thenReturn(mKeyguardMessageArea);
         when(mKeyguardMessageAreaFactory.create(any()))
                 .thenReturn(mKeyguardMessageAreaController);
@@ -239,16 +250,15 @@ public class StatusBarKeyguardViewManagerTest extends SysuiTestCase {
                         StandardTestDispatcher(null, null),
                         () -> mKeyguardDismissActionInteractor,
                         mSelectedUserInteractor,
-                        mock(JavaAdapter.class),
+                        mJavaAdapter,
                         () -> mSceneInteractor,
-                        mock(StatusBarKeyguardViewManagerInteractor.class),
+                        mStatusBarKeyguardViewManagerInteractor,
                         mExecutor,
                         () -> mDeviceEntryInteractor,
                         mDismissCallbackRegistry,
                         () -> mBouncerInteractor,
                         mCommunalSceneInteractor,
-                        () -> mSecureLockDeviceInteractor
-                ) {
+                        () -> mSecureLockDeviceInteractor) {
                     @Override
                     public ViewRootImpl getViewRootImpl() {
                         return mViewRootImpl;
@@ -938,39 +948,7 @@ public class StatusBarKeyguardViewManagerTest extends SysuiTestCase {
         verify(mDeviceEntryInteractor).attemptDeviceEntry(anyString(), eq(null), eq(true));
     }
 
-    @Test
-    @DisableSceneContainer
-    public void altBouncerNotVisible_keyguardAuthenticatedBiometricsHandled() {
-        clearInvocations(mAlternateBouncerInteractor);
-        when(mAlternateBouncerInteractor.isVisibleState()).thenReturn(false);
-        mStatusBarKeyguardViewManager.consumeKeyguardAuthenticatedBiometricsHandled(Unit.INSTANCE);
-        verify(mAlternateBouncerInteractor, never()).hide();
-    }
 
-    @Test
-    @DisableSceneContainer
-    public void altBouncerVisible_keyguardAuthenticatedBiometricsHandled() {
-        clearInvocations(mAlternateBouncerInteractor);
-        when(mAlternateBouncerInteractor.isVisibleState()).thenReturn(true);
-        mStatusBarKeyguardViewManager.consumeKeyguardAuthenticatedBiometricsHandled(Unit.INSTANCE);
-        verify(mAlternateBouncerInteractor).hide();
-    }
-
-    @Test
-    @DisableSceneContainer
-    public void fromAlternateBouncerTransitionStep() {
-        clearInvocations(mAlternateBouncerInteractor);
-        mStatusBarKeyguardViewManager.consumeFromAlternateBouncerTransitionSteps(
-                new TransitionStep(
-                        /* from */ KeyguardState.ALTERNATE_BOUNCER,
-                        /* to */ KeyguardState.GONE,
-                        /* value */ 1f,
-                        TransitionState.FINISHED,
-                        "StatusBarKeyguardViewManagerTest"
-                )
-        );
-        verify(mAlternateBouncerInteractor).hide();
-    }
 
     @Test
     @EnableSceneContainer
@@ -1065,5 +1043,24 @@ public class StatusBarKeyguardViewManagerTest extends SysuiTestCase {
 
         // THEN secure lock device biometric auth UI is hidden
         verify(mSecureLockDeviceInteractor, atLeastOnce()).onBiometricAuthUiHidden();
+    }
+
+    @Test
+    @EnableSceneContainer
+    public void testLockNowEvent_notifiesKeyguardStateAndSetsKeyguardShowing() {
+        verify(mStatusBarKeyguardViewManagerInteractor)
+                .getNotifyKeyguardStateControllerKeyguardWillBeShowing();
+
+        ArgumentCaptor<Consumer<Unit>> consumerCaptor = ArgumentCaptor.forClass(Consumer.class);
+        verify(mJavaAdapter).alwaysCollectFlow(eq(mLockNowEventFlow), consumerCaptor.capture());
+
+        clearInvocations(mKeyguardStateController);
+        clearInvocations(mNotificationShadeWindowController);
+
+        // Trigger the callback
+        consumerCaptor.getValue().accept(Unit.INSTANCE);
+
+        verify(mKeyguardStateController).notifyKeyguardState(eq(true), anyBoolean());
+        verify(mNotificationShadeWindowController).setKeyguardShowing(eq(true));
     }
 }

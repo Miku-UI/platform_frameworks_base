@@ -16,16 +16,20 @@
 
 package com.android.printspooler.model;
 
+import static android.print.flags.Flags.enablePrintSpoolerAutoUnbind;
+
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.app.Notification;
 import android.app.Notification.Action;
+import android.app.Notification.ProgressStyle;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.drawable.Icon;
 import android.net.Uri;
 import android.os.AsyncTask;
@@ -43,6 +47,7 @@ import android.util.ArraySet;
 import android.util.Log;
 
 import com.android.printspooler.R;
+import com.android.printspooler.flags.Flags;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -57,35 +62,136 @@ final class NotificationController {
     public static final String LOG_TAG = "NotificationController";
 
     private static final String NOTIFICATION_CHANNEL_PROGRESS = "PRINT_PROGRESS";
+    private static final String NOTIFICATION_CHANNEL_PROGRESS_V2 = "PRINT_PROGRESS_V2";
     private static final String NOTIFICATION_CHANNEL_FAILURES = "PRINT_FAILURES";
+    private static final String NOTIFICATION_CHANNEL_FAILURES_V2 = "PRINT_FAILURES_V2";
 
     private static final String INTENT_ACTION_CANCEL_PRINTJOB = "INTENT_ACTION_CANCEL_PRINTJOB";
     private static final String INTENT_ACTION_RESTART_PRINTJOB = "INTENT_ACTION_RESTART_PRINTJOB";
 
     private static final String EXTRA_PRINT_JOB_ID = "EXTRA_PRINT_JOB_ID";
 
+    private static final int MAX_PROGRESS = 100;
+
     private final Context mContext;
     private final NotificationManager mNotificationManager;
+    private final CustomPrinterIconCache mCustomIconCache;
 
     /**
      * Mapping from printJobIds to their notification Ids.
      */
     private final ArraySet<PrintJobId> mNotifications;
 
-    public NotificationController(Context context) {
+    NotificationController(Context context, CustomPrinterIconCache customIconCache) {
         mContext = context;
+        mCustomIconCache = customIconCache;
         mNotificationManager = (NotificationManager)
                 mContext.getSystemService(Context.NOTIFICATION_SERVICE);
         mNotifications = new ArraySet<>(0);
 
+        final boolean isDesktop = context.getPackageManager().hasSystemFeature(
+                PackageManager.FEATURE_PC);
+        final boolean raiseImportance = Flags.raiseNotificationImportance();
+
+        final int progressImportance;
+        final int failuresImportance;
+        if (raiseImportance && isDesktop) {
+            progressImportance = NotificationManager.IMPORTANCE_HIGH;
+            failuresImportance = NotificationManager.IMPORTANCE_HIGH;
+        } else if (raiseImportance) {
+            // Raise importance for non-desktop devices.
+            progressImportance = NotificationManager.IMPORTANCE_DEFAULT;
+            failuresImportance = NotificationManager.IMPORTANCE_HIGH;
+        } else {
+            // Default behavior.
+            progressImportance = NotificationManager.IMPORTANCE_LOW;
+            failuresImportance = NotificationManager.IMPORTANCE_DEFAULT;
+        }
+        mNotificationManager.deleteNotificationChannel(getUnusedProgressChannel());
+        mNotificationManager.deleteNotificationChannel(getUnusedFailuresChannel());
+
+        NotificationChannel progressChannel = new NotificationChannel(getProgressChannel(),
+                context.getString(R.string.notification_channel_progress),
+                progressImportance);
+        if (raiseImportance) {
+            progressChannel.setSound(null, null);
+            progressChannel.enableVibration(false);
+        }
+        mNotificationManager.createNotificationChannel(progressChannel);
         mNotificationManager.createNotificationChannel(
-                new NotificationChannel(NOTIFICATION_CHANNEL_PROGRESS,
-                        context.getString(R.string.notification_channel_progress),
-                        NotificationManager.IMPORTANCE_LOW));
-        mNotificationManager.createNotificationChannel(
-                new NotificationChannel(NOTIFICATION_CHANNEL_FAILURES,
+                new NotificationChannel(getFailuresChannel(),
                         context.getString(R.string.notification_channel_failure),
-                        NotificationManager.IMPORTANCE_DEFAULT));
+                        failuresImportance));
+    }
+
+    /**
+     * Posts a dismissible success notification when a print job completes.
+     *
+     * @param printJob The completed print job info.
+     */
+    public void onPrintJobCompleted(PrintJobInfo printJob) {
+        if (isSaveToPdf(printJob)) {
+            return;
+        }
+        Notification.Builder builder = new Notification.Builder(mContext, getProgressChannel())
+                .setContentIntent(createContentIntent(printJob.getId()))
+                .setSmallIcon(com.android.internal.R.drawable.ic_print)
+                .setContentTitle(mContext.getString(
+                        R.string.completed_notification_title_template, printJob.getLabel()))
+                .setContentText(mContext.getString(R.string.print_completed))
+                .setSubText(printJob.getPrinterName())
+                .setWhen(System.currentTimeMillis())
+                .setShowWhen(true)
+                .setAutoCancel(true)
+                .setOngoing(false);
+
+        // Remove the print job ID from mNotifications to prevent updateNotifications()
+        // from cancelling the success notification.
+        mNotifications.remove(printJob.getId());
+
+        if (Flags.enableLiveUpdateNotifications() && printJob.getPrinterId() != null) {
+            Icon customIcon = mCustomIconCache.getIcon(printJob.getPrinterId());
+            if (customIcon != null) {
+                builder.setLargeIcon(customIcon);
+            }
+        }
+
+        mNotificationManager.notify(printJob.getId().flattenToString(), 0, builder.build());
+    }
+
+    /**
+     * Posts a dismissible canceled notification when a print job is canceled.
+     *
+     * @param printJob The canceled print job info.
+     */
+    public void onPrintJobCanceled(PrintJobInfo printJob) {
+        if (isSaveToPdf(printJob)) {
+            return;
+        }
+        Notification.Builder builder = new Notification.Builder(mContext, getProgressChannel())
+                .setContentIntent(createContentIntent(printJob.getId()))
+                .setSmallIcon(com.android.internal.R.drawable.ic_print)
+                .setContentTitle(mContext.getString(
+                        R.string.printing_notification_title_template, printJob.getLabel()))
+                .setContentText(mContext.getString(R.string.print_canceled))
+                .setSubText(printJob.getPrinterName())
+                .setWhen(System.currentTimeMillis())
+                .setShowWhen(true)
+                .setAutoCancel(true)
+                .setOngoing(false);
+
+        // Remove the print job ID from mNotifications to prevent updateNotifications()
+        // from cancelling the notification.
+        mNotifications.remove(printJob.getId());
+
+        if (printJob.getPrinterId() != null) {
+            Icon customIcon = mCustomIconCache.getIcon(printJob.getPrinterId());
+            if (customIcon != null) {
+                builder.setLargeIcon(customIcon);
+            }
+        }
+
+        mNotificationManager.notify(printJob.getId().flattenToString(), 0, builder.build());
     }
 
     public void onUpdateNotifications(List<PrintJobInfo> printJobs) {
@@ -94,7 +200,7 @@ final class NotificationController {
         final int printJobCount = printJobs.size();
         for (int i = 0; i < printJobCount; i++) {
             PrintJobInfo printJob = printJobs.get(i);
-            if (shouldNotifyForState(printJob.getState())) {
+            if (shouldNotifyForState(printJob.getState()) && !isSaveToPdf(printJob)) {
                 notifyPrintJobs.add(printJob);
             }
         }
@@ -111,6 +217,7 @@ final class NotificationController {
         ArraySet<PrintJobId> removedPrintJobs = new ArraySet<>(mNotifications);
 
         final int numPrintJobs = printJobs.size();
+        boolean hasPromotedOldestActiveJob = false;
 
         // Create per print job notification
         for (int i = 0; i < numPrintJobs; i++) {
@@ -119,8 +226,14 @@ final class NotificationController {
 
             removedPrintJobs.remove(printJobId);
             mNotifications.add(printJobId);
-
-            createSimpleNotification(printJob);
+            if (Flags.enableLiveUpdateNotifications()
+                    && !hasPromotedOldestActiveJob
+                    && isActiveState(printJob.getState())) {
+                createSimpleNotification(printJob, true);
+                hasPromotedOldestActiveJob = true;
+            } else {
+                createSimpleNotification(printJob, false);
+            }
         }
 
         // Remove notifications for print jobs that do not exist anymore
@@ -133,25 +246,25 @@ final class NotificationController {
         }
     }
 
-    private void createSimpleNotification(PrintJobInfo printJob) {
+    private void createSimpleNotification(PrintJobInfo printJob, boolean isPromoted) {
         switch (printJob.getState()) {
             case PrintJobInfo.STATE_FAILED: {
-                createFailedNotification(printJob);
+                createFailedNotification(printJob, isPromoted);
             } break;
 
             case PrintJobInfo.STATE_BLOCKED: {
                 if (!printJob.isCancelling()) {
-                    createBlockedNotification(printJob);
+                    createBlockedNotification(printJob, isPromoted);
                 } else {
-                    createCancellingNotification(printJob);
+                    createCancellingNotification(printJob, isPromoted);
                 }
             } break;
 
             default: {
                 if (!printJob.isCancelling()) {
-                    createPrintingNotification(printJob);
+                    createPrintingNotification(printJob, isPromoted);
                 } else {
-                    createCancellingNotification(printJob);
+                    createCancellingNotification(printJob, isPromoted);
                 }
             } break;
         }
@@ -176,20 +289,30 @@ final class NotificationController {
      * @param printJob the job the notification is for
      * @param firstAction the first action shown in the notification
      * @param secondAction the second action shown in the notification
+     * @param isPromoted whether the notification should request promotion
      */
-    private void createNotification(@NonNull PrintJobInfo printJob, @Nullable Action firstAction,
-            @Nullable Action secondAction) {
+    private void createNotification(
+            @NonNull PrintJobInfo printJob,
+            @Nullable Action firstAction,
+            @Nullable Action secondAction,
+            boolean isPromoted) {
+        final boolean isFailure = printJob.getState() == PrintJobInfo.STATE_FAILED;
         Notification.Builder builder = new Notification.Builder(mContext, computeChannel(printJob))
                 .setContentIntent(createContentIntent(printJob.getId()))
                 .setSmallIcon(computeNotificationIcon(printJob))
                 .setContentTitle(computeNotificationTitle(printJob))
                 .setWhen(System.currentTimeMillis())
-                .setOngoing(true)
                 .setShowWhen(true)
-                .setOnlyAlertOnce(true)
-                .setColor(mContext.getColor(
-                        com.android.internal.R.color.system_notification_accent_color));
+                .setOnlyAlertOnce(!(Flags.enableLiveUpdateNotifications() && isFailure))
+                .setRequestPromotedOngoing(isPromoted);
 
+        if (enablePrintSpoolerAutoUnbind() && isFailure) {
+            builder.setDeleteIntent(createCancelIntent(printJob));
+        }
+
+        if (!Flags.raiseNotificationImportance() || !isFailure) {
+            builder.setOngoing(true);
+        }
         if (firstAction != null) {
             builder.addAction(firstAction);
         }
@@ -198,45 +321,76 @@ final class NotificationController {
             builder.addAction(secondAction);
         }
 
-        if (printJob.getState() == PrintJobInfo.STATE_STARTED
-                || printJob.getState() == PrintJobInfo.STATE_QUEUED) {
-            float progress = printJob.getProgress();
-            if (progress >= 0) {
-                builder.setProgress(Integer.MAX_VALUE, (int) (Integer.MAX_VALUE * progress),
-                        false);
-            } else {
-                builder.setProgress(Integer.MAX_VALUE, 0, true);
+        if (Flags.enableLiveUpdateNotifications()) {
+            if (!printJob.isCancelling()) {
+                ProgressStyle progressStyle = computeNotificationProgressStyle(
+                        printJob.getState(),
+                        printJob.getProgress());
+                builder.setStyle(progressStyle);
+            }
+        } else {
+            if (printJob.getState() == PrintJobInfo.STATE_STARTED
+                    || printJob.getState() == PrintJobInfo.STATE_QUEUED) {
+                float progress = printJob.getProgress();
+                if (progress >= 0) {
+                    builder.setProgress(Integer.MAX_VALUE, (int) (Integer.MAX_VALUE * progress),
+                            false);
+                } else {
+                    builder.setProgress(Integer.MAX_VALUE, 0, true);
+                }
             }
         }
-
         CharSequence status = printJob.getStatus(mContext.getPackageManager());
-        if (status != null) {
-            builder.setContentText(status);
+        if (Flags.enableLiveUpdateNotifications()) {
+            if (status != null) {
+                // Notification layout:
+                // - Title: Document Name
+                // - SubText: Printer Name
+                // - Content: print job status
+                builder.setContentText(status);
+                builder.setSubText(printJob.getPrinterName());
+            } else {
+                // Collapse the notification layout to:
+                // - Title: Document Name
+                // - Content: Printer Name
+                builder.setContentText(printJob.getPrinterName());
+            }
         } else {
-            builder.setContentText(printJob.getPrinterName());
+            if (status != null) {
+                builder.setContentText(status);
+            } else {
+                builder.setContentText(printJob.getPrinterName());
+            }
+        }
+        if (Flags.enableLiveUpdateNotifications() && printJob.getPrinterId() != null) {
+            Icon customIcon = mCustomIconCache.getIcon(printJob.getPrinterId());
+            if (customIcon != null) {
+                builder.setLargeIcon(customIcon);
+            }
         }
 
         mNotificationManager.notify(printJob.getId().flattenToString(), 0, builder.build());
     }
 
-    private void createPrintingNotification(PrintJobInfo printJob) {
-        createNotification(printJob, createCancelAction(printJob), null);
+    private void createPrintingNotification(PrintJobInfo printJob, boolean isPromoted) {
+        createNotification(printJob, createCancelAction(printJob), null, isPromoted);
     }
 
-    private void createFailedNotification(PrintJobInfo printJob) {
+    private void createFailedNotification(PrintJobInfo printJob, boolean isPromoted) {
         Action.Builder restartActionBuilder = new Action.Builder(
                 Icon.createWithResource(mContext, com.android.internal.R.drawable.ic_restart),
                 mContext.getString(R.string.restart), createRestartIntent(printJob.getId()));
 
-        createNotification(printJob, createCancelAction(printJob), restartActionBuilder.build());
+        createNotification(
+                printJob, createCancelAction(printJob), restartActionBuilder.build(), isPromoted);
     }
 
-    private void createBlockedNotification(PrintJobInfo printJob) {
-        createNotification(printJob, createCancelAction(printJob), null);
+    private void createBlockedNotification(PrintJobInfo printJob, boolean isPromoted) {
+        createNotification(printJob, createCancelAction(printJob), null, isPromoted);
     }
 
-    private void createCancellingNotification(PrintJobInfo printJob) {
-        createNotification(printJob, null, null);
+    private void createCancellingNotification(PrintJobInfo printJob, boolean isPromoted) {
+        createNotification(printJob, null, null, isPromoted);
     }
 
     private String computeNotificationTitle(PrintJobInfo printJob) {
@@ -295,6 +449,48 @@ final class NotificationController {
                 PendingIntent.FLAG_ONE_SHOT | PendingIntent.FLAG_IMMUTABLE);
     }
 
+    private ProgressStyle computeNotificationProgressStyle(int printJobState, float progress) {
+        ProgressStyle progressStyle = new ProgressStyle();
+        int color = mContext.getColor(getNotificationColor(printJobState));
+        boolean shouldShowProgressBar = true;
+        switch (printJobState) {
+            case PrintJobInfo.STATE_QUEUED: {
+                progressStyle.setProgressIndeterminate(true);
+                break;
+            }
+            case PrintJobInfo.STATE_STARTED: {
+                if (progress >= 0) {
+                    progressStyle.setProgressIndeterminate(false);
+                    progressStyle.setProgress(
+                            Math.round(Math.max(0, Math.min(progress, 1.0f)) * MAX_PROGRESS));
+                } else {
+                    // Progress is unknown or not implemented, show an indeterminate
+                    // progress bar.
+                    progressStyle.setProgressIndeterminate(true);
+                }
+                break;
+            }
+            case PrintJobInfo.STATE_BLOCKED:
+                progressStyle.setProgress(
+                        Math.round(Math.max(0, Math.min(progress, 1.0f)) * MAX_PROGRESS));
+                break;
+            case PrintJobInfo.STATE_FAILED:
+                progressStyle.setProgress(
+                        Math.round(Math.max(0, Math.min(progress, 1.0f)) * MAX_PROGRESS));
+                break;
+            default: {
+                progressStyle.setProgressIndeterminate(true);
+                shouldShowProgressBar = false;
+                break;
+            }
+        }
+        if (shouldShowProgressBar) {
+            progressStyle.addProgressSegment(
+                new ProgressStyle.Segment(MAX_PROGRESS).setColor(color));
+        }
+        return progressStyle;
+    }
+
     private static boolean shouldNotifyForState(int state) {
         switch (state) {
             case PrintJobInfo.STATE_QUEUED:
@@ -325,18 +521,75 @@ final class NotificationController {
         }
     }
 
+    private static String getProgressChannel() {
+        return Flags.raiseNotificationImportance()
+                ? NOTIFICATION_CHANNEL_PROGRESS_V2 : NOTIFICATION_CHANNEL_PROGRESS;
+    }
+
+    private static String getFailuresChannel() {
+        return Flags.raiseNotificationImportance()
+                ? NOTIFICATION_CHANNEL_FAILURES_V2 : NOTIFICATION_CHANNEL_FAILURES;
+    }
+
+    private static String getUnusedProgressChannel() {
+        return Flags.raiseNotificationImportance()
+                ? NOTIFICATION_CHANNEL_PROGRESS : NOTIFICATION_CHANNEL_PROGRESS_V2;
+    }
+
+    private static String getUnusedFailuresChannel() {
+        return Flags.raiseNotificationImportance()
+                ? NOTIFICATION_CHANNEL_FAILURES : NOTIFICATION_CHANNEL_FAILURES_V2;
+    }
+
+    private static int getNotificationColor(int printJobState) {
+        if (!Flags.enableLiveUpdateNotifications()) {
+            return com.android.internal.R.color.system_notification_accent_color;
+        }
+        switch (printJobState) {
+            case PrintJobInfo.STATE_QUEUED: {
+                return R.color.print_status_queued;
+            }
+            case PrintJobInfo.STATE_STARTED: {
+                return R.color.print_status_printing;
+            }
+            case PrintJobInfo.STATE_BLOCKED: {
+                return R.color.print_status_blocked;
+            }
+            case PrintJobInfo.STATE_FAILED: {
+                return R.color.print_status_failed;
+            }
+            case PrintJobInfo.STATE_COMPLETED: {
+                return R.color.print_status_completed;
+            }
+            default: {
+                return com.android.internal.R.color.system_notification_accent_color;
+            }
+        }
+    }
+
+    private static boolean isActiveState(int state) {
+        return state == PrintJobInfo.STATE_QUEUED
+                || state == PrintJobInfo.STATE_STARTED
+                || state == PrintJobInfo.STATE_BLOCKED;
+    }
+
+    private boolean isSaveToPdf(PrintJobInfo printJob) {
+        return printJob.getPrinterId() != null
+                && printJob.getPrinterId().equals(PrintSpoolerService.getPdfPrinterId(mContext));
+    }
+
     private static String computeChannel(PrintJobInfo printJob) {
         if (printJob.isCancelling()) {
-            return NOTIFICATION_CHANNEL_PROGRESS;
+            return getProgressChannel();
         }
 
         switch (printJob.getState()) {
             case PrintJobInfo.STATE_FAILED:
             case PrintJobInfo.STATE_BLOCKED: {
-                return NOTIFICATION_CHANNEL_FAILURES;
+                return getFailuresChannel();
             }
             default: {
-                return NOTIFICATION_CHANNEL_PROGRESS;
+                return getProgressChannel();
             }
         }
     }
@@ -349,10 +602,12 @@ final class NotificationController {
         public void onReceive(Context context, Intent intent) {
             String action = intent.getAction();
             if (action != null && action.startsWith(INTENT_ACTION_CANCEL_PRINTJOB)) {
-                PrintJobId printJobId = intent.getExtras().getParcelable(EXTRA_PRINT_JOB_ID);
+                PrintJobId printJobId = intent.getExtras().getParcelable(
+                        EXTRA_PRINT_JOB_ID, PrintJobId.class);
                 handleCancelPrintJob(context, printJobId);
             } else if (action != null && action.startsWith(INTENT_ACTION_RESTART_PRINTJOB)) {
-                PrintJobId printJobId = intent.getExtras().getParcelable(EXTRA_PRINT_JOB_ID);
+                PrintJobId printJobId = intent.getExtras().getParcelable(
+                        EXTRA_PRINT_JOB_ID, PrintJobId.class);
                 handleRestartPrintJob(context, printJobId);
             }
         }

@@ -20,6 +20,7 @@ import android.annotation.AnyThread;
 import android.annotation.DurationMillisLong;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.util.ExceptionUtils;
 import android.util.Log;
 
 import java.util.concurrent.CancellationException;
@@ -32,6 +33,7 @@ import java.util.concurrent.TimeoutException;
 /**
  * A set of helper methods to retrieve result values from {@link CompletableFuture}.
  */
+@android.ravenwood.annotation.RavenwoodKeepWholeClass
 public final class CompletableFutureUtil {
     /**
      * Not intended to be instantiated.
@@ -49,7 +51,7 @@ public final class CompletableFutureUtil {
                     return future.get();
                 } catch (ExecutionException e) {
                     final Throwable cause = e.getCause();
-                    throw new RuntimeException(cause.getMessage(), cause.getCause());
+                    throw ExceptionUtils.propagate(cause != null ? cause : e);
                 } catch (InterruptedException e) {
                     interrupted = true;
                 }

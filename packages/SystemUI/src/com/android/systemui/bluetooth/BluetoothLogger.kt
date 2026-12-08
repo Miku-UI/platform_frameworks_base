@@ -25,7 +25,7 @@ import javax.inject.Inject
 
 /** Helper class for logging bluetooth events. */
 @SysUISingleton
-class BluetoothLogger @Inject constructor(@BluetoothLog private val logBuffer: LogBuffer) {
+class BluetoothLogger @Inject constructor(@param:BluetoothLog private val logBuffer: LogBuffer) {
     fun logActiveDeviceChanged(address: String?, profileId: Int) =
         logBuffer.log(
             TAG,
@@ -106,7 +106,7 @@ class BluetoothLogger @Inject constructor(@BluetoothLog private val logBuffer: L
 
     fun logUpdatingConnected() = logBuffer.log(TAG, LogLevel.DEBUG, "Updating connected")
 
-    fun logUpdatingActive() = logBuffer.log(TAG, LogLevel.DEBUG, "Updating connected")
+    fun logUpdatingActive() = logBuffer.log(TAG, LogLevel.DEBUG, "Updating active")
 
     fun logDeviceAdded(address: String) =
         logBuffer.log(TAG, LogLevel.DEBUG, { str1 = address }, { "DeviceAdded. address=$str1" })

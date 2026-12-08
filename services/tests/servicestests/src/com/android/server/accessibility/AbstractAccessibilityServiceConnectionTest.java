@@ -74,12 +74,14 @@ import android.accessibilityservice.AccessibilityServiceInfo;
 import android.accessibilityservice.AccessibilityTrace;
 import android.accessibilityservice.IAccessibilityServiceClient;
 import android.accessibilityservice.MagnificationConfig;
+import android.annotation.NonNull;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.content.pm.ServiceInfo;
+import android.graphics.Rect;
 import android.graphics.Region;
 import android.hardware.display.DisplayManager;
 import android.os.Build;
@@ -92,6 +94,7 @@ import android.os.Process;
 import android.os.RemoteCallback;
 import android.os.RemoteException;
 import android.os.test.FakePermissionEnforcer;
+import android.platform.test.annotations.DisableFlags;
 import android.platform.test.annotations.EnableFlags;
 import android.platform.test.flag.junit.SetFlagsRule;
 import android.util.Pair;
@@ -184,7 +187,7 @@ public class AbstractAccessibilityServiceConnectionTest {
     @Spy  private AccessibilityServiceInfo mSpyServiceInfo = new AccessibilityServiceInfo();
     @Mock private AccessibilitySecurityPolicy mMockSecurityPolicy;
     @Mock private AccessibilityWindowManager mMockA11yWindowManager;
-    @Mock private AbstractAccessibilityServiceConnection.SystemSupport mMockSystemSupport;
+    @Mock private AccessibilitySystemSupport mMockSystemSupport;
     @Mock private AccessibilityTrace mMockA11yTrace;
     @Mock private WindowManagerInternal mMockWindowManagerInternal;
     @Mock private SystemActionPerformer mMockSystemActionPerformer;
@@ -225,18 +228,19 @@ public class AbstractAccessibilityServiceConnectionTest {
         addA11yWindowInfo(mA11yWindowInfos, PIP_WINDOWID, true, Display.DEFAULT_DISPLAY);
         addA11yWindowInfo(mA11yWindowInfosOnSecondDisplay, WINDOWID_ONSECONDDISPLAY, false,
                 SECONDARY_DISPLAY_ID);
-        when(mMockA11yWindowManager.getDisplayListLocked(anyInt())).thenReturn(mDisplayList);
+        when(mMockA11yWindowManager.getDisplayListLocked(anyInt(), anyInt()))
+                .thenReturn(mDisplayList);
         when(mMockA11yWindowManager.getWindowListLocked(Display.DEFAULT_DISPLAY))
                 .thenReturn(mA11yWindowInfos);
-        when(mMockA11yWindowManager.findA11yWindowInfoByIdLocked(WINDOWID))
+        when(mMockA11yWindowManager.findA11yWindowInfoByIdLocked(USER_ID, WINDOWID))
                 .thenReturn(mA11yWindowInfos.get(0));
-        when(mMockA11yWindowManager.findA11yWindowInfoByIdLocked(PIP_WINDOWID))
+        when(mMockA11yWindowManager.findA11yWindowInfoByIdLocked(USER_ID, PIP_WINDOWID))
                 .thenReturn(mA11yWindowInfos.get(1));
         when(mMockA11yWindowManager.getDisplayIdByUserIdAndWindowId(USER_ID,
             WINDOWID_ONSECONDDISPLAY)).thenReturn(SECONDARY_DISPLAY_ID);
         when(mMockA11yWindowManager.getWindowListLocked(SECONDARY_DISPLAY_ID))
             .thenReturn(mA11yWindowInfosOnSecondDisplay);
-        when(mMockA11yWindowManager.findA11yWindowInfoByIdLocked(WINDOWID_ONSECONDDISPLAY))
+        when(mMockA11yWindowManager.findA11yWindowInfoByIdLocked(USER_ID, WINDOWID_ONSECONDDISPLAY))
             .thenReturn(mA11yWindowInfosOnSecondDisplay.get(0));
         final RemoteAccessibilityConnection conn = getRemoteA11yConnection(
                 WINDOWID, mMockIA11yInteractionConnection, PACKAGE_NAME1);
@@ -244,7 +248,7 @@ public class AbstractAccessibilityServiceConnectionTest {
                 PIP_WINDOWID, mMockIA11yInteractionConnection, PACKAGE_NAME2);
         when(mMockA11yWindowManager.getConnectionLocked(USER_ID, WINDOWID)).thenReturn(conn);
         when(mMockA11yWindowManager.getConnectionLocked(USER_ID, PIP_WINDOWID)).thenReturn(connPip);
-        when(mMockA11yWindowManager.getPictureInPictureActionReplacingConnection())
+        when(mMockA11yWindowManager.getPictureInPictureActionReplacingConnection(USER_ID))
                 .thenReturn(connPip);
 
         // Update a11yServiceInfo to full capability, full flags and target sdk jelly bean
@@ -301,7 +305,7 @@ public class AbstractAccessibilityServiceConnectionTest {
                 1000);
 
         mServiceConnection.setServiceInfo(serviceInfo);
-        verify(mMockSystemSupport).onClientChangeLocked(true);
+        verify(mMockSystemSupport).onClientChangeLocked(true, USER_ID);
     }
 
     @Test
@@ -336,7 +340,6 @@ public class AbstractAccessibilityServiceConnectionTest {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_RESET_MOTION_EVENT_SOURCES_ON_DENIED_PERMISSION)
     public void setServiceInfo_deniedObserverPermission_clearsGenericMotionEvents() {
         final AccessibilityServiceInfo serviceInfo = new AccessibilityServiceInfo();
         updateServiceInfo(serviceInfo, 0, 0, A11Y_SERVICE_FLAG, null, 0);
@@ -407,7 +410,7 @@ public class AbstractAccessibilityServiceConnectionTest {
                 .thenReturn(false);
 
         mServiceConnection.getWindows();
-        verify(mMockSystemSupport).onClientChangeLocked(false);
+        verify(mMockSystemSupport).onClientChangeLocked(false, USER_ID);
     }
 
     @Test
@@ -434,7 +437,7 @@ public class AbstractAccessibilityServiceConnectionTest {
                 .thenReturn(false);
 
         mServiceConnection.getWindow(WINDOWID);
-        verify(mMockSystemSupport).onClientChangeLocked(false);
+        verify(mMockSystemSupport).onClientChangeLocked(false, USER_ID);
     }
 
     @Test
@@ -564,7 +567,7 @@ public class AbstractAccessibilityServiceConnectionTest {
         verify(mMockIA11yInteractionConnection).performAccessibilityAction(eq(ROOT_NODE_ID),
                 eq(ACTION_ACCESSIBILITY_FOCUS), any(), eq(INTERACTION_ID), eq(mMockCallback),
                 anyInt(), eq(PID), eq(TID));
-        verify(mMockA11yWindowManager).getPictureInPictureActionReplacingConnection();
+        verify(mMockA11yWindowManager).getPictureInPictureActionReplacingConnection(USER_ID);
     }
 
     @Test
@@ -845,11 +848,48 @@ public class AbstractAccessibilityServiceConnectionTest {
     }
 
     @Test
+    @EnableFlags(android.view.accessibility.Flags.FLAG_FIX_TAKE_SCREENSHOT_OF_WINDOW_BOUNDS)
+    public void takeScreenshotOfWindow_flagOn_withBounds_setsSourceCrop() throws Exception {
+        Rect bounds = new Rect(10, 20, 30, 40);
+
+        takeScreenshotOfWindow(0, bounds);
+
+        final ArgumentCaptor<ScreenCaptureInternal.LayerCaptureArgs> layerArgsCaptor =
+                ArgumentCaptor.forClass(ScreenCaptureInternal.LayerCaptureArgs.class);
+        verify(mMockSystemSupport).performScreenCapture(layerArgsCaptor.capture(), any());
+        assertThat(layerArgsCaptor.getValue().mSourceCrop).isEqualTo(bounds);
+    }
+
+    @Test
+    @DisableFlags(android.view.accessibility.Flags.FLAG_FIX_TAKE_SCREENSHOT_OF_WINDOW_BOUNDS)
+    public void takeScreenshotOfWindow_flagOff_withBounds_doesNotSetSourceCrop() throws Exception {
+        Rect bounds = new Rect(10, 20, 30, 40);
+
+        takeScreenshotOfWindow(0, bounds);
+
+        final ArgumentCaptor<ScreenCaptureInternal.LayerCaptureArgs> layerArgsCaptor =
+                ArgumentCaptor.forClass(ScreenCaptureInternal.LayerCaptureArgs.class);
+        verify(mMockSystemSupport).performScreenCapture(layerArgsCaptor.capture(), any());
+        assertThat(layerArgsCaptor.getValue().mSourceCrop.isEmpty()).isTrue();
+    }
+
+    @Test
+    @EnableFlags(android.view.accessibility.Flags.FLAG_FIX_TAKE_SCREENSHOT_OF_WINDOW_BOUNDS)
+    public void takeScreenshotOfWindow_flagOn_noBounds_doesNotSetSourceCrop() throws Exception {
+        takeScreenshotOfWindow(0, new Rect());
+
+        final ArgumentCaptor<ScreenCaptureInternal.LayerCaptureArgs> layerArgsCaptor =
+                ArgumentCaptor.forClass(ScreenCaptureInternal.LayerCaptureArgs.class);
+        verify(mMockSystemSupport).performScreenCapture(layerArgsCaptor.capture(), any());
+        assertThat(layerArgsCaptor.getValue().mSourceCrop.isEmpty()).isTrue();
+    }
+
+    @Test
     public void takeScreenshotOfWindow_standardWindow_standardService_cannotCaptureSecureLayers()
             throws Exception {
         setPreinstalledA11yTool(false);
 
-        takeScreenshotOfWindow(/*windowFlags=*/0);
+        takeScreenshotOfWindow(/*windowFlags=*/0, new Rect());
 
         // Screenshot was allowed
         final ArgumentCaptor<ScreenCaptureInternal.LayerCaptureArgs> layerArgsCaptor =
@@ -867,7 +907,7 @@ public class AbstractAccessibilityServiceConnectionTest {
             throws Exception {
         setPreinstalledA11yTool(true);
 
-        takeScreenshotOfWindow(/*windowFlags=*/0);
+        takeScreenshotOfWindow(/*windowFlags=*/0, new Rect());
 
         // Screenshot was allowed
         final ArgumentCaptor<ScreenCaptureInternal.LayerCaptureArgs> layerArgsCaptor =
@@ -885,7 +925,7 @@ public class AbstractAccessibilityServiceConnectionTest {
             throws Exception {
         setPreinstalledA11yTool(false);
 
-        takeScreenshotOfWindow(WindowManager.LayoutParams.FLAG_SECURE);
+        takeScreenshotOfWindow(WindowManager.LayoutParams.FLAG_SECURE, new Rect());
 
         // Screenshot was not allowed
         verify(mMockSystemSupport, never()).performScreenCapture(any(), any());
@@ -899,7 +939,7 @@ public class AbstractAccessibilityServiceConnectionTest {
             throws Exception {
         setPreinstalledA11yTool(true);
 
-        takeScreenshotOfWindow(WindowManager.LayoutParams.FLAG_SECURE);
+        takeScreenshotOfWindow(WindowManager.LayoutParams.FLAG_SECURE, new Rect());
 
         // Screenshot was allowed
         final ArgumentCaptor<ScreenCaptureInternal.LayerCaptureArgs> layerArgsCaptor =
@@ -912,7 +952,10 @@ public class AbstractAccessibilityServiceConnectionTest {
         verifyNoMoreInteractions(mMockCallback);
     }
 
-    private void takeScreenshotOfWindow(int windowFlags) throws Exception {
+    // TODO: When FLAG_FIX_TAKE_SCREENSHOT_OF_WINDOW_BOUNDS is fully rolled out,
+    // delete the test cases that verify the flag-off behavior.
+    private void takeScreenshotOfWindow(int windowFlags, @NonNull Rect boundsInSurface)
+            throws Exception {
         when(mMockSecurityPolicy.canTakeScreenshotLocked(mServiceConnection)).thenReturn(true);
         when(mMockSecurityPolicy.checkAccessibilityAccess(mServiceConnection)).thenReturn(true);
 
@@ -922,8 +965,13 @@ public class AbstractAccessibilityServiceConnectionTest {
                 ArgumentCaptor.forClass(IWindowSurfaceInfoCallback.class);
         verify(mMockIA11yInteractionConnection).getWindowSurfaceInfo(
                 windowSurfaceCallbackCaptor.capture());
-        windowSurfaceCallbackCaptor.getValue().provideWindowSurfaceInfo(
-                windowFlags, /*appUid=*/0, new SurfaceControl());
+        if (boundsInSurface != null) {
+            windowSurfaceCallbackCaptor.getValue().provideWindowSurfaceInfoWithBounds(
+                    windowFlags, /*appUid=*/0, new SurfaceControl(), boundsInSurface);
+        } else {
+            windowSurfaceCallbackCaptor.getValue().provideWindowSurfaceInfo(
+                    windowFlags, /*appUid=*/0, new SurfaceControl());
+        }
     }
 
     private void updateServiceInfo(AccessibilityServiceInfo serviceInfo, int eventType,
@@ -949,7 +997,7 @@ public class AbstractAccessibilityServiceConnectionTest {
             IAccessibilityInteractionConnection connection,
             String packageName) {
         return mMockA11yWindowManager.new RemoteAccessibilityConnection(
-                windowId, connection, packageName, UID, USER_ID);
+                windowId, connection, packageName, UID, USER_ID, UID);
     }
 
     private void initTestFunctions() {
@@ -1002,6 +1050,45 @@ public class AbstractAccessibilityServiceConnectionTest {
                 AccessibilityAction.ACTION_CLICK, AccessibilityAction.ACTION_EXPAND);
     }
 
+
+    @Test
+    @EnableFlags(android.view.accessibility.Flags.FLAG_FIX_BAD_TOKEN_EXCEPTION_ON_TEARDOWN)
+    public void onDisplayRemoved_teardown_removesTokenWithPost() {
+        IBinder mockToken = mock(IBinder.class);
+        mServiceConnection.mOverlayWindowTokens.put(Display.DEFAULT_DISPLAY, mockToken);
+
+        mServiceConnection.onDisplayRemoved(Display.DEFAULT_DISPLAY);
+
+        // verify it's removed immediately from local cache
+        assertThat(mServiceConnection.mOverlayWindowTokens.get(Display.DEFAULT_DISPLAY)).isNull();
+
+        // verify it posts to handler, so not removed immediately from wm
+        verify(mMockWindowManagerInternal, never()).removeWindowToken(
+                any(), anyBoolean(), anyBoolean(), anyInt());
+
+        // execute pending messages
+        mHandler.sendLastMessage();
+
+        verify(mMockWindowManagerInternal).removeWindowToken(
+                eq(mockToken), eq(true), eq(true), eq(Display.DEFAULT_DISPLAY));
+    }
+
+    @Test
+    @DisableFlags(android.view.accessibility.Flags.FLAG_FIX_BAD_TOKEN_EXCEPTION_ON_TEARDOWN)
+    public void onDisplayRemoved_legacy_removesTokenFromWindowManagerDirectly() {
+        IBinder mockToken = mock(IBinder.class);
+        mServiceConnection.mOverlayWindowTokens.put(Display.DEFAULT_DISPLAY, mockToken);
+
+        mServiceConnection.onDisplayRemoved(Display.DEFAULT_DISPLAY);
+
+        // verify it's removed immediately from local cache
+        assertThat(mServiceConnection.mOverlayWindowTokens.get(Display.DEFAULT_DISPLAY)).isNull();
+
+        // verify it calls wm synchronously
+        verify(mMockWindowManagerInternal).removeWindowToken(
+                eq(mockToken), eq(true), eq(true), eq(Display.DEFAULT_DISPLAY));
+    }
+
     private static class TestAccessibilityServiceConnection
             extends AbstractAccessibilityServiceConnection {
         int mResolvedUserId;
@@ -1009,13 +1096,13 @@ public class AbstractAccessibilityServiceConnectionTest {
         TestAccessibilityServiceConnection(Context context, ComponentName componentName,
                 AccessibilityServiceInfo accessibilityServiceInfo, int id, Handler mainHandler,
                 Object lock, AccessibilitySecurityPolicy securityPolicy,
-                SystemSupport systemSupport, AccessibilityTrace trace,
+                AccessibilitySystemSupport systemSupport, AccessibilityTrace trace,
                 WindowManagerInternal windowManagerInternal,
                 SystemActionPerformer systemActionPerfomer,
                 AccessibilityWindowManager a11yWindowManager) {
             super(context, componentName, accessibilityServiceInfo, id, mainHandler, lock,
                     securityPolicy, systemSupport, trace, windowManagerInternal,
-                    systemActionPerfomer, a11yWindowManager);
+                    systemActionPerfomer, a11yWindowManager, USER_ID);
             mResolvedUserId = USER_ID;
         }
 

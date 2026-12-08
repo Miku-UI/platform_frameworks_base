@@ -31,6 +31,8 @@ import androidx.compose.foundation.overscroll
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.ComposeUiFlags
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -38,28 +40,41 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertTopPositionInRootIsEqualTo
-import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeWithVelocity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.android.systemui.Flags
+import com.android.systemui.Flags.FLAG_STL_FLING_DELEGATE_USE_TARGET_CONTENT
 import com.google.common.truth.Truth.assertThat
 import kotlin.properties.Delegates
 import kotlinx.coroutines.test.runTest
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import platform.test.compose.createComposeRule
 
 @RunWith(AndroidJUnit4::class)
 class OffsetOverscrollEffectTest {
     @get:Rule val rule = createComposeRule()
 
     @get:Rule val setFlagsRule = SetFlagsRule()
+
+    @OptIn(ExperimentalComposeUiApi::class)
+    private inline fun <T> withVelocityTrackerMinSampleSizeFixDisabled(block: () -> T): T {
+        val previousValue = ComposeUiFlags.isVelocityTrackerMinSampleSizeFixEnabled
+        ComposeUiFlags.isVelocityTrackerMinSampleSizeFixEnabled = false
+        try {
+            return block()
+        } finally {
+            ComposeUiFlags.isVelocityTrackerMinSampleSizeFixEnabled = previousValue
+        }
+    }
 
     private val BOX_TAG = "box"
 
@@ -72,7 +87,10 @@ class OffsetOverscrollEffectTest {
     ) {
         fun expectedOffset(currentOffset: Dp): Dp {
             return with(density) {
-                OffsetOverscrollEffect.computeOffset(this, currentOffset.toPx()).toDp()
+                with(TanhOverscrollDistanceConverter()) {
+                    val rawDistance = RawDistance(currentOffset.toPx())
+                    rawDistance.toVisual.value.toDp()
+                }
             }
         }
     }
@@ -244,63 +262,67 @@ class OffsetOverscrollEffectTest {
     @Test
     @EnableFlags(Flags.FLAG_STL_FLING_ANIMATION_CONSUME_OVERSHOOT)
     fun isScrollInProgress_scroll() = runTest {
-        val info =
-            setupOverscrollableBox(
-                scrollableOrientation = Orientation.Vertical,
-                canScroll = { true },
-            )
+        withVelocityTrackerMinSampleSizeFixDisabled {
+            val info =
+                setupOverscrollableBox(
+                    scrollableOrientation = Orientation.Vertical,
+                    canScroll = { true },
+                )
 
-        rule.onNodeWithTag(BOX_TAG).assertTopPositionInRootIsEqualTo(0.dp)
+            rule.onNodeWithTag(BOX_TAG).assertTopPositionInRootIsEqualTo(0.dp)
 
-        // Start a swipe gesture, and swipe down to scroll.
-        rule.onRoot().performTouchInput {
-            down(center)
-            moveBy(Offset(0f, info.touchSlop + info.layoutSize.toPx() / 2))
+            // Start a swipe gesture, and swipe down to scroll.
+            rule.onRoot().performTouchInput {
+                down(center)
+                moveBy(Offset(0f, info.touchSlop + info.layoutSize.toPx() / 2))
+            }
+
+            assertThat(info.scrollableState.isScrollInProgress).isTrue()
+            assertThat(info.overscrollEffect.isInProgress).isFalse()
+
+            // Finish the swipe gesture.
+            rule.onRoot().performTouchInput { up() }
+
+            // Scrolling is complete, no overshoot expected
+            assertThat(info.scrollableState.isScrollInProgress).isFalse()
+            assertThat(info.overscrollEffect.isInProgress).isFalse()
         }
-
-        assertThat(info.scrollableState.isScrollInProgress).isTrue()
-        assertThat(info.overscrollEffect.isInProgress).isFalse()
-
-        // Finish the swipe gesture.
-        rule.onRoot().performTouchInput { up() }
-
-        // Scrolling is complete, no overshoot expected
-        assertThat(info.scrollableState.isScrollInProgress).isFalse()
-        assertThat(info.overscrollEffect.isInProgress).isFalse()
     }
 
     @Test
     @DisableFlags(Flags.FLAG_STL_FLING_ANIMATION_CONSUME_OVERSHOOT)
     fun isScrollInProgress_withoutAnimationFix_scroll() = runTest {
-        val info =
-            setupOverscrollableBox(
-                scrollableOrientation = Orientation.Vertical,
-                canScroll = { true },
-            )
+        withVelocityTrackerMinSampleSizeFixDisabled {
+            val info =
+                setupOverscrollableBox(
+                    scrollableOrientation = Orientation.Vertical,
+                    canScroll = { true },
+                )
 
-        rule.onNodeWithTag(BOX_TAG).assertTopPositionInRootIsEqualTo(0.dp)
+            rule.onNodeWithTag(BOX_TAG).assertTopPositionInRootIsEqualTo(0.dp)
 
-        // Start a swipe gesture, and swipe down to scroll.
-        rule.onRoot().performTouchInput {
-            down(center)
-            moveBy(Offset(0f, info.touchSlop + info.layoutSize.toPx() / 2))
+            // Start a swipe gesture, and swipe down to scroll.
+            rule.onRoot().performTouchInput {
+                down(center)
+                moveBy(Offset(0f, info.touchSlop + info.layoutSize.toPx() / 2))
+            }
+
+            assertThat(info.scrollableState.isScrollInProgress).isTrue()
+            assertThat(info.overscrollEffect.isInProgress).isFalse()
+
+            // Finish the swipe gesture.
+            rule.onRoot().performTouchInput { up() }
+
+            assertThat(info.scrollableState.isScrollInProgress).isFalse()
+            assertThat(info.overscrollEffect.isInProgress).isTrue()
+
+            // Wait until the overscroll returns to idle.
+            rule.awaitIdle()
+
+            // Scrolling is complete, no overshoot expected
+            assertThat(info.scrollableState.isScrollInProgress).isFalse()
+            assertThat(info.overscrollEffect.isInProgress).isFalse()
         }
-
-        assertThat(info.scrollableState.isScrollInProgress).isTrue()
-        assertThat(info.overscrollEffect.isInProgress).isFalse()
-
-        // Finish the swipe gesture.
-        rule.onRoot().performTouchInput { up() }
-
-        assertThat(info.scrollableState.isScrollInProgress).isFalse()
-        assertThat(info.overscrollEffect.isInProgress).isTrue()
-
-        // Wait until the overscroll returns to idle.
-        rule.awaitIdle()
-
-        // Scrolling is complete, no overshoot expected
-        assertThat(info.scrollableState.isScrollInProgress).isFalse()
-        assertThat(info.overscrollEffect.isInProgress).isFalse()
     }
 
     @Test
@@ -346,7 +368,7 @@ class OffsetOverscrollEffectTest {
             swipeWithVelocity(
                 Offset.Zero,
                 Offset(0f, info.touchSlop + info.layoutSize.toPx() / 2),
-                endVelocity = 100f,
+                endVelocity = 200f,
             )
         }
 
@@ -381,5 +403,18 @@ class OffsetOverscrollEffectTest {
             )
             // The remaining offset was not consumed to overscroll given that the source is a fling.
             .isEqualTo(Offset(0f, 15f))
+    }
+
+    @Test
+    @EnableFlags(FLAG_STL_FLING_DELEGATE_USE_TARGET_CONTENT)
+    fun applyToFling_zeroVelocityOnly_invokesPerformFling() = runTest {
+        val effect = OffsetOverscrollEffect(animationScope = this, animationSpec = spring())
+
+        var performFlingInvoked = false
+        effect.applyToFling(Velocity.Zero) {
+            performFlingInvoked = true
+            Velocity.Zero
+        }
+        assertThat(performFlingInvoked).isTrue()
     }
 }

@@ -15,7 +15,7 @@
  */
 package android.os;
 
-import android.platform.test.ravenwood.RavenwoodEnvironment;
+import android.platform.test.ravenwood.RavenwoodEnablementChecker;
 import android.platform.test.ravenwood.RavenwoodErrorHandler;
 import android.platform.test.ravenwood.RavenwoodImplUtils;
 import android.util.IndentingPrintWriter;
@@ -35,36 +35,6 @@ import java.util.WeakHashMap;
  */
 public class MessageQueue_ravenwood {
     private MessageQueue_ravenwood() {
-    }
-
-    private static boolean targetsAtLeast(int sdkVersion) {
-        return RavenwoodEnvironment.getInstance().getTargetSdkLevel() >= sdkVersion;
-    }
-
-    /**
-     * Used by the "combined" version.
-     */
-    static boolean computeUseConcurrent() {
-        // On Ravenwood, @ChangeIds are not yet ready when this method is called,
-        // so manually check the test's target SDK version.
-        var def = targetsAtLeast(android.os.Build.VERSION_CODES.BAKLAVA);
-
-        // Use "ravenwood.prop" to explicitly enable/disable for a specific test.
-        return SystemProperties.getBoolean(
-                "ravenwood.android.os.MessageQueue.useConcurrent", def);
-    }
-
-    /**
-     * Used by the "combineddeli" version.
-     */
-    static boolean computeUseDeliQueue(boolean enable) {
-        // On Ravenwood, @ChangeIds are not yet ready when this method is called,
-        // so manually check the test's target SDK version.
-        var def = targetsAtLeast(android.os.Build.VERSION_CODES.BAKLAVA);
-
-        // Use "ravenwood.prop" to explicitly enable/disable for a specific test.
-        return SystemProperties.getBoolean(
-                "ravenwood.android.os.MessageQueue.useDeliQueue", def);
     }
 
     static void onResetForTestCalled() {
@@ -117,6 +87,19 @@ public class MessageQueue_ravenwood {
                 qinfo.syncBarriers.remove(token);
             }
         }
+    }
+
+    /**
+     * Called when an unknown sync barrier is used.
+     */
+    static boolean onUnknownSyncBarrierUsed(MessageQueue queue, int token) {
+        // Normally this is an error, but if we're running disabled tests too, just make it a
+        // warning.
+        if (RavenwoodEnablementChecker.getInstance().wouldRunDisabledTests()) {
+            RavenwoodErrorHandler.onWarningDetected("Unknown sync barrier: " + token);
+            return true;
+        }
+        return false;
     }
 
     /**

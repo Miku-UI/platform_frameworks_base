@@ -16,14 +16,17 @@
 
 package com.android.server.wm;
 
-import static android.internal.perfetto.protos.Windowmanagerservice.DisplayFramesProto.HEIGHT;
-import static android.internal.perfetto.protos.Windowmanagerservice.DisplayFramesProto.ROTATION;
-import static android.internal.perfetto.protos.Windowmanagerservice.DisplayFramesProto.WIDTH;
 import static android.view.InsetsSource.createId;
 import static android.view.WindowInsets.Type.displayCutout;
 
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.DisplayFramesProto.HEIGHT;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.DisplayFramesProto.ROTATION;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.DisplayFramesProto.WIDTH;
+
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.graphics.Rect;
+import android.tracing.changelogging.TrackedField;
 import android.util.proto.ProtoOutputStream;
 import android.view.DisplayCutout;
 import android.view.DisplayInfo;
@@ -36,8 +39,8 @@ import java.io.PrintWriter;
 
 /**
  * Container class for all the display frames that affect how we do window layout on a display.
- * @hide
  */
+@Hide
 public class DisplayFrames {
 
     private static final int ID_DISPLAY_CUTOUT_LEFT = createId(null, 0, displayCutout());
@@ -58,9 +61,12 @@ public class DisplayFrames {
      */
     public final Rect mDisplayCutoutSafe = new Rect();
 
+    @TrackedField(proto = WIDTH)
     public int mWidth;
+    @TrackedField(proto = HEIGHT)
     public int mHeight;
 
+    @TrackedField(proto = ROTATION)
     public int mRotation;
 
     public DisplayFrames(InsetsState insetsState, DisplayInfo info, DisplayCutout cutout,

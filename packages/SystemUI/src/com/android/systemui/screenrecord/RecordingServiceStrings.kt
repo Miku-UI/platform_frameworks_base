@@ -16,35 +16,67 @@
 
 package com.android.systemui.screenrecord
 
-import android.content.res.Resources
+import android.os.Parcel
+import android.os.Parcelable
+import androidx.annotation.StringRes
 import com.android.systemui.res.R
 
-open class RecordingServiceStrings(private val res: Resources) {
-    open val title
-        get() = res.getString(R.string.screenrecord_title)
-    open val notificationChannelDescription
-        get() = res.getString(R.string.screenrecord_channel_description)
-    open val startErrorResId
-        get() = R.string.screenrecord_start_error
-    open val startError
-        get() = res.getString(R.string.screenrecord_start_error)
-    open val saveErrorResId
-        get() = R.string.screenrecord_save_error
-    open val saveError
-        get() = res.getString(R.string.screenrecord_save_error)
-    open val ongoingRecording
-        get() = res.getString(R.string.screenrecord_ongoing_screen_only)
-    open val backgroundProcessingLabel
-        get() = res.getString(R.string.screenrecord_background_processing_label)
-    open val saveTitle
-        get() = res.getString(R.string.screenrecord_save_title)
+data class RecordingServiceStrings(
+    @param:StringRes val titleResId: Int = R.string.screenrecord_title,
+    @param:StringRes
+    val notificationChannelDescriptionResId: Int = R.string.screenrecord_channel_description,
+    @param:StringRes val startErrorResId: Int = R.string.screenrecord_start_error,
+    @param:StringRes val saveErrorResId: Int = R.string.screenrecord_save_error,
+    @param:StringRes val ongoingRecordingResId: Int = R.string.screenrecord_ongoing_screen_only,
+    @param:StringRes
+    val ongoingRecordingWithAudioResId: Int = R.string.screenrecord_ongoing_screen_and_audio,
+    @param:StringRes
+    val backgroundProcessingLabelResId: Int = R.string.screenrecord_background_processing_label,
+    @param:StringRes val saveTitleResId: Int = R.string.screenrecord_save_title,
+    @param:StringRes val saveTextResId: Int = R.string.screenrecord_save_text,
+    @param:StringRes val stopLabelResId: Int = R.string.screenrecord_stop_label,
+    @param:StringRes val shareLabelResId: Int = R.string.screenrecord_share_label,
+) : Parcelable {
 
-    val saveText
-        get() = res.getString(R.string.screenrecord_save_text)
-    val ongoingRecordingWithAudio
-        get() = res.getString(R.string.screenrecord_ongoing_screen_and_audio)
-    val stopLabel
-        get() = res.getString(R.string.screenrecord_stop_label)
-    val shareLabel
-        get() = res.getString(R.string.screenrecord_share_label)
+    private constructor(
+        parcel: Parcel
+    ) : this(
+        titleResId = parcel.readInt(),
+        notificationChannelDescriptionResId = parcel.readInt(),
+        startErrorResId = parcel.readInt(),
+        saveErrorResId = parcel.readInt(),
+        ongoingRecordingResId = parcel.readInt(),
+        ongoingRecordingWithAudioResId = parcel.readInt(),
+        backgroundProcessingLabelResId = parcel.readInt(),
+        saveTitleResId = parcel.readInt(),
+        saveTextResId = parcel.readInt(),
+        stopLabelResId = parcel.readInt(),
+        shareLabelResId = parcel.readInt(),
+    )
+
+    override fun writeToParcel(parcel: Parcel, flags: Int) {
+        parcel.writeInt(titleResId)
+        parcel.writeInt(notificationChannelDescriptionResId)
+        parcel.writeInt(startErrorResId)
+        parcel.writeInt(saveErrorResId)
+        parcel.writeInt(ongoingRecordingResId)
+        parcel.writeInt(ongoingRecordingWithAudioResId)
+        parcel.writeInt(backgroundProcessingLabelResId)
+        parcel.writeInt(saveTitleResId)
+        parcel.writeInt(saveTextResId)
+        parcel.writeInt(stopLabelResId)
+        parcel.writeInt(shareLabelResId)
+    }
+
+    override fun describeContents(): Int = 0
+
+    companion object CREATOR : Parcelable.Creator<RecordingServiceStrings> {
+        override fun createFromParcel(parcel: Parcel): RecordingServiceStrings {
+            return RecordingServiceStrings(parcel)
+        }
+
+        override fun newArray(size: Int): Array<RecordingServiceStrings?> {
+            return arrayOfNulls(size)
+        }
+    }
 }

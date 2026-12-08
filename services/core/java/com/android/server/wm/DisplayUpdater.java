@@ -25,11 +25,14 @@ import static android.window.DesktopExperienceFlags.ENABLE_DISPLAY_DISCONNECT_IN
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.graphics.Rect;
-import android.hardware.display.DisplayManager;
+import android.hardware.display.DisplayManagerInternal.DisplayInfos;
+import android.hardware.display.DisplayManagerInternal.MultiDisplayListener;
 import android.util.Slog;
 import android.util.SparseArray;
 import android.view.Display;
 import android.view.DisplayInfo;
+import android.view.SurfaceControl;
+import android.window.DisplayAreaInfo;
 import android.window.TransitionRequestInfo;
 import android.window.TransitionRequestInfo.DisplayChange;
 
@@ -38,9 +41,38 @@ import java.util.List;
 
 /**
  * Class responsible for receiving updates about changes in displays from DisplayManager
- * and applying these changes to WindowManager hierarchy
+ * and applying these changes to the WindowManager hierarchy.
+ *
+ * <p><b>High-Level Flow:</b>
+ * <ol>
+ *   <li><b>Receive Update</b>
+ *   <p>
+ *       {@link android.hardware.display.DisplayManagerInternal} (DisplayManager) sends a bundled
+ *       update of all displays via
+ *       {@link #onDisplaysChanged(DisplayInfos, SurfaceControl.Transaction)}. This includes
+ *       the latest {@link DisplayInfos} that has a snapshot of properties for all displays (like
+ *       display size) and an optional {@link SurfaceControl.Transaction} containing a mode update
+ *       token.
+ *   <li><b>Queue/Wait</b>
+ *   <p>
+ *       The update is queued in the Shell transition system via
+ *       {@code startCollectOrQueue}. Execution is deferred if there are in-flight transitions.
+ *   <li><b>Apply Changes</b>
+ *   <p>
+ *       Once the transition is ready to collect, {@code applyDisplayInfos}
+ *       iterates through the displays and applies the new {@link DisplayInfo} to the respective
+ *       {@link DisplayContent} instances. It handles display additions, modifications,
+ *       and removals. DisplayContents upon receiving DisplayInfos add themselves as participants
+ *       of the transition if there are changes to their properties.
+ *   <li><b>Synchronize with SurfaceFlinger</b>
+ *   <p>
+ *       If DisplayManager provided a transaction with a
+ *       mode update token, it is merged into the transition's start transaction. This ensures that
+ *       SurfaceFlinger only proceeds with the physical mode switch after WindowManager has
+ *       applied the corresponding window resizes, preventing flickers.
+ * </ol>
  */
-class DisplayUpdater {
+class DisplayUpdater implements MultiDisplayListener {
 
     // TODO: b/448471638 - disable by default after rolling out to nextfood
     // Verbose logging is currently enabled to debug potential issues during development
@@ -51,11 +83,26 @@ class DisplayUpdater {
     private final RootWindowContainer mRootWindowContainer;
     private final DisplayUnblocker mDisplayUnblocker;
 
+    private DisplayInfos mLastDisplayInfos;
+    private SurfaceControl.Transaction mTransaction = null;
+
     DisplayUpdater(RootWindowContainer rootWindowContainer, DisplayUnblocker displayUnblocker) {
         mRootWindowContainer = rootWindowContainer;
         mDisplayUnblocker = displayUnblocker;
-        mRootWindowContainer.mDisplayManager.registerDisplayListener(new DisplayUpdatesListener(),
+        mRootWindowContainer.mDisplayManagerInternal.registerMultiDisplayListener(this,
                 mRootWindowContainer.mService.mUiHandler);
+    }
+
+    /**
+     * Called by DisplayManager on any display change, executed on the UiThread
+     */
+    @Override
+    public void onDisplaysChanged(
+            @NonNull DisplayInfos displayInfos,
+            @Nullable SurfaceControl.Transaction transaction) {
+        synchronized (mRootWindowContainer.mService.mGlobalLock) {
+            onDisplaysChanged(displayInfos, transaction, /* onChangesApplied= */ null);
+        }
     }
 
     /**
@@ -67,13 +114,43 @@ class DisplayUpdater {
      *                         WM Core hierarchy (DisplayContents are updated)
      */
     void updateDisplays(@Nullable Runnable onChangesApplied) {
+        final DisplayInfos displays = mRootWindowContainer.mDisplayManagerInternal
+                .getNonOverrideDisplayInfos();
+        onDisplaysChanged(displays, /* transaction= */ null, onChangesApplied);
+    }
+
+    /**
+     * Processes an update in displays coming from DisplayManager.
+     * <p>
+     * When DisplayManager sends a non-null {@link SurfaceControl.Transaction} together with
+     * the displays update, WindowManager must merge it into the transition's sync transaction.
+     * If the update does not cause WM state changes, the transaction should be applied immediately.
+     * <p>
+     * Currently, this mechanism is used to synchronize physical display mode switches in
+     * SurfaceFlinger with window resizes in WM, preventing flickers by ensuring both
+     * apply atomically. DisplayManager passes a special marker in the transaction to signal
+     * SurfaceFlinger to continue with the display mode switch.
+     *
+     * @param displayInfos object that contains the new display parameters for all displays
+     * @param transaction optional transaction that must be applied together with the respective
+     *                    WindowManager changes if there are any
+     * @param onChangesApplied callback to be invoked after the changes are applied to WM hierarchy
+     */
+    private void onDisplaysChanged(@NonNull DisplayInfos displayInfos,
+            @Nullable SurfaceControl.Transaction transaction, @Nullable Runnable onChangesApplied) {
         final Transition transition = new Transition(TRANSIT_CHANGE,
                 /* flags= */ TRANSIT_FLAG_DISPLAY_LEVEL_TRANSITION,
                 mRootWindowContainer.mTransitionController,
                 mRootWindowContainer.mTransitionController.mSyncEngine);
 
+        mLastDisplayInfos = displayInfos;
+
+        // Store the transaction passed from DisplayManager. This transaction may contain a token
+        // that unblocks SurfaceFlinger to proceed with the physical mode switch.
+        storeDisplayTransaction(transaction);
+
         mRootWindowContainer.mTransitionController.startCollectOrQueue(transition, deferred -> {
-            final DisplayInfos displays = getNonOverrideDisplayInfos();
+            final DisplayInfos displays = mLastDisplayInfos;
 
             if (DEBUG) {
                 Slog.d(TAG, "updateDisplays: started collecting, received display infos = "
@@ -85,11 +162,21 @@ class DisplayUpdater {
             mRootWindowContainer.mWmService.mAtmService.deferWindowLayout();
 
             try {
+                // Apply the new DisplayInfo to DisplayContents, updating the WindowManager
+                // hierarchy.
                 final List<DisplayChange> displayChanges = applyDisplayInfos(transition,
                         displays.displayInfos());
                 if (onChangesApplied != null) onChangesApplied.run();
                 final boolean shouldStartTransition = !transition.mParticipants.isEmpty();
                 updateContentModeIfNeeded(shouldStartTransition ? transition : null);
+
+                // Merge the transaction from DMS (containing the mode update token) into the
+                // transition's start transaction. This ensures that SurfaceFlinger applies the
+                // mode switch synchronously with the window resizes contained in this transition.
+                if (mTransaction != null) {
+                    transition.addDisplayUpdateTransaction(mTransaction);
+                    mTransaction = null;
+                }
 
                 if (shouldStartTransition) {
                     mDisplayUnblocker.onDisplayChangesApplied(transition);
@@ -108,11 +195,21 @@ class DisplayUpdater {
         });
     }
 
+    private void storeDisplayTransaction(@Nullable SurfaceControl.Transaction transaction) {
+        if (transaction == null) return;
+        if (mTransaction == null) {
+            mTransaction = mRootWindowContainer.mWmService.mTransactionFactory.get();
+        }
+        mTransaction.merge(transaction);
+    }
+
     private void updateContentModeIfNeeded(@Nullable Transition transition) {
         if (!ENABLE_DISPLAY_CONTENT_MODE_MANAGEMENT.isTrue()) return;
         mRootWindowContainer.forAllDisplays(displayContent -> {
             final boolean displayContentInReparentTransition = transition != null
-                    && transition.isDestinationForDisconnectDisplay(displayContent.mDisplayId);
+                    && ENABLE_DISPLAY_DISCONNECT_INTERACTION.isTrue()
+                    && (transition.isDestinationForDisconnectDisplay(displayContent.mDisplayId)
+                    || transition.isDisconnectDisplaySource(displayContent.mDisplayId));
 
             // If the display content is in a transition, make the
             // transition responsible for calling this.
@@ -147,7 +244,18 @@ class DisplayUpdater {
 
                 display.onDisplayInfoUpdated(newDisplayInfo);
                 mRootWindowContainer.setShouldShowSystemDecorationsForNewDisplay(display);
-                mRootWindowContainer.startSystemDecorations(display, /* reason= */ "displayAdded");
+                // Even when isSystemDecorationsSupported() is false, a display may support Home
+                // (e.g. virtual displays created with setHomeSupported(true)). Calling
+                // startSystemDecorations starts Home and notifies DisplayPolicy, which internally
+                // checks isHomeSupported to start Wallpaper on secondary displays while checking
+                // isSystemDecorationsSupported to start status/navigation bars.
+                // TODO(b/540361838): Clean up DisplayPolicy#notifyDisplayAddSystemDecorations and
+                // RootWindowContainer#startSystemDecorations so Home and Wallpaper initialization
+                // are cleanly decoupled from system decorations support.
+                if (display.isSystemDecorationsSupported() || display.isHomeSupported()) {
+                    mRootWindowContainer.startSystemDecorations(
+                            display, /* reason= */ "displayAdded");
+                }
 
                 transition.collectExistenceChange(display);
 
@@ -164,7 +272,33 @@ class DisplayUpdater {
                 final int disconnectReparentDisplayId = handleReparentOnChangeIfNeeded(transition,
                         displayContent, newDisplayInfo);
 
+                final boolean wasSysDecorsSupported = displayContent.isSystemDecorationsSupported()
+                        || displayContent.isHomeSupported();
                 displayContent.onDisplayInfoUpdated(newDisplayInfo);
+                // Only set the initial shouldShowSystemDecors value for new displays that haven't
+                // started system decorations yet. Calling this unconditionally on every display
+                // change causes updateContentMode() to early return and skip tearing down tasks and
+                // decorations, then breaks the mirroring mode.
+                if (!displayContent.mSystemDecorationsStarted) {
+                    mRootWindowContainer.setShouldShowSystemDecorationsForNewDisplay(
+                            displayContent);
+                }
+                final boolean isSysDecorsSupported = displayContent.isSystemDecorationsSupported()
+                        || displayContent.isHomeSupported();
+                // Some other component (e.g. Launcher or SystemUI) may have reactively created the
+                // DisplayContent before DisplayUpdater processes the display addition (e.g. via
+                // attachWindowContextToDisplayArea). In this case, the display already exists when
+                // we get here, so it is processed as a "Changed" event. We must ensure that system
+                // decorations are still started for such reactively created displays.
+                // TODO(b/531658160): Investigate restricting DisplayContent creation strictly to
+                // DisplayUpdater.
+                if (!displayContent.mSystemDecorationsStarted && isSysDecorsSupported) {
+                    mRootWindowContainer.startSystemDecorations(displayContent,
+                            /* reason= */ "displayAdded");
+                } else if (!wasSysDecorsSupported && isSysDecorsSupported) {
+                    mRootWindowContainer.startSystemDecorations(displayContent,
+                            /* reason= */ "displayChanged");
+                }
 
                 final DisplayChange displayChange = createDisplayChange(fromRotation, startBounds,
                         fromUniqueId, disconnectReparentDisplayId, displayContent);
@@ -187,8 +321,6 @@ class DisplayUpdater {
                     displayId);
         }
 
-        mRootWindowContainer.updateDisplayImePolicyCache();
-
         // Displays are removed
         mRootWindowContainer.forAllDisplays(displayContent -> {
             final int displayId = displayContent.getDisplayId();
@@ -208,6 +340,8 @@ class DisplayUpdater {
                 }
             }
         });
+
+        mRootWindowContainer.updateDisplayImePolicyCache();
 
         if (DEBUG && debugLog != null) {
             Slog.d(TAG, debugLog.toString());
@@ -260,7 +394,7 @@ class DisplayUpdater {
         transition.collectExistenceChange(displayContent);
         transition.setAllReady();
 
-        DisplayChange displayChange = new DisplayChange(displayContent.getDisplayId());
+        DisplayChange displayChange = new DisplayChange(displayContent.getDisplayAreaInfo());
         displayChange.setDisconnectReparentDisplay(disconnectReparentDisplay);
         outDisplayChanges.add(displayChange);
 
@@ -289,15 +423,20 @@ class DisplayUpdater {
         final int toRotation = displayContent.getRotation();
         final boolean physicalDisplayChanged = fromUniqueId != null
                 && !fromUniqueId.equals(displayContent.getDisplayInfo().uniqueId);
+        final DisplayAreaInfo displayAreaInfo = displayContent.getDisplayAreaInfo();
+        if (com.android.graphics.surfaceflinger.flags.Flags.modesetMultiDisplay()) {
+            // Pre-populate target rotation config because layout deferral
+            // during transition collection might cause getDisplayAreaInfo()
+            // to return stale config.
+            displayContent.computeScreenConfiguration(displayAreaInfo.configuration, toRotation);
+        }
         final TransitionRequestInfo.DisplayChange displayChange =
-                new TransitionRequestInfo.DisplayChange(displayContent.getDisplayAreaInfo());
+                new TransitionRequestInfo.DisplayChange(displayAreaInfo);
         displayChange.setStartAbsBounds(startBounds);
         displayChange.setStartRotation(fromRotation);
         displayChange.setDisconnectReparentDisplay(disconnectReparentDisplay);
         displayChange.setPhysicalDisplayChanged(physicalDisplayChanged);
-        if (com.android.window.flags.Flags.sendNewInsetsStateWithRotation()) {
-            displayChange.setEndInsetsState(displayContent.getInsetsStateForRotation(toRotation));
-        }
+        displayChange.setEndInsetsState(displayContent.getInsetsStateForRotation(toRotation));
         return displayChange;
     }
 
@@ -308,46 +447,5 @@ class DisplayUpdater {
                         atmService.getCurrentUserId());
         return disconnectReparentDisplay == INVALID_DISPLAY ? Display.DEFAULT_DISPLAY
                 : disconnectReparentDisplay;
-    }
-
-    // TODO: b/448471638 - this is just a placeholder implementation of DisplayManager future API,
-    //  replace with the actual calls when DisplayManager is ready
-    record DisplayInfos(SparseArray<DisplayInfo> displayInfos) {}
-
-    private DisplayInfos getNonOverrideDisplayInfos() {
-        final SparseArray<DisplayInfo> displayInfos = new SparseArray<>();
-        final int[] displayIds = mRootWindowContainer.mDisplayManagerInternal
-                        .getDisplayIds(/* includeDisabled= */ false);
-        for (int i = 0; i < displayIds.length; i++) {
-            final int displayId = displayIds[i];
-            final DisplayInfo displayInfo = new DisplayInfo();
-            mRootWindowContainer.mDisplayManagerInternal.getNonOverrideDisplayInfo(displayId,
-                    displayInfo);
-            displayInfos.put(displayId, displayInfo);
-        }
-        return new DisplayInfos(displayInfos);
-    }
-
-    private class DisplayUpdatesListener implements DisplayManager.DisplayListener {
-        @Override
-        public void onDisplayAdded(int displayId) {
-            synchronized (mRootWindowContainer.mService.mGlobalLock) {
-                updateDisplays(null);
-            }
-        }
-
-        @Override
-        public void onDisplayRemoved(int displayId) {
-            synchronized (mRootWindowContainer.mService.mGlobalLock) {
-                updateDisplays(null);
-            }
-        }
-
-        @Override
-        public void onDisplayChanged(int displayId) {
-            synchronized (mRootWindowContainer.mService.mGlobalLock) {
-                updateDisplays(null);
-            }
-        }
     }
 }

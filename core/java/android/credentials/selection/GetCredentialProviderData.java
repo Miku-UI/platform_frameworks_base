@@ -19,6 +19,7 @@ package android.credentials.selection;
 import static android.credentials.flags.Flags.FLAG_CONFIGURABLE_SELECTOR_UI_ENABLED;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.TestApi;
@@ -34,8 +35,6 @@ import java.util.List;
 
 /**
  * Per-provider metadata and entries for the get-credential flow.
- *
- * @hide
  */
 @TestApi
 @FlaggedApi(FLAG_CONFIGURABLE_SELECTOR_UI_ENABLED)
@@ -45,6 +44,12 @@ public final class GetCredentialProviderData extends ProviderData implements Par
     @NonNull private final List<Entry> mActionChips;
     @NonNull private final List<AuthenticationEntry> mAuthenticationEntries;
     @Nullable private final Entry mRemoteEntry;
+
+    // When size-based parceling is enabled, entries are transferred via ParceledListSlice (chunked
+    // shared memory) only if their combined serialized size exceeds this threshold, avoiding
+    // TransactionTooLargeException for large payloads while keeping the common (small) case cheap.
+    // See android.credentials.flags.Flags#sizeBasedParcelingEnabled().
+    private static final int PARCELED_LIST_SLICE_SIZE_THRESHOLD_BYTES = 200 * 1024;
 
     public GetCredentialProviderData(
             @NonNull String providerFlattenedComponentName,
@@ -61,9 +66,8 @@ public final class GetCredentialProviderData extends ProviderData implements Par
 
     /**
      * Converts the instance to a {@link GetCredentialProviderInfo}.
-     *
-     * @hide
      */
+    @Hide
     @NonNull
     public GetCredentialProviderInfo toGetCredentialProviderInfo() {
         return new GetCredentialProviderInfo(
@@ -96,7 +100,36 @@ public final class GetCredentialProviderData extends ProviderData implements Par
 
     private GetCredentialProviderData(@NonNull Parcel in) {
         super(in);
-        if (Flags.parceledCredentialFixEnabled()) {
+        if (Flags.sizeBasedParcelingEnabled()) {
+            // The writer chose the transfer format at runtime based on payload size, so it wrote a
+            // discriminator telling us how to read the entries back.
+            boolean useParceledListSlice = in.readBoolean();
+            if (useParceledListSlice) {
+                ParceledListSlice<Entry> credentialEntriesSlice =
+                        in.readTypedObject(ParceledListSlice.CREATOR);
+                mCredentialEntries = credentialEntriesSlice.getList();
+
+                ParceledListSlice<Entry> actionChipsSlice =
+                        in.readTypedObject(ParceledListSlice.CREATOR);
+                mActionChips = actionChipsSlice.getList();
+
+                ParceledListSlice<AuthenticationEntry> authenticationEntriesSlice =
+                        in.readTypedObject(ParceledListSlice.CREATOR);
+                mAuthenticationEntries = authenticationEntriesSlice.getList();
+            } else {
+                List<Entry> credentialEntries = new ArrayList<>();
+                in.readTypedList(credentialEntries, Entry.CREATOR);
+                mCredentialEntries = credentialEntries;
+
+                List<Entry> actionChips = new ArrayList<>();
+                in.readTypedList(actionChips, Entry.CREATOR);
+                mActionChips = actionChips;
+
+                List<AuthenticationEntry> authenticationEntries = new ArrayList<>();
+                in.readTypedList(authenticationEntries, AuthenticationEntry.CREATOR);
+                mAuthenticationEntries = authenticationEntries;
+            }
+        } else {
             ParceledListSlice<Entry> credentialEntriesSlice =
                     in.readTypedObject(ParceledListSlice.CREATOR);
             mCredentialEntries = credentialEntriesSlice.getList();
@@ -108,18 +141,6 @@ public final class GetCredentialProviderData extends ProviderData implements Par
             ParceledListSlice<AuthenticationEntry> authenticationEntriesSlice =
                     in.readTypedObject(ParceledListSlice.CREATOR);
             mAuthenticationEntries = authenticationEntriesSlice.getList();
-        } else {
-            List<Entry> credentialEntries = new ArrayList<>();
-            in.readTypedList(credentialEntries, Entry.CREATOR);
-            mCredentialEntries = credentialEntries;
-
-            List<Entry> actionChips = new ArrayList<>();
-            in.readTypedList(actionChips, Entry.CREATOR);
-            mActionChips = actionChips;
-
-            List<AuthenticationEntry> authenticationEntries = new ArrayList<>();
-            in.readTypedList(authenticationEntries, AuthenticationEntry.CREATOR);
-            mAuthenticationEntries = authenticationEntries;
         }
         AnnotationValidations.validate(NonNull.class, null, mCredentialEntries);
         AnnotationValidations.validate(NonNull.class, null, mActionChips);
@@ -131,16 +152,45 @@ public final class GetCredentialProviderData extends ProviderData implements Par
     @Override
     public void writeToParcel(@NonNull Parcel dest, int flags) {
         super.writeToParcel(dest, flags);
-        if (Flags.parceledCredentialFixEnabled()) {
+        if (Flags.sizeBasedParcelingEnabled()) {
+            int totalSizeBytes =
+                    measureTypedListSizeBytes(mCredentialEntries)
+                            + measureTypedListSizeBytes(mActionChips)
+                            + measureTypedListSizeBytes(mAuthenticationEntries);
+            boolean useParceledListSlice =
+                    totalSizeBytes > PARCELED_LIST_SLICE_SIZE_THRESHOLD_BYTES;
+            // Write a discriminator first so the reader can pick the matching read path.
+            dest.writeBoolean(useParceledListSlice);
+            if (useParceledListSlice) {
+                dest.writeTypedObject(new ParceledListSlice<>(mCredentialEntries), flags);
+                dest.writeTypedObject(new ParceledListSlice<>(mActionChips), flags);
+                dest.writeTypedObject(new ParceledListSlice<>(mAuthenticationEntries), flags);
+            } else {
+                dest.writeTypedList(mCredentialEntries);
+                dest.writeTypedList(mActionChips);
+                dest.writeTypedList(mAuthenticationEntries);
+            }
+        } else {
             dest.writeTypedObject(new ParceledListSlice<>(mCredentialEntries), flags);
             dest.writeTypedObject(new ParceledListSlice<>(mActionChips), flags);
             dest.writeTypedObject(new ParceledListSlice<>(mAuthenticationEntries), flags);
-        } else {
-            dest.writeTypedList(mCredentialEntries);
-            dest.writeTypedList(mActionChips);
-            dest.writeTypedList(mAuthenticationEntries);
         }
         dest.writeTypedObject(mRemoteEntry, flags);
+    }
+
+    /**
+     * Returns the serialized size, in bytes, of {@code list} when written via
+     * {@link Parcel#writeTypedList(List)}. Used to decide whether the combined payload is large
+     * enough to warrant chunked {@link ParceledListSlice} transfer.
+     */
+    private static int measureTypedListSizeBytes(@NonNull List<? extends Parcelable> list) {
+        Parcel parcel = Parcel.obtain();
+        try {
+            parcel.writeTypedList(list);
+            return parcel.dataSize();
+        } finally {
+            parcel.recycle();
+        }
     }
 
     @Override
@@ -163,8 +213,6 @@ public final class GetCredentialProviderData extends ProviderData implements Par
 
     /**
      * Builder for {@link GetCredentialProviderData}.
-     *
-     * @hide
      */
     @TestApi
     @FlaggedApi(FLAG_CONFIGURABLE_SELECTOR_UI_ENABLED)

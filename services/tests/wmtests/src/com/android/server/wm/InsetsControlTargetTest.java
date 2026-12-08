@@ -16,7 +16,7 @@
 
 package com.android.server.wm;
 
-import static android.internal.perfetto.protos.Windowmanagerservice.InsetsPolicyProto.FAKE_NAV_CONTROL_TARGET;
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.InsetsPolicyProto.FAKE_NAV_CONTROL_TARGET;
 
 import static org.junit.Assert.assertEquals;
 
@@ -26,12 +26,12 @@ import android.view.WindowInsets;
 
 import androidx.test.filters.SmallTest;
 
+import com.android.internal.tracing.winscope.protos.lite.Windowmanagerservice;
+
 import com.google.protobuf.InvalidProtocolBufferException;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
-
-import perfetto.protos.Windowmanagerservice;
 
 /**
  * Tests for the {@link InsetsControlTarget} class.

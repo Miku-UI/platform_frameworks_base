@@ -25,13 +25,13 @@ import android.os.IBinder;
 import android.os.SystemClock;
 import android.util.ArrayMap;
 import android.util.ArraySet;
+import android.util.IndentingPrintWriter;
 
 import com.android.internal.annotations.GuardedBy;
 import com.android.server.am.psc.ProcessServiceRecordInternal;
 import com.android.server.am.psc.annotation.RequiresEnclosingBatchSession;
 import com.android.server.wm.WindowProcessController;
 
-import java.io.PrintWriter;
 import java.util.ArrayList;
 
 /**
@@ -41,56 +41,84 @@ final class ProcessServiceRecord extends ProcessServiceRecordInternal {
     /**
      * Last reported state of whether it's running any services that are foreground.
      */
+    @GuardedBy("mService")
     private boolean mRepHasForegroundServices;
 
     /**
      * App is allowed to manage allowlists such as temporary Power Save mode allowlist.
      */
+    @GuardedBy("mService")
     boolean mAllowlistManager;
 
     /**
      * A set of UIDs of all bound clients.
      */
+    @GuardedBy("mService")
     private ArraySet<Integer> mBoundClientUids = new ArraySet<>();
 
     /**
      * The process should schedule a service timeout timer but haven't done so.
      */
+    @GuardedBy("mService")
     private boolean mScheduleServiceTimeoutPending;
 
+    @NonNull
     final ProcessRecord mApp;
 
+    @NonNull
     private final ActivityManagerService mService;
+    /** The ActivityManagerGlobalLock object, which can only be used as a lock object. */
+    @SuppressWarnings("unused")
+    @NonNull
+    private final ActivityManagerGlobalLock mProcLock;
 
-    ProcessServiceRecord(ProcessRecord app) {
-        super(app.mService.mProcessStateController.getOomConstants(), app);
+    ProcessServiceRecord(@NonNull ProcessRecord app) {
+        super(app.mService.mProcessStateController.getOomConstants(), app, app.mService);
 
         mApp = app;
         mService = app.mService;
+        mProcLock = app.mService.mProcLock;
     }
 
+    @GuardedBy("mService")
     void setHasReportedForegroundServices(boolean hasForegroundServices) {
         mRepHasForegroundServices = hasForegroundServices;
     }
 
+    @GuardedBy("mService")
     boolean hasReportedForegroundServices() {
         return mRepHasForegroundServices;
     }
 
+    /**
+     * Checks if the currently active foreground service types match the given parameters.
+     *
+     * <p>When {@link Flags#exactFgsTypeMatching()} is enabled, this checks for exact bitmask
+     * equality ({@code ==}), ensuring that any change in types (including reductions) triggers
+     * an update. When disabled, it uses a bitwise subset check
+     * ({@code (getForegroundServiceTypes() & types) == types}).
+     *
+     * @see #containsAnyForegroundServiceTypes(int)
+     */
+    @GuardedBy("mService")
     boolean areForegroundServiceTypesSame(@ServiceInfo.ForegroundServiceType int types,
             boolean hasTypeNoneFgs) {
-        return ((getForegroundServiceTypes() & types) == types)
-                && (getHasTypeNoneFgs() == hasTypeNoneFgs);
+        final boolean sameTypes = Flags.exactFgsTypeMatching()
+                ? (getForegroundServiceTypes() == types)
+                : ((getForegroundServiceTypes() & types) == types);
+        return sameTypes && (getHasTypeNoneFgs() == hasTypeNoneFgs);
     }
 
     /**
      * @return true if the fgs types includes any of the given types.
      * (wouldn't work for TYPE_NONE, which is 0)
      */
+    @GuardedBy("mService")
     boolean containsAnyForegroundServiceTypes(@ServiceInfo.ForegroundServiceType int types) {
         return (getForegroundServiceTypes() & types) != 0;
     }
 
+    @GuardedBy("mService")
     int getNumForegroundServices() {
         int count = 0;
         for (int i = 0, serviceCount = numberOfRunningServices(); i < serviceCount; i++) {
@@ -108,11 +136,12 @@ final class ProcessServiceRecord extends ProcessServiceRecordInternal {
      * @return true if the service was added, false otherwise.
      */
     @RequiresEnclosingBatchSession
+    @GuardedBy("mService")
     boolean startService(@NonNull ServiceRecord record) {
         boolean added = mService.mProcessStateController.addRunningService(this, record);
         if (added && record.serviceInfo != null) {
             mApp.getWindowProcessController().onServiceStarted(record.serviceInfo);
-            updateHostingComonentTypeForBindingsLocked();
+            updateHostingComponentTypeForBindingsLocked();
         }
         if (record.getLastTopAlmostPerceptibleBindRequestUptimeMs() > 0) {
             mService.mProcessStateController.setLastTopStartedAlmostPerceptibleBindRequestUptimeMs(
@@ -132,39 +161,50 @@ final class ProcessServiceRecord extends ProcessServiceRecordInternal {
      *
      * @return true if the service was removed, false otherwise.
      */
+    @GuardedBy("mService")
     boolean stopService(@NonNull ServiceRecord record) {
         final boolean removed = mService.mProcessStateController.removeRunningService(this, record);
         if (record.getLastTopAlmostPerceptibleBindRequestUptimeMs() > 0) {
             mService.mProcessStateController.updateHasTopStartedAlmostPerceptibleServices(this);
         }
         if (removed) {
-            updateHostingComonentTypeForBindingsLocked();
+            updateHostingComponentTypeForBindingsLocked();
         }
         return removed;
     }
 
+    @GuardedBy("mService")
+    @NonNull
     ServiceRecord getRunningServiceAt(int index) {
         return (ServiceRecord) getRunningServiceInternalAt(index);
     }
 
+    @GuardedBy("mService")
+    @NonNull
     ServiceRecord getExecutingServiceAt(int index) {
         return (ServiceRecord) getExecutingServiceInternalAt(index);
     }
 
+    @GuardedBy("mService")
+    @NonNull
     ConnectionRecord getConnectionAt(int index) {
         return (ConnectionRecord) getConnectionInternalAt(index);
     }
 
+    @GuardedBy("mService")
+    @NonNull
     ConnectionRecord getSdkSandboxConnectionAt(int index) {
         return (ConnectionRecord) getSdkSandboxConnectionInternalAt(index);
     }
 
-    void addBoundClientUid(int clientUid, String clientPackageName, long bindFlags) {
+    @GuardedBy("mService")
+    void addBoundClientUid(int clientUid, @NonNull String clientPackageName, long bindFlags) {
         mBoundClientUids.add(clientUid);
         mApp.getWindowProcessController()
                 .addBoundClientUid(clientUid, clientPackageName, bindFlags);
     }
 
+    @GuardedBy("mService")
     void updateBoundClientUids() {
         clearBoundClientUids();
         if (numberOfRunningServices() == 0) {
@@ -190,10 +230,8 @@ final class ProcessServiceRecord extends ProcessServiceRecordInternal {
         mBoundClientUids = boundClientUids;
     }
 
-    void addBoundClientUidsOfNewService(ServiceRecord sr) {
-        if (sr == null) {
-            return;
-        }
+    @GuardedBy("mService")
+    void addBoundClientUidsOfNewService(@NonNull ServiceRecord sr) {
         ArrayMap<IBinder, ArrayList<ConnectionRecord>> conns = sr.getConnections();
         for (int conni = conns.size() - 1; conni >= 0; conni--) {
             ArrayList<ConnectionRecord> c = conns.valueAt(conni);
@@ -207,17 +245,18 @@ final class ProcessServiceRecord extends ProcessServiceRecordInternal {
         }
     }
 
+    @GuardedBy("mService")
     void clearBoundClientUids() {
         mBoundClientUids.clear();
         mApp.getWindowProcessController().clearBoundClientUids();
     }
 
     @GuardedBy("mService")
-    void updateHostingComonentTypeForBindingsLocked() {
+    void updateHostingComponentTypeForBindingsLocked() {
         boolean hasBoundClient = false;
         for (int i = numberOfRunningServices() - 1; i >= 0; i--) {
             final ServiceRecord sr = getRunningServiceAt(i);
-            if (sr != null && !sr.getConnections().isEmpty()) {
+            if (!sr.getConnections().isEmpty()) {
                 hasBoundClient = true;
                 break;
             }
@@ -290,52 +329,65 @@ final class ProcessServiceRecord extends ProcessServiceRecordInternal {
         }
     }
 
-    void dump(PrintWriter pw, String prefix, long nowUptime) {
-        if (hasForegroundServices() || mApp.getForcingToImportant() != null) {
-            pw.print(prefix);
-            pw.print("mHasForegroundServices="); pw.print(hasForegroundServices());
-            pw.print(" forcingToImportant="); pw.println(mApp.getForcingToImportant());
+    @GuardedBy("mService")
+    long getServiceTimeoutMs() {
+        return isExecServicesFg()
+                ? mService.mConstants.SERVICE_TIMEOUT
+                : mService.mConstants.SERVICE_BACKGROUND_TIMEOUT;
+    }
+
+    @GuardedBy({"mService", "mProcLock"})
+    void dump(@NonNull IndentingPrintWriter pw) {
+        if (hasForegroundServices() || mApp.isForcedToImportant() || mApp.isToastActive()) {
+            pw.print("hasForegroundServices", hasForegroundServices());
+            pw.print("forcedToImportant", mApp.isForcedToImportant());
+            pw.print("toastActive", mApp.isToastActive()).println();
         }
         if (getHasTopStartedAlmostPerceptibleServices()
                 || getLastTopStartedAlmostPerceptibleBindRequestUptimeMs() > 0) {
-            pw.print(prefix); pw.print("mHasTopStartedAlmostPerceptibleServices=");
-            pw.print(getHasTopStartedAlmostPerceptibleServices());
-            pw.print(" mLastTopStartedAlmostPerceptibleBindRequestUptimeMs=");
-            pw.println(getLastTopStartedAlmostPerceptibleBindRequestUptimeMs());
+            pw.print("mHasTopStartedAlmostPerceptibleServices",
+                    getHasTopStartedAlmostPerceptibleServices());
+            pw.print("mLastTopStartedAlmostPerceptibleBindRequestUptimeMs",
+                    getLastTopStartedAlmostPerceptibleBindRequestUptimeMs()).println();
         }
         if (hasClientActivities() || hasBindAboveClient() || isTreatLikeActivity()) {
-            pw.print(prefix); pw.print("hasClientActivities="); pw.print(hasClientActivities());
-            pw.print(" hasAboveClient="); pw.print(hasBindAboveClient());
-            pw.print(" treatLikeActivity="); pw.println(isTreatLikeActivity());
+            pw.print("hasClientActivities", hasClientActivities());
+            pw.print("hasAboveClient", hasBindAboveClient());
+            pw.print("treatLikeActivity", isTreatLikeActivity()).println();
         }
         if (getConnectionGroup() != 0) {
-            pw.print(prefix); pw.print("connectionGroup="); pw.print(getConnectionGroup());
-            pw.print(" Importance="); pw.print(getConnectionImportance());
+            pw.print("connectionGroup", getConnectionGroup());
+            pw.print("Importance", getConnectionImportance()).println();
         }
         if (mAllowlistManager) {
-            pw.print(prefix); pw.print("allowlistManager="); pw.println(mAllowlistManager);
+            pw.print("allowlistManager", mAllowlistManager).println();
         }
         if (numberOfRunningServices() > 0) {
-            pw.print(prefix); pw.println("Services:");
+            pw.println("Services:");
+            pw.increaseIndent();
             for (int i = 0, size = numberOfRunningServices(); i < size; i++) {
-                pw.print(prefix); pw.print("  - "); pw.println(getRunningServiceAt(i));
+                pw.print("- "); pw.println(getRunningServiceAt(i));
             }
+            pw.decreaseIndent();
         }
         if (hasExecutingServices()) {
-            pw.print(prefix); pw.print("Executing Services (fg=");
+            pw.print("Executing Services (fg=");
             pw.print(isExecServicesFg()); pw.println(")");
+            pw.increaseIndent();
             for (int i = 0, size = numberOfExecutingServices(); i < size; i++) {
-                pw.print(prefix); pw.print("  - "); pw.println(getExecutingServiceAt(i));
+                pw.print("- "); pw.println(getExecutingServiceAt(i));
             }
+            pw.decreaseIndent();
         }
         if (numberOfConnections() > 0) {
-            pw.print(prefix); pw.println("mConnections:");
+            pw.println("mConnections:");
+            pw.increaseIndent();
             for (int i = 0, size = numberOfConnections(); i < size; i++) {
-                pw.print(prefix); pw.print("  - "); pw.println(getConnectionAt(i));
+                pw.print("- "); pw.println(getConnectionAt(i));
             }
+            pw.decreaseIndent();
         }
-        pw.print(prefix);
-        pw.print("scheduleServiceTimeoutPending=");
-        pw.println(mScheduleServiceTimeoutPending);
+
+        pw.print("scheduleServiceTimeoutPending", mScheduleServiceTimeoutPending).println();
     }
 }

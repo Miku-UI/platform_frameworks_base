@@ -16,13 +16,16 @@
 
 package android.service.personalcontext.insight;
 
+import static android.annotation.SystemApi.Client.PRIVILEGED_APPS;
+
 import static java.util.Objects.requireNonNull;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.SystemApi;
-import android.annotation.TestApi;
 import android.os.Bundle;
+import android.os.Parcel;
 import android.service.personalcontext.Flags;
 import android.service.personalcontext.RenderToken;
 import android.service.personalcontext.Token;
@@ -44,20 +47,27 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
 /**
- * Abstract base class for insights. Subclasses will provide concrete implementations. The context
- * engine flow will produce these insights, which will ultimately make their way to insight
- * renderers, where they will be rendered as UI to the user.
+ * A {@link ContextInsight} is the result of an understander examining one or more
+ * {@link ContextHint}s. It represents something that can be shown to a user, and potentially
+ * acted upon. Insights are forwarded on to renderers, which are responsible for showing them to
+ * the user.
  *
- * <p>Users of this class can use instanceof to determine the type of the insight.
- * @hide
+ * <p>This is an abstract base class for all insights. Only built-in insight classes are supported.
+ * Users of this class can use instanceof to determine the type of the insight.
+ *
+ * @see android.service.personalcontext.PersonalContextManager for a description of the personal
+ * context service and the role that insights play in it.
+ *
+ * @see BundleInsight for a general-purpose insight container.
  */
-@SystemApi
-@FlaggedApi(Flags.FLAG_ENABLE_PERSONAL_CONTEXT_SERVICE)
+@SystemApi(client = PRIVILEGED_APPS)
+@FlaggedApi(Flags.FLAG_PUBLIC_APIS)
 public abstract class ContextInsight {
     private static final String TAG = "ContextInsight";
 
@@ -68,12 +78,14 @@ public abstract class ContextInsight {
     private static final String KEY_INSIGHT_DATA = "key_insight_data";
     private static final String KEY_ATTRIBUTION = "key_attribution";
     private static final String KEY_CREATION_TIME = "key_creation_time";
+    private static final String KEY_PUBLISHING_COMPONENT_ID = "key_publishing_component_id";
+    private static final String KEY_PUBLISHED_TIMESTAMP = "key_published_timestamp";
+    private static final String KEY_BRANDING = "key_branding";
 
     /**
      * Enumeration of insight types.
-     *
-     * @hide
      */
+    @Hide
     @IntDef(
             prefix = {"INSIGHT_TYPE_"},
             value = {
@@ -83,6 +95,16 @@ public abstract class ContextInsight {
                 INSIGHT_TYPE_DISPLAY,
                 INSIGHT_TYPE_COLLECTION,
                 INSIGHT_TYPE_HINT_INVALIDATION,
+                INSIGHT_TYPE_LIST,
+                INSIGHT_TYPE_MAP,
+                INSIGHT_TYPE_NO_RESULT,
+                INSIGHT_TYPE_PROMPT,
+                INSIGHT_TYPE_SCREEN_WHISPER,
+                INSIGHT_TYPE_SCREEN_WHISPER_AUTOFILL,
+                INSIGHT_TYPE_NOTIFICATION,
+                INSIGHT_TYPE_TEXT_CLASSIFICATION,
+                INSIGHT_TYPE_AUGMENTED_AUTOFILL,
+                INSIGHT_TYPE_AUGMENTED_AUTOFILL_OPTION,
             })
     @Retention(RetentionPolicy.SOURCE)
     public @interface InsightType {}
@@ -92,9 +114,8 @@ public abstract class ContextInsight {
 
     /**
      * Type identifier for {@link BundleInsight}.
-     *
-     * @hide
      */
+    @Hide
     @VisibleForTesting
     public static final int INSIGHT_TYPE_BUNDLE = 1;
 
@@ -110,15 +131,44 @@ public abstract class ContextInsight {
     /** Type identifier for {@link InsightCollection}. */
     static final int INSIGHT_TYPE_HINT_INVALIDATION = 5;
 
+    /** Type identifier for {@link ListInsight}. */
+    static final int INSIGHT_TYPE_LIST = 6;
+
+    /** Type identifier for {@link MapInsight}. */
+    static final int INSIGHT_TYPE_MAP = 7;
+
+    /** Type identifier for {@link NoResultInsight}. */
+    static final int INSIGHT_TYPE_NO_RESULT = 8;
+
+    /** Type identifier for {@link PromptInsight}. */
+    static final int INSIGHT_TYPE_PROMPT = 9;
+
+    /** Type identifier for {@link ScreenWhisperInsight}. */
+    static final int INSIGHT_TYPE_SCREEN_WHISPER = 10;
+
+    /** Type identifier for {@link ScreenWhisperAutofillInsight}. */
+    static final int INSIGHT_TYPE_SCREEN_WHISPER_AUTOFILL = 11;
+
+    /** Type identifier for {@link NotificationInsight}. */
+    static final int INSIGHT_TYPE_NOTIFICATION = 12;
+
+    /** Type identifier for {@link TextClassificationInsight}. */
+    static final int INSIGHT_TYPE_TEXT_CLASSIFICATION = 14;
+    /** Type identifier for {@link AugmentedAutofillInsight}. */
+    static final int INSIGHT_TYPE_AUGMENTED_AUTOFILL = 15;
+
+    /** Type identifier for {@link AugmentedAutofillOptionInsight}. */
+    static final int INSIGHT_TYPE_AUGMENTED_AUTOFILL_OPTION = 16;
     /**
      * Object returned when there is an unparcelling error.
-     * @hide
      */
+    @Hide
     @NonNull
     protected static final ContextInsight ERROR_INSIGHT = new ContextInsight(
             new ConstructorParams(
                     /* originHints= */ Collections.emptySet(),
                     /* tokens= */ Collections.emptySet(),
+                    /* branding= */ null,
                     /* attributionDetails= */ null)) {
         @Override
         @InsightType public int getInsightType() {
@@ -132,6 +182,10 @@ public abstract class ContextInsight {
         }
 
         @Override
+        void writeImplementationDataToParcel(
+                @NonNull Parcel dest, int flags, boolean includeHints) { }
+
+        @Override
         public void accept(@NonNull InsightVisitor visitor, int index) {
             visitor.visitUnknown(this, index);
         }
@@ -141,56 +195,95 @@ public abstract class ContextInsight {
     private final Set<PublishedContextHint> mOriginHints;
     private final Set<Token> mTokens;
     private final Instant mCreationTime;
+    private final InsightBranding mBranding;
     private final AttributionDetails mAttributionDetails;
+    private final UUID mPublisherComponentId;
+    private final Instant mPublishedTimestamp;
 
     /**
      * Internal constructor for insights. This should be called by subclasses in their public
      * constructors.
-     *
-     * @hide
      */
+    @Hide
     ContextInsight(@NonNull ConstructorParams params) {
         mId = params.mId;
         mOriginHints = Collections.unmodifiableSet(new HashSet<>(params.mOriginHints));
         mTokens = Collections.unmodifiableSet(new HashSet<>(params.mTokens));
         mCreationTime = params.mCreationTime;
+        mBranding = params.mBranding;
         mAttributionDetails = params.mAttributionDetails;
+        mPublisherComponentId = params.mPublisherComponentId;
+        mPublishedTimestamp = params.mPublishedTimestamp;
     }
 
     /**
      * Returns the {@link InsightType} of this hint.
-     *
-     * @hide
      */
     @InsightType
-    public abstract int getInsightType();
+    abstract int getInsightType();
 
     /**
      * Gets the type name of the insight. For {@link BundleInsight} this is the type name that was
      * provided in the builder. For all other insights it is the canonical class name.
+     *
+     * @deprecated use {@code instanceof} instead.
      */
+    @Deprecated
+    @SystemApi
     @NonNull
+
     public String getInsightTypeName() {
         return getClass().getCanonicalName();
+    }
+
+    /**
+     * Gets the package name of the package that published this insight. This is null for insights
+     * that have not been published yet.
+     */
+    @Hide
+    @Nullable
+    public UUID getPublisherComponentId() {
+        return mPublisherComponentId;
+    }
+
+    /**
+     * Gets the time when the insight was published. This is null for insights that have not been
+     * published yet.
+     */
+    // TODO(b/516534291): Make this public.
+    @Hide
+    @Nullable
+    public Instant getPublishedTime() {
+        if (mPublishedTimestamp == null || mPublishedTimestamp.toEpochMilli() == 0) return null;
+        return mPublishedTimestamp;
+    }
+
+    /**
+     * Gets the raw published timestamp.
+     */
+    @Hide
+    @Nullable
+    public Instant getPublishedTimestampInternal() {
+        return mPublishedTimestamp;
     }
 
     /**
      * Accepts a visitor.
      *
      * @param visitor The visitor to accept.
-     *
-     * @hide
      */
-    public abstract void accept(@NonNull InsightVisitor visitor, int index);
+    @Hide
+    public void accept(@NonNull InsightVisitor visitor, int index) {
+        visitor.visitUnknown(this, index);
+    }
 
     /**
      * Returns the children of this insight.
      *
      * @return A collection of child {@link ContextInsight} objects. If there are no children, this
      *     method should return an empty collection, not null.
-     *
-     * @hide
      */
+    @Hide
     @NonNull
     public Collection<ContextInsight> getChildren() {
         return Collections.emptyList();
@@ -200,12 +293,20 @@ public abstract class ContextInsight {
      * Returns the unique identifier for this insight.
      */
     @NonNull
+    @FlaggedApi(Flags.FLAG_PUBLIC_APIS)
     public final UUID getInsightId() {
         return mId;
     }
 
-    /** Returns the set of {@link ContextHint}s that were used to generate this insight. */
+    /**
+     * Returns the set of {@link ContextHint}s that were used to generate this insight.
+     *
+     * @deprecated origin hints will no longer be supported
+     */
+    @Deprecated
+    @SystemApi
     @NonNull
+    @FlaggedApi(Flags.FLAG_PUBLIC_APIS)
     public Set<PublishedContextHint> getOriginHints() {
         return mOriginHints;
     }
@@ -213,8 +314,8 @@ public abstract class ContextInsight {
     /**
      * Gets the {@link RenderToken} from the insight's {@link ContextHint}s. Throws an
      * {@link IllegalStateException} if hints have conflicting {@link RenderToken}s.
-     * @hide
      */
+    @Hide
     @Nullable
     public Set<RenderToken> getRenderTokens() {
         final Set<RenderToken> allRenderTokens = new HashSet<>();
@@ -225,46 +326,145 @@ public abstract class ContextInsight {
         return allRenderTokens;
     }
 
-    /** Returns the set of tokens that were added to this insight. */
+    /**
+     * Returns the set of tokens that were added to this insight.
+     *
+     * @deprecated {@link Token} is no longer used
+     */
+    @Deprecated
+    @SystemApi
     @NonNull
+    @FlaggedApi(Flags.FLAG_PUBLIC_APIS)
     public Set<Token> getTokens() {
         return mTokens;
     }
 
     /** Gets the time this hint was created. */
+    @SystemApi
     @NonNull
     public final Instant getCreationTime() {
         return mCreationTime;
+    }
+
+    /** Gets branding information for this insight. */
+    @SystemApi
+    @FlaggedApi(Flags.FLAG_PUBLIC_APIS)
+    @Nullable
+    public final InsightBranding getBranding() {
+        return mBranding;
     }
 
     @NonNull abstract Bundle toBundleImpl(boolean includeHints);
 
     /**
      * Make a deep copy of the insight without hints.
-     * @hide
      */
+    @Hide
     @NonNull
     public ContextInsight copyWithoutHints() {
-        return ContextInsight.createInsightFromBundle(this.toBundle(/* includeHints= */ false));
+        if (Flags.insightSerializationByParcel()) {
+            Parcel p = Parcel.obtain();
+            try {
+                final int start = p.dataPosition();
+                writeToParcel(p, 0, false);
+                p.setDataPosition(start);
+                return readFromParcel(p);
+            } finally {
+                p.recycle();
+            }
+        } else {
+            return ContextInsight.createInsightFromBundle(this.toBundle(/* includeHints= */ false));
+        }
     }
 
     /**
      * Return the {@link Bundle} representation of this insight's data.
-     * @hide
      */
-    @TestApi
+    @Hide
     @NonNull
     public Bundle toBundle() {
         return toBundle(/* includeHints= */ true);
+    }
+
+    /** Rebuilds the insight with publisher info. */
+    @Hide
+    @NonNull
+    public ContextInsight attachPublisherInfo(@NonNull UUID publisherComponentId) {
+        final Bundle bundle = toBundle();
+        bundle.putString(KEY_PUBLISHING_COMPONENT_ID, publisherComponentId.toString());
+        bundle.putSerializable(KEY_PUBLISHED_TIMESTAMP, Instant.now());
+
+        return createInsightFromBundle(bundle);
+    }
+
+    final void writeToParcel(@NonNull Parcel dest, int flags, boolean includeHints) {
+        dest.writeInt(getInsightType());
+        dest.writeString8(mId.toString());
+        dest.writeParcelableArray(mTokens.toArray(new Token[mTokens.size()]), flags);
+        dest.writeLong(mCreationTime.toEpochMilli());
+        dest.writeParcelable(mBranding, flags);
+        if (includeHints) {
+            dest.writeParcelableArray(PublishedContextHintWrapper.wrapList(mOriginHints).toArray(
+                    new PublishedContextHintWrapper[mOriginHints.size()]), flags);
+        } else {
+            dest.writeParcelableArray(new PublishedContextHintWrapper[0], flags);
+        }
+
+        if (mPublisherComponentId == null) {
+            dest.writeBoolean(false);
+        } else {
+            dest.writeBoolean(true);
+            dest.writeString8(mPublisherComponentId.toString());
+            dest.writeLong(mPublishedTimestamp != null ? mPublishedTimestamp.toEpochMilli() : 0L);
+        }
+
+        writeImplementationDataToParcel(dest, flags, includeHints);
+    }
+
+    abstract void writeImplementationDataToParcel(
+            @NonNull Parcel dest, int flags, boolean includeHints);
+
+    static ContextInsight readFromParcel(@NonNull Parcel src) {
+        final int type = src.readInt();
+        final ConstructorParams constructorParams = new ConstructorParams(src);
+
+        try {
+            return switch (type) {
+                case INSIGHT_TYPE_BUNDLE -> new BundleInsight(constructorParams, src);
+                case INSIGHT_TYPE_ACTIONABLE -> new ActionableInsight(constructorParams, src);
+                case INSIGHT_TYPE_DISPLAY -> new DisplayInsight(constructorParams, src);
+                case INSIGHT_TYPE_COLLECTION -> new InsightCollection(constructorParams, src);
+                case INSIGHT_TYPE_HINT_INVALIDATION ->
+                        new HintInvalidationInsight(constructorParams, src);
+                case INSIGHT_TYPE_LIST -> new ListInsight(constructorParams, src);
+                case INSIGHT_TYPE_MAP -> new MapInsight(constructorParams, src);
+                case INSIGHT_TYPE_NO_RESULT -> new NoResultInsight(constructorParams, src);
+                case INSIGHT_TYPE_PROMPT -> new PromptInsight(constructorParams, src);
+                case INSIGHT_TYPE_SCREEN_WHISPER ->
+                        new ScreenWhisperInsight(constructorParams, src);
+                case INSIGHT_TYPE_SCREEN_WHISPER_AUTOFILL ->
+                        new ScreenWhisperAutofillInsight(constructorParams, src);
+                case INSIGHT_TYPE_NOTIFICATION -> new NotificationInsight(constructorParams, src);
+                case INSIGHT_TYPE_TEXT_CLASSIFICATION ->
+                        new TextClassificationInsight(constructorParams, src);
+                case INSIGHT_TYPE_AUGMENTED_AUTOFILL ->
+                        new AugmentedAutofillInsight(constructorParams, src);
+                case INSIGHT_TYPE_AUGMENTED_AUTOFILL_OPTION ->
+                        new AugmentedAutofillOptionInsight(constructorParams, src);
+                default -> ERROR_INSIGHT;
+            };
+        } catch (Exception e) {
+            Log.e(TAG, "Error creating insight", e);
+            return ERROR_INSIGHT;
+        }
     }
 
     /**
      * Return the {@link Bundle} representation of this insight's data.
      *
      * @param includeHints whether to include hints in the bundle.
-     *
-     * @hide
      */
+    @Hide
     @NonNull
     public Bundle toBundle(boolean includeHints) {
         final Bundle b = new Bundle();
@@ -278,6 +478,10 @@ public abstract class ContextInsight {
         b.putParcelableArrayList(KEY_TOKENS, new ArrayList<>(mTokens));
         b.putBundle(KEY_INSIGHT_DATA, toBundleImpl(includeHints));
         b.putLong(KEY_CREATION_TIME, mCreationTime.toEpochMilli());
+        b.putParcelable(KEY_BRANDING, mBranding);
+        b.putString(KEY_PUBLISHING_COMPONENT_ID,
+                mPublisherComponentId != null ? mPublisherComponentId.toString() : null);
+        b.putSerializable(KEY_PUBLISHED_TIMESTAMP, mPublishedTimestamp);
         return b;
     }
 
@@ -307,10 +511,8 @@ public abstract class ContextInsight {
 
     /**
      * Unbundles an insight into the correct subclass of insight based on the insight type.
-     *
-     * @hide
      */
-    @TestApi
+    @Hide
     @NonNull
     public static ContextInsight createInsightFromBundle(@Nullable Bundle bundle) {
         if (bundle == null) {
@@ -326,7 +528,11 @@ public abstract class ContextInsight {
                                 KEY_ORIGIN_HINTS, PublishedContextHintWrapper.class)),
                 bundle.getParcelableArrayList(KEY_TOKENS, Token.class),
                 Instant.ofEpochMilli(bundle.getLong(KEY_CREATION_TIME)),
-                bundle.getParcelable(KEY_ATTRIBUTION, AttributionDetails.class));
+                bundle.getParcelable(KEY_BRANDING, InsightBranding.class),
+                bundle.getParcelable(KEY_ATTRIBUTION, AttributionDetails.class),
+                bundle.getString(KEY_PUBLISHING_COMPONENT_ID) != null
+                        ? UUID.fromString(bundle.getString(KEY_PUBLISHING_COMPONENT_ID)) : null,
+                (Instant) bundle.getSerializable(KEY_PUBLISHED_TIMESTAMP, Instant.class));
 
         try {
             return switch (type) {
@@ -336,6 +542,21 @@ public abstract class ContextInsight {
                 case INSIGHT_TYPE_COLLECTION -> new InsightCollection(constructorParams, data);
                 case INSIGHT_TYPE_HINT_INVALIDATION -> new HintInvalidationInsight(
                         constructorParams, data);
+                case INSIGHT_TYPE_LIST -> new ListInsight(constructorParams, data);
+                case INSIGHT_TYPE_MAP -> new MapInsight(constructorParams, data);
+                case INSIGHT_TYPE_NO_RESULT -> new NoResultInsight(constructorParams, data);
+                case INSIGHT_TYPE_PROMPT -> new PromptInsight(constructorParams, data);
+                case INSIGHT_TYPE_SCREEN_WHISPER ->
+                        new ScreenWhisperInsight(constructorParams, data);
+                case INSIGHT_TYPE_SCREEN_WHISPER_AUTOFILL ->
+                        new ScreenWhisperAutofillInsight(constructorParams, data);
+                case INSIGHT_TYPE_NOTIFICATION -> new NotificationInsight(constructorParams, data);
+                case INSIGHT_TYPE_TEXT_CLASSIFICATION ->
+                        new TextClassificationInsight(constructorParams, data);
+                case INSIGHT_TYPE_AUGMENTED_AUTOFILL ->
+                        new AugmentedAutofillInsight(constructorParams, data);
+                case INSIGHT_TYPE_AUGMENTED_AUTOFILL_OPTION ->
+                        new AugmentedAutofillOptionInsight(constructorParams, data);
                 default -> ERROR_INSIGHT;
             };
         } catch (Exception e) {
@@ -346,7 +567,8 @@ public abstract class ContextInsight {
 
     /**
      * Indicates whether the insight has attribution details that can be shown. This can be
-     * checked before showing a UI to call {@link PersonalContextManager#showAttribution} to see if
+     * checked before showing a UI to call
+     * {@link android.service.personalcontext.PersonalContextManager#showAttribution} to see if
      * attribution is available.
      *
      * @see AttributionDetails
@@ -355,53 +577,114 @@ public abstract class ContextInsight {
         return mAttributionDetails != null;
     }
 
-    /** @hide */
+    @Hide
     public AttributionDetails getAttributionDetails() {
         return mAttributionDetails;
     }
 
-    /**
-     * Parameters used to create a new {@link ContextInsight}.
-     *
-     * @hide
-     */
-    static class ConstructorParams {
+    /** Reads a collection of insights (possibly subtypes of ContextInsight) from a parcel. */
+    static List<ContextInsight> readInsightsFromParcel(Parcel src) {
+        return readInsightsFromParcel(src, ContextInsight.class);
+    }
+
+    /** Reads a collection of insights (possibly subtypes of ContextInsight) from a parcel. */
+    static <T extends ContextInsight> List<T> readInsightsFromParcel(Parcel src, Class<T> clazz) {
+        final int count = src.readInt();
+        final List<T> insights = new ArrayList<>();
+        for (int i = 0; i < count; i++) {
+            final ContextInsight next = ContextInsight.readFromParcel(src);
+            if (clazz.isInstance(next)) {
+                insights.add((T) next);
+            } else {
+                throw new RuntimeException("Insight couldn't be deparceled");
+            }
+        }
+        return insights;
+    }
+
+    /** Writes a collection of insights to a parcel. */
+    static void writeInsightsToParcel(
+            Collection<? extends ContextInsight> insights,
+            Parcel dest,
+            int flags,
+            boolean includeHints) {
+        dest.writeInt(insights.size());
+        for (ContextInsight insight : insights) {
+            insight.writeToParcel(dest, flags, includeHints);
+        }
+    }
+
+    /** Parameters used to create a new {@link ContextInsight}. */
+    @Hide
+    public static class ConstructorParams {
         private final UUID mId;
         private final Collection<PublishedContextHint> mOriginHints;
         private final Collection<Token> mTokens;
         private final Instant mCreationTime;
+        private final InsightBranding mBranding;
         private final AttributionDetails mAttributionDetails;
+        private final UUID mPublisherComponentId;
+        @Nullable private final Instant mPublishedTimestamp;
 
         private ConstructorParams(
                 Collection<PublishedContextHint> originHints,
                 Collection<Token> tokens,
+                InsightBranding branding,
                 AttributionDetails attributionDetails) {
             this(
                     UUID.randomUUID(),
                     originHints,
                     tokens,
                     Instant.now(),
-                    attributionDetails);
+                    branding,
+                    attributionDetails,
+                    null,
+                    null);
         }
 
-        private ConstructorParams(
+        private ConstructorParams(Parcel src) {
+            mId = UUID.fromString(src.readString8());
+            mTokens = Set.of(src.readParcelableArray(null, Token.class));
+            mCreationTime = Instant.ofEpochMilli(src.readLong());
+            mBranding = src.readParcelable(null, InsightBranding.class);
+
+            mOriginHints = PublishedContextHintWrapper.unwrapList(
+                    List.of(src.readParcelableArray(null, PublishedContextHintWrapper.class)));
+            mAttributionDetails = null;
+            if (src.readBoolean()) {
+                mPublisherComponentId = UUID.fromString(src.readString8());
+                mPublishedTimestamp = Instant.ofEpochMilli(src.readLong());
+            } else {
+                mPublisherComponentId = null;
+                mPublishedTimestamp = null;
+            }
+        }
+
+        @Hide
+        ConstructorParams(
                 UUID id,
                 Collection<PublishedContextHint> originHints,
                 Collection<Token> tokens,
                 Instant creationTime,
-                AttributionDetails attributionDetails) {
+                InsightBranding branding,
+                AttributionDetails attributionDetails,
+                UUID publisherComponentId,
+                @Nullable Instant publishedTimestamp) {
             mId = id;
             mOriginHints = originHints;
             mTokens = tokens;
             mCreationTime = creationTime;
+            mBranding = branding;
             mAttributionDetails = attributionDetails;
+            mPublisherComponentId = publisherComponentId;
+            mPublishedTimestamp = publishedTimestamp;
         }
 
         static final class Builder {
             private final Set<PublishedContextHint> mOriginHints = new HashSet<>();
             private final Set<Token> mTokens = new HashSet<>();
             private AttributionDetails mAttributionDetails;
-            private UUID mOriginatingComponentId;
+            private InsightBranding mBranding;
 
             /**
              * Adds an origin {@link ContextHint} to the resulting {@link ContextInsight}. This hint
@@ -440,10 +723,17 @@ public abstract class ContextInsight {
                 return this;
             }
 
+            @NonNull
+            Builder setBranding(@NonNull InsightBranding branding) {
+                mBranding = branding;
+                return this;
+            }
+
             ConstructorParams build() {
                 return new ConstructorParams(
                         mOriginHints,
                         mTokens,
+                        mBranding,
                         mAttributionDetails);
             }
         }

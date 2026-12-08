@@ -31,7 +31,7 @@ import com.android.systemui.kosmos.runTest
 import com.android.systemui.plugins.keyguard.ui.clocks.ClockController
 import com.android.systemui.shade.domain.interactor.enableSingleShade
 import com.android.systemui.shade.domain.interactor.enableSplitShade
-import com.android.systemui.testKosmos
+import com.android.systemui.testKosmosNew
 import com.android.systemui.util.mockito.whenever
 import com.google.common.truth.Truth.assertThat
 import org.junit.Before
@@ -45,7 +45,7 @@ import org.mockito.MockitoAnnotations
 @RunWith(AndroidJUnit4::class)
 class KeyguardSmartspaceViewModelTest : SysuiTestCase() {
 
-    private val kosmos = testKosmos()
+    private val kosmos = testKosmosNew()
     private val Kosmos.underTest by Kosmos.Fixture { keyguardSmartspaceViewModel }
 
     @Mock(answer = Answers.RETURNS_DEEP_STUBS) private lateinit var clockController: ClockController
@@ -59,9 +59,9 @@ class KeyguardSmartspaceViewModelTest : SysuiTestCase() {
     @Test
     fun testWhenWeatherEnabled_notCustomWeatherDataDisplay_isWeatherVisible_shouldBeTrue() =
         kosmos.runTest {
-            val isWeatherVisible by collectLastValue(underTest.isWeatherVisible)
             whenever(clockController.largeClock.config.hasCustomWeatherDataDisplay)
                 .thenReturn(false)
+            val isWeatherVisible by collectLastValue(underTest.isWeatherVisible)
 
             keyguardSmartspaceRepository.setIsWeatherEnabled(true)
             keyguardClockRepository.setClockSize(ClockSize.LARGE)
@@ -72,9 +72,9 @@ class KeyguardSmartspaceViewModelTest : SysuiTestCase() {
     @Test
     fun testWhenWeatherEnabled_notCustomWeatherDataDisplay_isWeatherVisible_smallClock_shouldBeTrue() =
         kosmos.runTest {
-            val isWeatherVisible by collectLastValue(underTest.isWeatherVisible)
             whenever(clockController.smallClock.config.hasCustomWeatherDataDisplay)
                 .thenReturn(false)
+            val isWeatherVisible by collectLastValue(underTest.isWeatherVisible)
 
             keyguardSmartspaceRepository.setIsWeatherEnabled(true)
             keyguardClockRepository.setClockSize(ClockSize.SMALL)
@@ -85,8 +85,8 @@ class KeyguardSmartspaceViewModelTest : SysuiTestCase() {
     @Test
     fun testWhenWeatherEnabled_hasCustomWeatherDataDisplay_isWeatherVisible_shouldBeFalse() =
         kosmos.runTest {
-            val isWeatherVisible by collectLastValue(underTest.isWeatherVisible)
             whenever(clockController.largeClock.config.hasCustomWeatherDataDisplay).thenReturn(true)
+            val isWeatherVisible by collectLastValue(underTest.isWeatherVisible)
 
             keyguardSmartspaceRepository.setIsWeatherEnabled(true)
             keyguardClockRepository.setClockSize(ClockSize.LARGE)
@@ -97,8 +97,8 @@ class KeyguardSmartspaceViewModelTest : SysuiTestCase() {
     @Test
     fun testWhenWeatherEnabled_hasCustomWeatherDataDisplay_isWeatherVisible_smallClock_shouldBeTrue() =
         kosmos.runTest {
-            val isWeatherVisible by collectLastValue(underTest.isWeatherVisible)
             whenever(clockController.smallClock.config.hasCustomWeatherDataDisplay).thenReturn(true)
+            val isWeatherVisible by collectLastValue(underTest.isWeatherVisible)
 
             keyguardSmartspaceRepository.setIsWeatherEnabled(true)
             keyguardClockRepository.setClockSize(ClockSize.SMALL)
@@ -109,9 +109,9 @@ class KeyguardSmartspaceViewModelTest : SysuiTestCase() {
     @Test
     fun testWhenWeatherEnabled_notCustomWeatherDataDisplay_notIsWeatherVisible_shouldBeFalse() =
         kosmos.runTest {
-            val isWeatherVisible by collectLastValue(underTest.isWeatherVisible)
             whenever(clockController.largeClock.config.hasCustomWeatherDataDisplay)
                 .thenReturn(false)
+            val isWeatherVisible by collectLastValue(underTest.isWeatherVisible)
 
             keyguardSmartspaceRepository.setIsWeatherEnabled(false)
             keyguardClockRepository.setClockSize(ClockSize.LARGE)
@@ -122,9 +122,9 @@ class KeyguardSmartspaceViewModelTest : SysuiTestCase() {
     @Test
     fun isDateVisible_notCustomWeatherDataDisplay_largeClock_shouldBeTrue() =
         kosmos.runTest {
-            val isDateVisible by collectLastValue(underTest.isDateVisible)
             whenever(clockController.largeClock.config.hasCustomWeatherDataDisplay)
                 .thenReturn(false)
+            val isDateVisible by collectLastValue(underTest.isDateVisible)
 
             keyguardClockRepository.setClockSize(ClockSize.LARGE)
 
@@ -134,8 +134,8 @@ class KeyguardSmartspaceViewModelTest : SysuiTestCase() {
     @Test
     fun isDateVisible_hasCustomWeatherDataDisplay_largeClock_shouldBeFalse() =
         kosmos.runTest {
-            val isDateVisible by collectLastValue(underTest.isDateVisible)
             whenever(clockController.largeClock.config.hasCustomWeatherDataDisplay).thenReturn(true)
+            val isDateVisible by collectLastValue(underTest.isDateVisible)
 
             keyguardClockRepository.setClockSize(ClockSize.LARGE)
 
@@ -145,8 +145,8 @@ class KeyguardSmartspaceViewModelTest : SysuiTestCase() {
     @Test
     fun isDateVisible_hasCustomWeatherDataDisplay_smallClock_shouldBeTrue() =
         kosmos.runTest {
-            val isDateVisible by collectLastValue(underTest.isDateVisible)
             whenever(clockController.smallClock.config.hasCustomWeatherDataDisplay).thenReturn(true)
+            val isDateVisible by collectLastValue(underTest.isDateVisible)
 
             keyguardClockRepository.setClockSize(ClockSize.SMALL)
 
@@ -156,9 +156,9 @@ class KeyguardSmartspaceViewModelTest : SysuiTestCase() {
     @Test
     fun isDateVisible_notCustomWeatherDataDisplay_smallClock_shouldBeTrue() =
         kosmos.runTest {
-            val isDateVisible by collectLastValue(underTest.isDateVisible)
             whenever(clockController.smallClock.config.hasCustomWeatherDataDisplay)
                 .thenReturn(false)
+            val isDateVisible by collectLastValue(underTest.isDateVisible)
 
             keyguardClockRepository.setClockSize(ClockSize.SMALL)
 
@@ -169,18 +169,16 @@ class KeyguardSmartspaceViewModelTest : SysuiTestCase() {
     @DisableFlags(FLAG_DUAL_SHADE)
     fun isFullWidthShade_withConfigTrue_false() =
         kosmos.runTest {
-            val isFullWidthShade by collectLastValue(underTest.isFullWidthShade)
             enableSplitShade()
 
-            assertThat(isFullWidthShade).isFalse()
+            assertThat(underTest.isFullWidthShade).isFalse()
         }
 
     @Test
     fun isFullWidthShade_withConfigFalse_true() =
         kosmos.runTest {
-            val isFullWidthShade by collectLastValue(underTest.isFullWidthShade)
             enableSingleShade()
 
-            assertThat(isFullWidthShade).isTrue()
+            assertThat(underTest.isFullWidthShade).isTrue()
         }
 }

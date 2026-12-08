@@ -16,6 +16,7 @@
 
 package android.hardware.fingerprint;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.content.Context;
@@ -38,8 +39,8 @@ import java.util.List;
 /**
  * Parse HIDL fingerprint sensor config and map it to SensorProps.aidl to match AIDL.
  * See core/res/res/values/config.xml config_biometric_sensors
- * @hide
  */
+@Hide
 public final class HidlFingerprintSensorConfig extends SensorProps {
     private static final String TAG = "HidlFingerprintSensorConfig";
 

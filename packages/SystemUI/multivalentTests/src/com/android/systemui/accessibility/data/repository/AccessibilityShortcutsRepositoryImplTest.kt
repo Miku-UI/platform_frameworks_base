@@ -22,12 +22,14 @@ import android.content.packageManager
 import android.content.pm.ApplicationInfo
 import android.content.pm.ResolveInfo
 import android.content.pm.ServiceInfo
+import android.content.res.Configuration
 import android.content.res.mainResources
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.hardware.input.KeyGestureEvent
 import android.os.Build
 import android.os.fakeExecutorHandler
+import android.platform.test.annotations.EnableFlags
 import android.provider.Settings
 import android.text.Annotation
 import android.text.Spanned
@@ -37,8 +39,12 @@ import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.accessibilityManager
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
+import com.android.internal.accessibility.AccessibilityShortcutController.BOUNCE_KEYS_COMPONENT_NAME
 import com.android.internal.accessibility.AccessibilityShortcutController.COLOR_INVERSION_COMPONENT_NAME
 import com.android.internal.accessibility.AccessibilityShortcutController.MAGNIFICATION_CONTROLLER_NAME
+import com.android.internal.accessibility.AccessibilityShortcutController.MOUSE_KEYS_COMPONENT_NAME
+import com.android.internal.accessibility.AccessibilityShortcutController.SLOW_KEYS_COMPONENT_NAME
+import com.android.internal.accessibility.AccessibilityShortcutController.STICKY_KEYS_COMPONENT_NAME
 import com.android.internal.accessibility.common.ShortcutConstants.UserShortcutType
 import com.android.internal.accessibility.util.ShortcutUtils
 import com.android.systemui.SysuiTestCase
@@ -73,7 +79,6 @@ import org.mockito.kotlin.whenever
 @RunWith(AndroidJUnit4::class)
 class AccessibilityShortcutsRepositoryImplTest : SysuiTestCase() {
     private val kosmos = testKosmosNew()
-
     private val Kosmos.underTest by
         Kosmos.Fixture {
             AccessibilityShortcutsRepositoryImpl(
@@ -92,6 +97,10 @@ class AccessibilityShortcutsRepositoryImplTest : SysuiTestCase() {
 
     @Before
     fun setUp() {
+        val originalConfig = Configuration(context.resources.configuration)
+        onTeardown {
+            context.resources.updateConfiguration(originalConfig, context.resources.displayMetrics)
+        }
         with(kosmos) {
             whenever(packageManager.getDrawable(anyString(), anyInt(), any()))
                 .thenReturn(ColorDrawable(Color.RED))
@@ -139,6 +148,118 @@ class AccessibilityShortcutsRepositoryImplTest : SysuiTestCase() {
                 .isEqualTo(
                     "Action icon + Alt + I is the keyboard shortcut to use color inversion. Color" +
                         " inversion turns light screens dark. It also turns dark screens light."
+                )
+        }
+
+    @Test
+    @EnableFlags(com.android.hardware.input.Flags.FLAG_ENABLE_KEYBOARD_A11Y_CONFIRMATION_DIALOGS)
+    fun getKeyGestureConfirmInfo_onBounceKeysTypeReceived_getExpectedInfo() =
+        kosmos.runTest {
+            val metaState = KeyEvent.META_META_ON or KeyEvent.META_ALT_ON
+            val type = KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_BOUNCE_KEYS
+
+            val info =
+                underTest.getKeyGestureConfirmInfo(
+                    type,
+                    metaState,
+                    KeyEvent.KEYCODE_3,
+                    getTargetNameByType(type),
+                    DEFAULT_DISPLAY,
+                )
+
+            assertThat(info).isNotNull()
+            assertThat(info!!.title).isEqualTo("Turn on bounce keys keyboard shortcut?")
+            val contentText = info.contentText
+            assertThat(hasExpectedAnnotation(contentText)).isTrue()
+            // `contentText` here is an instance of SpannableStringBuilder, so we only need to
+            // compare its value here.
+            assertThat(contentText.toString())
+                .isEqualTo(
+                    "Action icon + Alt + 3 is the keyboard shortcut to use bounce keys. This allows your device to ignore quickly repeated presses of the same key."
+                )
+        }
+
+    @Test
+    @EnableFlags(com.android.hardware.input.Flags.FLAG_ENABLE_KEYBOARD_A11Y_CONFIRMATION_DIALOGS)
+    fun getKeyGestureConfirmInfo_onMouseKeysTypeReceived_getExpectedInfo() =
+        kosmos.runTest {
+            val metaState = KeyEvent.META_META_ON or KeyEvent.META_ALT_ON
+            val type = KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_MOUSE_KEYS
+
+            val info =
+                underTest.getKeyGestureConfirmInfo(
+                    type,
+                    metaState,
+                    KeyEvent.KEYCODE_4,
+                    getTargetNameByType(type),
+                    DEFAULT_DISPLAY,
+                )
+
+            assertThat(info).isNotNull()
+            assertThat(info!!.title).isEqualTo("Turn on mouse keys keyboard shortcut?")
+            val contentText = info.contentText
+            assertThat(hasExpectedAnnotation(contentText)).isTrue()
+            // `contentText` here is an instance of SpannableStringBuilder, so we only need to
+            // compare its value here.
+            assertThat(contentText.toString())
+                .isEqualTo(
+                    "Action icon + Alt + 4 is the keyboard shortcut to use mouse keys. This allows you to use your keyboard to control the cursor."
+                )
+        }
+
+    @Test
+    @EnableFlags(com.android.hardware.input.Flags.FLAG_ENABLE_KEYBOARD_A11Y_CONFIRMATION_DIALOGS)
+    fun getKeyGestureConfirmInfo_onStickyKeysTypeReceived_getExpectedInfo() =
+        kosmos.runTest {
+            val metaState = KeyEvent.META_META_ON or KeyEvent.META_ALT_ON
+            val type = KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_STICKY_KEYS
+
+            val info =
+                underTest.getKeyGestureConfirmInfo(
+                    type,
+                    metaState,
+                    KeyEvent.KEYCODE_5,
+                    getTargetNameByType(type),
+                    DEFAULT_DISPLAY,
+                )
+
+            assertThat(info).isNotNull()
+            assertThat(info!!.title).isEqualTo("Turn on sticky keys keyboard shortcut?")
+            val contentText = info.contentText
+            assertThat(hasExpectedAnnotation(contentText)).isTrue()
+            // `contentText` here is an instance of SpannableStringBuilder, so we only need to
+            // compare its value here.
+            assertThat(contentText.toString())
+                .isEqualTo(
+                    "Action icon + Alt + 5 is the keyboard shortcut to use sticky keys. This allows you to press one key at a time for shortcuts instead of holding keys down together."
+                )
+        }
+
+    @Test
+    @EnableFlags(com.android.hardware.input.Flags.FLAG_ENABLE_KEYBOARD_A11Y_CONFIRMATION_DIALOGS)
+    fun getKeyGestureConfirmInfo_onSlowKeysTypeReceived_getExpectedInfo() =
+        kosmos.runTest {
+            val metaState = KeyEvent.META_META_ON or KeyEvent.META_ALT_ON
+            val type = KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_SLOW_KEYS
+
+            val info =
+                underTest.getKeyGestureConfirmInfo(
+                    type,
+                    metaState,
+                    KeyEvent.KEYCODE_6,
+                    getTargetNameByType(type),
+                    DEFAULT_DISPLAY,
+                )
+
+            assertThat(info).isNotNull()
+            assertThat(info!!.title).isEqualTo("Turn on slow keys keyboard shortcut?")
+            val contentText = info.contentText
+            assertThat(hasExpectedAnnotation(contentText)).isTrue()
+            // `contentText` here is an instance of SpannableStringBuilder, so we only need to
+            // compare its value here.
+            assertThat(contentText.toString())
+                .isEqualTo(
+                    "Action icon + Alt + 6 is the keyboard shortcut to use slow keys. This allows you to change how long you need to hold down a key before it’s registered."
                 )
         }
 
@@ -431,6 +552,20 @@ class AccessibilityShortcutsRepositoryImplTest : SysuiTestCase() {
         }
 
     @Test
+    @EnableFlags(android.view.accessibility.Flags.FLAG_DIALOG_FORCE_SAFE_LABEL)
+    fun getAllAccessibilityTargets_targetServiceLabelContainsImproperChar_returnsProperName() =
+        kosmos.runTest {
+            val featureNameWithNewLines = "A11y Service\n\n\n\n\n\nLabel"
+            whenever(accessibilityManager.getInstalledAccessibilityServiceList())
+                .thenReturn(listOf(getMockAccessibilityServiceInfo(featureNameWithNewLines)))
+
+            val targets = underTest.getAllAccessibilityTargets(UserShortcutType.HARDWARE).first()
+
+            // should filter out "\n" and leave a space
+            assertThat(targets.any { it.featureName == "A11y Service Label" }).isTrue()
+        }
+
+    @Test
     fun getAllAccessibilityTargets_returnsAccessibilityTargetModels() =
         kosmos.runTest {
             whenever(accessibilityManager.getInstalledAccessibilityServiceList())
@@ -698,6 +833,14 @@ class AccessibilityShortcutsRepositoryImplTest : SysuiTestCase() {
         when (keyGestureType) {
             KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_DISPLAY_COLOR_INVERSION ->
                 COLOR_INVERSION_COMPONENT_NAME.flattenToString()
+            KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_BOUNCE_KEYS ->
+                BOUNCE_KEYS_COMPONENT_NAME.flattenToString()
+            KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_MOUSE_KEYS ->
+                MOUSE_KEYS_COMPONENT_NAME.flattenToString()
+            KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_STICKY_KEYS ->
+                STICKY_KEYS_COMPONENT_NAME.flattenToString()
+            KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_SLOW_KEYS ->
+                SLOW_KEYS_COMPONENT_NAME.flattenToString()
             KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_MAGNIFICATION -> MAGNIFICATION_CONTROLLER_NAME
             KeyGestureEvent.KEY_GESTURE_TYPE_ACTIVATE_SELECT_TO_SPEAK ->
                 mainResources.getString(

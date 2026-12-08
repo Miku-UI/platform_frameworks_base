@@ -15,9 +15,11 @@
  */
 package android.app.prediction;
 
+import android.annotation.Hide;
 import android.annotation.IntRange;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.annotation.RemovedFromApi;
 import android.annotation.SystemApi;
 import android.content.pm.ShortcutInfo;
 import android.os.Parcel;
@@ -28,8 +30,6 @@ import java.util.Objects;
 
 /**
  * A representation of a launchable target.
- *
- * @hide
  */
 @SystemApi
 public final class AppTarget implements Parcelable {
@@ -45,8 +45,8 @@ public final class AppTarget implements Parcelable {
 
     /**
      * @deprecated use the Builder class
-     * @hide
      */
+    @Hide
     @Deprecated
     public AppTarget(@NonNull AppTargetId id, @NonNull String packageName,
             @Nullable String className, @NonNull UserHandle user) {
@@ -61,8 +61,8 @@ public final class AppTarget implements Parcelable {
 
     /**
      * @deprecated use the Builder class
-     * @hide
      */
+    @Hide
     @Deprecated
     public AppTarget(@NonNull AppTargetId id, @NonNull ShortcutInfo shortcutInfo,
             @Nullable String className) {
@@ -195,7 +195,6 @@ public final class AppTarget implements Parcelable {
 
     /**
      * A builder for app targets.
-     * @hide
      */
     @SystemApi
     public static final class Builder {
@@ -212,9 +211,8 @@ public final class AppTarget implements Parcelable {
 
         /**
          * @deprecated Use the other Builder constructors.
-         * @hide
-         * @removed
          */
+        @RemovedFromApi
         @Deprecated
         @SystemApi
         public Builder(@NonNull AppTargetId id) {
@@ -225,7 +223,6 @@ public final class AppTarget implements Parcelable {
          * @param id A unique id for this launchable target.
          * @param packageName PackageName of the target.
          * @param user The UserHandle of the user which this target belongs to.
-         * @hide
          */
         @SystemApi
         public Builder(@NonNull AppTargetId id, @NonNull String packageName,
@@ -238,7 +235,6 @@ public final class AppTarget implements Parcelable {
         /**
          * @param id A unique id for this launchable target.
          * @param info The ShortcutInfo that represents this launchable target.
-         * @hide
          */
         @SystemApi
         public Builder(@NonNull AppTargetId id, @NonNull ShortcutInfo info) {
@@ -250,8 +246,8 @@ public final class AppTarget implements Parcelable {
 
         /**
          * @deprecated Use the appropriate constructor.
-         * @removed
          */
+        @RemovedFromApi
         @NonNull
         @Deprecated
         public Builder setTarget(@NonNull String packageName, @NonNull UserHandle user) {
@@ -265,8 +261,8 @@ public final class AppTarget implements Parcelable {
 
         /**
          * @deprecated Use the appropriate constructor.
-         * @removed
          */
+        @RemovedFromApi
         @NonNull
         @Deprecated
         public Builder setTarget(@NonNull ShortcutInfo info) {

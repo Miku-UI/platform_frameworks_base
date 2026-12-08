@@ -30,7 +30,18 @@ android_library {
         "src/**/*.java",
         "src/**/*.kt",
     ],
-    libs: ["SystemUIPluginLib"],
+    libs: [
+        "SystemUIPluginLib",
+        "PlatformComposeSceneTransitionLayout",
+        "SystemUILogCoreLib",
+        "SystemUILogLib",
+        "androidx-constraintlayout_constraintlayout",
+        "androidx.compose.foundation_foundation-layout",
+        "androidx.compose.ui_ui-unit",
+        "androidx.core_core",
+        "animationlib",
+        "com_android_systemui_flags_lib",
+    ],
     static_libs: [
         "PlatformAnimationLib",
         "androidx.compose.runtime_runtime",
@@ -43,10 +54,12 @@ android_library {
     resource_dirs: ["res"],
     min_sdk_version: "current",
     plugins: ["dagger2-compiler"],
+    enable_ksp: true,
     kotlincflags: ["-Xjvm-default=all"],
     optimize: {
         proguard_flags_files: ["proguard_clocks.flags"],
         included_proguard_flags_files: [":sysui_proguard_kotlin"],
         export_proguard_flags_files: true,
     },
+    strict_deps: "error",
 }

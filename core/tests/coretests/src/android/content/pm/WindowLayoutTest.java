@@ -19,28 +19,20 @@ package android.content.pm;
 import static org.junit.Assert.assertEquals;
 
 import android.content.pm.ActivityInfo.WindowLayout;
-import android.platform.test.annotations.EnableFlags;
 import android.platform.test.annotations.Presubmit;
-import android.platform.test.flag.junit.SetFlagsRule;
 import android.util.DisplayMetrics;
 import android.util.TypedValue;
 
 import androidx.test.filters.SmallTest;
 
-import com.android.window.flags.Flags;
-
-import org.junit.Rule;
 import org.junit.Test;
 
 
+@android.platform.test.annotations.DisabledOnRavenwood
 @Presubmit
 @SmallTest
 public class WindowLayoutTest {
 
-    @Rule
-    public final SetFlagsRule mSetFlagsRule = new SetFlagsRule();
-
-    @EnableFlags(Flags.FLAG_RUNTIME_DENSITY_RESOLUTION_FOR_WINDOW_LAYOUT_BUGFIX)
     @Test
     public void testWindowLayout_resolvesDensityCorrectly() {
         final DisplayMetrics metrics = new DisplayMetrics();

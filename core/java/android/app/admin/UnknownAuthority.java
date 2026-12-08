@@ -16,6 +16,7 @@
 
 package android.app.admin;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.SystemApi;
@@ -25,34 +26,27 @@ import android.os.Parcel;
 import java.util.Objects;
 
 /**
- * Class used to identify a default value for the authority of the {@link EnforcingAdmin} setting
- * a policy, meaning it is not one of the other known subclasses of {@link Authority}, this would be
+ * Class used to identify a default value for the authority of the {@link EnforcingAdmin} setting a
+ * policy, meaning it is not one of the other known subclasses of {@link Authority}, this would be
  * the case for example for a system component setting the policy.
- *
- * @hide
  */
 @SystemApi
 public final class UnknownAuthority extends Authority {
     private final String mName;
 
-    /**
-     * Object representing an unknown authority.
-     *
-     * @hide
-     */
-    @TestApi
-    @NonNull
+    /** Object representing an unknown authority. */
+    @TestApi @NonNull
     public static final UnknownAuthority UNKNOWN_AUTHORITY = new UnknownAuthority();
 
     /**
-     * Creates an authority that represents an admin that can set a policy but
-     * doesn't have a known authority (e.g. a system components).
+     * Creates an authority that represents an admin that can set a policy but doesn't have a known
+     * authority (e.g. a system components).
      */
     public UnknownAuthority() {
         mName = null;
     }
 
-    /** @hide */
+    @Hide
     public UnknownAuthority(String name) {
         mName = name;
     }
@@ -61,7 +55,7 @@ public final class UnknownAuthority extends Authority {
         this(source.readString8());
     }
 
-    /** @hide */
+    @Hide
     public String getName() {
         return mName;
     }

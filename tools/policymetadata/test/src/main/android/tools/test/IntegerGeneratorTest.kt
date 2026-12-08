@@ -42,7 +42,7 @@ class IntegerGeneratorTest {
             staticImports = listOf("test.package.PolicyContainer.MY_TEST_INTEGER_POLICY"),
             code =
                 """
-                  policies.add(new IntegerPolicyMetadata(
+                  new IntegerPolicyMetadata(
                       /* id= */ MY_TEST_INTEGER_POLICY,
                       /* allowedScopes= */ Set.of(
                           2
@@ -51,10 +51,12 @@ class IntegerGeneratorTest {
                       /* requiredPermission= */ null,
                       /* requiredCrossUserPermission= */ null,
                       /* allowedDpcTypes= */ Set.of(),
+                      /* featureFlag= */ null,
+                      /* applyOnFullUsersOnly= */ false,
                       /* resolutionMechanism= */ null,
                       /* minValue= */ Integer.MIN_VALUE,
                       /* maxValue= */ Integer.MAX_VALUE
-                  ));
+                  )
                 """,
         )
     }
@@ -75,17 +77,19 @@ class IntegerGeneratorTest {
             staticImports = listOf("test.package.PolicyContainer.MY_TEST_INTEGER_POLICY"),
             code =
                 """
-                  policies.add(new IntegerPolicyMetadata(
+                  new IntegerPolicyMetadata(
                       /* id= */ MY_TEST_INTEGER_POLICY,
                       /* allowedScopes= */ Set.of(),
                       /* affectedResource= */ 0,
                       /* requiredPermission= */ null,
                       /* requiredCrossUserPermission= */ null,
                       /* allowedDpcTypes= */ Set.of(),
+                      /* featureFlag= */ null,
+                      /* applyOnFullUsersOnly= */ false,
                       /* resolutionMechanism= */ null,
                       /* minValue= */ -10,
                       /* maxValue= */ 10
-                  ));
+                  )
                 """,
         )
     }
@@ -104,17 +108,19 @@ class IntegerGeneratorTest {
             staticImports = listOf("test.package.Class.MY_TEST_INTEGER_POLICY"),
             code =
                 """
-                  policies.add(new IntegerPolicyMetadata(
+                  new IntegerPolicyMetadata(
                       /* id= */ MY_TEST_INTEGER_POLICY,
                       /* allowedScopes= */ Set.of(),
                       /* affectedResource= */ 0,
                       /* requiredPermission= */ null,
                       /* requiredCrossUserPermission= */ null,
                       /* allowedDpcTypes= */ Set.of(),
+                      /* featureFlag= */ null,
+                      /* applyOnFullUsersOnly= */ false,
                       /* resolutionMechanism= */ new ResolutionMechanismMetadata.NotCoexistable(),
                       /* minValue= */ Integer.MIN_VALUE,
                       /* maxValue= */ Integer.MAX_VALUE
-                  ));
+                  )
                 """,
         )
     }

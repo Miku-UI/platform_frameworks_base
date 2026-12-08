@@ -15,11 +15,9 @@
  */
 package android.app.voiceinteraction;
 
-import static android.permission.flags.Flags.FLAG_ASSIST_SETTINGS_PRIVACY_IMPROVEMENTS_ENABLED;
-
 import android.Manifest;
 import android.annotation.CheckResult;
-import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.RequiresPermission;
@@ -42,7 +40,6 @@ import java.lang.annotation.RetentionPolicy;
 /**
  * Service that provides information about and interacts with the current global voice interactor
  */
-@FlaggedApi(FLAG_ASSIST_SETTINGS_PRIVACY_IMPROVEMENTS_ENABLED)
 @SystemService(Context.VOICE_INTERACTION_MANAGER_SERVICE)
 public final class VoiceInteractionManager {
     private final IVoiceInteractionManagerService mService;
@@ -52,10 +49,7 @@ public final class VoiceInteractionManager {
      * Activity action: Launch UI to for an assistant to request access to screen context.
      *
      * <p>Output: Nothing.
-     *
-     * @hide
      */
-    @FlaggedApi(FLAG_ASSIST_SETTINGS_PRIVACY_IMPROVEMENTS_ENABLED)
     @SystemApi
     @SdkConstant(SdkConstant.SdkConstantType.ACTIVITY_INTENT_ACTION)
     public static final String ACTION_REQUEST_READ_SCREEN_CONTEXT =
@@ -66,7 +60,6 @@ public final class VoiceInteractionManager {
      *
      * @see #getReadScreenContextRequestState()
      */
-    @FlaggedApi(FLAG_ASSIST_SETTINGS_PRIVACY_IMPROVEMENTS_ENABLED)
     public static final int READ_SCREEN_CONTEXT_REQUEST_STATE_GRANTED = 0;
 
     /**
@@ -75,7 +68,6 @@ public final class VoiceInteractionManager {
      *
      * @see #getReadScreenContextRequestState()
      */
-    @FlaggedApi(FLAG_ASSIST_SETTINGS_PRIVACY_IMPROVEMENTS_ENABLED)
     public static final int READ_SCREEN_CONTEXT_REQUEST_STATE_REQUESTABLE = 1;
 
     /**
@@ -85,11 +77,10 @@ public final class VoiceInteractionManager {
      *
      * @see #getReadScreenContextRequestState()
      */
-    @FlaggedApi(FLAG_ASSIST_SETTINGS_PRIVACY_IMPROVEMENTS_ENABLED)
     public static final int READ_SCREEN_CONTEXT_REQUEST_STATE_UNREQUESTABLE = 2;
 
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = { "ASSIST_STRUCTURE_REQUEST_STATE_" }, value = {
             READ_SCREEN_CONTEXT_REQUEST_STATE_GRANTED,
             READ_SCREEN_CONTEXT_REQUEST_STATE_REQUESTABLE,
@@ -103,8 +94,8 @@ public final class VoiceInteractionManager {
      *
      * @param service An interface to the backing service.
      * @param context A {@link Context}.
-     * @hide
      */
+    @Hide
     public VoiceInteractionManager(@NonNull IVoiceInteractionManagerService service,
             @NonNull Context context) {
         mService = service;
@@ -121,7 +112,6 @@ public final class VoiceInteractionManager {
      *
      * @return The created intent.
      */
-    @FlaggedApi(FLAG_ASSIST_SETTINGS_PRIVACY_IMPROVEMENTS_ENABLED)
     public @NonNull Intent createRequestReadScreenContextIntent() {
         Intent intent = new Intent(ACTION_REQUEST_READ_SCREEN_CONTEXT);
         intent.setPackage(mContext.getPackageManager().getPermissionControllerPackageName());
@@ -139,7 +129,6 @@ public final class VoiceInteractionManager {
      * {@link #READ_SCREEN_CONTEXT_REQUEST_STATE_REQUESTABLE},
      * or {@link #READ_SCREEN_CONTEXT_REQUEST_STATE_UNREQUESTABLE}
      */
-    @FlaggedApi(FLAG_ASSIST_SETTINGS_PRIVACY_IMPROVEMENTS_ENABLED)
     @CheckResult
     @UserHandleAware
     @ReadScreenContextRequestState
@@ -165,10 +154,7 @@ public final class VoiceInteractionManager {
      * {@link #READ_SCREEN_CONTEXT_REQUEST_STATE_GRANTED},
      * {@link #READ_SCREEN_CONTEXT_REQUEST_STATE_REQUESTABLE},
      * or {@link #READ_SCREEN_CONTEXT_REQUEST_STATE_UNREQUESTABLE}
-     *
-     * @hide
      */
-    @FlaggedApi(FLAG_ASSIST_SETTINGS_PRIVACY_IMPROVEMENTS_ENABLED)
     @RequiresPermission(allOf = {
             Manifest.permission.MANAGE_READ_SCREEN_CONTEXT_REQUEST,
             Manifest.permission.INTERACT_ACROSS_USERS_FULL
@@ -190,7 +176,6 @@ public final class VoiceInteractionManager {
      * @return {@code true} if the calling app is the current assistant and has access to screen
      * context , {@code false} otherwise.
      */
-    @FlaggedApi(FLAG_ASSIST_SETTINGS_PRIVACY_IMPROVEMENTS_ENABLED)
     @UserHandleAware
     public boolean canReadScreenContext() {
         final RoleManager roleManager = mContext.getSystemService(RoleManager.class);
@@ -216,10 +201,7 @@ public final class VoiceInteractionManager {
      *
      * @see #createRequestAssistStructureIntent()
      * @see #getReadScreenContextRequestState()
-     *
-     * @hide
      */
-    @FlaggedApi(FLAG_ASSIST_SETTINGS_PRIVACY_IMPROVEMENTS_ENABLED)
     @RequiresPermission(allOf = {
             Manifest.permission.MANAGE_READ_SCREEN_CONTEXT_REQUEST,
             Manifest.permission.INTERACT_ACROSS_USERS_FULL
@@ -244,10 +226,7 @@ public final class VoiceInteractionManager {
      *
      * @see #createRequestAssistStructureIntent()
      * @see #getReadScreenContextRequestState()
-     *
-     * @hide
      */
-    @FlaggedApi(FLAG_ASSIST_SETTINGS_PRIVACY_IMPROVEMENTS_ENABLED)
     @RequiresPermission(allOf = {
             Manifest.permission.MANAGE_READ_SCREEN_CONTEXT_REQUEST,
             Manifest.permission.INTERACT_ACROSS_USERS_FULL

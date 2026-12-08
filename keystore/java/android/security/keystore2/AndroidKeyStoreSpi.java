@@ -18,6 +18,7 @@ package android.security.keystore2;
 
 import static android.security.keystore2.AndroidKeyStoreCipherSpiBase.DEFAULT_MGF1_DIGEST;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.hardware.biometrics.BiometricManager;
 import android.hardware.security.keymint.EcCurve;
@@ -108,18 +109,14 @@ import com.android.internal.util.miku.PropsUtils;
  * <p>
  * TrustedCertificateEntry will just have a Credentials.CA_CERTIFICATE entry
  * with a single certificate.
- *
- * @hide
  */
+@Hide
 public class AndroidKeyStoreSpi extends KeyStoreSpi {
     public static final String TAG = "AndroidKeyStoreSpi";
     public static final String NAME = "AndroidKeyStore";
 
     private KeyStore2 mKeyStore;
     private @KeyProperties.Namespace int mNamespace = KeyProperties.NAMESPACE_APPLICATION;
-
-    // Defined in RFC 8410.
-    private static final String ED25519_OID = "1.3.101.112";
 
     @Override
     public Key engineGetKey(String alias, char[] password) throws NoSuchAlgorithmException,
@@ -309,7 +306,8 @@ public class AndroidKeyStoreSpi extends KeyStoreSpi {
         if (KeyProperties.KEY_ALGORITHM_EC.equalsIgnoreCase(keyAlgorithm)) {
             specBuilder =
                     new KeyProtection.Builder(
-                            KeyProperties.PURPOSE_SIGN | KeyProperties.PURPOSE_VERIFY);
+                            KeyProperties.PURPOSE_SIGN | KeyProperties.PURPOSE_VERIFY
+                            | KeyProperties.PURPOSE_AGREE_KEY);
             // Authorized to be used with any digest (including no digest).
             // MD5 was never offered for Android Keystore for ECDSA.
             specBuilder.setDigests(
@@ -349,7 +347,7 @@ public class AndroidKeyStoreSpi extends KeyStoreSpi {
             specBuilder.setRandomizedEncryptionRequired(false);
         } else if (KeyProperties.KEY_ALGORITHM_XDH.equalsIgnoreCase(keyAlgorithm)) {
             specBuilder = new KeyProtection.Builder(KeyProperties.PURPOSE_AGREE_KEY);
-        } else if (ED25519_OID.equalsIgnoreCase(keyAlgorithm)) {
+        } else if (KeyProperties.ED25519_OID.equalsIgnoreCase(keyAlgorithm)) {
             // Why compare with the Ed25519 OID? Conscrypt's EdDSA public keys return the OID from
             // their `getAlgorithm()` method in order to be backwards-compatible with
             // AndroidKeyStore provider implementations in the wild that use the OID and shipped
@@ -674,15 +672,13 @@ public class AndroidKeyStoreSpi extends KeyStoreSpi {
                 return EcCurve.CURVE_25519;
             }
         } else if (key.getAlgorithm().equals("XDH")) {
-            // TODO com.android.org.conscrypt.OpenSSLX25519PrivateKey does not implement XECKey,
-            //  this case is not required once it implements XECKey interface(b/214203951).
             return EcCurve.CURVE_25519;
         } else if (key instanceof EdECKey) {
             AlgorithmParameterSpec param = ((EdECPrivateKey) key).getParams();
             if (param.equals(NamedParameterSpec.ED25519)) {
                 return EcCurve.CURVE_25519;
             }
-        } else if (key.getAlgorithm().equals(ED25519_OID)) {
+        } else if (key.getAlgorithm().equals(KeyProperties.ED25519_OID)) {
             // Why compare with the Ed25519 OID? Conscrypt's EdDSA private keys return the OID from
             // their `getAlgorithm()` method in order to be backwards-compatible with
             // AndroidKeyStore provider implementations in the wild that use the OID and shipped
@@ -1094,9 +1090,8 @@ public class AndroidKeyStoreSpi extends KeyStoreSpi {
      * @throws KeyStoreException with a nested {@link android.security.KeyStoreException} if
      *         something went wrong while inserting the certificate into keystore.
      * @throws NullPointerException if cert or alias is null.
-     *
-     * @hide
      */
+    @Hide
     @Override
     public void engineSetCertificateEntry(String alias, Certificate cert) throws KeyStoreException {
         if (isKeyEntry(alias)) {
@@ -1270,9 +1265,9 @@ public class AndroidKeyStoreSpi extends KeyStoreSpi {
 
     /**
      * Used by Tests to initialize with a fake KeyStore2.
-     * @hide
      * @param keystore
      */
+    @Hide
     @VisibleForTesting
     public void initForTesting(KeyStore2 keystore) {
         mKeyStore = keystore;

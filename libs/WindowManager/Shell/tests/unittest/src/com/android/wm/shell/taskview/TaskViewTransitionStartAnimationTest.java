@@ -23,11 +23,7 @@ import static android.view.WindowManager.TRANSIT_OPEN;
 import static android.view.WindowManager.TRANSIT_TO_BACK;
 import static android.view.WindowManager.TRANSIT_TO_FRONT;
 
-import static com.android.window.flags.Flags.FLAG_ENABLE_BUBBLE_ROOT_TASK;
 import static com.android.window.flags.Flags.enableHandlersDebuggingMode;
-import static com.android.wm.shell.Flags.FLAG_ENABLE_CREATE_ANY_BUBBLE;
-import static com.android.wm.shell.Flags.FLAG_TASK_VIEW_TRANSITIONS_REFACTOR;
-import static com.android.wm.shell.Flags.taskViewTransitionsRefactor;
 import static com.android.wm.shell.transition.TransitionDispatchState.CAPTURED_UNRELATED_CHANGE;
 import static com.android.wm.shell.transition.TransitionDispatchState.LOST_RELEVANT_CHANGE;
 
@@ -38,6 +34,7 @@ import static org.junit.Assume.assumeTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
@@ -48,8 +45,9 @@ import android.annotation.NonNull;
 import android.app.ActivityManager;
 import android.graphics.Rect;
 import android.os.IBinder;
+import android.platform.test.annotations.EnableFlags;
 import android.platform.test.annotations.UsesFlags;
-import android.platform.test.flag.junit.FlagsParameterization;
+import android.testing.AndroidTestingRunner;
 import android.testing.TestableLooper;
 import android.util.Slog;
 import android.view.SurfaceControl;
@@ -61,11 +59,11 @@ import androidx.test.filters.SmallTest;
 
 import com.android.testing.wm.util.StubTransaction;
 import com.android.testing.wm.util.TransitionInfoBuilder;
+import com.android.wm.shell.Flags;
 import com.android.wm.shell.ShellTaskOrganizer;
 import com.android.wm.shell.ShellTestCase;
 import com.android.wm.shell.bubbles.BubbleHelper;
 import com.android.wm.shell.common.ShellExecutor;
-import com.android.wm.shell.shared.bubbles.BubbleFlagHelper;
 import com.android.wm.shell.transition.TransitionDispatchState;
 import com.android.wm.shell.transition.Transitions;
 
@@ -76,12 +74,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
 
-import platform.test.runner.parameterized.ParameterizedAndroidJunit4;
-import platform.test.runner.parameterized.Parameters;
-
-import java.util.List;
 import java.util.Optional;
-
 
 /**
  * Verifies the behavior of {@link TaskViewTransitions#startAnimation}.
@@ -94,20 +87,12 @@ import java.util.Optional;
  *  atest WMShellUnitTests:TaskViewTransitionStartAnimationTest
  */
 @SmallTest
-@RunWith(ParameterizedAndroidJunit4.class)
+@RunWith(AndroidTestingRunner.class)
 @TestableLooper.RunWithLooper(setAsMainLooper = true)
 @UsesFlags({com.android.window.flags.Flags.class, com.android.wm.shell.Flags.class})
 public class TaskViewTransitionStartAnimationTest extends ShellTestCase {
     private static final String TAG = "TVstartAnimTest";
     private static final Rect BOUNDS = new Rect(0, 0, 100, 100);
-
-    @Parameters(name = "{0}")
-    public static List<FlagsParameterization> getParams() {
-        return FlagsParameterization.progressionOf(
-                FLAG_TASK_VIEW_TRANSITIONS_REFACTOR,
-                FLAG_ENABLE_CREATE_ANY_BUBBLE,
-                FLAG_ENABLE_BUBBLE_ROOT_TASK);
-    }
 
     @Mock
     private Transitions mTransitions;
@@ -141,10 +126,6 @@ public class TaskViewTransitionStartAnimationTest extends ShellTestCase {
     private StubTransaction mStartTransaction;
     private StubTransaction mFinishTransaction;
 
-    public TaskViewTransitionStartAnimationTest(FlagsParameterization flags) {
-        mSetFlagsRule.setFlagsParameterization(flags);
-    }
-
     @Before
     public void setUp() {
         MockitoAnnotations.initMocks(this);
@@ -167,15 +148,31 @@ public class TaskViewTransitionStartAnimationTest extends ShellTestCase {
         mUnregisteredTaskInfo.launchCookies.add(mock(IBinder.class));
         mTaskInfo.taskDescription = mock(ActivityManager.TaskDescription.class);
 
-        mTaskViewTransitions = new TaskViewTransitions(mTransitions, mTaskViewRepository,
-                mock(ShellTaskOrganizer.class), Optional.of(mBubbleHelper),
-                /* taskViewRootTask= */ Optional.empty());
+        final ShellTaskOrganizer taskOrganizer = mock(ShellTaskOrganizer.class);
+        final ShellExecutor shellExecutor = mock(ShellExecutor.class);
+        doAnswer(
+                        invocation -> {
+                            ((Runnable) invocation.getArgument(0)).run();
+                            return null;
+                        })
+                .when(shellExecutor)
+                .execute(any());
+        when(taskOrganizer.getExecutor()).thenReturn(shellExecutor);
+
+        mTaskViewTransitions =
+                new TaskViewTransitions(
+                        mTransitions,
+                        mTaskViewRepository,
+                        taskOrganizer,
+                        Optional.of(mBubbleHelper),
+                        /* taskViewRootTask= */ Optional.empty());
         mTaskViewTransitions.registerTaskView(mTaskViewTaskController);
         when(mTaskViewTaskController.getTaskInfo()).thenReturn(mTaskInfo);
         when(mTaskViewTaskController.getPendingInfo()).thenReturn(mTaskInfo);
         when(mTaskViewTaskController.getTaskToken()).thenReturn(mToken);
         when(mTaskViewTaskController.getSurfaceControl()).thenReturn(mSurfaceControl);
         when(mTaskViewTaskController.prepareOpen(any(), any())).thenReturn(BOUNDS);
+        when(mTransitions.getMainExecutor()).thenReturn(mock(ShellExecutor.class));
 
         mFinishCallback = mock(Transitions.TransitionFinishCallback.class);
 
@@ -189,7 +186,6 @@ public class TaskViewTransitionStartAnimationTest extends ShellTestCase {
     @Test
     public void taskView_dispatchStateFindsIncompatible_animationMode() {
         assumeTrue(enableHandlersDebuggingMode());
-        assumeTrue(taskViewTransitionsRefactor()); // To avoid running twice
 
         final TransitionInfo.Change showingTV = getTaskView(TRANSIT_TO_FRONT);
         final TransitionInfo.Change nonTV = getTask(TRANSIT_TO_BACK, false /* registered */);
@@ -228,7 +224,6 @@ public class TaskViewTransitionStartAnimationTest extends ShellTestCase {
     @Test
     public void taskView_dispatchStateFindsCompatible_dataCollectionMode() {
         assumeTrue(enableHandlersDebuggingMode());
-        assumeTrue(taskViewTransitionsRefactor()); // To avoid running twice
 
         final TransitionInfo.Change showingTV = getTaskView(TRANSIT_TO_FRONT);
         final TransitionInfo.Change nonTV = getTask(TRANSIT_TO_BACK, false /* registered */);
@@ -330,8 +325,7 @@ public class TaskViewTransitionStartAnimationTest extends ShellTestCase {
         verify(mFinishCallback).onTransitionFinished(wctCaptor.capture());
         final WindowContainerTransaction wct = wctCaptor.getValue();
         assertOpenAnimationPreparation(mTokenBinder, pending, wct, true /* newTask */,
-                false /* shouldInterceptBack */,
-                !BubbleFlagHelper.enableRootTaskForBubble() /* shouldCorpWindow */);
+                false /* shouldInterceptBack */, false /* shouldCorpWindow */);
     }
 
     @Test
@@ -371,8 +365,6 @@ public class TaskViewTransitionStartAnimationTest extends ShellTestCase {
 
     @Test
     public void showTaskView_whenSurfaceDestroyed_notHandled() {
-        assumeTrue(taskViewTransitionsRefactor());
-
         // Simulate the surface being destroyed (e.g. a collapsed bubble being relaunched).
         when(mTaskViewTaskController.prepareOpen(any(), any())).thenReturn(null);
         final TransitionInfo info = new TransitionInfoBuilder(TRANSIT_TO_FRONT)
@@ -388,8 +380,6 @@ public class TaskViewTransitionStartAnimationTest extends ShellTestCase {
 
     @Test
     public void taskToTaskViewHandled() {
-        assumeTrue(BubbleFlagHelper.enableCreateAnyBubble());
-
         final TaskViewTransitions.PendingTransition pending =
                 setPendingTransaction(true /* visible*/, false /* opening */);
         final TransitionInfo info = new TransitionInfoBuilder(TRANSIT_TO_FRONT)
@@ -410,8 +400,6 @@ public class TaskViewTransitionStartAnimationTest extends ShellTestCase {
 
     @Test
     public void taskToTaskView_withParentTask_doesNotInterceptBack() {
-        assumeTrue(BubbleFlagHelper.enableCreateAnyBubble());
-
         mTaskInfo.parentTaskId = 3;  // Simulate bubble root task
         final TaskViewTransitions.PendingTransition pending =
                 setPendingTransaction(true /* visible*/, false /* opening */);
@@ -426,8 +414,7 @@ public class TaskViewTransitionStartAnimationTest extends ShellTestCase {
         verify(mFinishCallback).onTransitionFinished(wctCaptor.capture());
         final WindowContainerTransaction wct = wctCaptor.getValue();
         assertOpenAnimationPreparation(mUnregisteredTokenBinder, pending, wct, true /* newTask */,
-                false /* shouldInterceptBack */,
-                !BubbleFlagHelper.enableRootTaskForBubble() /* shouldCorpWindow */);
+                false /* shouldInterceptBack */, false /* shouldCorpWindow */);
     }
 
     @Test
@@ -459,14 +446,102 @@ public class TaskViewTransitionStartAnimationTest extends ShellTestCase {
         when(boundsChange.getEndAbsBounds()).thenReturn(newBounds);
         final TransitionInfo mergeTransitionInfo = new TransitionInfoBuilder(TRANSIT_CHANGE)
                 .addChange(boundsChange).build();
+        final StubTransaction mMergeStartTransaction = spy(new StubTransaction());
         mTaskViewTransitions.mergeAnimation(displayTransition, mergeTransitionInfo,
-                mStartTransaction, mFinishTransaction, setTaskBoundsTransition, mFinishCallback);
+                mMergeStartTransaction, mFinishTransaction, setTaskBoundsTransition,
+                mFinishCallback);
 
-        verify(mStartTransaction).setWindowCrop(eq(boundsChange.getLeash()),
+        verify(mMergeStartTransaction).setWindowCrop(eq(boundsChange.getLeash()),
                 eq(BOUNDS.width()), eq(BOUNDS.height()));
         verify(mTransitions).dispatchTransition(eq(displayTransition), eq(displayChangeInfo),
                 eq(mStartTransaction), eq(mFinishTransaction),
                 eq(mFinishCallback), eq(mTaskViewTransitions));
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_FIX_TASK_VIEW_ROTATION_REDIRECT)
+    public void testSetTaskBounds_sameBounds_dispatchesPendingDisplayTransitionImmediately() {
+        final TransitionInfo.Change displayChange =
+                new TransitionInfo.Change(/* container= */ null, new SurfaceControl());
+        displayChange.setStartAbsBounds(new Rect(0, 0, 500, 1000));
+        displayChange.setEndAbsBounds(new Rect(0, 0, 1000, 500));
+        displayChange.setMode(TRANSIT_CHANGE);
+        displayChange.setFlags(TransitionInfo.FLAG_IS_DISPLAY);
+        final TransitionInfo.Change taskViewChange = getTaskView(TRANSIT_CHANGE);
+        final TransitionInfo displayChangeInfo =
+                new TransitionInfoBuilder(TRANSIT_CHANGE)
+                        .addChange(taskViewChange)
+                        .addChange(displayChange)
+                        .build();
+        final IBinder displayTransition = mock(IBinder.class);
+        final boolean handled =
+                mTaskViewTransitions.startAnimation(
+                        displayTransition,
+                        displayChangeInfo,
+                        mStartTransaction,
+                        mFinishTransaction,
+                        mFinishCallback);
+
+        assertWithMessage("Handler should have consumed display change transition")
+                .that(handled)
+                .isTrue();
+
+        // Set task bounds with the same bounds currently set in TaskViewRepository
+        final TaskViewRepository.TaskViewState state =
+                mTaskViewRepository.byTaskView(mTaskViewTaskController);
+        state.mBounds = BOUNDS;
+        mTaskViewTransitions.setTaskBounds(mTaskViewTaskController, BOUNDS);
+
+        verify(mTransitions)
+                .dispatchTransition(
+                        eq(displayTransition),
+                        eq(displayChangeInfo),
+                        eq(mStartTransaction),
+                        eq(mFinishTransaction),
+                        eq(mFinishCallback),
+                        eq(mTaskViewTransitions));
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_FIX_TASK_VIEW_ROTATION_REDIRECT)
+    public void testUnregisterTaskView_dispatchesPendingDisplayTransitionImmediately() {
+        final TransitionInfo.Change displayChange =
+                new TransitionInfo.Change(/* container= */ null, new SurfaceControl());
+        displayChange.setStartAbsBounds(new Rect(0, 0, 500, 1000));
+        displayChange.setEndAbsBounds(new Rect(0, 0, 1000, 500));
+        displayChange.setMode(TRANSIT_CHANGE);
+        displayChange.setFlags(TransitionInfo.FLAG_IS_DISPLAY);
+        final TransitionInfo.Change taskViewChange = getTaskView(TRANSIT_CHANGE);
+        final TransitionInfo displayChangeInfo =
+                new TransitionInfoBuilder(TRANSIT_CHANGE)
+                        .addChange(taskViewChange)
+                        .addChange(displayChange)
+                        .build();
+        when(mTransitions.getMainExecutor()).thenReturn(mock(ShellExecutor.class));
+        final IBinder displayTransition = mock(IBinder.class);
+        final boolean handled =
+                mTaskViewTransitions.startAnimation(
+                        displayTransition,
+                        displayChangeInfo,
+                        mStartTransaction,
+                        mFinishTransaction,
+                        mFinishCallback);
+
+        assertWithMessage("Handler should have consumed display change transition")
+                .that(handled)
+                .isTrue();
+
+        // Unregister task view so repo becomes empty
+        mTaskViewTransitions.unregisterTaskView(mTaskViewTaskController);
+
+        verify(mTransitions)
+                .dispatchTransition(
+                        eq(displayTransition),
+                        eq(displayChangeInfo),
+                        eq(mStartTransaction),
+                        eq(mFinishTransaction),
+                        eq(mFinishCallback),
+                        eq(mTaskViewTransitions));
     }
 
     @Test

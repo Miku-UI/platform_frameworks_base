@@ -45,6 +45,7 @@ object SubtitleArrayMapping {
         subtitleIdsMap["reverse"] = R.array.tile_states_reverse
         subtitleIdsMap["reduce_brightness"] = R.array.tile_states_reduce_brightness
         subtitleIdsMap["cameratoggle"] = R.array.tile_states_cameratoggle
+        subtitleIdsMap["camera"] = R.array.tile_states_camera
         subtitleIdsMap["mictoggle"] = R.array.tile_states_mictoggle
         subtitleIdsMap["controls"] = R.array.tile_states_controls
         subtitleIdsMap["wallet"] = R.array.tile_states_wallet
@@ -55,7 +56,10 @@ object SubtitleArrayMapping {
         subtitleIdsMap["font_scaling"] = R.array.tile_states_font_scaling
         subtitleIdsMap["hearing_devices"] = R.array.tile_states_hearing_devices
         subtitleIdsMap["notes"] = R.array.tile_states_notes
-        subtitleIdsMap["desktopeffects"] = R.array.tile_states_desktopeffects
+        subtitleIdsMap["battery_charging"] = R.array.tile_states_battery_charging
+        subtitleIdsMap["ime"] = R.array.tile_states_ime
+        subtitleIdsMap["wireless_connected_displays"] =
+            R.array.tile_states_wireless_connected_displays
     }
 
     /** Get the subtitle resource id of the given tile */

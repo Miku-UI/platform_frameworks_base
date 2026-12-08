@@ -21,6 +21,8 @@ import static com.google.common.truth.Truth.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -38,14 +40,15 @@ import android.platform.test.flag.junit.SetFlagsRule;
 import android.service.personalcontext.Flags;
 import android.service.personalcontext.RenderToken;
 import android.service.personalcontext.insight.BundleInsight;
-import android.service.personalcontext.insight.PublishedContextInsight;
-import android.service.personalcontext.insight.PublishedContextInsightWrapper;
+import android.service.personalcontext.insight.ContextInsightWrapper;
 import android.service.personalcontext.renderer.IInsightRenderer;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.filters.SmallTest;
 
 import com.android.server.personalcontext.AccessController;
+import com.android.server.personalcontext.ContextSurface;
+import com.android.server.personalcontext.InsightRenderParams;
 import com.android.server.personalcontext.OperatingModeProvider;
 
 import org.junit.Before;
@@ -87,6 +90,7 @@ public class ServiceClientRendererTest {
         when(mContext.getPackageManager()).thenReturn(mPackageManager);
         when(mContext.getSystemService(PermissionManager.class)).thenReturn(mPermissionManager);
         when(mContext.getSystemService(eq(RoleManager.class))).thenReturn(mock(RoleManager.class));
+        when(mContext.bindServiceAsUser(any(), any(), anyInt(), any())).thenReturn(true);
 
         final ServiceInfo serviceInfo = new ServiceInfo();
         serviceInfo.packageName = TEST_PACKAGE_NAME;
@@ -111,21 +115,49 @@ public class ServiceClientRendererTest {
                 any(), anyInt())).thenReturn(true);
 
         BundleInsight insight = new BundleInsight.Builder().build();
-        PublishedContextInsight publishedInsight =
-                new PublishedContextInsight(insight, UUID.randomUUID());
 
         // Submit insight to render.
-        mServiceClientRenderer.render(publishedInsight, new RenderToken(UUID.randomUUID(), null));
+        mServiceClientRenderer.render(
+                new InsightRenderParams(UUID.randomUUID(), insight, null),
+                new ContextSurface.RenderTokenContextSurface(
+                        new RenderToken(UUID.randomUUID(), null)));
         mFakeExecutor.runAll();
         mServiceClientRenderer.onStarted(mIInsightRenderer);
         mFakeExecutor.runAll();
 
         // Insight is sent to the renderer service.
-        ArgumentCaptor<PublishedContextInsightWrapper> insightCaptor =
-                ArgumentCaptor.forClass(PublishedContextInsightWrapper.class);
+        ArgumentCaptor<ContextInsightWrapper> insightCaptor =
+                ArgumentCaptor.forClass(ContextInsightWrapper.class);
+        verify(mIInsightRenderer).renderWithFeedback(
+                any(), insightCaptor.capture(), any(), isNull(), any());
+        assertThat(insightCaptor.getValue().getContextInsight())
+                .isEqualTo(insight);
+    }
+
+    @Test
+    public void testRender_fallbackToRender() throws Exception {
+        when(mAccessController.isClientAllowed(
+                any(), anyInt())).thenReturn(true);
+        doThrow(new UnsupportedOperationException("Not supported")).when(mIInsightRenderer)
+                .renderWithFeedback(any(), any(), any(), any(), any());
+
+        BundleInsight insight = new BundleInsight.Builder().build();
+
+        // Submit insight to render.
+        mServiceClientRenderer.render(
+                new InsightRenderParams(UUID.randomUUID(), insight, null),
+                new ContextSurface.RenderTokenContextSurface(
+                        new RenderToken(UUID.randomUUID(), null)));
+        mFakeExecutor.runAll();
+        mServiceClientRenderer.onStarted(mIInsightRenderer);
+        mFakeExecutor.runAll();
+
+        // Fallback is called on the renderer service.
+        ArgumentCaptor<ContextInsightWrapper> insightCaptor =
+                ArgumentCaptor.forClass(ContextInsightWrapper.class);
         verify(mIInsightRenderer).render(any(), insightCaptor.capture(), any(), any());
-        assertThat(insightCaptor.getValue().getPublishedContextInsight())
-                .isEqualTo(publishedInsight);
+        assertThat(insightCaptor.getValue().getContextInsight())
+                .isEqualTo(insight);
     }
 
     @EnableFlags({
@@ -135,11 +167,12 @@ public class ServiceClientRendererTest {
     @Test
     public void testRender_noPermissions_insightIgnored() throws Exception {
         BundleInsight insight = new BundleInsight.Builder().build();
-        PublishedContextInsight publishedInsight =
-                new PublishedContextInsight(insight, UUID.randomUUID());
 
         // Submit insight to render.
-        mServiceClientRenderer.render(publishedInsight, new RenderToken(UUID.randomUUID(), null));
+        mServiceClientRenderer.render(
+                new InsightRenderParams(UUID.randomUUID(), insight, null),
+                new ContextSurface.RenderTokenContextSurface(
+                        new RenderToken(UUID.randomUUID(), null)));
         mFakeExecutor.runAll();
         mServiceClientRenderer.onStarted(mIInsightRenderer);
         mFakeExecutor.runAll();

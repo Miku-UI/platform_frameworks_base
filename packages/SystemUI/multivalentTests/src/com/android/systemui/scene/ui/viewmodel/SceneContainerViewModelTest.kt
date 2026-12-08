@@ -25,10 +25,11 @@ import android.view.WindowInsetsController
 import androidx.core.view.WindowInsetsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
-import com.android.compose.animation.scene.DynamicSizeEdgeDetector
 import com.android.compose.animation.scene.ObservableTransitionState
+import com.android.systemui.Flags.FLAG_BACK_BUTTON_ON_BOUNCER_FIX_2
 import com.android.systemui.Flags.FLAG_BLACK_SCREEN_ON_SCENE_CONTAINER_START_FIX
 import com.android.systemui.Flags.FLAG_DUAL_SHADE
+import com.android.systemui.Flags.FLAG_HIDE_NAVIGATION_BARS_ON_LOCKSCREEN_IF_BOUNCER_HAS_BACK_BUTTON
 import com.android.systemui.SysuiTestCase
 import com.android.systemui.accessibility.data.repository.fakeAccessibilityRepository
 import com.android.systemui.classifier.fakeFalsingManager
@@ -37,6 +38,7 @@ import com.android.systemui.deviceentry.domain.interactor.deviceUnlockedInteract
 import com.android.systemui.flags.EnableSceneContainer
 import com.android.systemui.keyguard.domain.interactor.biometricUnlockInteractor
 import com.android.systemui.keyguard.shared.model.BiometricUnlockSource
+import com.android.systemui.kosmos.Kosmos
 import com.android.systemui.kosmos.collectLastValue
 import com.android.systemui.kosmos.currentValue
 import com.android.systemui.kosmos.runCurrent
@@ -48,9 +50,11 @@ import com.android.systemui.power.data.repository.fakePowerRepository
 import com.android.systemui.res.R
 import com.android.systemui.scene.data.repository.unlockDevice
 import com.android.systemui.scene.domain.interactor.sceneInteractor
-import com.android.systemui.scene.fakeOverlaysByKeys
+import com.android.systemui.scene.overlayByKey
+import com.android.systemui.scene.overlayToSceneTransition
 import com.android.systemui.scene.sceneContainerConfig
 import com.android.systemui.scene.sceneContainerViewModelFactory
+import com.android.systemui.scene.sceneToOverlayTransition
 import com.android.systemui.scene.shared.model.Overlays
 import com.android.systemui.scene.shared.model.Scenes
 import com.android.systemui.scene.shared.model.fakeSceneDataSource
@@ -82,19 +86,20 @@ class SceneContainerViewModelTest : SysuiTestCase() {
 
     private val kosmos = testKosmos().useUnconfinedTestDispatcher()
 
-    private lateinit var underTest: SceneContainerViewModel
+    private val Kosmos.underTest: SceneContainerViewModel by
+        Kosmos.Fixture {
+            sceneContainerViewModelFactory.create { motionEventHandler ->
+                this@SceneContainerViewModelTest.motionEventHandler = motionEventHandler
+            }
+        }
 
     private lateinit var activationJob: Job
     private var motionEventHandler: SceneContainerViewModel.MotionEventHandler? = null
 
     @Before
     fun setUp() {
-        underTest =
-            kosmos.sceneContainerViewModelFactory.create { motionEventHandler ->
-                this@SceneContainerViewModelTest.motionEventHandler = motionEventHandler
-            }
         activationJob = Job()
-        underTest.activateIn(kosmos.testScope, activationJob)
+        kosmos.underTest.activateIn(kosmos.testScope, activationJob)
     }
 
     @Test
@@ -200,7 +205,7 @@ class SceneContainerViewModelTest : SysuiTestCase() {
                 .filter { it != underTest.currentScene }
                 .filter {
                     // These scenes are not currently falsing protected.
-                    it != Scenes.Dream && it != Scenes.Occluded
+                    it != Scenes.Dream && it != Scenes.Occluded && it != Scenes.Supervision
                 }
                 .forEach { toScene ->
                     // Lockscreen => toScene, initiatedByUserInput=true
@@ -216,7 +221,6 @@ class SceneContainerViewModelTest : SysuiTestCase() {
                             )
                         )
                     )
-                    runCurrent()
                     assertThat(sceneInteractor.transitionStateFlow).isNotNull()
                     sendMotionEventUp()
 
@@ -226,7 +230,7 @@ class SceneContainerViewModelTest : SysuiTestCase() {
                 }
         }
 
-    private fun sendMotionEventUp() {
+    private fun Kosmos.sendMotionEventUp() {
         val motionEventUp = mock<MotionEvent>()
         whenever(motionEventUp.actionMasked).thenReturn(MotionEvent.ACTION_UP)
         underTest.onMotionEvent(motionEventUp)
@@ -242,7 +246,7 @@ class SceneContainerViewModelTest : SysuiTestCase() {
             sceneContainerConfig.sceneKeys
                 .filter {
                     // Moving to the Communal scene is not currently falsing protected.
-                    it == Scenes.Dream || it == Scenes.Occluded
+                    it == Scenes.Dream || it == Scenes.Occluded || it == Scenes.Supervision
                 }
                 .forEach { toScene ->
                     // Lockscreen => toScene, initiatedByUserInput=true
@@ -315,6 +319,7 @@ class SceneContainerViewModelTest : SysuiTestCase() {
             kosmos.biometricUnlockInteractor.setBiometricUnlockState(
                 unlockStateInt = BiometricUnlockController.MODE_DISMISS,
                 biometricUnlockSource = BiometricUnlockSource.FINGERPRINT_SENSOR,
+                userId = 0,
             )
             assertThat(currentValue(deviceUnlockedInteractor.deviceUnlockStatus).isUnlocked)
                 .isTrue()
@@ -468,12 +473,11 @@ class SceneContainerViewModelTest : SysuiTestCase() {
             val currentOverlays by collectLastValue(sceneInteractor.currentOverlays)
             assertThat(underTest.currentScene).isEqualTo(Scenes.Lockscreen)
             assertThat(currentOverlays).isEmpty()
-
             val actionableContentKey =
                 underTest.getActionableContentKey(
                     currentScene = checkNotNull(underTest.currentScene),
                     currentOverlays = checkNotNull(currentOverlays),
-                    overlayByKey = fakeOverlaysByKeys,
+                    overlayByKey = overlayByKey,
                 )
 
             assertThat(actionableContentKey).isEqualTo(Scenes.Lockscreen)
@@ -495,57 +499,49 @@ class SceneContainerViewModelTest : SysuiTestCase() {
                 underTest.getActionableContentKey(
                     currentScene = checkNotNull(underTest.currentScene),
                     currentOverlays = checkNotNull(currentOverlays),
-                    overlayByKey = fakeOverlaysByKeys,
+                    overlayByKey = overlayByKey,
                 )
 
             assertThat(actionableContentKey).isEqualTo(Overlays.QuickSettingsShade)
         }
 
     @Test
-    fun edgeDetector_singleShade_usesDynamicEdgeDetector() =
+    fun edgeDetector_singleShade_usesFullEdgeDetector() =
         kosmos.runTest {
-            val shadeMode by collectLastValue(shadeMode)
             enableSingleShade()
 
             assertThat(shadeMode).isEqualTo(ShadeMode.Single)
-            assertThat(underTest.swipeSourceDetector)
-                .isInstanceOf(DynamicSizeEdgeDetector::class.java)
+            assertThat(underTest.useSplitEdgeGestureDetection).isFalse()
         }
 
     @Test
     @DisableFlags(FLAG_DUAL_SHADE)
-    fun edgeDetector_splitShade_usesDynamicEdgeDetector() =
+    fun edgeDetector_splitShade_usesFullEdgeDetector() =
         kosmos.runTest {
-            val shadeMode by collectLastValue(shadeMode)
             enableSplitShade()
 
             assertThat(shadeMode).isEqualTo(ShadeMode.Split)
-            assertThat(underTest.swipeSourceDetector)
-                .isInstanceOf(DynamicSizeEdgeDetector::class.java)
+            assertThat(underTest.useSplitEdgeGestureDetection).isFalse()
         }
 
     @Test
     @EnableFlags(FLAG_DUAL_SHADE)
-    fun edgeDetector_dualShade_narrowScreen_usesSceneContainerSwipeDetector() =
+    fun edgeDetector_dualShade_narrowScreen_usesSplitEdgeDetector() =
         kosmos.runTest {
-            val shadeMode by collectLastValue(shadeMode)
             enableDualShade(wideLayout = false)
 
             assertThat(shadeMode).isEqualTo(ShadeMode.Dual)
-            assertThat(underTest.swipeSourceDetector)
-                .isInstanceOf(SceneContainerSwipeDetector::class.java)
+            assertThat(underTest.useSplitEdgeGestureDetection).isTrue()
         }
 
     @Test
     @EnableFlags(FLAG_DUAL_SHADE)
-    fun edgeDetector_dualShade_wideScreen_usesSceneContainerSwipeDetector() =
+    fun edgeDetector_dualShade_wideScreen_usesSplitEdgeDetector() =
         kosmos.runTest {
-            val shadeMode by collectLastValue(shadeMode)
             enableDualShade(wideLayout = true)
 
             assertThat(shadeMode).isEqualTo(ShadeMode.Dual)
-            assertThat(underTest.swipeSourceDetector)
-                .isInstanceOf(SceneContainerSwipeDetector::class.java)
+            assertThat(underTest.useSplitEdgeGestureDetection).isTrue()
         }
 
     @Test
@@ -567,6 +563,23 @@ class SceneContainerViewModelTest : SysuiTestCase() {
         }
 
     @Test
+    @EnableFlags(FLAG_DUAL_SHADE)
+    fun onEmptySpaceMotionEvent_doesNotHideBouncerOverlay_onDesktopMode() =
+        kosmos.runTest {
+            // GIVEN a device in desktop mode with dual shade enabled and bouncer overlay present
+            enableDualShade()
+            enableUsingDesktopStatusBar()
+            sceneInteractor.showOverlay(Overlays.Bouncer, "test")
+            assertThat(sceneInteractor.currentOverlaysAsState).contains(Overlays.Bouncer)
+
+            // WHEN an outside touch event occurs on the status bar area
+            underTest.onEmptySpaceMotionEvent(MotionEvent.obtain(0, 0, ACTION_OUTSIDE, 0f, 200f, 0))
+
+            // THEN the bouncer overlay is NOT hidden
+            assertThat(sceneInteractor.currentOverlaysAsState).contains(Overlays.Bouncer)
+        }
+
+    @Test
     fun lockscreenAod_updateNavigationBarVisibility_hide() =
         kosmos.runTest {
             val windowInsetsController: WindowInsetsController = mock()
@@ -576,13 +589,14 @@ class SceneContainerViewModelTest : SysuiTestCase() {
                 sceneKey = Scenes.Lockscreen,
                 aodOrDozing = true,
                 hasAnyEnabledBackHandler = false,
+                isGestureNavigation = true,
             )
 
             verify(windowInsetsController).hide(eq(WindowInsetsCompat.Type.navigationBars()))
         }
 
     @Test
-    fun lockscreen_updateNavigationBarVisibility_show() =
+    fun lockscreen_updateGestureNavigationVisibility_show() =
         kosmos.runTest {
             val windowInsetsController: WindowInsetsController = mock()
             underTest.updateNavigationBarVisibility(
@@ -591,9 +605,50 @@ class SceneContainerViewModelTest : SysuiTestCase() {
                 sceneKey = Scenes.Lockscreen,
                 aodOrDozing = false,
                 hasAnyEnabledBackHandler = false,
+                isGestureNavigation = true,
             )
 
             verify(windowInsetsController).show(eq(WindowInsetsCompat.Type.navigationBars()))
+        }
+
+    @Test
+    @EnableFlags(
+        FLAG_HIDE_NAVIGATION_BARS_ON_LOCKSCREEN_IF_BOUNCER_HAS_BACK_BUTTON,
+        FLAG_BACK_BUTTON_ON_BOUNCER_FIX_2,
+    )
+    fun lockscreen_navBarsSuppressed_updateNavigationBarVisibility_hide() =
+        kosmos.runTest {
+            mContext
+                .getOrCreateTestableResources()
+                .addOverride(R.bool.config_improveLargeScreenInteractionOnLockscreen, true)
+
+            val windowInsetsController: WindowInsetsController = mock()
+            underTest.updateNavigationBarVisibility(
+                windowInsetsController = windowInsetsController,
+                hasBackAction = false,
+                sceneKey = Scenes.Lockscreen,
+                aodOrDozing = false,
+                hasAnyEnabledBackHandler = false,
+                isGestureNavigation = true,
+            )
+
+            verify(windowInsetsController).hide(eq(WindowInsetsCompat.Type.navigationBars()))
+        }
+
+    @Test
+    fun lockscreen_updateNavigationBarVisibility_hide() =
+        kosmos.runTest {
+            val windowInsetsController: WindowInsetsController = mock()
+            underTest.updateNavigationBarVisibility(
+                windowInsetsController = windowInsetsController,
+                hasBackAction = false,
+                sceneKey = Scenes.Lockscreen,
+                aodOrDozing = false,
+                hasAnyEnabledBackHandler = false,
+                isGestureNavigation = false,
+            )
+
+            verify(windowInsetsController).hide(eq(WindowInsetsCompat.Type.navigationBars()))
         }
 
     @Test
@@ -606,6 +661,7 @@ class SceneContainerViewModelTest : SysuiTestCase() {
                 sceneKey = Scenes.Gone,
                 aodOrDozing = false,
                 hasAnyEnabledBackHandler = false,
+                isGestureNavigation = true,
             )
 
             verify(windowInsetsController).show(eq(WindowInsetsCompat.Type.navigationBars()))
@@ -622,6 +678,7 @@ class SceneContainerViewModelTest : SysuiTestCase() {
                     sceneKey = Scenes.Gone,
                     aodOrDozing = false,
                     hasAnyEnabledBackHandler = false,
+                    isGestureNavigation = true,
                 )
             }
             // verify "show" is only called once
@@ -638,6 +695,7 @@ class SceneContainerViewModelTest : SysuiTestCase() {
                 sceneKey = Scenes.QuickSettings,
                 aodOrDozing = false,
                 hasAnyEnabledBackHandler = true,
+                isGestureNavigation = true,
             )
 
             verify(windowInsetsController).show(eq(WindowInsetsCompat.Type.navigationBars()))
@@ -694,12 +752,112 @@ class SceneContainerViewModelTest : SysuiTestCase() {
             kosmos.fakeAccessibilityRepository.isEnabledFiltered.value = true
             enableDualShade()
 
-            fakeSceneDataSource.showOverlay(Overlays.NotificationsShade)
+            sceneInteractor.showOverlay(Overlays.NotificationsShade, "")
+            assertThat(sceneInteractor.transitionState.currentOverlays)
+                .containsExactly(Overlays.NotificationsShade)
             assertThat(underTest.accessibilityTitle)
                 .isEqualTo(R.string.accessibility_desc_notification_shade)
 
-            fakeSceneDataSource.showOverlay(Overlays.QuickSettingsShade)
+            sceneInteractor.hideOverlay(Overlays.NotificationsShade, "")
+            sceneInteractor.showOverlay(Overlays.QuickSettingsShade, "")
+            assertThat(sceneInteractor.transitionState.currentOverlays)
+                .containsExactly(Overlays.QuickSettingsShade)
             assertThat(underTest.accessibilityTitle)
                 .isEqualTo(R.string.accessibility_desc_quick_settings)
+        }
+
+    @Test
+    @EnableFlags(FLAG_DUAL_SHADE)
+    fun accessibilityTitle_dualShade_correctRegardlessOfOrder() =
+        kosmos.runTest {
+            kosmos.fakeAccessibilityRepository.isEnabledFiltered.value = true
+            enableDualShade()
+
+            // Show notifications first, then quick settings.
+            sceneInteractor.showOverlay(Overlays.NotificationsShade, "")
+            sceneInteractor.showOverlay(Overlays.QuickSettingsShade, "")
+            assertThat(sceneInteractor.transitionState.currentOverlays)
+                .containsExactly(Overlays.NotificationsShade, Overlays.QuickSettingsShade)
+            // A11y label is QS because QS was shown after notifications.
+            assertThat(underTest.accessibilityTitle)
+                .isEqualTo(R.string.accessibility_desc_quick_settings)
+
+            sceneInteractor.hideOverlay(Overlays.NotificationsShade, "")
+            sceneInteractor.hideOverlay(Overlays.QuickSettingsShade, "")
+            assertThat(sceneInteractor.transitionState.currentOverlays).isEmpty()
+
+            // Show quick settings first, then notifications.
+            sceneInteractor.showOverlay(Overlays.QuickSettingsShade, "")
+            sceneInteractor.showOverlay(Overlays.NotificationsShade, "")
+            assertThat(sceneInteractor.transitionState.currentOverlays)
+                .containsExactly(Overlays.NotificationsShade, Overlays.QuickSettingsShade)
+            // A11y label is still QS because, even though notifications was shown after QS, QS
+            // still has the higher z-order.
+            assertThat(underTest.accessibilityTitle)
+                .isEqualTo(R.string.accessibility_desc_quick_settings)
+        }
+
+    @Test
+    fun isImportantForAccessibility_bouncerShowing_returnsFalse() =
+        kosmos.runTest {
+            fakeSceneDataSource.showOverlay(Overlays.Bouncer)
+
+            assertThat(underTest.isImportantForAccessibility).isFalse()
+        }
+
+    @Test
+    fun isImportantForAccessibility_bouncerNotShowing_returnsTrue() =
+        kosmos.runTest {
+            fakeSceneDataSource.showOverlay(Overlays.NotificationsShade)
+
+            assertThat(underTest.isImportantForAccessibility).isTrue()
+        }
+
+    @Test
+    fun isImportantForAccessibility_emptyOverlays_returnsTrue() =
+        kosmos.runTest {
+            fakeSceneDataSource.instantlyTransitionTo(overlays = emptySet())
+
+            assertThat(underTest.isImportantForAccessibility).isTrue()
+        }
+
+    @Test
+    fun isBouncerShowing_bouncerOverlayShowing_returnsTrue() =
+        kosmos.runTest {
+            fakeSceneDataSource.showOverlay(Overlays.Bouncer)
+            assertThat(underTest.isBouncerShowing).isTrue()
+        }
+
+    @Test
+    fun isBouncerShowing_bouncerOverlayNotShowing_returnsFalse() =
+        kosmos.runTest {
+            fakeSceneDataSource.instantlyTransitionTo(overlays = emptySet())
+            assertThat(underTest.isBouncerShowing).isFalse()
+        }
+
+    @Test
+    fun isBouncerShowing_transitioningToBouncer_returnsTrue() =
+        kosmos.runTest {
+            val transition =
+                sceneToOverlayTransition(
+                    fromScene = Scenes.Lockscreen,
+                    overlay = Overlays.Bouncer,
+                    progress = 0.5f,
+                )
+            fakeSceneDataSource.startTransitionImmediately(transition)
+            assertThat(underTest.isBouncerShowing).isTrue()
+        }
+
+    @Test
+    fun isBouncerShowing_transitioningFromBouncer_returnsTrue() =
+        kosmos.runTest {
+            val transition =
+                overlayToSceneTransition(
+                    toScene = Scenes.Lockscreen,
+                    overlay = Overlays.Bouncer,
+                    progress = 0.5f,
+                )
+            fakeSceneDataSource.startTransitionImmediately(transition)
+            assertThat(underTest.isBouncerShowing).isTrue()
         }
 }

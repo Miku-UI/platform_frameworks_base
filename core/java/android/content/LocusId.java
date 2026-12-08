@@ -15,6 +15,7 @@
  */
 package android.content;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.os.Parcel;
@@ -29,10 +30,10 @@ import java.io.PrintWriter;
  * An identifier for an unique state (locus) in the application. Should be stable across reboots and
  * backup / restore.
  *
- * <p>Locus is a new concept introduced on
- * {@link android.os.Build.VERSION_CODES#Q Android Q} and it lets the intelligence service provided
- * by the Android System to correlate state between different subsystems such as content capture,
- * shortcuts, and notifications.
+ * <p>Locus is a concept introduced on
+ * {@link android.os.Build.VERSION_CODES#Q Android Q} and it lets services provided
+ * by the Android System to correlate state or identify content between different subsystems such
+ * as content capture, shortcuts, notifications, and content safety.
  *
  * <p>For example, if your app provides an activity representing a chat between 2 users
  * (say {@code A} and {@code B}, this chat state could be represented by:
@@ -62,9 +63,6 @@ import java.io.PrintWriter;
  *   <li>Configuring your app to launch the chat conversation through the
  *   {@link Intent#ACTION_VIEW_LOCUS} intent.
  * </ul>
- *
- * NOTE: The LocusId is only used by an on-device intelligence service provided by the Android
- * System, see {@link ContentCaptureManager} for more details.
  */
 public final class LocusId implements Parcelable {
 
@@ -114,7 +112,7 @@ public final class LocusId implements Parcelable {
         return "LocusId[" + getSanitizedId() + "]";
     }
 
-    /** @hide */
+    @Hide
     public void dump(@NonNull PrintWriter pw) {
         pw.print("id:"); pw.println(getSanitizedId());
     }

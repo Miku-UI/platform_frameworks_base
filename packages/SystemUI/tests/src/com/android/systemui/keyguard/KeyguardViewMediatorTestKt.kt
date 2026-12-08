@@ -49,20 +49,15 @@ import com.android.keyguard.keyguardUpdateMonitor
 import com.android.keyguard.mediator.ScreenOnCoordinator
 import com.android.keyguard.trustManager
 import com.android.systemui.Flags.FLAG_ANIMATION_LIBRARY_SHELL_MIGRATION
-import com.android.systemui.Flags.FLAG_KEYGUARD_WM_STATE_REFACTOR
+import com.android.systemui.Flags.FLAG_SCENE_CONTAINER
 import com.android.systemui.SysuiTestCase
 import com.android.systemui.animation.ActivityTransitionAnimator
 import com.android.systemui.animation.RemoteTransitionHelper
 import com.android.systemui.animation.activityTransitionAnimator
+import com.android.systemui.bouncer.domain.interactor.alternateBouncerInteractor
 import com.android.systemui.broadcast.broadcastDispatcher
 import com.android.systemui.classifier.falsingCollector
-import com.android.systemui.communal.data.model.FEATURE_AUTO_OPEN
-import com.android.systemui.communal.data.model.SuppressionReason
-import com.android.systemui.communal.data.repository.communalSceneRepository
-import com.android.systemui.communal.domain.interactor.communalSceneInteractor
-import com.android.systemui.communal.domain.interactor.communalSettingsInteractor
 import com.android.systemui.communal.domain.interactor.setCommunalV2Enabled
-import com.android.systemui.communal.shared.model.CommunalScenes
 import com.android.systemui.communal.ui.viewmodel.communalTransitionViewModel
 import com.android.systemui.concurrency.fakeExecutor
 import com.android.systemui.dreams.DreamOverlayStateController
@@ -205,11 +200,10 @@ class KeyguardViewMediatorTestKt : SysuiTestCase() {
                 selectedUserInteractor,
                 keyguardInteractor,
                 keyguardTransitionBootInteractor,
-                { communalSceneInteractor },
-                { communalSettingsInteractor },
                 mock<WindowManagerOcclusionManager>(),
                 Optional.of(mock<UiLatencyStatsManager>()),
                 { kosmos.sceneInteractor },
+                { kosmos.alternateBouncerInteractor },
             )
         }
 
@@ -232,44 +226,6 @@ class KeyguardViewMediatorTestKt : SysuiTestCase() {
     }
 
     @Test
-    fun doKeyguardTimeout_changesCommunalScene() =
-        kosmos.runTest {
-            // Hub is enabled and hub condition is active.
-            setCommunalV2Enabled(true)
-            enableHubOnCharging()
-
-            // doKeyguardTimeout message received.
-            val timeoutOptions = Bundle()
-            timeoutOptions.putBoolean(KeyguardViewMediator.EXTRA_TRIGGER_HUB, true)
-            underTest.doKeyguardTimeout(timeoutOptions)
-            testableLooper.processAllMessages()
-
-            // Hub scene is triggered.
-            assertThat(communalSceneRepository.currentScene.value)
-                .isEqualTo(CommunalScenes.Communal)
-        }
-
-    @Test
-    fun doKeyguardTimeout_communalNotAvailable_sleeps() =
-        kosmos.runTest {
-            // Hub disabled.
-            setCommunalV2Enabled(false)
-
-            // doKeyguardTimeout message received.
-            val timeoutOptions = Bundle()
-            timeoutOptions.putBoolean(KeyguardViewMediator.EXTRA_TRIGGER_HUB, true)
-            underTest.doKeyguardTimeout(timeoutOptions)
-            testableLooper.processAllMessages()
-
-            // Sleep is requested.
-            verify(powerManager)
-                .goToSleep(anyOrNull(), eq(PowerManager.GO_TO_SLEEP_REASON_POWER_BUTTON), eq(0))
-
-            // Hub scene is not changed.
-            assertThat(communalSceneRepository.currentScene.value).isEqualTo(CommunalScenes.Blank)
-        }
-
-    @Test
     fun doKeyguardTimeout_dreaming_keyguardNotReset() =
         kosmos.runTest {
             underTest.setShowingLocked(true, "")
@@ -281,28 +237,7 @@ class KeyguardViewMediatorTestKt : SysuiTestCase() {
             verify(statusBarKeyguardViewManager, never()).reset(anyBoolean())
         }
 
-    @Test
-    fun doKeyguardTimeout_hubConditionNotActive_sleeps() =
-        kosmos.runTest {
-            // Communal enabled, but hub condition set to never.
-            setCommunalV2Enabled(true)
-            disableHubShowingAutomatically()
-
-            // doKeyguardTimeout message received.
-            val timeoutOptions = Bundle()
-            timeoutOptions.putBoolean(KeyguardViewMediator.EXTRA_TRIGGER_HUB, true)
-            underTest.doKeyguardTimeout(timeoutOptions)
-            testableLooper.processAllMessages()
-
-            // Sleep is requested.
-            verify(powerManager)
-                .goToSleep(anyOrNull(), eq(PowerManager.GO_TO_SLEEP_REASON_POWER_BUTTON), eq(0))
-
-            // Hub scene is not changed.
-            assertThat(communalSceneRepository.currentScene.value).isEqualTo(CommunalScenes.Blank)
-        }
-
-    @DisableFlags(FLAG_KEYGUARD_WM_STATE_REFACTOR)
+    @DisableFlags(FLAG_SCENE_CONTAINER)
     @EnableFlags(FLAG_ANIMATION_LIBRARY_SHELL_MIGRATION)
     @Test
     fun occludeTransition_occludesKeyguard() =
@@ -328,11 +263,10 @@ class KeyguardViewMediatorTestKt : SysuiTestCase() {
         }
 
     @Test
-    @DisableFlags(FLAG_KEYGUARD_WM_STATE_REFACTOR)
+    @DisableFlags(FLAG_SCENE_CONTAINER)
     fun unoccludeAnimationRunner_transitionsAwayFromDreamEvenWithEmptyApps() =
         kosmos.runTest {
             setCommunalV2Enabled(false)
-            disableHubShowingAutomatically()
             powerInteractor.setAwakeForTest()
 
             // Given that we are in a dream state.
@@ -362,7 +296,7 @@ class KeyguardViewMediatorTestKt : SysuiTestCase() {
         }
 
     @Test
-    @DisableFlags(FLAG_KEYGUARD_WM_STATE_REFACTOR)
+    @DisableFlags(FLAG_SCENE_CONTAINER)
     fun unoccludeAnimation_callsFinishedCallback_whenStartedAfterFromDreamingTransitionFinished() =
         kosmos.runTest {
             underTest.onSystemReady()
@@ -413,15 +347,4 @@ class KeyguardViewMediatorTestKt : SysuiTestCase() {
             verify(finishedCallback).onAnimationFinished()
             assertThat(underTest.isShowingAndNotOccluded).isTrue()
         }
-
-    private fun Kosmos.enableHubOnCharging() {
-        communalSettingsInteractor.setSuppressionReasons(emptyList())
-        batteryController.fake._isPluggedIn = true
-    }
-
-    private fun Kosmos.disableHubShowingAutomatically() {
-        communalSettingsInteractor.setSuppressionReasons(
-            listOf(SuppressionReason.ReasonUnknown(FEATURE_AUTO_OPEN))
-        )
-    }
 }

@@ -27,6 +27,12 @@ public class ActivityOptions {
                 FLICKER_APP_PACKAGE + ".SimpleActivity");
     }
 
+    public static class AppToWebActivity {
+        public static final String LABEL = "AppToWebActivity";
+        public static final ComponentName COMPONENT = new ComponentName(FLICKER_APP_PACKAGE,
+                FLICKER_APP_PACKAGE + ".AppToWebActivity");
+    }
+
     public static class SeamlessRotation {
         public static final String LABEL = "SeamlessRotationActivity";
         public static final ComponentName COMPONENT = new ComponentName(FLICKER_APP_PACKAGE,
@@ -199,6 +205,12 @@ public class ActivityOptions {
         public static final String LABEL = "NotificationActivity";
         public static final ComponentName COMPONENT = new ComponentName(FLICKER_APP_PACKAGE,
                 FLICKER_APP_PACKAGE + ".NotificationActivity");
+    }
+
+    public static class Share {
+        public static final String LABEL = "ShareActivity";
+        public static final ComponentName COMPONENT = new ComponentName(FLICKER_APP_PACKAGE,
+                FLICKER_APP_PACKAGE + ".ShareActivity");
     }
 
     public static class Mail {

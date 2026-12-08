@@ -26,9 +26,6 @@ import com.android.settingslib.mobile.MobileIconCarrierIdOverrides
 import com.android.settingslib.mobile.MobileIconCarrierIdOverridesImpl
 import com.android.settingslib.mobile.TelephonyIcons
 import com.android.systemui.SysuiTestCase
-import com.android.systemui.flags.Flags.FILTER_PROVISIONING_NETWORK_SUBSCRIPTIONS
-import com.android.systemui.flags.fake
-import com.android.systemui.flags.featureFlagsClassic
 import com.android.systemui.kairos.ActivatedKairosFixture
 import com.android.systemui.kairos.KairosTestScope
 import com.android.systemui.kairos.MutableState
@@ -51,6 +48,7 @@ import com.android.systemui.statusbar.pipeline.mobile.domain.interactor.FakeMobi
 import com.android.systemui.statusbar.pipeline.mobile.domain.interactor.FakeMobileIconsInteractor.Companion.THREE_G
 import com.android.systemui.statusbar.pipeline.mobile.domain.model.NetworkTypeIconModel
 import com.android.systemui.statusbar.pipeline.mobile.domain.model.SignalIconModel
+import com.android.systemui.statusbar.pipeline.shared.domain.interactor.connectivityInteractor
 import com.android.systemui.testKosmos
 import com.google.common.truth.Truth.assertThat
 import org.junit.Test
@@ -64,11 +62,7 @@ import org.mockito.kotlin.mock
 @SmallTest
 @RunWith(AndroidJUnit4::class)
 class MobileIconInteractorKairosTest : SysuiTestCase() {
-    private val kosmos =
-        testKosmos().apply {
-            useUnconfinedTestDispatcher()
-            featureFlagsClassic.fake.apply { setDefault(FILTER_PROVISIONING_NETWORK_SUBSCRIPTIONS) }
-        }
+    private val kosmos = testKosmos().apply { useUnconfinedTestDispatcher() }
 
     private val Kosmos.tableLogBuffer by Fixture {
         logcatTableLogBuffer(this, "MobileIconInteractorKairosTest")
@@ -112,6 +106,7 @@ class MobileIconInteractorKairosTest : SysuiTestCase() {
             connectionRepository = connectionRepo,
             context = context,
             carrierIdOverrides = overrides,
+            connectivityInteractor = connectivityInteractor,
         )
     }
 
@@ -122,8 +117,9 @@ class MobileIconInteractorKairosTest : SysuiTestCase() {
         }
     }
 
-    private fun runTest(block: suspend KairosTestScope.() -> Unit) =
-        kosmos.run { runKairosTest { block() } }
+    private fun runTest(block: suspend KairosTestScope.() -> Unit) = kosmos.run {
+        runKairosTest { block() }
+    }
 
     @Test
     fun gsm_usesGsmLevel() = runTest {
@@ -433,8 +429,9 @@ class MobileIconInteractorKairosTest : SysuiTestCase() {
 
         assertThat(latest).isEqualTo(NetworkNameModel.IntentDerived(testOperatorName))
 
-        // Default network name, operator name is null, uses the default
+        // Default network name, operator name is null, not in service, uses the default
         connectionRepo.operatorAlphaShort.setValue(null)
+        connectionRepo.isInService.setValue(false)
 
         assertThat(latest).isEqualTo(DEFAULT_NAME_MODEL)
 
@@ -443,6 +440,23 @@ class MobileIconInteractorKairosTest : SysuiTestCase() {
         connectionRepo.operatorAlphaShort.setValue(testOperatorName)
 
         assertThat(latest).isEqualTo(DERIVED_NAME_MODEL)
+    }
+
+    @Test
+    fun networkName_usesCarrierNameWhenDefaultAndOperatorAlphaShortNullAndInService() = runTest {
+        val latest by underTest.networkName.collectLastValue()
+
+        connectionRepo.networkName.setValue(DEFAULT_NAME_MODEL)
+        connectionRepo.operatorAlphaShort.setValue(null)
+        connectionRepo.carrierName.setValue(SUBSCRIPTION_DERIVED_NAME_MODEL)
+        connectionRepo.isInService.setValue(true)
+
+        assertThat(latest).isEqualTo(SUBSCRIPTION_DERIVED_NAME_MODEL)
+
+        // When not in service, falls back to default network name
+        connectionRepo.isInService.setValue(false)
+
+        assertThat(latest).isEqualTo(DEFAULT_NAME_MODEL)
     }
 
     @Test
@@ -714,6 +728,33 @@ class MobileIconInteractorKairosTest : SysuiTestCase() {
         assertThat(latest!!.level).isEqualTo(4)
     }
 
+    @Test
+    @EnableFlags(NewSatelliteIcon.FLAG_NAME)
+    fun satBasedIcon_levelNotZero_whenNotInService_withLevel() = runTest {
+        val latest by underTest.signalLevelIcon.collectLastValue()
+
+        connectionRepo.isNonTerrestrial.setValue(true)
+        connectionRepo.satelliteLevel.setValue(4)
+        connectionRepo.isInService.setValue(false)
+
+        assertThat(latest!!.level).isEqualTo(4)
+    }
+
+    @Test
+    @EnableFlags(NewSatelliteIcon.FLAG_NAME)
+    fun satBasedResource_noExclamation_whenNotInService_withLevel() = runTest {
+        val latest by underTest.signalLevelIcon.collectLastValue()
+
+        connectionRepo.isNonTerrestrial.setValue(true)
+        connectionRepo.isInService.setValue(false)
+        connectionRepo.satelliteLevel.setValue(4)
+
+        assertThat(
+                (latest as SignalIconModel.CellularTypeIconModel.SatelliteV2).showExclamationMark
+            )
+            .isFalse()
+    }
+
     companion object {
         private const val GSM_LEVEL = 1
         private const val CDMA_LEVEL = 2
@@ -724,5 +765,7 @@ class MobileIconInteractorKairosTest : SysuiTestCase() {
         private val DEFAULT_NAME_MODEL = NetworkNameModel.Default(DEFAULT_NAME)
         private const val DERIVED_NAME = "test derived name"
         private val DERIVED_NAME_MODEL = NetworkNameModel.IntentDerived(DERIVED_NAME)
+        private val SUBSCRIPTION_DERIVED_NAME_MODEL =
+            NetworkNameModel.SubscriptionDerived(DERIVED_NAME)
     }
 }

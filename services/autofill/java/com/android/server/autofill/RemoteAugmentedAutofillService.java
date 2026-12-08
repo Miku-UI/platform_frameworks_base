@@ -18,7 +18,10 @@ package com.android.server.autofill;
 
 import static android.service.autofill.FillEventHistory.Event.UI_TYPE_INLINE;
 import static android.service.autofill.augmented.Helper.logResponse;
+import static android.service.personalcontext.Flags.allowNullAutofillValueInHint;
+import static android.service.personalcontext.Flags.enableAugmentedAutofillDestination;
 import static android.service.personalcontext.Flags.enablePersonalContextService;
+import static android.service.personalcontext.Flags.surfaceBasedWorkflows;
 
 import static com.android.server.autofill.Helper.sDebug;
 import static com.android.server.autofill.Helper.sVerbose;
@@ -40,11 +43,13 @@ import android.os.IBinder;
 import android.os.ICancellationSignal;
 import android.os.RemoteException;
 import android.os.SystemClock;
+import android.os.UserHandle;
 import android.service.autofill.Dataset;
 import android.service.autofill.FillEventHistory;
 import android.service.autofill.augmented.AugmentedAutofillService;
 import android.service.autofill.augmented.IAugmentedAutofillService;
 import android.service.autofill.augmented.IFillCallback;
+import android.service.personalcontext.builtin.InlineAutofillData;
 import android.service.personalcontext.hint.AutofillInlineRequestHint;
 import android.service.personalcontext.hint.BundleHint;
 import android.util.Pair;
@@ -588,7 +593,7 @@ final class RemoteAugmentedAutofillService {
                     @NonNull ComponentName activityComponent,
                     @NonNull AutofillId focusedId,
                     @NonNull IBinder augmentedAutofillClient,
-            @Nullable AutofillValue focusedValue,
+                    @Nullable AutofillValue focusedValue,
                     @Nullable InlineSuggestionsRequest inlineSuggestionsRequest) {
         CompletableFuture<AugmentedAutofillInlineSuggestionsResponseData> future =
                 new CompletableFuture<>();
@@ -607,7 +612,8 @@ final class RemoteAugmentedAutofillService {
             future.complete(null);
             return future;
         }
-        if (focusedValue == null || inlineSuggestionsRequest == null) {
+        if (inlineSuggestionsRequest == null
+                || (!allowNullAutofillValueInHint() && focusedValue == null)) {
             if (sDebug) {
                 Slog.d(TAG, "No inline suggestions request, not sending personal context trigger");
             }
@@ -634,8 +640,15 @@ final class RemoteAugmentedAutofillService {
                         augmentedAutofillClient)
                         .build();
         mAutofillHint = hint;
-        mPersonalContextManagerInternal.publishTriggeringHint(
-                Set.of(hint), new HashSet<>(), mUserId);
+        if (surfaceBasedWorkflows() && enableAugmentedAutofillDestination()) {
+            InlineAutofillData inlineAutofillData = new InlineAutofillData(
+                    inlineSuggestionsRequest, sessionId, focusedId, UserHandle.of(mUserId));
+            mPersonalContextManagerInternal.publishAugmentedAutofillHint(
+                    hint, inlineAutofillData, mUserId);
+        } else {
+            mPersonalContextManagerInternal.publishTriggeringHint(
+                    Set.of(hint), new HashSet<>(), mUserId);
+        }
         mPersonalContextResultFuture =
                 mInjector
                         .orTimeout(future, mRequestTimeoutMs, TimeUnit.MILLISECONDS)
@@ -936,7 +949,7 @@ final class RemoteAugmentedAutofillService {
                     bindInstantServiceAllowed ? Context.BIND_ALLOW_INSTANT : 0,
                     userId,
                     IAugmentedAutofillService.Stub::asInterface) {
-                public Context getContext() {
+                Context getContext() {
                     return mContext;
                 }
 

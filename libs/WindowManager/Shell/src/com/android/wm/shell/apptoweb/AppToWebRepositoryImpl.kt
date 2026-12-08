@@ -29,7 +29,6 @@ import android.util.SparseArray
 import androidx.core.net.toUri
 import androidx.core.util.forEach
 import com.android.internal.protolog.ProtoLog
-import com.android.window.flags.Flags
 import com.android.wm.shell.R
 import com.android.wm.shell.ShellTaskOrganizer
 import com.android.wm.shell.ShellTaskOrganizer.TaskVanishedListener
@@ -75,9 +74,11 @@ class AppToWebRepositoryImpl(
 ) : TaskVanishedListener, AppToWebRepository {
     private val appToWebShellCommandHandler = AppToWebShellCommandHandler(this, shellController)
 
-    private var appToWebDataByTask = SparseArray<TaskAppToWebData>()
+    private val appToWebDataByTask = SparseArray<TaskAppToWebData>()
+    private val firstRunPromptTargetPackageByTaskId = SparseArray<String>()
     private val firstRunPromptShownByTaskId = mutableSetOf<Int>()
-    private var firstRunPromptAckedPackagesByUserId: MutableMap<Int, MutableSet<String>> =
+    private val firstRunPromptSuppressedByTaskId = mutableSetOf<Int>()
+    private val firstRunPromptAckedPackagesByUserId: MutableMap<Int, MutableSet<String>> =
         mutableMapOf()
 
     private val launcherAppsCallback =
@@ -130,7 +131,7 @@ class AppToWebRepositoryImpl(
     private fun onInit() {
         shellTaskOrganizer.addTaskVanishedListener(this)
 
-        if (Flags.enableEnhancedAppToWebTransition() && isFirstRunPromptSupportedOnDevice()) {
+        if (isFirstRunPromptSupportedOnDevice()) {
             launcherApps.registerCallback(launcherAppsCallback)
             mainCoroutineScope.launch {
                 val appToWebProto = appToWebDatastoreRepository.getAppToWebProto() ?: return@launch
@@ -143,11 +144,15 @@ class AppToWebRepositoryImpl(
     }
 
     override fun onTaskVanished(taskInfo: RunningTaskInfo) {
-        logD("Task %d is vanishing. Removing task data from repository", taskInfo.taskId)
+        ProtoLog.d(
+            WM_SHELL_DESKTOP_MODE,
+            "Task %d is vanishing. Removing task data from repository",
+            taskInfo.taskId,
+        )
         appToWebDataByTask.remove(taskInfo.taskId)
-        if (Flags.enableEnhancedAppToWebTransition()) {
-            firstRunPromptShownByTaskId.remove(taskInfo.taskId)
-        }
+        firstRunPromptTargetPackageByTaskId.remove(taskInfo.taskId)
+        firstRunPromptShownByTaskId.remove(taskInfo.taskId)
+        firstRunPromptSuppressedByTaskId.remove(taskInfo.taskId)
     }
 
     /** Sets the captured link for the given task if a new link is provided. */
@@ -188,7 +193,8 @@ class AppToWebRepositoryImpl(
         ) {
             return false
         }
-        logD(
+        ProtoLog.d(
+            WM_SHELL_DESKTOP_MODE,
             "Updating education request timestamp with timestamp %d for task %d",
             latestOpenInBrowserEducationTimestamp,
             taskId,
@@ -199,7 +205,11 @@ class AppToWebRepositoryImpl(
 
     /** Returns true if browser application and [Uri] are available for the given task. */
     override suspend fun isBrowserSessionAvailable(taskInfo: RunningTaskInfo): Boolean {
-        logD("Checking for valid browser session for task %d", taskInfo.taskId)
+        ProtoLog.d(
+            WM_SHELL_DESKTOP_MODE,
+            "Checking for valid browser session for task %d",
+            taskInfo.taskId,
+        )
         // If no browser application is available, return false
         context.packageManager.getDefaultBrowserPackageNameAsUser(taskInfo.userId) ?: return false
 
@@ -222,7 +232,7 @@ class AppToWebRepositoryImpl(
         taskInfo: RunningTaskInfo,
         isBrowserApp: Boolean,
     ): Intent? {
-        logD("Updating browser links for task %d", taskInfo.taskId)
+        ProtoLog.d(WM_SHELL_DESKTOP_MODE, "Updating browser links for task %d", taskInfo.taskId)
         val assistContent = assistContentRequester.requestAssistContent(taskInfo.taskId)
         val webUri = assistContent?.getSessionWebUri()
         return if (isBrowserApp) {
@@ -233,9 +243,6 @@ class AppToWebRepositoryImpl(
     }
 
     override fun shouldShowFirstRunPrompt(taskInfo: RunningTaskInfo): Boolean {
-        if (!Flags.enableEnhancedAppToWebTransition()) {
-            return false
-        }
         if (!isFirstRunPromptSupportedOnDevice()) {
             return false
         }
@@ -245,51 +252,96 @@ class AppToWebRepositoryImpl(
         }
         if (isFirstRunPromptShown(taskInfo)) {
             // The prompt is already shown on the task.
-            logD("Prompt already shown for task %d", taskInfo.taskId)
+            ProtoLog.d(WM_SHELL_DESKTOP_MODE, "Prompt already shown for task %d", taskInfo.taskId)
             return false
         }
         val flags = taskInfo.baseIntent?.flags
         if (flags != null && flags.and(Intent.FLAG_ACTIVITY_REQUIRE_NON_BROWSER) != 0) {
             // The intent sender explicitly prefers non-browser.
-            logD("Intent sender prefers non-browser for task %d", taskInfo.taskId)
+            ProtoLog.d(
+                WM_SHELL_DESKTOP_MODE,
+                "Intent sender prefers non-browser for task %d",
+                taskInfo.taskId,
+            )
             return false
         }
+
+        // 1. Check if the prompt was previously suppressed for this task.
+        // This handles trampoline cases where the base activity briefly switches to a non-browser
+        // after being a browser. We check this first to save work resolving packages.
+        if (firstRunPromptSuppressedByTaskId.contains(taskInfo.taskId)) {
+            ProtoLog.d(
+                WM_SHELL_DESKTOP_MODE,
+                "Prompt suppressed for task %d as a browser app has ever been on the base",
+                taskInfo.taskId,
+            )
+            return false
+        }
+
+        // 2. Check if the current base activity is a browser.
+        // If it is, we don't show the prompt, and we record the task ID to suppress future prompts.
+        val basePackageName = taskInfo.baseActivity?.packageName ?: return false
+        if (isBrowserApp(context, basePackageName, taskInfo.userId)) {
+            // Browser apps are not the target.
+            ProtoLog.d(
+                WM_SHELL_DESKTOP_MODE,
+                "Browser app %s is not the target for task %d (base)",
+                basePackageName,
+                taskInfo.taskId,
+            )
+            firstRunPromptSuppressedByTaskId.add(taskInfo.taskId)
+            return false
+        }
+
+        // 3. Check if the current top activity is a browser.
+        // The base might be a non-browser, but the top could be a browser (e.g., CCT).
+        // We shouldn't show the prompt here either, but we don't permanently suppress the task.
         val topPackageName = taskInfo.topActivity?.packageName ?: return false
         if (isBrowserApp(context, topPackageName, taskInfo.userId)) {
             // Browser apps are not the target.
-            logD(
+            ProtoLog.d(
+                WM_SHELL_DESKTOP_MODE,
                 "Browser app %s is not the target for task %d (top)",
                 topPackageName,
                 taskInfo.taskId,
             )
             return false
         }
-        val basePackageName = taskInfo.baseActivity?.packageName ?: return false
-        if (isBrowserApp(context, basePackageName, taskInfo.userId)) {
-            // Browser apps are not the target.
-            logD(
-                "Browser app %s is not the target for task %d (base)",
-                basePackageName,
+        if (ALWAYS_SHOW_APP_TO_WEB_FIRST_RUN_PROMPT_FOR_TESTING) {
+            ProtoLog.d(
+                WM_SHELL_DESKTOP_MODE,
+                "Debug option enabled. Always showing prompt for task %d",
                 taskInfo.taskId,
             )
-            return false
-        }
-        if (ALWAYS_SHOW_APP_TO_WEB_FIRST_RUN_PROMPT_FOR_TESTING) {
-            logD("Debug option enabled. Always showing prompt for task %d", taskInfo.taskId)
             return true
         }
         val everAcked =
             firstRunPromptAckedPackagesByUserId[taskInfo.userId]?.contains(topPackageName) ?: false
         if (everAcked) {
             // The prompt has been acknowledged before.
-            logD("Prompt already acknowledged for task %d", taskInfo.taskId)
+            ProtoLog.d(
+                WM_SHELL_DESKTOP_MODE,
+                "Prompt already acknowledged for task %d",
+                taskInfo.taskId,
+            )
             return false
         }
         if (isPackageInFirstRunPromptExemptList(topPackageName)) {
-            logD("Package %s is in the exempt list for task %d", topPackageName, taskInfo.taskId)
+            ProtoLog.d(
+                WM_SHELL_DESKTOP_MODE,
+                "Package %s is in the exempt list for task %d",
+                topPackageName,
+                taskInfo.taskId,
+            )
             return false
         }
-        logD("Showing prompt for task %s, topPackageName=%s", taskInfo, topPackageName)
+        ProtoLog.d(
+            WM_SHELL_DESKTOP_MODE,
+            "Showing prompt for task %s, topPackageName=%s",
+            taskInfo,
+            topPackageName,
+        )
+        firstRunPromptTargetPackageByTaskId.put(taskInfo.taskId, topPackageName)
         return true
     }
 
@@ -302,24 +354,24 @@ class AppToWebRepositoryImpl(
             context.resources.getStringArray(R.array.config_appToWebFirstRunPromptExemptPackages)
 
     override fun isFirstRunPromptShown(taskInfo: RunningTaskInfo): Boolean {
-        if (!Flags.enableEnhancedAppToWebTransition()) {
-            return false
-        }
         return firstRunPromptShownByTaskId.contains(taskInfo.taskId)
     }
 
     override fun onFirstRunPromptShown(taskInfo: RunningTaskInfo) {
-        if (!Flags.enableEnhancedAppToWebTransition()) {
-            return
-        }
         firstRunPromptShownByTaskId.add(taskInfo.taskId)
     }
 
     override fun onFirstRunPromptAcked(taskInfo: RunningTaskInfo) {
-        if (!Flags.enableEnhancedAppToWebTransition()) {
-            return
-        }
-        val packageName = taskInfo.baseActivity?.packageName ?: return
+        val packageName =
+            firstRunPromptTargetPackageByTaskId.get(taskInfo.taskId)
+                ?: taskInfo.topActivity?.packageName
+                ?: return
+        ProtoLog.d(
+            WM_SHELL_DESKTOP_MODE,
+            "First run prompt acknowledged for task %s, package=%s",
+            taskInfo,
+            packageName,
+        )
         firstRunPromptAckedPackagesByUserId.putIfAbsent(taskInfo.userId, mutableSetOf())
         checkNotNull(firstRunPromptAckedPackagesByUserId[taskInfo.userId]) {
                 "firstRunPromptAckedPackagesByUserId must be non-null for userId ${taskInfo.userId}"
@@ -329,17 +381,11 @@ class AppToWebRepositoryImpl(
     }
 
     override fun clearFirstRunPromptAckedPackages(userId: Int, packageName: String) {
-        if (!Flags.enableEnhancedAppToWebTransition()) {
-            return
-        }
         firstRunPromptAckedPackagesByUserId[userId]?.remove(packageName)
         persistFirstRunPromptAckedPackages()
     }
 
     override fun clearAllFirstRunPromptAckedPackages(userId: Int) {
-        if (!Flags.enableEnhancedAppToWebTransition()) {
-            return
-        }
         firstRunPromptAckedPackagesByUserId[userId]?.clear()
         persistFirstRunPromptAckedPackages()
     }
@@ -351,9 +397,10 @@ class AppToWebRepositoryImpl(
                     firstRunPromptAckedPackagesByUserId
                 )
             } catch (exception: Exception) {
-                logE(
+                ProtoLog.e(
+                    WM_SHELL_DESKTOP_MODE,
                     "An exception occurred while updating the app-to-web repository \n%s",
-                    exception.stackTrace,
+                    exception.stackTraceToString(),
                 )
             }
         }
@@ -392,7 +439,7 @@ class AppToWebRepositoryImpl(
     }
 
     private fun getGenericLink(taskInfo: RunningTaskInfo): Uri? {
-        logD("Updating generic link for task %d", taskInfo.taskId)
+        ProtoLog.d(WM_SHELL_DESKTOP_MODE, "Updating generic link for task %d", taskInfo.taskId)
         val baseActivity = taskInfo.baseActivity ?: return null
         return genericLinksParser.getGenericLink(baseActivity.packageName)?.toUri()
     }
@@ -417,18 +464,6 @@ class AppToWebRepositoryImpl(
         var capturedLink: CapturedLink? = null,
         var educationRequestTimestamp: Long = 0L,
     )
-
-    // TODO(b/478792808): Remove suppression
-    @SuppressWarnings("ProtoLogNonConstantFormat")
-    private fun logD(msg: String, vararg arguments: Any?) {
-        ProtoLog.d(WM_SHELL_DESKTOP_MODE, "%s: $msg", TAG, *arguments)
-    }
-
-    // TODO(b/478792808): Remove suppression
-    @SuppressWarnings("ProtoLogNonConstantFormat")
-    private fun logE(msg: String, vararg arguments: Any?) {
-        ProtoLog.d(WM_SHELL_DESKTOP_MODE, "%s: $msg", TAG, *arguments)
-    }
 
     /** Encapsulates data associated with a captured link. */
     private data class CapturedLink(val uri: Uri, val timeStamp: Long) {

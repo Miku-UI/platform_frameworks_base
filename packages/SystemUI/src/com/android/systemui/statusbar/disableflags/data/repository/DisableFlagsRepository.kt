@@ -14,8 +14,8 @@
 
 package com.android.systemui.statusbar.disableflags.data.repository
 
-import com.android.systemui.display.dagger.SystemUIDisplaySubcomponent.DisplayAware
-import com.android.systemui.display.dagger.SystemUIDisplaySubcomponent.PerDisplaySingleton
+import com.android.systemui.display.dagger.DisplayAware
+import com.android.systemui.display.dagger.PerDisplaySingleton
 import com.android.systemui.log.LogBuffer
 import com.android.systemui.log.dagger.DisableFlagsRepositoryLog
 import com.android.systemui.statusbar.CommandQueue
@@ -47,10 +47,10 @@ class DisableFlagsRepositoryImpl
 @Inject
 constructor(
     commandQueue: CommandQueue,
-    @DisplayAware private val thisDisplayId: Int,
+    @param:DisplayAware private val thisDisplayId: Int,
     @DisplayAware scope: CoroutineScope,
     remoteInputQuickSettingsDisabler: RemoteInputQuickSettingsDisabler,
-    @DisableFlagsRepositoryLog private val logBuffer: LogBuffer,
+    @param:DisableFlagsRepositoryLog private val logBuffer: LogBuffer,
     private val disableFlagsLogger: DisableFlagsLogger,
 ) : DisableFlagsRepository {
     override val disableFlags: StateFlow<DisableFlagsModel> =

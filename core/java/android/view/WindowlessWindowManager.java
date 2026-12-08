@@ -16,6 +16,7 @@
 
 package android.view;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.app.WindowConfiguration;
@@ -28,12 +29,17 @@ import android.os.RemoteCallback;
 import android.os.RemoteException;
 import android.util.Log;
 import android.util.MergedConfiguration;
+import android.util.SparseArray;
 import android.view.View.FocusDirection;
 import android.view.WindowInsets.Type.InsetsType;
 import android.view.inputmethod.ImeTracker;
 import android.window.ClientWindowFrames;
 import android.window.InputTransferToken;
 import android.window.OnBackInvokedCallbackInfo;
+import android.window.WindowContainerToken;
+import android.window.sharedsurface.ISharedAnimationProvider;
+import android.window.sharedsurface.SharedAnimationFilter;
+import android.window.sharedsurface.SharedAnimationParams;
 
 import java.util.HashMap;
 import java.util.List;
@@ -44,8 +50,8 @@ import java.util.Objects;
 * as children of the display, it manages Surfaces as children of a given root.
 *
 * By parcelling the root surface, the app can offer another app content for embedding.
-* @hide
 */
+@Hide
 public class WindowlessWindowManager implements IWindowSession {
     private final static String TAG = "WindowlessWindowManager";
 
@@ -61,6 +67,9 @@ public class WindowlessWindowManager implements IWindowSession {
         Rect mFrame;
         Rect mAttachedFrame;
         InputTransferToken mInputTransferToken;
+        WindowContainerToken mAssociatedWindowContainer;
+        boolean mTransparencyVerificationRequired = false;
+        boolean mVerifiedRegionInputDispatchEnabled = false;
 
         State(SurfaceControl sc, WindowManager.LayoutParams p, int displayId, IWindow client,
                 SurfaceControl leash, Rect frame) {
@@ -83,8 +92,8 @@ public class WindowlessWindowManager implements IWindowSession {
         public void finished(SurfaceControl.Transaction completion);
     }
 
-    final HashMap<IBinder, ResizeCompleteCallback> mResizeCompletionForWindow =
-        new HashMap<IBinder, ResizeCompleteCallback>();
+    final SparseArray<ResizeCompleteCallback> mResizeCompletionForWindow =
+            new SparseArray<ResizeCompleteCallback>();
 
     protected final SurfaceControl mRootSurface;
     private final Configuration mConfiguration;
@@ -137,12 +146,43 @@ public class WindowlessWindowManager implements IWindowSession {
         return mHostInputTransferToken;
     }
 
-    /** Utility API. */
-    void setCompletionCallback(IBinder window, ResizeCompleteCallback callback) {
-        if (mResizeCompletionForWindow.get(window) != null) {
-            Log.w(TAG, "Unsupported overlapping resizes");
+    /**
+     * Sets a {@link ResizeCompleteCallback} which will be called when the frame (identified by
+     * viewRoot.mSeqId) of the given {@link ViewRootImpl} is drawn.
+     */
+    void setCompletionCallback(ViewRootImpl viewRoot, ResizeCompleteCallback callback) {
+        synchronized (this) {
+            final int key = getKeyOfResizeCompletionForWindow(
+                    viewRoot.mWindow, viewRoot.mSeqId);
+            if (mResizeCompletionForWindow.get(key) != null) {
+                Log.w(TAG, "Unsupported overlapping resizes");
+            }
+            mResizeCompletionForWindow.put(key, callback);
         }
-        mResizeCompletionForWindow.put(window, callback);
+    }
+
+    private int getKeyOfResizeCompletionForWindow(@NonNull IWindow window, int seqId) {
+        return com.android.window.flags.Flags.perfectEdge()
+                ? Objects.hashCode(window.asBinder()) ^ seqId
+                : Objects.hashCode(window.asBinder());
+    }
+
+    /**
+     * Sets the associated window container for the given windowless window. This should only be
+     * used for windowless windows that are not hosted in other windows.
+     */
+    @Hide
+    public void setAssociatedWindowContainer(IBinder window,
+            @Nullable WindowContainerToken attachedToToken) {
+        State state;
+        synchronized (this) {
+            state = mStateForWindow.get(window);
+            if (state == null) {
+                return;
+            }
+            state.mAssociatedWindowContainer = attachedToToken;
+            updateInputChannel(window);
+        }
     }
 
     protected void setTouchRegion(IBinder window, @Nullable Region region) {
@@ -182,6 +222,7 @@ public class WindowlessWindowManager implements IWindowSession {
                     params.privateFlags = state.mParams.privateFlags;
                     params.inputFeatures = state.mParams.inputFeatures;
                     params.region = state.mInputRegion;
+                    params.attachedToToken = state.mAssociatedWindowContainer;
                     mRealWm.updateInputChannel(params);
                 } catch (RemoteException e) {
                     Log.e(TAG, "Failed to update surface input channel: ", e);
@@ -203,9 +244,10 @@ public class WindowlessWindowManager implements IWindowSession {
 
     /** IWindowSession implementation. */
     @Override
-    public int addToDisplay(IWindow window, WindowManager.LayoutParams attrs,
-            int viewVisibility, int displayId, @InsetsType int requestedVisibleTypes,
-            InputChannel outInputChannel, WindowRelayoutResult result) {
+    public AddWindowResult addToDisplay(IWindow window, WindowManager.LayoutParams attrs,
+            int viewVisibility, int displayId, @InsetsType int requestedVisibleTypes) {
+        final AddWindowResult result = new AddWindowResult();
+        result.relayoutResult = new WindowRelayoutResult();
         final SurfaceControl leash = new SurfaceControl.Builder()
                 .setName(attrs.getTitle().toString() + "Leash")
                 .setCallsite("WindowlessWindowManager.addToDisplay")
@@ -240,11 +282,11 @@ public class WindowlessWindowManager implements IWindowSession {
         }
 
         if (state.mAttachedFrame == null) {
-            result.frames.attachedFrame = null;
+            result.relayoutResult.frames.attachedFrame = null;
         } else {
-            result.frames.attachedFrame = new Rect(state.mAttachedFrame);
+            result.relayoutResult.frames.attachedFrame = new Rect(state.mAttachedFrame);
         }
-        result.frames.compatScale = 1f;
+        result.relayoutResult.frames.compatScale = 1f;
 
         if (((attrs.inputFeatures &
                 WindowManager.LayoutParams.INPUT_FEATURE_NO_INPUT_CHANNEL) == 0)) {
@@ -260,40 +302,38 @@ public class WindowlessWindowManager implements IWindowSession {
                 params.privateFlags = attrs.privateFlags;
                 params.inputFeatures = attrs.inputFeatures;
                 params.inputHandleName = attrs.getTitle().toString();
+                params.attachedToToken = state.mAssociatedWindowContainer;
 
                 if (mRealWm instanceof IWindowSession.Stub) {
                     params.surface = new SurfaceControl(sc, "WindowlessWindowManager.addToDisplay");
-                    InputChannel inputChannel = mRealWm.grantInputChannel(params);
-                    inputChannel.copyTo(outInputChannel);
+                    result.inputChannel = mRealWm.grantInputChannel(params);
                 } else {
                     params.surface = sc;
-                    InputChannel inputChannel = mRealWm.grantInputChannel(params);
-                    inputChannel.copyTo(outInputChannel);
+                    result.inputChannel = mRealWm.grantInputChannel(params);
                 }
                 state.mInputChannelToken =
-                        outInputChannel != null ? outInputChannel.getToken() : null;
+                        result.inputChannel != null ? result.inputChannel.getToken() : null;
             } catch (RemoteException e) {
                 Log.e(TAG, "Failed to grant input to surface: ", e);
             }
         }
 
-        final int res = WindowManagerGlobal.ADD_OKAY | WindowManagerGlobal.ADD_FLAG_APP_VISIBLE;
+        result.returnCode = WindowManagerGlobal.ADD_OKAY;
+        result.appVisible = true;
+        result.inTouchMode = isInTouchModeInternal(displayId);
 
         sendLayoutParamsToParent();
-        // Include whether the window is in touch mode.
-        return isInTouchModeInternal(displayId) ? res | WindowManagerGlobal.ADD_FLAG_IN_TOUCH_MODE
-                : res;
+
+        return result;
     }
 
     /**
      * IWindowSession implementation. Currently this class doesn't need to support for multi-user.
      */
     @Override
-    public int addToDisplayAsUser(IWindow window, WindowManager.LayoutParams attrs,
-            int viewVisibility, int displayId, int userId, @InsetsType int requestedVisibleTypes,
-            InputChannel outInputChannel, WindowRelayoutResult result) {
-        return addToDisplay(window, attrs, viewVisibility, displayId, requestedVisibleTypes,
-                outInputChannel, result);
+    public AddWindowResult addToDisplayAsUser(IWindow window, WindowManager.LayoutParams attrs,
+            int viewVisibility, int displayId, int userId, @InsetsType int requestedVisibleTypes) {
+        return addToDisplay(window, attrs, viewVisibility, displayId, requestedVisibleTypes);
     }
 
     @Override
@@ -309,6 +349,7 @@ public class WindowlessWindowManager implements IWindowSession {
         }
         removeSurface(state.mSurfaceControl);
         removeSurface(state.mLeash);
+        updateTransparencyVerificationState();
     }
 
     /** Separate from {@link #remove} so that subclasses can put removal on a sync transaction. */
@@ -336,9 +377,10 @@ public class WindowlessWindowManager implements IWindowSession {
         return false;
     }
 
-    /** Access to package members for SystemWindow leashing
-     * @hide
+    /**
+     * Access to package members for SystemWindow leashing
      */
+    @Hide
     protected IBinder getWindowBinder(View rootView) {
         final ViewRootImpl root = rootView.getViewRootImpl();
         if (root == null) {
@@ -347,7 +389,7 @@ public class WindowlessWindowManager implements IWindowSession {
         return root.mWindow.asBinder();
     }
 
-    /** @hide */
+    @Hide
     @Nullable
     protected SurfaceControl getSurfaceControl(View rootView) {
         final ViewRootImpl root = rootView.getViewRootImpl();
@@ -357,7 +399,7 @@ public class WindowlessWindowManager implements IWindowSession {
         return getSurfaceControl(root.mWindow);
     }
 
-    /** @hide */
+    @Hide
     @Nullable
     protected SurfaceControl getSurfaceControl(IWindow window) {
         final State s = mStateForWindow.get(window.asBinder());
@@ -374,8 +416,8 @@ public class WindowlessWindowManager implements IWindowSession {
      *
      * WM will enforce that callers also hold the INTERNAL_SYSTEM_WINDOW permission.
      * If `focused` is false, WM will resolve focus on the next window.
-     * @hide
      */
+    @Hide
     boolean requestInputFocus(@NonNull ViewRootImpl viewRoot, boolean focused) {
         final State s = mStateForWindow.get(viewRoot.mWindow.asBinder());
         if (s == null) {
@@ -395,13 +437,16 @@ public class WindowlessWindowManager implements IWindowSession {
     @Override
     public int relayout(IWindow window, WindowManager.LayoutParams inAttrs,
             int requestedWidth, int requestedHeight, int viewFlags, int flags, int seq,
-            int lastSyncSeqId, WindowRelayoutResult outRelayoutResult, SurfaceControl outSurface) {
+            int lastSyncSeqId, SurfaceControl surface, WindowRelayoutResult outRelayoutResult) {
         final ClientWindowFrames outFrames;
         final MergedConfiguration outMergedConfiguration;
-        final SurfaceControl outSurfaceControl = outSurface;
+        final SurfaceControl outSurfaceControl = surface;
         final InsetsState outInsetsState;
         final InsetsSourceControl.Array outActiveControls;
         if (outRelayoutResult != null) {
+            if (com.android.window.flags.Flags.perfectEdge()) {
+                outRelayoutResult.syncSeqId = lastSyncSeqId;
+            }
             outFrames = outRelayoutResult.frames;
             outMergedConfiguration = outRelayoutResult.mergedConfiguration;
             outInsetsState = outRelayoutResult.insetsState;
@@ -432,42 +477,44 @@ public class WindowlessWindowManager implements IWindowSession {
         }
         SurfaceControl sc = state.mSurfaceControl;
         SurfaceControl leash = state.mLeash;
-        SurfaceControl.Transaction t = new SurfaceControl.Transaction();
-
-        int attrChanges = 0;
-        if (inAttrs != null) {
-            attrChanges = state.mParams.copyFrom(inAttrs);
-        }
         WindowManager.LayoutParams attrs = state.mParams;
 
-        ClientWindowFrames frames = new ClientWindowFrames();
-        frames.attachedFrame = state.mAttachedFrame;
-
-        mLayout.computeFrames(attrs, null, null, null, WindowConfiguration.WINDOWING_MODE_UNDEFINED,
-                requestedWidth, requestedHeight, 0, 0,
-                frames);
-
-        state.mFrame.set(frames.frame);
-        if (outFrames != null) {
-            outFrames.frame.set(frames.frame);
-            outFrames.parentFrame.set(frames.parentFrame);
-            outFrames.displayFrame.set(frames.displayFrame);
-        }
-
-        t.setPosition(leash, frames.frame.left, frames.frame.top);
-
-        if (viewFlags == View.VISIBLE) {
-            // TODO(b/262892794) ViewRootImpl modifies the app's rendering SurfaceControl
-            // opaqueness. We shouldn't need to modify opaqueness for this SurfaceControl here or
-            // in the real WindowManager.
-            t.setOpaque(sc, isOpaque(attrs)).show(leash).apply();
-            if (outSurfaceControl != null) {
-                outSurfaceControl.copyFrom(sc, "WindowlessWindowManager.relayout");
+        int attrChanges = 0;
+        try (SurfaceControl.Transaction t = new SurfaceControl.Transaction()) {
+            if (inAttrs != null) {
+                attrChanges = state.mParams.copyFrom(inAttrs);
             }
-        } else {
-            t.hide(leash).apply();
-            if (outSurfaceControl != null) {
-                outSurfaceControl.release();
+
+            ClientWindowFrames frames = new ClientWindowFrames();
+            frames.attachedFrame = state.mAttachedFrame;
+
+            mLayout.computeFrames(attrs, null, null, null,
+                    WindowConfiguration.WINDOWING_MODE_UNDEFINED,
+                    requestedWidth, requestedHeight, 0, 0,
+                    frames);
+
+            state.mFrame.set(frames.frame);
+            if (outFrames != null) {
+                outFrames.frame.set(frames.frame);
+                outFrames.parentFrame.set(frames.parentFrame);
+                outFrames.displayFrame.set(frames.displayFrame);
+            }
+
+            t.setPosition(leash, frames.frame.left, frames.frame.top);
+
+            if (viewFlags == View.VISIBLE) {
+                // TODO(b/262892794) ViewRootImpl modifies the app's rendering
+                // SurfaceControl opaqueness. We shouldn't need to modify opaqueness
+                // for this SurfaceControl here or in the real WindowManager.
+                t.setOpaque(sc, isOpaque(attrs)).show(leash).apply();
+                if (outSurfaceControl != null) {
+                    outSurfaceControl.copyFrom(sc, "WindowlessWindowManager.relayout");
+                }
+            } else {
+                t.hide(leash).apply();
+                if (outSurfaceControl != null) {
+                    outSurfaceControl.release();
+                }
             }
         }
 
@@ -487,6 +534,7 @@ public class WindowlessWindowManager implements IWindowSession {
                 params.privateFlags = attrs.privateFlags;
                 params.inputFeatures = attrs.inputFeatures;
                 params.region = state.mInputRegion;
+                params.attachedToToken = state.mAssociatedWindowContainer;
 
                 if (mRealWm instanceof IWindowSession.Stub) {
                     params.surface = new SurfaceControl(sc, "WindowlessWindowManager.relayout");
@@ -510,24 +558,6 @@ public class WindowlessWindowManager implements IWindowSession {
 
     @Override
     public void relayoutAsync(IWindow window, WindowManager.LayoutParams inAttrs,
-            int requestedWidth, int requestedHeight, int viewFlags, int flags, int seq,
-            int lastSyncSeqId) {
-        relayoutInner(window, inAttrs, requestedWidth, requestedHeight, viewFlags, flags, seq,
-                lastSyncSeqId, null /* outFrames */, null /* outMergedConfiguration */,
-                null /* outSurfaceControl */, null /* outInsetsState */,
-                null /* outActiveControls */);
-    }
-
-    @Override
-    public int relayout2(IWindow window, WindowManager.LayoutParams inAttrs,
-            int requestedWidth, int requestedHeight, int viewFlags, int flags, int seq,
-            int lastSyncSeqId, SurfaceControl surface, WindowRelayoutResult outRelayoutResult) {
-        return relayout(window, inAttrs, requestedWidth, requestedHeight, viewFlags, flags, seq,
-                lastSyncSeqId, outRelayoutResult, surface);
-    }
-
-    @Override
-    public void relayoutAsync2(IWindow window, WindowManager.LayoutParams inAttrs,
             int requestedWidth, int requestedHeight, int viewFlags, int flags, int seq,
             int lastSyncSeqId, SurfaceControl surfaceControl) {
         relayoutInner(window, inAttrs, requestedWidth, requestedHeight, viewFlags, flags, seq,
@@ -553,43 +583,73 @@ public class WindowlessWindowManager implements IWindowSession {
     }
 
     @Override
+    public boolean prepareFrame(IWindow window, int seqId) {
+        return true;
+    }
+
+    @Override
     public void finishDrawing(android.view.IWindow window,
             android.view.SurfaceControl.Transaction postDrawTransaction, int seqId) {
         synchronized (this) {
-            final ResizeCompleteCallback c =
-                mResizeCompletionForWindow.get(window.asBinder());
+            final int key = getKeyOfResizeCompletionForWindow(window, seqId);
+            final ResizeCompleteCallback c = mResizeCompletionForWindow.get(key);
             if (c == null) {
                 // No one wanted the callback, but it wasn't necessarily unexpected.
                 postDrawTransaction.apply();
                 return;
             }
             c.finished(postDrawTransaction);
-            mResizeCompletionForWindow.remove(window.asBinder());
+            mResizeCompletionForWindow.remove(key);
         }
     }
 
     @Override
     public android.os.IBinder performDrag(android.view.IWindow window, int flags,
             android.view.SurfaceControl surface, int touchSource, int touchDeviceId,
-            int touchPointerId, float touchX, float touchY, float thumbCenterX, float thumbCenterY,
-            android.content.ClipData data) {
-        return null;
+            int touchPointerId, int metaState, float touchX, float touchY,
+            float thumbCenterX, float thumbCenterY, android.content.ClipData data) {
+        try {
+            return mRealWm.performDrag(window, flags, surface, touchSource, touchDeviceId,
+                    touchPointerId, metaState, touchX, touchY, thumbCenterX, thumbCenterY, data);
+        } catch (RemoteException e) {
+            throw e.rethrowFromSystemServer();
+        }
     }
 
     @Override
     public void reportDropResult(android.view.IWindow window, boolean consumed) {
+        try {
+            mRealWm.reportDropResult(window, consumed);
+        } catch (RemoteException e) {
+            throw e.rethrowFromSystemServer();
+        }
     }
 
     @Override
     public void cancelDragAndDrop(android.os.IBinder dragToken, boolean skipAnimation) {
+        try {
+            mRealWm.cancelDragAndDrop(dragToken, skipAnimation);
+        } catch (RemoteException e) {
+            throw e.rethrowFromSystemServer();
+        }
     }
 
     @Override
     public void dragRecipientEntered(android.view.IWindow window) {
+        try {
+            mRealWm.dragRecipientEntered(window);
+        } catch (RemoteException e) {
+            throw e.rethrowFromSystemServer();
+        }
     }
 
     @Override
     public void dragRecipientExited(android.view.IWindow window) {
+        try {
+            mRealWm.dragRecipientExited(window);
+        } catch (RemoteException e) {
+            throw e.rethrowFromSystemServer();
+        }
     }
 
     @Override
@@ -617,6 +677,19 @@ public class WindowlessWindowManager implements IWindowSession {
     @Override
     public void onRectangleOnScreenRequested(android.os.IBinder token,
             android.graphics.Rect rectangle, int source) {
+        if (mParentInterface != null) {
+            try {
+                mParentInterface.requestRectangleOnScreen(rectangle, source);
+            } catch (RemoteException e) {
+                Log.w(TAG, "Failed to request rectangle on screen from parent", e);
+            }
+        } else {
+            try {
+                mRealWm.onRectangleOnScreenRequested(token, rectangle, source);
+            } catch (RemoteException e) {
+                throw e.rethrowFromSystemServer();
+            }
+        }
     }
 
     @Override
@@ -678,6 +751,15 @@ public class WindowlessWindowManager implements IWindowSession {
     }
 
     @Override
+    public InputChannel prepareSurfaceForGestureMonitoring(
+            SurfaceControl sc, String name, int displayId) {
+        return null;
+    }
+
+    @Override
+    public void removeGestureMonitorInputChannel(IBinder inputToken) {}
+
+    @Override
     public void updateInputChannel(@NonNull WindowInputChannelParams params) {}
 
     @Override
@@ -720,7 +802,11 @@ public class WindowlessWindowManager implements IWindowSession {
 
     @Override
     public boolean dropForAccessibility(IWindow window, int x, int y) {
-        return false;
+        try {
+            return mRealWm.dropForAccessibility(window, x, y);
+        } catch (RemoteException e) {
+            throw e.rethrowFromSystemServer();
+        }
     }
 
     public void setInsetsState(InsetsState state) {
@@ -753,6 +839,72 @@ public class WindowlessWindowManager implements IWindowSession {
             @NonNull ImeTracker.Token statsToken) {
     }
 
+    @Override
+    public void addSharedAnimationProvider(IWindow window, ISharedAnimationProvider provider,
+            SharedAnimationParams animationParams,
+            List<SharedAnimationFilter> filters) { }
+
+    @Override
+    public void removeSharedAnimationProvider(ISharedAnimationProvider provider) { }
+
+    @Override
+    public void updateSharedAnimationFilters(ISharedAnimationProvider provider,
+            List<SharedAnimationFilter> filters) { }
+
+    @Override
+    public void updateSharedAnimationParams(ISharedAnimationProvider provider,
+            SharedAnimationParams params) { }
+
+    /**
+     * Request transparency verification.
+     */
+    public void requestTransparencyVerification(IWindow window, boolean required) {
+        synchronized (this) {
+            State state = mStateForWindow.get(window.asBinder());
+            if (state != null) {
+                state.mTransparencyVerificationRequired = required;
+            }
+        }
+        updateTransparencyVerificationState();
+    }
+
+    /**
+     * Set whether this window should allow input to be dispatched to embedded windows
+     * through verified transparent regions.
+     */
+    public void setVerifiedRegionInputDispatchEnabled(IWindow window, boolean enabled) {
+        synchronized (this) {
+            State state = mStateForWindow.get(window.asBinder());
+            if (state != null) {
+                state.mVerifiedRegionInputDispatchEnabled = enabled;
+            }
+        }
+        updateTransparencyVerificationState();
+    }
+
+    private void updateTransparencyVerificationState() {
+        if (mParentInterface != null) {
+            boolean required = false;
+            boolean dispatchInput = false;
+            synchronized (this) {
+                for (State state : mStateForWindow.values()) {
+                    if (state.mTransparencyVerificationRequired) {
+                        required = true;
+                    }
+                    if (state.mVerifiedRegionInputDispatchEnabled) {
+                        dispatchInput = true;
+                    }
+                }
+            }
+            required = required || dispatchInput;
+            try {
+                mParentInterface.setTransparencyVerificationRequired(required, dispatchInput);
+            } catch (RemoteException e) {
+                // Ignore
+            }
+        }
+    }
+
     void setParentInterface(@Nullable ISurfaceControlViewHostParent parentInterface) {
         IBinder oldInterface = mParentInterface == null ? null : mParentInterface.asBinder();
         IBinder newInterface = parentInterface == null ? null : parentInterface.asBinder();
@@ -763,6 +915,7 @@ public class WindowlessWindowManager implements IWindowSession {
         }
         mParentInterface = parentInterface;
         sendLayoutParamsToParent();
+        updateTransparencyVerificationState();
     }
 
     private void clearLastReportedParams() {
@@ -783,7 +936,11 @@ public class WindowlessWindowManager implements IWindowSession {
         for (State windowInfo : mStateForWindow.values()) {
             int changes = windowInfo.mLastReportedParams.copyFrom(windowInfo.mParams);
             hasChanges |= (changes != 0);
-            params[index++] = windowInfo.mParams;
+            WindowManager.LayoutParams p = new WindowManager.LayoutParams();
+            p.copyFrom(windowInfo.mParams);
+            p.token = null;
+            p.mWindowContextToken = null;
+            params[index++] = p;
         }
 
         if (hasChanges) {

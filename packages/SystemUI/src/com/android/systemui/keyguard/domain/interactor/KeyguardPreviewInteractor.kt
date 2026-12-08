@@ -63,7 +63,7 @@ constructor(
 
     val isFullWidthShade: Boolean = run {
         if (repository.display == null || repository.display.displayId == 0) {
-            shadeModeInteractor.isFullWidthShade.value
+            shadeModeInteractor.isFullWidthShade
         } else {
             // For the unfolded preview in a folded screen; it's landscape by default
             // For the folded preview in an unfolded screen; it's portrait by default
@@ -87,4 +87,7 @@ constructor(
 
     val wallpaperColors: WallpaperColors?
         get() = repository.wallpaperColors
+
+    val seedColor: Int?
+        get() = repository.seedColor
 }

@@ -18,6 +18,7 @@
 package android.companion;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.MainThread;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -26,6 +27,7 @@ import android.annotation.TestApi;
 import android.app.Service;
 import android.bluetooth.BluetoothSocket;
 import android.content.Intent;
+import android.content.IntentSender;
 import android.os.Handler;
 import android.os.IBinder;
 import android.util.Log;
@@ -48,17 +50,17 @@ import java.util.concurrent.Executor;
  *
  * <p>
  * Following is an example of such declaration:
- * <pre>{@code
- * <service
+ * <pre>
+ * &lt;service
  *        android:name=".CompanionService"
  *        android:label="@string/service_name"
  *        android:exported="true"
  *        android:permission="android.permission.BIND_COMPANION_DEVICE_SERVICE">
- *    <intent-filter>
- *        <action android:name="android.companion.CompanionDeviceService" />
- *    </intent-filter>
- * </service>
- * }</pre>
+ *    &lt;intent-filter>
+ *        &lt;action android:name="android.companion.CompanionDeviceService" />
+ *    &lt;/intent-filter>
+ * &lt;/service>
+ * </pre>
  *
  * <p>
  * If the companion application has requested observing device presence (see
@@ -77,17 +79,18 @@ import java.util.concurrent.Executor;
  *
  * <p>
  * It is possible for an application to declare multiple {@link CompanionDeviceService}-s.
- * In such case, the system will bind all declared services, but will deliver
- * {@link #onDeviceAppeared(AssociationInfo)} and {@link #onDeviceDisappeared(AssociationInfo)}
- * only to one "primary" services.
+ * In such case, the system will bind all declared services, but will deliver service binding calls
+ * e.g. {@link #onDevicePresenceEvent(DevicePresenceEvent)} and
+ * {@link #onActionRequested(AssociationInfo, ActionRequest)}
+ * only to the "primary" service.
  * Applications that declare multiple {@link CompanionDeviceService}-s should indicate the "primary"
  * service using "android.companion.PROPERTY_PRIMARY_COMPANION_DEVICE_SERVICE" service level
  * property.
- * <pre>{@code
- * <property
+ * <pre>
+ * &lt;property
  *       android:name="android.companion.PROPERTY_PRIMARY_COMPANION_DEVICE_SERVICE"
  *       android:value="true" />
- * }</pre>
+ * </pre>
  *
  * <p>
  * If the application declares multiple {@link CompanionDeviceService}-s, but does not indicate
@@ -167,8 +170,8 @@ public abstract class CompanionDeviceService extends Service {
      * @param messageId system assigned id of the message to be sent
      * @param associationId association id of the associated device
      * @param message message to be sent
-     * @hide
      */
+    @Hide
     @Deprecated
     public void onMessageDispatchedFromSystem(int messageId, int associationId,
             @NonNull byte[] message) {
@@ -199,8 +202,8 @@ public abstract class CompanionDeviceService extends Service {
      * @param messageId id of the message
      * @param associationId id of the associated device
      * @param message message received from the associated device
-     * @hide
      */
+    @Hide
     @Deprecated
     @RequiresPermission(android.Manifest.permission.DELIVER_COMPANION_MESSAGES)
     public final void dispatchMessageToSystem(int messageId, int associationId,
@@ -309,6 +312,76 @@ public abstract class CompanionDeviceService extends Service {
         // Do nothing. Companion apps can override this function.
     }
 
+    /**
+     * Called by the system when a trust pairing response is pending user confirmation
+     * on the responder device. This can happen when the pairing was initiated by the remote
+     * device. The application is expected to launch the provided {@code intentSender} to
+     * display the user confirmation dialog.
+     *
+     * @param associationInfo The association for which trust pairing is requested.
+     * @param intentSender An {@link IntentSender} which the application should use to launch
+     *                     the UI for the user to confirm the trust pairing.
+     */
+    @MainThread
+    @FlaggedApi(Flags.FLAG_TRUST_PAIRING)
+    public void onTrustPairingResponsePending(
+            @NonNull AssociationInfo associationInfo, @NonNull IntentSender intentSender) {
+        // Do nothing. Companion apps can override this function.
+    }
+
+    /**
+     * Called by the system when the trust pairing is canceled by the remote device. The
+     * application is expected to launch the provided {@code cancelIntentSender} to cancel the
+     * trust pairing.
+     *
+     * @param associationInfo The association for which trust pairing is canceled.
+     * @param cancelIntentSender An {@link IntentSender} which the application should use to
+     *                           launch in order to cancel the trust pairing dialog.
+     */
+    @MainThread
+    @FlaggedApi(Flags.FLAG_TRUST_PAIRING)
+    public void onTrustPairingCanceledFromRemote(
+            @NonNull AssociationInfo associationInfo, @NonNull IntentSender cancelIntentSender) {
+        // Do nothing. Companion apps can override this function.
+    }
+
+    /**
+     * Called by the system when the device becomes trusted following a successful trust pairing.
+     *
+     * @param associationInfo The association that is now trusted.
+     */
+    @MainThread
+    @FlaggedApi(Flags.FLAG_TRUST_PAIRING)
+    public void onDeviceTrusted(@NonNull AssociationInfo associationInfo) {
+        // Do nothing. Companion apps can override this function.
+    }
+
+    /**
+     * Called by the system when trust session establishment or trust pairing fails.
+     *
+     * @param associationInfo The association for which trust establishment failed. Note that
+     *                        if trust resumption failed, this {@link AssociationInfo} will reflect
+     *                        that the device is no longer trusted (i.e.
+     *                        {@link AssociationInfo#isTrusted()} will return {@code false}).
+     * @param errorCode The error code indicating the reason for failure. One of:
+     *                  <ul>
+     *                  <li>{@link CompanionDeviceManager#ERROR_TRUST_UNKNOWN}
+     *                  <li>{@link CompanionDeviceManager#ERROR_TRUST_PAIRING_TRANSPORT_NOT_ATTACHED}
+     *                  <li>{@link CompanionDeviceManager#ERROR_TRUST_PAIRING_CANCELED}
+     *                  <li>{@link CompanionDeviceManager#ERROR_TRUST_PAIRING_FAILED_TO_CREATE_PAIRING_DIALOG}
+     *                  <li>{@link CompanionDeviceManager#ERROR_TRUST_PAIRING_PIN_CODE_NOT_MATCHING}
+     *                  <li>{@link CompanionDeviceManager#ERROR_TRUST_PAIRING_ASSOCIATION_DOES_NOT_EXIST}
+     *                  <li>{@link CompanionDeviceManager#ERROR_TRUST_RESUMPTION_FAILED}
+     *                  <li>{@link CompanionDeviceManager#ERROR_TRUST_OUT_OF_BAND_PAIRING_FAILED}
+     *                  </ul>
+     */
+    @MainThread
+    @FlaggedApi(Flags.FLAG_TRUST_PAIRING)
+    public void onDeviceTrustFailure(@NonNull AssociationInfo associationInfo,
+            @CompanionDeviceManager.TrustErrorCode int errorCode) {
+        // Do nothing. Companion apps can override this function.
+    }
+
     @Nullable
     @Override
     public final IBinder onBind(@NonNull Intent intent) {
@@ -323,7 +396,6 @@ public abstract class CompanionDeviceService extends Service {
 
     /**
      * Used to track the state of Binder connection in CTS tests.
-     * @hide
      */
     @TestApi
     public void onBindCompanionDeviceService(@NonNull Intent intent) {
@@ -357,6 +429,34 @@ public abstract class CompanionDeviceService extends Service {
                 mMainHandler.postAtFrontOfQueue(
                         () -> mService.onActionRequested(association, request));
             }
+        }
+
+        @Override
+        public void onTrustPairingResponsePending(@NonNull AssociationInfo association,
+                 @NonNull IntentSender intentSender) {
+            mMainHandler.postAtFrontOfQueue(
+                    () -> mService.onTrustPairingResponsePending(association, intentSender));
+        }
+
+        @Override
+        public void onTrustPairingCanceledFromRemote(@NonNull AssociationInfo association,
+                 @NonNull IntentSender cancelIntentSender) {
+            mMainHandler.postAtFrontOfQueue(
+                    () -> mService.onTrustPairingCanceledFromRemote(association,
+                            cancelIntentSender));
+        }
+
+        @Override
+        public void onDeviceTrusted(@NonNull AssociationInfo association) {
+            mMainHandler.postAtFrontOfQueue(
+                    () -> mService.onDeviceTrusted(association));
+        }
+
+        @Override
+        public void onDeviceTrustFailure(@NonNull AssociationInfo association,
+                 int errorCode) {
+            mMainHandler.postAtFrontOfQueue(
+                    () -> mService.onDeviceTrustFailure(association, errorCode));
         }
     }
 }

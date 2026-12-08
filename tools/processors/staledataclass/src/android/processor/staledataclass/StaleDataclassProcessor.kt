@@ -23,7 +23,6 @@ import com.android.codegen.CANONICAL_BUILDER_CLASS
 import com.android.codegen.CODEGEN_NAME
 import com.android.codegen.CODEGEN_VERSION
 import java.io.File
-import java.io.FileNotFoundException
 import javax.annotation.processing.AbstractProcessor
 import javax.annotation.processing.RoundEnvironment
 import javax.annotation.processing.SupportedAnnotationTypes
@@ -40,16 +39,15 @@ private val WORKING_DIR = File(".").absoluteFile
 
 private const val DATACLASS_ANNOTATION_NAME = "com.android.internal.util.DataClass"
 private const val GENERATED_ANNOTATION_NAME = "com.android.internal.util.DataClass.Generated"
-private const val GENERATED_MEMBER_ANNOTATION_NAME
-        = "com.android.internal.util.DataClass.Generated.Member"
+private const val GENERATED_MEMBER_ANNOTATION_NAME =
+        "com.android.internal.util.DataClass.Generated.Member"
 
 
 @SupportedAnnotationTypes(DATACLASS_ANNOTATION_NAME, GENERATED_ANNOTATION_NAME)
-class StaleDataclassProcessor: AbstractProcessor() {
+class StaleDataclassProcessor : AbstractProcessor() {
 
     private var dataClassAnnotation: TypeElement? = null
     private var generatedAnnotation: TypeElement? = null
-    private var repoRoot: File? = null
 
     private val stale = mutableListOf<Stale>()
 
@@ -100,7 +98,15 @@ class StaleDataclassProcessor: AbstractProcessor() {
         return buildString {
             append(elem.modifiers.joinToString(" ") { it.name.lowercase() })
             append(" ")
-            append(elem.annotationMirrors.joinToString(" ", transform = { annotationToString(it) }))
+            elem.annotationMirrors
+                    // Ignore hide annotations.
+                    .filter {
+                        val qualifiedName = it.annotationType.toString()
+                        qualifiedName != "android.annotation.Hide" &&
+                            qualifiedName != "android.annotation.RemovedFromApi"
+                    }
+                    .joinTo(this, " ") { annotationToString(it) }
+
             append(" ")
             val type = elem.asType()
             if (type is ExecutableType) {
@@ -156,24 +162,15 @@ class StaleDataclassProcessor: AbstractProcessor() {
 
         val lastGenInputSignatures = (annotationParams["inputSignatures"] as String).lines().toSet()
 
-        if (repoRoot == null) {
-            repoRoot = generateSequence(WORKING_DIR) { it.parentFile }
-                    .find { it.resolve(sourceRelative).isFile }
-                    ?.canonicalFile
-                    ?: throw FileNotFoundException(
-                            "Failed to detect repository root: " +
-                                    "no parent of $WORKING_DIR contains $sourceRelative")
-        }
-
-        val source = repoRoot!!.resolve(sourceRelative)
+        val source = WORKING_DIR.resolve(sourceRelative)
         val clazz = classElement.toString()
 
         if (inputSignatures != lastGenInputSignatures) {
             error(buildString {
                 append(sourceRelative).append(":\n")
-                append("  Added:\n").append((inputSignatures-lastGenInputSignatures).joinToString("\n"))
+                append("  Added:\n").append((inputSignatures - lastGenInputSignatures).joinToString("\n"))
                 append("\n")
-                append("  Removed:\n").append((lastGenInputSignatures-inputSignatures).joinToString("\n"))
+                append("  Removed:\n").append((lastGenInputSignatures - inputSignatures).joinToString("\n"))
             })
             stale += Stale(clazz, source, lastGenerated)
         }

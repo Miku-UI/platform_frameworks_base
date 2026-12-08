@@ -23,7 +23,6 @@ import android.util.Slog
 import com.android.server.permission.access.GetStateScope
 import com.android.server.permission.access.MutableAccessState
 import com.android.server.permission.access.MutateStateScope
-import com.android.server.permission.access.PackageUri
 import com.android.server.permission.access.collection.*
 import com.android.server.permission.access.immutable.*
 import com.android.server.pm.pkg.PackageState
@@ -38,19 +37,16 @@ class PackageAppOpPolicy : BaseAppOpPolicy(PackageAppOpPersistence()) {
         MutableIndexedListSet()
     private val onAppOpModeChangedListenersLock = Any()
 
-    override val subjectScheme: String
-        get() = PackageUri.SCHEME
-
     override fun GetStateScope.onStateMutated() {
         onAppOpModeChangedListeners.forEachIndexed { _, it -> it.onStateMutated() }
     }
 
     override fun MutateStateScope.onPackageRemoved(packageName: String, appId: Int) {
-        newState.userStates.forEachIndexed { userStateIndex, _, userState ->
+        newState.permissionUserStates.forEachIndexed { userStateIndex, _, userState ->
             val packageNameIndex = userState.packageAppOpModes.indexOfKey(packageName)
             if (packageNameIndex >= 0) {
                 newState
-                    .mutateUserStateAt(userStateIndex)
+                    .mutatePermissionUserStateAt(userStateIndex)
                     .mutatePackageAppOpModes()
                     .removeAt(packageNameIndex)
                 // Skip notifying the change listeners since the package no longer exists.
@@ -59,27 +55,30 @@ class PackageAppOpPolicy : BaseAppOpPolicy(PackageAppOpPersistence()) {
     }
 
     fun GetStateScope.getAppOpModes(packageName: String, userId: Int): IndexedMap<String, Int>? =
-        state.userStates[userId]?.packageAppOpModes?.get(packageName)
+        state.permissionUserStates[userId]?.packageAppOpModes?.get(packageName)
 
     fun MutateStateScope.removeAppOpModes(packageName: String, userId: Int): Boolean {
-        val userStateIndex = newState.userStates.indexOfKey(userId)
+        val userStateIndex = newState.permissionUserStates.indexOfKey(userId)
         if (userStateIndex < 0) {
             return false
         }
         val packageNameIndex =
-            newState.userStates.valueAt(userStateIndex).packageAppOpModes.indexOfKey(packageName)
+            newState.permissionUserStates
+                .valueAt(userStateIndex)
+                .packageAppOpModes
+                .indexOfKey(packageName)
         if (packageNameIndex < 0) {
             return false
         }
         newState
-            .mutateUserStateAt(userStateIndex)
+            .mutatePermissionUserStateAt(userStateIndex)
             .mutatePackageAppOpModes()
             .removeAt(packageNameIndex)
         return true
     }
 
     fun GetStateScope.getAppOpMode(packageName: String, userId: Int, appOpName: String): Int =
-        state.userStates[userId]
+        state.permissionUserStates[userId]
             ?.packageAppOpModes
             ?.get(packageName)
             .getWithDefault(appOpName, AppOpsManager.opToDefaultMode(appOpName))
@@ -90,19 +89,20 @@ class PackageAppOpPolicy : BaseAppOpPolicy(PackageAppOpPersistence()) {
         appOpName: String,
         mode: Int,
     ): Boolean {
-        if (userId !in newState.userStates) {
+        if (userId !in newState.permissionUserStates) {
             Slog.e(LOG_TAG, "Unable to set app op mode for missing user $userId")
             return false
         }
         val defaultMode = AppOpsManager.opToDefaultMode(appOpName)
         val oldMode =
-            newState.userStates[userId]!!
+            newState.permissionUserStates[userId]!!
                 .packageAppOpModes[packageName]
                 .getWithDefault(appOpName, defaultMode)
         if (oldMode == mode) {
             return false
         }
-        val packageAppOpModes = newState.mutateUserState(userId)!!.mutatePackageAppOpModes()
+        val packageAppOpModes =
+            newState.mutatePermissionUserState(userId)!!.mutatePackageAppOpModes()
         val appOpModes = packageAppOpModes.mutateOrPut(packageName) { MutableIndexedMap() }
         appOpModes.putWithDefault(appOpName, mode, defaultMode)
         if (appOpModes.isEmpty()) {
@@ -126,11 +126,11 @@ class PackageAppOpPolicy : BaseAppOpPolicy(PackageAppOpPersistence()) {
         }
     }
 
-    override fun migrateUserState(state: MutableAccessState, userId: Int) {
+    override fun migratePermissionUserState(state: MutableAccessState, userId: Int) {
         with(migration) { migrateUserState(state, userId) }
     }
 
-    override fun MutateStateScope.upgradePackageState(
+    override fun MutateStateScope.upgradePermissionPackageState(
         packageState: PackageState,
         userId: Int,
         version: Int,

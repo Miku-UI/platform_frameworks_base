@@ -35,6 +35,7 @@ import static org.mockito.Mockito.when;
 
 import android.app.AppLockInternal;
 import android.content.Intent;
+import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Bundle;
@@ -61,6 +62,7 @@ import java.util.Set;
  * Build/Install/Run:
  * atest WmTests:AppLockControllerTests
  */
+@SuppressWarnings("GuardedBy")
 @EnableFlags({Flags.FLAG_APP_LOCK_APIS, Flags.FLAG_APP_LOCK_CORE})
 @MediumTest
 @Presubmit
@@ -321,12 +323,129 @@ public class AppLockControllerTests extends WindowTestsBase {
     }
 
     @Test
-    public void testPackageMonitorOnPackageAppLockDisabled() {
+    public void onPackageAppLockDisabled_packageLocked_notifiesRecentsClearsSnapshots() {
+        final AppLockOverlayController appLockOverlayController =
+                mAppLockController.mAppLockOverlayController;
+        spyOn(appLockOverlayController);
+
+        final AppLockInternal.PackageLockedStateListener listener =
+                captureAppLockListenerInSystemReady();
+        listener.onPackageLockedStateChanged(TEST_PACKAGE_1, TEST_USER_ID_1, true);
+
         final Intent intent = createPackageAppLockBroadcast(TEST_PACKAGE_1, TEST_USER_ID_1,
                 PackageManager.ACTION_PACKAGE_APP_LOCK_ENABLED_STATE_CHANGED, false);
         mAppLockController.mPackageMonitor.doHandlePackageEvent(intent);
 
         verify(mRecentTasks).onPackageAppLockEnabledChanged(TEST_PACKAGE_1, TEST_USER_ID_1, false);
+        verify(appLockOverlayController)
+                .clearAppLockOverlaySnapshots(TEST_PACKAGE_1, TEST_USER_ID_1);
+    }
+
+    @Test
+    public void onPackageAppLockDisabled_packageNotLocked_notifiesRecentsDoesNotClearSnapshots() {
+        final AppLockOverlayController appLockOverlayController =
+                mAppLockController.mAppLockOverlayController;
+        spyOn(appLockOverlayController);
+
+        // Intentionally DO NOT mark the package as locked by App Lock
+        final Intent intent = createPackageAppLockBroadcast(TEST_PACKAGE_1, TEST_USER_ID_1,
+                PackageManager.ACTION_PACKAGE_APP_LOCK_ENABLED_STATE_CHANGED, false);
+        mAppLockController.mPackageMonitor.doHandlePackageEvent(intent);
+
+        verify(mRecentTasks).onPackageAppLockEnabledChanged(TEST_PACKAGE_1, TEST_USER_ID_1, false);
+        // Verify clearAppLockOverlaySnapshots is NOT called because WindowManager doesn't consider
+        // the package locked
+        verify(appLockOverlayController, never()).clearAppLockOverlaySnapshots(TEST_PACKAGE_1,
+                TEST_USER_ID_1);
+    }
+
+    @Test
+    public void testRegisterTask() {
+        final Task mockTask = mock(Task.class);
+        final AppLockOverlayController appLockOverlayController =
+                mAppLockController.mAppLockOverlayController;
+        spyOn(appLockOverlayController);
+
+        mAppLockController.registerTask(mockTask);
+
+        verify(appLockOverlayController).registerTask(mockTask);
+    }
+
+    @Test(expected = NullPointerException.class)
+    public void testRegisterTask_nullTask_throwsException() {
+        mAppLockController.registerTask(null);
+    }
+
+    @Test
+    public void testIsActivityPermittedToBypassAppLock_returnsTrue() {
+        final AppLockOverlayController appLockOverlayController =
+                mAppLockController.mAppLockOverlayController;
+        spyOn(appLockOverlayController);
+        final Intent intent = new Intent(android.provider.MediaStore.ACTION_REVIEW_SECURE);
+        final ActivityInfo aInfo = new ActivityInfo();
+        aInfo.packageName = "com.test.package";
+        aInfo.name = "com.test.package.TestActivity";
+        final int displayId = 0;
+        doReturn(true).when(appLockOverlayController)
+                .isActivityPermittedToBypassAppLock(intent, aInfo, /* resolvedType= */ null,
+                        /* userId= */ 0, displayId);
+
+        final boolean result = mAppLockController
+                .isActivityPermittedToBypassAppLock(intent, aInfo, /* resolvedType= */ null,
+                        /* userId= */ 0, displayId);
+
+        assertThat(result).isTrue();
+        verify(appLockOverlayController)
+                .isActivityPermittedToBypassAppLock(intent, aInfo, /* resolvedType= */ null,
+                        /* userId= */ 0, displayId);
+    }
+
+    @Test
+    public void testIsActivityPermittedToBypassAppLock_returnsFalse() {
+        final AppLockOverlayController appLockOverlayController =
+                mAppLockController.mAppLockOverlayController;
+        spyOn(appLockOverlayController);
+        final Intent intent = new Intent(Intent.ACTION_MAIN);
+        final ActivityInfo aInfo = new ActivityInfo();
+        aInfo.packageName = "com.test.package";
+        aInfo.name = "com.test.package.TestActivity";
+        final int displayId = 0;
+        doReturn(false).when(appLockOverlayController)
+                .isActivityPermittedToBypassAppLock(intent, aInfo, /* resolvedType= */ null,
+                        /* userId= */ 0, displayId);
+
+        final boolean result = mAppLockController
+                .isActivityPermittedToBypassAppLock(intent, aInfo, /* resolvedType= */ null,
+                        /* userId= */ 0, displayId);
+
+        assertThat(result).isFalse();
+        verify(appLockOverlayController)
+                .isActivityPermittedToBypassAppLock(intent, aInfo, /* resolvedType= */ null,
+                        /* userId= */ 0, displayId);
+    }
+
+    @Test
+    public void testIsActivityPermittedToBypassAppLock_onSecondaryDisplay_returnsTrue() {
+        final AppLockOverlayController appLockOverlayController =
+                mAppLockController.mAppLockOverlayController;
+        spyOn(appLockOverlayController);
+        final Intent intent = new Intent(android.provider.MediaStore.ACTION_REVIEW_SECURE);
+        final ActivityInfo aInfo = new ActivityInfo();
+        aInfo.packageName = "com.test.package";
+        aInfo.name = "com.test.package.TestActivity";
+        final int displayId = 2;
+        doReturn(true).when(appLockOverlayController)
+                .isActivityPermittedToBypassAppLock(intent, aInfo, /* resolvedType= */ null,
+                        /* userId= */ 0, displayId);
+
+        final boolean result = mAppLockController
+                .isActivityPermittedToBypassAppLock(intent, aInfo, /* resolvedType= */ null,
+                        /* userId= */ 0, displayId);
+
+        assertThat(result).isTrue();
+        verify(appLockOverlayController)
+                .isActivityPermittedToBypassAppLock(intent, aInfo, /* resolvedType= */ null,
+                        /* userId= */ 0, displayId);
     }
 
     private AppLockInternal.PackageLockedStateListener captureAppLockListenerInSystemReady() {

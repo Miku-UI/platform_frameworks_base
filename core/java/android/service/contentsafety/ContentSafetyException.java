@@ -16,10 +16,10 @@
 
 package android.service.contentsafety;
 
-
 import static android.app.contentsafety.flags.Flags.FLAG_ENABLE_CONTENTSAFETY;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.SystemApi;
 import android.annotation.SystemService;
@@ -29,37 +29,23 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 
 /**
- * Exception type to wrap failure error codes thrown by remote services for the remote calls
- * {@link ContentSafetySandboxedService#onLoadFeature}  and
- * {@link ContentSafetyService#onGetFeature}
- *
- * @hide
+ * Exception type to wrap failure error codes thrown by remote services for the remote calls {@link
+ * ContentSafetySandboxedService#onLoadFeature} and {@link ContentSafetyService#onGetFeature}
  */
 @SystemApi
 @SystemService(Context.CONTENT_SAFETY_SERVICE)
 @FlaggedApi(FLAG_ENABLE_CONTENTSAFETY)
-public final class ContentSafetyException  extends Exception {
+public final class ContentSafetyException extends Exception {
 
-    /**
-     * Sent when loadFeature remote call failed due to internal error.
-     * @hide
-     */
-    public static final int CONTENT_SAFETY_LOAD_FEATURE_ERROR = 1;
-    /**
-     * Sent when getFeature remote call failed due to internal error.
-     * @hide
-     */
-    public static final int CONTENT_SAFETY_GET_FEATURE_ERROR = 2;
+    /** Sent when loadFeature remote call failed due to internal error. */
+    @Hide public static final int CONTENT_SAFETY_LOAD_FEATURE_ERROR = 1;
 
-    /**
-     * @hide
-     */
+    /** Sent when getFeature remote call failed due to internal error. */
+    @Hide public static final int CONTENT_SAFETY_GET_FEATURE_ERROR = 2;
+
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
-    @IntDef(
-            value = {
-                    CONTENT_SAFETY_LOAD_FEATURE_ERROR,
-                    CONTENT_SAFETY_GET_FEATURE_ERROR
-            })
+    @IntDef(value = {CONTENT_SAFETY_LOAD_FEATURE_ERROR, CONTENT_SAFETY_GET_FEATURE_ERROR})
     public @interface ContentSafetyError {}
 
     private final int mErrorCode;
@@ -77,5 +63,4 @@ public final class ContentSafetyException  extends Exception {
     public ContentSafetyException(@ContentSafetyError int errorCode) {
         this.mErrorCode = errorCode;
     }
-
 }

@@ -20,6 +20,7 @@ import static android.text.TextUtils.formatSimple;
 
 import static java.util.Comparator.comparingInt;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.os.Handler;
@@ -38,6 +39,7 @@ import com.android.internal.annotations.Keep;
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.os.SomeArgs;
 import com.android.internal.os.TimeoutRecord;
+import com.android.internal.util.FrameworkStatsLog;
 import com.android.internal.util.RingBuffer;
 
 import java.io.PrintWriter;
@@ -84,9 +86,8 @@ import java.util.TreeSet;
  * <p>AnrTimer parameterized by the type <code>V</code>.  The public methods on AnrTimer require
  * an instance of <code>V</code>; the instance of <code>V</code> is a key that identifies a
  * specific timer.
- *
- * @hide
  */
+@Hide
 public class AnrTimer<V> implements AutoCloseable {
 
     /**
@@ -926,6 +927,7 @@ public class AnrTimer<V> implements AutoCloseable {
         // in this method.
         if (token == TOKEN_LONG_METHOD_TRACING) {
             trace("notifyEarly", timerId, pid, uid, mLabel, elapsedMs, token);
+            FrameworkStatsLog.write(FrameworkStatsLog.HALF_ANR_OCCURRED, pid, uid, elapsedMs);
             LongMethodTracer.trigger(pid,
                     (int) Math.max(MIN_LMT_DURATION_MS, elapsedMs * 1.5));
             return;

@@ -18,6 +18,10 @@ package com.android.systemui.shade.domain.interactor
 
 import android.content.testableContext
 import android.provider.Settings
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import com.android.systemui.common.ui.data.repository.fakeConfigurationRepository
 import com.android.systemui.display.data.repository.displayStateRepository
@@ -30,8 +34,8 @@ import com.android.systemui.shade.data.repository.shadeConfigRepository
 import com.android.systemui.shade.shared.flag.DualShadeFlag
 import com.android.systemui.shade.shared.model.ShadeMode
 import com.android.systemui.shared.settings.data.repository.secureSettingsRepository
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
+import com.android.systemui.util.compose.state.snapshotFlowBuilder
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.runBlocking
 
 val Kosmos.shadeModeInteractor by Fixture {
@@ -39,6 +43,7 @@ val Kosmos.shadeModeInteractor by Fixture {
         applicationScope = applicationCoroutineScope,
         shadeConfigRepository = shadeConfigRepository,
         tableLogBuffer = logcatTableLogBuffer(this, "sceneFrameworkTableLogBuffer"),
+        snapshotFlowBuilder = snapshotFlowBuilder,
     )
 }
 
@@ -56,15 +61,26 @@ var Kosmos.fakeShadeModeInteractor: FakeShadeModeInteractorImpl by Fixture {
  * private val fakeShadeModeInteractor = kosmos.fakeShadeModeInteractor
  *
  * // To enable Split Shade for a unit test
- * fakeShadeModeInteractor.shadeMode = MutableStateFlow(ShadeMode.Split)
+ * fakeShadeModeInteractor.shadeMode = ShadeMode.Split
  *
  */
 class FakeShadeModeInteractorImpl : ShadeModeInteractor {
-    override var shadeMode: StateFlow<ShadeMode> = MutableStateFlow(ShadeMode.Dual)
-    override val isFullWidthShade: StateFlow<Boolean> = MutableStateFlow(false)
-    override val notificationStackHorizontalAlignment: StateFlow<Alignment.Horizontal> =
-        MutableStateFlow(Alignment.CenterHorizontally)
-    override var isSplitShade: Boolean = false
+    override var shadeMode: ShadeMode by mutableStateOf(ShadeMode.Dual)
+    @Deprecated(
+        "Prefer the more performant non-Flow version.",
+        replaceWith = ReplaceWith("shadeMode"),
+    )
+    override val shadeModeFlow: Flow<ShadeMode> = snapshotFlow { shadeMode }
+
+    override var isFullWidthShade: Boolean by mutableStateOf(false)
+    @Deprecated(
+        "Prefer the more performant non-Flow version.",
+        replaceWith = ReplaceWith("isFullWidthShade"),
+    )
+    override val isFullWidthShadeFlow: Flow<Boolean> = snapshotFlow { isFullWidthShade }
+
+    override var notificationStackHorizontalAlignment: Alignment.Horizontal by
+        mutableStateOf(Alignment.CenterHorizontally)
 }
 
 val Kosmos.shadeMode by Fixture { shadeModeInteractor.shadeMode }
@@ -90,12 +106,17 @@ fun Kosmos.enableDualShade(wideLayout: Boolean? = null, enabledBySetting: Boolea
     } else {
         overrideResource(com.android.settingslib.R.bool.config_useDualShadeSetting, false)
     }
-    fakeConfigurationRepository.onAnyConfigurationChange()
+    fakeConfigurationRepository.onConfigurationChange()
 
     if (wideLayout != null) {
-        overrideLargeScreenResources(isLargeScreen = wideLayout)
+        overrideShadeResources(
+            isWideLayout = wideLayout,
+            isSplitShade = wideLayout,
+            isLargeScreen = wideLayout,
+        )
         displayStateRepository.setIsWideScreen(wideLayout)
     }
+    fakeShadeModeInteractor.shadeMode = ShadeMode.Dual
 }
 
 // TODO(b/391578667): Make this user-aware once supported by FakeSecureSettingsRepository.
@@ -107,16 +128,13 @@ fun Kosmos.disableDualShade(disabledBySetting: Boolean = true) {
         overrideResource(com.android.settingslib.R.bool.config_useDualShadeSetting, false)
         overrideResource(R.bool.config_dualShadeEnabledByDefault, false)
     }
-    fakeConfigurationRepository.onAnyConfigurationChange()
+    fakeConfigurationRepository.onConfigurationChange()
 }
 
-fun Kosmos.enableSingleShade(wideLayout: Boolean = false) {
+fun Kosmos.enableSingleShade(wideLayout: Boolean = false, isLargeScreen: Boolean = false) {
     disableDualShade()
-    overrideLargeScreenResources(isLargeScreen = wideLayout)
-    overrideResource(R.bool.config_use_split_notification_shade, false)
-    fakeConfigurationRepository.onConfigurationChange()
-    displayStateRepository.setIsWideScreen(wideLayout)
-    displayStateRepository.setIsLargeScreen(false)
+    configureSingleShadeResources(wideLayout, isLargeScreen)
+    fakeShadeModeInteractor.shadeMode = ShadeMode.Single
 }
 
 fun Kosmos.enableSplitShade() {
@@ -124,17 +142,38 @@ fun Kosmos.enableSplitShade() {
         "Split Shade not supported when ${DualShadeFlag.FLAG_NAME} is enabled."
     }
     disableDualShade()
-    overrideLargeScreenResources(isLargeScreen = true)
+    configureSplitShadeResources()
+    fakeShadeModeInteractor.shadeMode = ShadeMode.Split
+}
+
+fun Kosmos.configureSingleShadeResources(
+    wideLayout: Boolean = false,
+    isLargeScreen: Boolean = false,
+) {
+    overrideShadeResources(
+        isWideLayout = wideLayout,
+        isSplitShade = false,
+        isLargeScreen = isLargeScreen,
+    )
+    displayStateRepository.setIsWideScreen(wideLayout)
+    displayStateRepository.setIsLargeScreen(isLargeScreen)
+}
+
+fun Kosmos.configureSplitShadeResources() {
+    overrideShadeResources(isWideLayout = true, isSplitShade = true, isLargeScreen = true)
     displayStateRepository.setIsWideScreen(true)
     displayStateRepository.setIsLargeScreen(true)
 }
 
-private fun Kosmos.overrideLargeScreenResources(isLargeScreen: Boolean) {
-    overrideResource(R.bool.config_isFullWidthShade, !isLargeScreen)
-    overrideResource(R.bool.config_use_split_notification_shade, isLargeScreen)
+private fun Kosmos.overrideShadeResources(
+    isWideLayout: Boolean,
+    isSplitShade: Boolean,
+    isLargeScreen: Boolean,
+) {
+    overrideResource(R.bool.config_isFullWidthShade, !isWideLayout)
+    overrideResource(R.bool.config_use_split_notification_shade, isSplitShade)
     overrideResource(R.bool.config_use_large_screen_shade_header, isLargeScreen)
     fakeConfigurationRepository.onConfigurationChange()
-    fakeConfigurationRepository.onAnyConfigurationChange()
 }
 
 private fun Kosmos.overrideResource(id: Int, value: Boolean) {

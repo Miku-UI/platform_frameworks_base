@@ -16,6 +16,7 @@
 
 package android.os;
 
+import android.annotation.Hide;
 import android.compat.annotation.UnsupportedAppUsage;
 import android.util.Slog;
 
@@ -25,8 +26,8 @@ import java.io.FileDescriptor;
 
 /**
  * Helper for implementing {@link Binder#onShellCommand Binder.onShellCommand}.
- * @hide
  */
+@Hide
 @android.ravenwood.annotation.RavenwoodKeepWholeClass
 public abstract class ShellCommand extends BasicShellCommandHandler {
     private ShellCallback mShellCallback;
@@ -58,9 +59,9 @@ public abstract class ShellCommand extends BasicShellCommandHandler {
 
     /**
      * Helper for just system services to ask the shell to open an output file.
-     * @hide
      */
-    public ParcelFileDescriptor openFileForSystem(String path, String mode) {
+    @Hide
+    public final ParcelFileDescriptor openFileForSystem(String path, String mode) {
         if (DEBUG) Slog.d(TAG, "openFileForSystem: " + path + " mode=" + mode);
         try {
             ParcelFileDescriptor pfd = getShellCallback().openFile(path,

@@ -417,7 +417,7 @@ policy_metadata {
   }
   allowed_scopes: POLICY_SCOPE_USER
   affected_resource: RESOURCE_DEVICE_WIDE
-  flag: "my.flagged.api"
+  feature_flag: "my.flagged.api"
 }
 policy_metadata {
   identifier {
@@ -478,6 +478,11 @@ policy_metadata {
     string_metadata {
       empty_string_allowed: false
       unprintable_characters_allowed: true
+      pure_whitespace_allowed: false
+      unstripped_string_allowed: false
+      resolution_mechanism {
+        custom: true
+      }
     }
   }
   allowed_scopes: POLICY_SCOPE_USER
@@ -499,6 +504,11 @@ policy_metadata {
       string_metadata {
         empty_string_allowed: true
         unprintable_characters_allowed: false
+        pure_whitespace_allowed: false
+        unstripped_string_allowed: false
+        resolution_mechanism {
+          custom: true
+        }
       }
       resolution_mechanism {
         custom: true
@@ -521,6 +531,7 @@ policy_metadata {
   documentation: "Test policy with max length. "
   type_specific_metadata {
     string_metadata {
+      pure_whitespace_allowed: false
       max_length: 10
     }
   }
@@ -540,6 +551,9 @@ policy_metadata {
   documentation: "Test policy 6 "
   type_specific_metadata {
     package_metadata {
+      resolution_mechanism {
+        custom: true
+      }
     }
   }
   allowed_scopes: POLICY_SCOPE_USER

@@ -41,6 +41,9 @@ public interface ITransitionAnimation {
      * This animator MUST stop touching {@param containers} once it has completed the detach
      * result.
      *
+     * This animation is still required to call the `onFinished` callback provided in
+     * {@link #start(TransitionInfo, List, IFinishedCallback)} if all containers are detached.
+     *
      * @return the state of all containers in {@param containers} in the same order.
      */
     @NonNull
@@ -49,9 +52,23 @@ public interface ITransitionAnimation {
 
     /**
      * Called to start playing an animation for some transition info.
+     *
+     * @param info The transition info with all the changes
+     * @param from The previous window state for each change in `info` in order
+     * @param onFinished The required finish callback that this animation must call when the
+     *                   animation has been finished or canceled (via detach())
      */
     void start(@NonNull TransitionInfo info, @NonNull List<WindowAnimationState> from,
             @NonNull IFinishedCallback onFinished);
+
+    /**
+     * Called to forcibly end the animation early. Usually used when entering a state where
+     * animations aren't visible (eg. sleep/screen-off).
+     *
+     * The expectation is that the implementation immediately stops animating and calls the
+     * finish-callback ASAP.
+     */
+    void end();
 
     /**
      * Applies a scale factor to the animation duration.
@@ -61,6 +78,11 @@ public interface ITransitionAnimation {
 
     /** for debugging/logging */
     @NonNull String getDebugName();
+
+    /** for debugging/logging reporting. Implementations should implement getDebugName() only. */
+    default @NonNull String getDebugId() {
+        return getDebugName() + "#" + Integer.toHexString(hashCode());
+    }
 
     /** Interface for an animator to notify when its animation has finished. */
     @FunctionalInterface

@@ -19,6 +19,7 @@ package android.graphics;
 import android.annotation.ColorInt;
 import android.annotation.ColorLong;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.util.ArrayMap;
@@ -291,6 +292,38 @@ public class RuntimeShader extends Shader {
     }
 
     /**
+     * Creates a copy of an existing {@link RuntimeShader}.
+     *
+     * <p>The new instance shares the compiled AGSL program of {@code other}, avoiding the cost
+     * of recompilation, but creates a new instance of the uniforms. The uniform values,
+     * children, local matrix, and working color space are copied from {@code other}.
+     * Subsequent mutations to either shader will not affect the other.</p>
+     *
+     * @param other The {@link RuntimeShader} to copy.
+     */
+    @FlaggedApi(Flags.FLAG_RUNTIME_SHADER_COPY_CONSTRUCTOR)
+    public RuntimeShader(@NonNull RuntimeShader other) {
+        super(ColorSpace.get(ColorSpace.Named.SRGB));
+        if (other == null) {
+            throw new NullPointerException("RuntimeShader requires a non-null other RuntimeShader");
+        }
+        mWorkingColorSpace = other.mWorkingColorSpace;
+        mShaderUniforms = new ArrayMap<>(other.mShaderUniforms);
+        mColorFilterUniforms = new ArrayMap<>(other.mColorFilterUniforms);
+        mXfermodeUniforms = new ArrayMap<>(other.mXfermodeUniforms);
+
+        Matrix localMatrix = new Matrix();
+        if (other.getLocalMatrix(localMatrix)) {
+            setLocalMatrix(localMatrix);
+        }
+
+        mNativeInstanceRuntimeShaderBuilder =
+                nativeCreateBuilderFromExisting(other.mNativeInstanceRuntimeShaderBuilder);
+        NoImagePreloadHolder.sRegistry.registerNativeAllocation(
+                this, mNativeInstanceRuntimeShaderBuilder);
+    }
+
+    /**
      * Sets the working color space for this shader. That is, the shader will be evaluated
      * in the given colorspace before being converted to the output destination's colorspace.
      *
@@ -304,7 +337,6 @@ public class RuntimeShader extends Shader {
      *                   destination colorspace.
      * @throws IllegalArgumentException If the colorspace is not RGB
      */
-    @FlaggedApi(Flags.FLAG_SHADER_COLOR_SPACE)
     public void setWorkingColorSpace(@Nullable ColorSpace colorSpace) {
         if (colorSpace != null && colorSpace.getModel() != ColorSpace.Model.RGB) {
             throw new IllegalArgumentException("ColorSpace must be RGB, given " + colorSpace);
@@ -609,20 +641,21 @@ public class RuntimeShader extends Shader {
     }
 
 
-    /** @hide */
+    @Hide
     @Override
     protected long createNativeInstance(long nativeMatrix, boolean filterFromPaint) {
         return nativeCreateShader(mNativeInstanceRuntimeShaderBuilder, nativeMatrix,
                 mWorkingColorSpace != null ? mWorkingColorSpace.getNativeInstance() : 0);
     }
 
-    /** @hide */
+    @Hide
     protected long getNativeShaderBuilder() {
         return mNativeInstanceRuntimeShaderBuilder;
     }
 
     private static native long nativeGetFinalizer();
     private static native long nativeCreateBuilder(String agsl);
+    private static native long nativeCreateBuilderFromExisting(long shaderBuilder);
     private static native long nativeCreateShader(long shaderBuilder, long matrix);
     private static native long nativeCreateShader(long shaderBuilder, long matrix,
             long colorSpacePtr);

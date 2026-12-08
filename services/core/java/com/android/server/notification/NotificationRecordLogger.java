@@ -23,12 +23,11 @@ import static android.service.notification.NotificationListenerService.REASON_CL
 import static android.service.notification.NotificationListenerService.REASON_CLICK;
 import static android.service.notification.NotificationListenerService.REASON_LOCKDOWN;
 
-
 import android.annotation.DurationMillisLong;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.app.Notification;
-import android.app.NotificationChannel;
 import android.app.Person;
 import android.os.Bundle;
 import android.service.notification.Adjustment;
@@ -50,8 +49,8 @@ import java.util.Objects;
 /**
  * Interface for writing NotificationReported atoms to statsd log. Use NotificationRecordLoggerImpl
  * in production.  Use NotificationRecordLoggerFake for testing.
- * @hide
  */
+@Hide
 interface NotificationRecordLogger {
 
     static final String TAG = "NotificationRecordLogger";
@@ -413,7 +412,13 @@ interface NotificationRecordLogger {
         @UiEvent(doc = "Notification Bundle Preferences pulled.")
         NOTIFICATION_BUNDLE_PREFERENCES_PULLED(2072),
         @UiEvent(doc = "Notification Summarization Preferences pulled.")
-        NOTIFICATION_SUMMARIZATION_PREFERENCES_PULLED(2245);
+        NOTIFICATION_SUMMARIZATION_PREFERENCES_PULLED(2245),
+        @UiEvent(doc = "Notification preferences for overall intelligence features pulled.")
+        NOTIFICATION_ASSISTANT_PREFERENCES_PULLED(2898),
+        @UiEvent(doc = "Notification preferences for overall notification rules pulled.")
+        NOTIFICATION_RULES_PREFERENCES_PULLED(2899),
+        @UiEvent(doc = "Notification system highlight preferences pulled.")
+        NOTIFICATION_HIGHLIGHT_PREFERENCES_PULLED(2900);
 
         private final int mId;
         NotificationPullStatsEvent(int id) {
@@ -430,7 +435,23 @@ interface NotificationRecordLogger {
             return switch (adjustmentKey) {
                 case Adjustment.KEY_TYPE -> NotificationProtoEnums.KEY_TYPE;
                 case Adjustment.KEY_SUMMARIZATION -> NotificationProtoEnums.KEY_SUMMARIZATION;
+                case Adjustment.KEY_NOTIFICATION_RULES ->
+                        NotificationProtoEnums.KEY_NOTIFICATION_RULES;
                 default -> NotificationProtoEnums.KEY_UNKNOWN;
+            };
+        }
+
+        /**
+         * Maps an adjustment key string to its corresponding UiEvent enum.
+         */
+        public static int adjustmentKeyEventId(String adjustmentKey) {
+            return switch (adjustmentKey) {
+                case Adjustment.KEY_TYPE -> NOTIFICATION_BUNDLE_PREFERENCES_PULLED.getId();
+                case Adjustment.KEY_SUMMARIZATION ->
+                        NOTIFICATION_SUMMARIZATION_PREFERENCES_PULLED.getId();
+                case Adjustment.KEY_NOTIFICATION_RULES ->
+                        NOTIFICATION_RULES_PREFERENCES_PULLED.getId();
+                default -> -1;  // unknown
             };
         }
     }
@@ -626,12 +647,7 @@ interface NotificationRecordLogger {
      * @return Logging importance of record, taking important conversation channels into account.
      */
     static int getLoggingImportance(@NonNull NotificationRecord r) {
-        final int importance = r.getImportance();
-        final NotificationChannel channel = r.getChannel();
-        if (channel == null) {
-            return importance;
-        }
-        return NotificationChannelLogger.getLoggingImportance(channel, importance);
+        return NotificationChannelLogger.getLoggingImportance(r.getChannel(), r.getImportance());
     }
 
     /**

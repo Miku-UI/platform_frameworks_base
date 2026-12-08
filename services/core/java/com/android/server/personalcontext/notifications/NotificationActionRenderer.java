@@ -16,6 +16,7 @@
 
 package com.android.server.personalcontext.notifications;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.app.Notification;
@@ -37,6 +38,8 @@ import android.util.Log;
 import android.util.Slog;
 
 import com.android.server.notification.NotificationManagerInternal;
+import com.android.server.personalcontext.ContextSurface;
+import com.android.server.personalcontext.InsightRenderParams;
 import com.android.server.personalcontext.component.Renderer;
 
 import java.util.ArrayList;
@@ -55,9 +58,8 @@ import java.util.UUID;
  * {@link ActionableInsight} or an {@link InsightCollection} of them. When processing an {@link
  * InsightCollection}, it groups insights by notification and creates a single {@link Adjustment}
  * per notification.
- *
- * @hide
  */
+@Hide
 public class NotificationActionRenderer implements Renderer {
     private static final String TAG = "NotifActionRenderer";
 
@@ -97,8 +99,41 @@ public class NotificationActionRenderer implements Renderer {
     }
 
     @Override
-    public void render(@NonNull PublishedContextInsight publishedContextInsight,
-            RenderToken renderToken) {
+    public void render(
+            @NonNull InsightRenderParams params,
+            @NonNull ContextSurface contextSurface) {
+        final ContextInsight insight = params.getInsight();
+        if (mNotificationManagerInternal == null) {
+            Slog.e(TAG, "NotificationManagerInternal not found.");
+            return;
+        }
+
+        final Map<String, AdjustmentInfo> adjustmentsInfo = new LinkedHashMap<>();
+        final InsightCollector collector =
+                new InsightCollector(mNotificationActionFactory, adjustmentsInfo);
+        InsightTraverser.traverse(insight, collector);
+
+        if (adjustmentsInfo.isEmpty()) {
+            if (DEBUG) {
+                Slog.d(TAG, "No relevant insights to render from: " + insight);
+            }
+            return;
+        }
+
+        List<Adjustment> adjustments = createAdjustments(adjustmentsInfo);
+
+        if (!adjustments.isEmpty()) {
+            if (DEBUG) {
+                Slog.d(TAG, "Creating adjustments: " + adjustments);
+            }
+            mNotificationManagerInternal.requestSystemAdjustments(adjustments);
+        }
+    }
+
+    @Override
+    public void render(
+            @NonNull PublishedContextInsight publishedContextInsight,
+            @NonNull RenderToken renderToken) {
         if (mNotificationManagerInternal == null) {
             Slog.e(TAG, "NotificationManagerInternal not found.");
             return;
@@ -206,7 +241,7 @@ public class NotificationActionRenderer implements Renderer {
     }
 
     @Override
-    public boolean isInterestedInInsight(PublishedContextInsight insight) {
+    public boolean isInterestedInInsight(ContextInsight insight) {
         // Notifications should be rendered due to a RenderToken, which bypasses this filter.
         // We don't want any other random insights.
         return false;

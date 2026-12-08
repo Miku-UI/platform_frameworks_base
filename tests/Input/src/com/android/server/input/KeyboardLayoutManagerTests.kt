@@ -67,6 +67,7 @@ fun createKeyboard(
     deviceBus: Int,
     languageTag: String,
     layoutType: String,
+    isExternal: Boolean = true,
 ): InputDevice =
     InputDevice.Builder()
         .setId(deviceId)
@@ -74,7 +75,7 @@ fun createKeyboard(
         .setDescriptor("descriptor $deviceId")
         .setSources(InputDevice.SOURCE_KEYBOARD)
         .setKeyboardType(InputDevice.KEYBOARD_TYPE_ALPHABETIC)
-        .setExternal(true)
+        .setExternal(isExternal)
         .setVendorId(vendorId)
         .setProductId(productId)
         .setDeviceBus(deviceBus)
@@ -661,6 +662,41 @@ class KeyboardLayoutManagerTests {
     }
 
     @Test
+    fun testUntrustedAppCannotBeAutoSelectedForVidPidDevice() {
+        val untrustedPackage = "com.untrusted.attacker"
+        val untrustedInfo = createMockReceiver()
+        untrustedInfo.activityInfo.packageName = untrustedPackage
+        untrustedInfo.activityInfo.applicationInfo.flags = 0 // not system
+        Mockito.`when`(
+                packageManager.queryBroadcastReceiversAsUser(
+                    Mockito.any(),
+                    Mockito.anyInt(),
+                    Mockito.anyInt(),
+                )
+            )
+            .thenReturn(listOf(untrustedInfo))
+        Mockito.`when`(packageManager.checkPermission(android.Manifest.permission.SET_KEYBOARD_LAYOUT, untrustedPackage))
+            .thenReturn(PackageManager.PERMISSION_DENIED)
+        Mockito.`when`(packageManager.getReceiverInfo(Mockito.any(), Mockito.anyInt()))
+            .thenReturn(untrustedInfo.activityInfo)
+
+        keyboardLayoutManager.onInputMethodSubtypeChanged(USER_ID, imeInfo, createImeSubtype())
+
+        val result =
+            keyboardLayoutManager.getKeyboardLayoutForInputDevice(
+                vendorSpecificKeyboardDevice.identifier,
+                USER_ID,
+                imeInfo,
+                createImeSubtype(),
+            )
+        assertNotEquals(
+            "Untrusted app should not be auto-selected for vid/pid device",
+            "$untrustedPackage/$RECEIVER_NAME/$VENDOR_SPECIFIC_LAYOUT_NAME",
+            result.layoutDescriptor,
+        )
+    }
+
+    @Test
     fun testConfigurationLogged_onInputDeviceAdded_VirtualKeyboardBasedSelection() {
         val imeInfos =
             listOf(
@@ -797,6 +833,42 @@ class KeyboardLayoutManagerTests {
             .`when`(keyboardLayoutManager)
             .isVirtualDevice(ArgumentMatchers.eq(keyboardDevice.id))
         keyboardLayoutManager.onInputDeviceChanged(keyboardDevice.id)
+        ExtendedMockito.verify(notificationManager, Mockito.never())
+            .notifyAsUser(
+                ArgumentMatchers.isNull(),
+                ArgumentMatchers.anyInt(),
+                ArgumentMatchers.any(),
+                ArgumentMatchers.any(),
+            )
+    }
+
+    @Test
+    fun testNotificationNotShown_onInputDeviceChanged_forInternalDevice() {
+        // Create an internal keyboard (isExternal = false)
+        val internalKeyboard = createKeyboard(
+            deviceId = DEVICE_ID,
+            vendorId = DEFAULT_VENDOR_ID,
+            productId = DEFAULT_PRODUCT_ID,
+            deviceBus = DEFAULT_DEVICE_BUS,
+            languageTag = "",
+            layoutType = "",
+            isExternal = false
+        )
+
+        // Mock the InputManager to return our internal keyboard when queried
+        Mockito.`when`(inputManagerRule.mock.getInputDevice(DEVICE_ID))
+            .thenReturn(internalKeyboard)
+
+        val imeInfos = listOf(KeyboardLayoutManager.ImeInfo(0, imeInfo, createImeSubtype()))
+        Mockito.doReturn(imeInfos).`when`(keyboardLayoutManager).imeInfoListForLayoutMapping
+        Mockito.doReturn(false)
+            .`when`(keyboardLayoutManager)
+            .isVirtualDevice(ArgumentMatchers.eq(internalKeyboard.id))
+
+        // Trigger device changed event
+        keyboardLayoutManager.onInputDeviceChanged(internalKeyboard.id)
+
+        // Verify that NotificationManager was NEVER called to post a notification
         ExtendedMockito.verify(notificationManager, Mockito.never())
             .notifyAsUser(
                 ArgumentMatchers.isNull(),

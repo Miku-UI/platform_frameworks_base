@@ -25,10 +25,10 @@ import androidx.test.filters.SmallTest;
 
 import org.junit.Test;
 
+@android.platform.test.annotations.DisabledOnRavenwood
 @Presubmit
 @SmallTest
 public class WindowParamsTest {
-
     @Test
     public void testParamsForRotation() {
         final WindowManager.LayoutParams paramsA = new WindowManager.LayoutParams();

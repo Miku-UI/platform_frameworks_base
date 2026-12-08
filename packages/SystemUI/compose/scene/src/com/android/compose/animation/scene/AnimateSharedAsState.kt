@@ -34,7 +34,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastCoerceIn
 import androidx.compose.ui.util.fastForEach
 import androidx.compose.ui.util.fastLastOrNull
+import com.android.compose.animation.scene.content.element.ElementLookup
 import com.android.compose.animation.scene.content.state.TransitionState
+import com.android.compose.animation.scene.util.Cache
+import com.android.compose.animation.scene.util.StlFlags
+import kotlin.collections.get
 import kotlin.math.roundToInt
 
 /**
@@ -423,6 +427,15 @@ private class AnimatedStateImpl<T, Delta>(
     override val value: T
         get() = value()
 
+    private val lookupCache = Cache<Element, ElementLookup> { ElementLookup(it) }
+
+    private val elementStateCache =
+        Cache<Element, Int, TransitionState> { element, _ ->
+            elementState(layoutImpl, lookupCache.get(element))
+        }
+
+    private val phaseSafeRootState = layoutImpl.getPhaseSafeRootState()
+
     private fun value(): T {
         val sharedValue =
             sharedValueOrNull<T, Delta>(layoutImpl, key, element) ?: return fallbackValue
@@ -501,19 +514,30 @@ private class AnimatedStateImpl<T, Delta>(
 
     private fun transition(sharedValue: SharedValue<T, Delta>): TransitionState.Transition? {
         val targetValues = sharedValue.targetValues
-        val nestedTransitionStates = getAllNestedTransitionStates(layoutImpl)
         val transition =
             if (element != null) {
-                layoutImpl.elements[element]?.let { element ->
-                    elementState(
-                        nestedTransitionStates,
-                        elementKey = element.key,
-                        isInContent = { it in element.stateByContent },
-                    )
-                        as? TransitionState.Transition
+                if (Flags.redesignElementState()) {
+                    layoutImpl.elements[element]?.let { element ->
+                        if (StlFlags.cacheElementState()) {
+                            elementStateCache.get(element, phaseSafeRootState.version)
+                        } else {
+                            elementState(layoutImpl, lookupCache.get(element))
+                        }
+                            as? TransitionState.Transition
+                    }
+                } else {
+                    layoutImpl.elements[element]?.let { element ->
+                        elementState(
+                            getAllNestedTransitionStates(layoutImpl),
+                            elementKey = element.key,
+                            isInContent = { it in element.stateByContent },
+                        )
+                            as? TransitionState.Transition
+                    }
                 }
             } else {
-                nestedTransitionStates.fastFirstNotNullOfOrNull { transitionStates ->
+                getAllNestedTransitionStates(layoutImpl).fastFirstNotNullOfOrNull { transitionStates
+                    ->
                     transitionStates
                         .fastLastOrNull { transitionState ->
                             transitionState is TransitionState.Transition &&

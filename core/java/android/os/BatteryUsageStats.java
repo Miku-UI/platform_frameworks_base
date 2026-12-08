@@ -16,6 +16,7 @@
 
 package android.os;
 
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.database.Cursor;
@@ -58,9 +59,8 @@ import java.util.Map;
  * <p>
  * Power attributed to individual apps is returned as UidBatteryConsumers, see
  * {@link #getUidBatteryConsumers()}.
- *
- * @hide
  */
+@Hide
 @android.ravenwood.annotation.RavenwoodKeepWholeClass
 public final class BatteryUsageStats implements Parcelable, Closeable {
 
@@ -69,9 +69,8 @@ public final class BatteryUsageStats implements Parcelable, Closeable {
     /**
      * Scope of battery stats included in a BatteryConsumer: the entire device, just
      * the apps, etc.
-     *
-     * @hide
      */
+    @Hide
     @IntDef(prefix = {"AGGREGATE_BATTERY_CONSUMER_SCOPE_"}, value = {
             AGGREGATE_BATTERY_CONSUMER_SCOPE_DEVICE,
             AGGREGATE_BATTERY_CONSUMER_SCOPE_ALL_APPS,
@@ -881,15 +880,6 @@ public final class BatteryUsageStats implements Parcelable, Closeable {
     }
 
     @Override
-    protected void finalize() throws Throwable {
-        if (mBatteryConsumersCursorWindow != null) {
-            // Do not decrement sOpenCusorWindowCount. All instances should be closed explicitly
-            mBatteryConsumersCursorWindow.close();
-        }
-        super.finalize();
-    }
-
-    @Override
     public String toString() {
         StringWriter sw = new StringWriter();
         PrintWriter pw = new PrintWriter(sw);
@@ -1049,19 +1039,32 @@ public final class BatteryUsageStats implements Parcelable, Closeable {
 
         /**
          * Accumulates the battery discharge amount as percentage of the full charge. Can exceed 100
+         * Negative values are ignored.
          */
         @NonNull
         public Builder addDischargePercentage(int dischargePercentage) {
+            if (dischargePercentage < 0) {
+                Slog.wtfStack(TAG,
+                        "Negative dischargePercentage: " + dischargePercentage + " skipped");
+                return this;
+            }
             mDischargePercentage += dischargePercentage;
             return this;
         }
 
         /**
          * Accumulates the estimated battery discharge range.
+         * Negative values are ignored.
          */
         @NonNull
         public Builder addDischargedPowerRange(double dischargedPowerLowerBoundMah,
                 double dischargedPowerUpperBoundMah) {
+            if (dischargedPowerLowerBoundMah < 0 || dischargedPowerUpperBoundMah < 0) {
+                Slog.wtfStack(TAG, "Negative value in discharged power range: ["
+                        + dischargedPowerLowerBoundMah + ", " + dischargedPowerUpperBoundMah
+                        + "] skipped");
+                return this;
+            }
             mDischargedPowerLowerBoundMah += dischargedPowerLowerBoundMah;
             mDischargedPowerUpperBoundMah += dischargedPowerUpperBoundMah;
             return this;
@@ -1069,9 +1072,14 @@ public final class BatteryUsageStats implements Parcelable, Closeable {
 
         /**
          * Sets the total battery discharge time, in milliseconds.
+         * Negative values are ignored.
          */
         @NonNull
         public Builder addDischargeDurationMs(long durationMs) {
+            if (durationMs < 0) {
+                Slog.wtfStack(TAG, "Negative durationMs: " + durationMs + " skipped");
+                return this;
+            }
             mDischargeDurationMs += durationMs;
             return this;
         }

@@ -19,20 +19,22 @@ package com.android.server.inputmethod;
 import static android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_DENIED;
 import static android.content.Context.DEVICE_ID_DEFAULT;
 import static android.inputmethodservice.InputMethodService.BACK_DISPOSITION_DEFAULT;
-import static android.internal.perfetto.protos.Inputmethodmanagerservice.InputMethodManagerServiceProto.BACK_DISPOSITION;
-import static android.internal.perfetto.protos.Inputmethodmanagerservice.InputMethodManagerServiceProto.CUR_ID;
-import static android.internal.perfetto.protos.Inputmethodmanagerservice.InputMethodManagerServiceProto.CUR_METHOD_ID;
-import static android.internal.perfetto.protos.Inputmethodmanagerservice.InputMethodManagerServiceProto.CUR_SEQ;
-import static android.internal.perfetto.protos.Inputmethodmanagerservice.InputMethodManagerServiceProto.CUR_TOKEN;
-import static android.internal.perfetto.protos.Inputmethodmanagerservice.InputMethodManagerServiceProto.CUR_TOKEN_DISPLAY_ID;
-import static android.internal.perfetto.protos.Inputmethodmanagerservice.InputMethodManagerServiceProto.HAVE_CONNECTION;
-import static android.internal.perfetto.protos.Inputmethodmanagerservice.InputMethodManagerServiceProto.IME_WINDOW_VISIBILITY;
 import static android.os.Trace.TRACE_TAG_WINDOW_MANAGER;
 import static android.view.Display.INVALID_DISPLAY;
+
+import static com.android.internal.tracing.winscope.protos.Inputmethodmanagerservice.InputMethodManagerServiceProto.BACK_DISPOSITION;
+import static com.android.internal.tracing.winscope.protos.Inputmethodmanagerservice.InputMethodManagerServiceProto.CUR_ID;
+import static com.android.internal.tracing.winscope.protos.Inputmethodmanagerservice.InputMethodManagerServiceProto.CUR_METHOD_ID;
+import static com.android.internal.tracing.winscope.protos.Inputmethodmanagerservice.InputMethodManagerServiceProto.CUR_SEQ;
+import static com.android.internal.tracing.winscope.protos.Inputmethodmanagerservice.InputMethodManagerServiceProto.CUR_TOKEN;
+import static com.android.internal.tracing.winscope.protos.Inputmethodmanagerservice.InputMethodManagerServiceProto.CUR_TOKEN_DISPLAY_ID;
+import static com.android.internal.tracing.winscope.protos.Inputmethodmanagerservice.InputMethodManagerServiceProto.HAVE_CONNECTION;
+import static com.android.internal.tracing.winscope.protos.Inputmethodmanagerservice.InputMethodManagerServiceProto.IME_WINDOW_VISIBILITY;
 
 import android.annotation.DurationMillisLong;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.annotation.SuppressLint;
 import android.annotation.UptimeMillisLong;
 import android.annotation.UserIdInt;
 import android.app.ActivityOptions;
@@ -74,7 +76,6 @@ import com.android.server.wm.WindowManagerInternal;
 
 import java.io.PrintWriter;
 import java.util.Objects;
-import java.util.concurrent.CountDownLatch;
 
 /**
  * A controller managing the state of the input method binding.
@@ -263,62 +264,41 @@ final class InputMethodBindingController {
     private int mBackDisposition = BACK_DISPOSITION_DEFAULT;
 
     /**
-     * Latch used in testing to wait for the main binding to receive the service connection. This
-     * will be unset after it is notified.
-     */
-    @Nullable
-    private CountDownLatch mLatchForTesting;
-
-    /**
      * Binding flags used only while the binding controller is not {@link #mActive}.
      */
-    static final long IME_BACKGROUND_BIND_FLAGS =
-            Context.BIND_AUTO_CREATE
-                | Context.BIND_REDUCTION_FLAGS
-                | Context.BIND_ALLOW_FREEZE;
+    @SuppressLint("WrongConstant")
+    static final Context.BindServiceFlags BACKGROUND_BIND_FLAGS =
+            Context.BindServiceFlags.of(Context.BIND_AUTO_CREATE
+                    | Context.BIND_REDUCTION_FLAGS
+                    | Context.BIND_ALLOW_FREEZE);
 
     /** The set of binding flags used for the {@link #mMainConnection} binding. */
+    @SuppressLint("WrongConstant")
     @VisibleForTesting
-    static final int IME_CONNECTION_BIND_FLAGS;
-    static {
-        if (Flags.lowerImeOomImportance()) {
-            IME_CONNECTION_BIND_FLAGS = Context.BIND_AUTO_CREATE
+    static final Context.BindServiceFlags CONNECTION_BIND_FLAGS =
+            Context.BindServiceFlags.of(Context.BIND_AUTO_CREATE
                     | Context.BIND_ALMOST_PERCEPTIBLE
                     | Context.BIND_IMPORTANT_BACKGROUND
-                    | Context.BIND_SCHEDULE_LIKE_TOP_APP;
-        } else {
-            IME_CONNECTION_BIND_FLAGS = Context.BIND_AUTO_CREATE
-                    | Context.BIND_NOT_VISIBLE
-                    | Context.BIND_NOT_FOREGROUND
-                    | Context.BIND_IMPORTANT_BACKGROUND
-                    | Context.BIND_SCHEDULE_LIKE_TOP_APP;
-        }
-    }
-
-    private final int mImeConnectionBindFlags;
+                    | Context.BIND_SCHEDULE_LIKE_TOP_APP);
 
     /** The set of binding flags used for the {@link #mVisibleConnection} binding. */
+    @SuppressLint("WrongConstant")
     @VisibleForTesting
-    static final int IME_VISIBLE_BIND_FLAGS =
-            Context.BIND_AUTO_CREATE
+    static final Context.BindServiceFlags VISIBLE_BIND_FLAGS =
+            Context.BindServiceFlags.of(Context.BIND_AUTO_CREATE
                     | Context.BIND_TREAT_LIKE_ACTIVITY
                     | Context.BIND_FOREGROUND_SERVICE
                     | Context.BIND_INCLUDE_CAPABILITIES
-                    | Context.BIND_SHOWING_UI;
-
-    private final long mImeBackgroundBindFlags;
+                    | Context.BIND_SHOWING_UI);
 
     InputMethodBindingController(@UserIdInt int userId,
-            @NonNull InputMethodManagerService service, int imeConnectionBindFlags,
-            long imeBackgroundBindFlags) {
+            @NonNull InputMethodManagerService service) {
         mUserId = userId;
         mService = service;
         mContext = mService.mContext;
         mAutofillController = new AutofillSuggestionsController(this);
         mPackageManagerInternal = mService.mPackageManagerInternal;
         mWindowManagerInternal = mService.mWindowManagerInternal;
-        mImeConnectionBindFlags = imeConnectionBindFlags;
-        mImeBackgroundBindFlags = imeBackgroundBindFlags;
     }
 
     /**
@@ -660,10 +640,6 @@ final class InputMethodBindingController {
                 }
             } finally {
                 Trace.traceEnd(TRACE_TAG_WINDOW_MANAGER);
-                if (mLatchForTesting != null) {
-                    mLatchForTesting.countDown(); // Notify the finish to tests
-                    mLatchForTesting = null;
-                }
             }
         }
 
@@ -846,7 +822,7 @@ final class InputMethodBindingController {
                 // Always bind the background connection together with the main connection.
                 // TODO(b/456469810): combine the three bindings into one.
                 final BackgroundConnection conn = new BackgroundConnection();
-                if (bindConnection(conn, mImeBackgroundBindFlags)) {
+                if (bindConnection(conn, BACKGROUND_BIND_FLAGS)) {
                     mBackgroundConnection = conn;
                 }
             }
@@ -935,37 +911,14 @@ final class InputMethodBindingController {
      * @return whether the binding was successful.
      */
     @GuardedBy("ImfLock.class")
-    private boolean bindConnection(@NonNull ServiceConnection conn, int flags) {
+    private boolean bindConnection(@NonNull ServiceConnection conn,
+            @NonNull Context.BindServiceFlags flags) {
         if (mCurImeIntent == null) {
             Slog.e(TAG, "bindConnection failed, mCurImeIntent is null, conn: " + conn);
             return false;
         }
         final boolean hasBound = mContext.bindServiceAsUser(mCurImeIntent, conn, flags,
                 UserHandle.of(mUserId));
-        if (!hasBound) {
-            Slog.e(TAG, "bindConnection failed, mCurImeIntent: " + mCurImeIntent + ", conn: "
-                    + conn);
-            // As per javadoc, unbind even if the binding failed.
-            mContext.unbindService(conn);
-        }
-        return hasBound;
-    }
-
-    /**
-     * Creates the binding on the given connection to the IME specified by {@link #mCurImeIntent}.
-     *
-     * @param conn  the connection to receive the IME binding on.
-     * @param flags the binding flags.
-     * @return whether the binding was successful.
-     */
-    @GuardedBy("ImfLock.class")
-    private boolean bindConnection(@NonNull ServiceConnection conn, long flags) {
-        if (mCurImeIntent == null) {
-            Slog.e(TAG, "bindConnection failed, mCurImeIntent is null, conn: " + conn);
-            return false;
-        }
-        final boolean hasBound = mContext.bindServiceAsUser(mCurImeIntent, conn,
-                Context.BindServiceFlags.of(flags), UserHandle.of(mUserId));
         if (!hasBound) {
             Slog.e(TAG, "bindConnection failed, mCurImeIntent: " + mCurImeIntent + ", conn: "
                     + conn);
@@ -983,7 +936,7 @@ final class InputMethodBindingController {
     @GuardedBy("ImfLock.class")
     private boolean bindMainConnection() {
         final MainConnection conn = new MainConnection();
-        if (bindConnection(conn, mImeConnectionBindFlags)) {
+        if (bindConnection(conn, CONNECTION_BIND_FLAGS)) {
             mMainConnection = conn;
             return true;
         }
@@ -1009,7 +962,7 @@ final class InputMethodBindingController {
             }
             if (mVisibleConnection == null) {
                 final VisibleConnection conn = new VisibleConnection();
-                if (bindConnection(conn, IME_VISIBLE_BIND_FLAGS)) {
+                if (bindConnection(conn, VISIBLE_BIND_FLAGS)) {
                     mVisibleConnection = conn;
                 }
             }
@@ -1024,9 +977,10 @@ final class InputMethodBindingController {
             return;
         }
 
-        // IME is not bound, but in the process of binding.
+        // IME is not bound.
+        // Reconnect if the main connection is missing or the binding is taking too long.
         final long bindingDuration = SystemClock.uptimeMillis() - mLastBindTime;
-        if (bindingDuration >= TIME_TO_RECONNECT_MS) {
+        if (mMainConnection == null || bindingDuration >= TIME_TO_RECONNECT_MS) {
             // It has been too long since the binding was created, reconnect (unbind and rebind) the
             // main connection.
             EventLog.writeEvent(EventLogTags.IMF_FORCE_RECONNECT_IME, mCurImeId, bindingDuration,
@@ -1092,19 +1046,25 @@ final class InputMethodBindingController {
             return;
         }
         mActive = true;
-        if (mCurIme == null) {
-            // IME is not bound.
-            return;
-        }
 
         Trace.traceBegin(TRACE_TAG_WINDOW_MANAGER, "InputMethodBindingController.setActive");
         try {
+            // IME is bound, but could be disconnected.
+            if (mCurToken != null) {
+                mWindowManagerInternal.setImeWindowToken(mCurToken, mCurDisplayId);
+            }
+
+            if (mCurIme == null) {
+                // IME is disconnected.
+                // Normal binding flow such as setImeVisibleOrReconnect or tryReuseConnection will
+                // bind the main connection.
+                return;
+            }
+
             if (mMainConnection == null) {
                 // IME is bound while inactive, re-bind the main connection.
                 bindMainConnection();
             }
-
-            mWindowManagerInternal.setImeWindowToken(mCurToken, mCurDisplayId);
 
             mService.onImeConnected(mCurImeId, mCurImeUid, mUserId);
             mAutofillController.performOnCreateInlineSuggestionsRequest();
@@ -1129,6 +1089,14 @@ final class InputMethodBindingController {
                 return new InputBindResult(InputBindResult.ResultCode.SUCCESS_WAITING_IME_SESSION,
                         null /* method */, null /* accessibilitySessions */, null /* channel */,
                         mCurImeId, mCurSeq, false /* isInputMethodSuppressingSpellChecker */);
+            } else if (mMainConnection == null) {
+                // IME is bound but disconnected.
+                if (bindMainConnection()) {
+                    return new InputBindResult(
+                            InputBindResult.ResultCode.SUCCESS_WAITING_IME_BINDING,
+                            null /* method */, null /* accessibilitySessions */, null /* channel */,
+                            mCurImeId, mCurSeq, false /* isInputMethodSuppressingSpellChecker */);
+                }
             } else {
                 // IME is not bound, but in the process of binding.
                 final long bindingDuration = SystemClock.uptimeMillis() - mLastBindTime;
@@ -1296,17 +1264,6 @@ final class InputMethodBindingController {
     @GuardedBy("ImfLock.class")
     void setBackDisposition(@BackDispositionMode int backDisposition) {
         mBackDisposition = backDisposition;
-    }
-
-    /**
-     * Sets a latch used to wait for the main binding to receive the service connection. It will
-     * be unset after it is notified.
-     *
-     * @param latch the latch to set.
-     */
-    @VisibleForTesting
-    void setLatchForTesting(@NonNull CountDownLatch latch) {
-        mLatchForTesting = latch;
     }
 
     /**

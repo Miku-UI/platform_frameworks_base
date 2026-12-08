@@ -16,7 +16,10 @@
 
 package android.service.personalcontext.hint;
 
+import static java.util.Objects.requireNonNull;
+
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.SystemApi;
@@ -40,10 +43,11 @@ import java.util.Objects;
  * conversation is exited, a single {@link ConversationExitEvent} will be sent, after which no other
  * events will be sent for that conversation.
  *
- * @hide
+ * @deprecated Use {@link ConversationEvent} instead.
  */
 @SystemApi
-@FlaggedApi(Flags.FLAG_ENABLE_PERSONAL_CONTEXT_SERVICE)
+@FlaggedApi(Flags.FLAG_PUBLIC_APIS)
+@Deprecated
 public abstract class ContentCaptureConversationEvent {
     private static final String TAG = "ContentCaptureConversationEvent";
 
@@ -121,10 +125,25 @@ public abstract class ContentCaptureConversationEvent {
         return mConversationSessionId;
     }
 
-    /** Returns the timestamp of the event being created in the ACE client invoking the trigger. */
+    /**
+     * Returns the timestamp of the event being created in the ACE client invoking the trigger.
+     *
+     * @deprecated Use {@link #getClientEventTimestampMillis()} instead.
+     */
+    @Deprecated
+    @FlaggedApi(Flags.FLAG_PUBLIC_APIS)
     @NonNull
     public Instant getClientEventTimestamp() {
         return mClientEventTimestamp;
+    }
+
+    /**
+     * Returns the timestamp of the event being created in the ACE client invoking the trigger in
+     * milliseconds since epoch.
+     */
+    @FlaggedApi(Flags.FLAG_PUBLIC_APIS)
+    public long getClientEventTimestampMillis() {
+        return mClientEventTimestamp.toEpochMilli();
     }
 
     /**
@@ -132,10 +151,20 @@ public abstract class ContentCaptureConversationEvent {
      *
      * <p>Subclasses should to override to provide their own documentation on the meaning of the
      * timestamp.
+     *
+     * @deprecated Use {@link #getTimestampMillis()} instead.
      */
+    @Deprecated
+    @FlaggedApi(Flags.FLAG_PUBLIC_APIS)
     @NonNull
     public Instant getTimestamp() {
         return mTimestamp;
+    }
+
+    /** Returns a timestamp of when the relevant event occurred in milliseconds since epoch. */
+    @FlaggedApi(Flags.FLAG_PUBLIC_APIS)
+    public long getTimestampMillis() {
+        return mTimestamp.toEpochMilli();
     }
 
     /** Returns the {@link EventType} of this conversation event. */
@@ -145,11 +174,8 @@ public abstract class ContentCaptureConversationEvent {
     @NonNull
     abstract Bundle toBundleImpl();
 
-    /**
-     * Writes the event data to a {@link Bundle}.
-     *
-     * @hide
-     */
+    /** Writes the event data to a {@link Bundle}. */
+    @Hide
     @NonNull
     public Bundle toBundle() {
         final Bundle bundle = toBundleBase();
@@ -171,11 +197,6 @@ public abstract class ContentCaptureConversationEvent {
         return bundle;
     }
 
-    void writeToSignatureParcel(@NonNull Parcel dest) {
-        dest.writeBundle(toBundleBase());
-        writeToSignatureParcelImpl(dest);
-    }
-
     /**
      * Writes marshallable data used to sign and verify the data contained in this event.
      *
@@ -188,11 +209,71 @@ public abstract class ContentCaptureConversationEvent {
         dest.writeBundle(toBundleImpl());
     }
 
+    void writeToParcelImpl(Parcel dest, int flags) {}
+
+    /** Writes the event data to a {@link Parcel}. */
+    final void writeToParcel(Parcel dest, int flags) {
+        dest.writeInt(getEventType());
+        dest.writeString8(mConversationSessionId);
+        dest.writeLong(mClientEventTimestamp.toEpochMilli());
+        dest.writeLong(mTimestamp.toEpochMilli());
+        writeToParcelImpl(dest, flags);
+    }
+
+    final void writeToSignatureParcel(@NonNull Parcel dest) {
+        if (Flags.hintSerializationByParcel()) {
+            dest.writeInt(getEventType());
+            dest.writeString8(mConversationSessionId);
+            dest.writeLong(mClientEventTimestamp.toEpochMilli());
+            dest.writeLong(mTimestamp.toEpochMilli());
+        } else {
+            dest.writeBundle(toBundleBase());
+        }
+        writeToSignatureParcelImpl(dest);
+    }
+
+    static ContentCaptureConversationEvent readFromParcel(Parcel src) {
+        final int eventType = src.readInt();
+        final String conversationSessionId = requireNonNull(src.readString8());
+        final Instant clientEventTimestamp = Instant.ofEpochMilli(src.readLong());
+        final Instant timestamp = Instant.ofEpochMilli(src.readLong());
+
+        return switch (eventType) {
+            case EVENT_TYPE_ENTER ->
+                    new ConversationEnterEvent(
+                            conversationSessionId, clientEventTimestamp, timestamp);
+            case EVENT_TYPE_EXIT ->
+                    new ConversationExitEvent(
+                            conversationSessionId, clientEventTimestamp, timestamp);
+            case EVENT_TYPE_PROCESSING ->
+                    new ConversationProcessingEvent(
+                            conversationSessionId, clientEventTimestamp, timestamp, src);
+            case EVENT_TYPE_UPDATE ->
+                    new ConversationUpdateEvent(
+                            conversationSessionId, clientEventTimestamp, timestamp, src);
+            default -> {
+                Log.wtf(TAG, "Unknown event type: " + eventType);
+                yield new ContentCaptureConversationEvent(
+                        conversationSessionId, clientEventTimestamp, timestamp) {
+                    @Override
+                    int getEventType() {
+                        return EVENT_TYPE_UNKNOWN;
+                    }
+
+                    @NonNull
+                    @Override
+                    Bundle toBundleImpl() {
+                        return new Bundle();
+                    }
+                };
+            }
+        };
+    }
+
     /**
      * Unbundles a conversation event into the correct subclass of event based on the event type.
-     *
-     * @hide
      */
+    @Hide
     @NonNull
     public static ContentCaptureConversationEvent fromBundle(@NonNull Bundle bundle) {
         final int eventType = bundle.getInt(KEY_EVENT_TYPE);
@@ -201,9 +282,9 @@ public abstract class ContentCaptureConversationEvent {
                 Instant.ofEpochMilli(bundle.getLong(KEY_CLIENT_EVENT_TIMESTAMP));
         final Instant timestamp = Instant.ofEpochMilli(bundle.getLong(KEY_TIMESTAMP));
         final Bundle eventData = bundle.getBundle(KEY_EVENT_DATA);
-        Objects.requireNonNull(eventData);
-        Objects.requireNonNull(conversationSessionId);
-        Objects.requireNonNull(clientEventTimestamp);
+        requireNonNull(eventData);
+        requireNonNull(conversationSessionId);
+        requireNonNull(clientEventTimestamp);
 
         return switch (eventType) {
             case EVENT_TYPE_ENTER ->
@@ -266,11 +347,26 @@ public abstract class ContentCaptureConversationEvent {
          *
          * <p>If the event is from Content Capture, this is the timestamp when System Intelligence
          * detected the conversation was entered.
+         *
+         * @deprecated Use {@link #getTimestampMillis()} instead.
          */
         @Override
+        @Deprecated
         @NonNull
         public Instant getTimestamp() {
             return super.getTimestamp();
+        }
+
+        /**
+         * Returns the timestamp when the conversation was entered in milliseconds since epoch.
+         *
+         * <p>If the event is from Content Capture, this is the timestamp when System Intelligence
+         * detected the conversation was entered.
+         */
+        @Override
+        @FlaggedApi(Flags.FLAG_PUBLIC_APIS)
+        public long getTimestampMillis() {
+            return super.getTimestampMillis();
         }
 
         @Override
@@ -351,10 +447,26 @@ public abstract class ContentCaptureConversationEvent {
          *
          * <p>If the event is from Content Capture, this is the timestamp when System Intelligence
          * detected the conversation was exited.
+         *
+         * @deprecated Use {@link #getTimestampMillis()} instead.
          */
+        @Override
+        @Deprecated
         @NonNull
         public Instant getTimestamp() {
             return super.getTimestamp();
+        }
+
+        /**
+         * Returns the timestamp when the conversation was exited in milliseconds since epoch.
+         *
+         * <p>If the event is from Content Capture, this is the timestamp when System Intelligence
+         * detected the conversation was exited.
+         */
+        @Override
+        @FlaggedApi(Flags.FLAG_PUBLIC_APIS)
+        public long getTimestampMillis() {
+            return super.getTimestampMillis();
         }
 
         @NonNull
@@ -403,7 +515,8 @@ public abstract class ContentCaptureConversationEvent {
      * sent or received. After this event, a {@link ConversationUpdateEvent} will be sent.
      */
     @FlaggedApi(Flags.FLAG_ENABLE_PERSONAL_CONTEXT_SERVICE)
-    public static final class ConversationProcessingEvent extends ContentCaptureConversationEvent {
+    public static final class ConversationProcessingEvent extends
+            ContentCaptureConversationEvent {
         private static final String KEY_MESSAGE_AUTOFILL_ID = "key_message_autofill_id";
 
         private final @NonNull AutofillId mMessageAutofillId;
@@ -436,16 +549,45 @@ public abstract class ContentCaptureConversationEvent {
             mMessageAutofillId = bundle.getParcelable(KEY_MESSAGE_AUTOFILL_ID, AutofillId.class);
         }
 
+        ConversationProcessingEvent(
+                @NonNull String conversationSessionId,
+                @NonNull Instant clientEventTimestamp,
+                @NonNull Instant timestamp,
+                @NonNull Parcel src) {
+            super(conversationSessionId, clientEventTimestamp, timestamp);
+            mMessageAutofillId = src.readParcelable(null, AutofillId.class);
+        }
+
+        @Override
+        void writeToParcelImpl(Parcel dest, int flags) {
+            dest.writeParcelable(mMessageAutofillId, flags);
+        }
+
         /**
          * Returns the timestamp when the processing started.
          *
          * <p>If the event is from Content Capture, this is the timestamp when System Intelligence
          * detected the conversation was being processed.
+         *
+         * @deprecated Use {@link #getTimestampMillis()} instead.
          */
         @Override
+        @Deprecated
         @NonNull
         public Instant getTimestamp() {
             return super.getTimestamp();
+        }
+
+        /**
+         * Returns the timestamp when the processing started in milliseconds since epoch.
+         *
+         * <p>If the event is from Content Capture, this is the timestamp when System Intelligence
+         * detected the conversation was being processed.
+         */
+        @Override
+        @FlaggedApi(Flags.FLAG_PUBLIC_APIS)
+        public long getTimestampMillis() {
+            return super.getTimestampMillis();
         }
 
         /** Returns the autofill id of the message. */
@@ -544,6 +686,20 @@ public abstract class ContentCaptureConversationEvent {
             mConversationData = bundle.getParcelable(KEY_CONVERSATION_DATA, ConversationData.class);
         }
 
+        ConversationUpdateEvent(
+                @NonNull String conversationSessionId,
+                @NonNull Instant clientEventTimestamp,
+                @NonNull Instant timestamp,
+                @NonNull Parcel src) {
+            super(conversationSessionId, clientEventTimestamp, timestamp);
+            mConversationData = src.readParcelable(null, ConversationData.class);
+        }
+
+        @Override
+        void writeToParcelImpl(Parcel dest, int flags) {
+            dest.writeParcelable(mConversationData, flags);
+        }
+
         /** Returns the data of the conversation. */
         @NonNull
         public ConversationData getConversationData() {
@@ -555,11 +711,26 @@ public abstract class ContentCaptureConversationEvent {
          *
          * <p>If the event is from Content Capture, this is the timestamp when System Intelligence
          * detected the conversation was updated.
+         *
+         * @deprecated Use {@link #getTimestampMillis()} instead.
          */
         @Override
+        @Deprecated
         @NonNull
         public Instant getTimestamp() {
             return super.getTimestamp();
+        }
+
+        /**
+         * Returns the timestamp when the conversation was updated in milliseconds since epoch.
+         *
+         * <p>If the event is from Content Capture, this is the timestamp when System Intelligence
+         * detected the conversation was updated.
+         */
+        @Override
+        @FlaggedApi(Flags.FLAG_PUBLIC_APIS)
+        public long getTimestampMillis() {
+            return super.getTimestampMillis();
         }
 
         @Override

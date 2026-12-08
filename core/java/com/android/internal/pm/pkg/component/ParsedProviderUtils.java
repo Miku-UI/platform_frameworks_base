@@ -32,6 +32,7 @@ import android.content.res.XmlResourceParser;
 import android.multiuser.Flags;
 import android.os.Build;
 import android.os.PatternMatcher;
+import android.ravenwood.annotation.RavenwoodKeepWholeClass;
 import android.util.Slog;
 
 import com.android.internal.R;
@@ -46,6 +47,7 @@ import java.io.IOException;
 import java.util.Objects;
 
 /** @hide */
+@RavenwoodKeepWholeClass
 public class ParsedProviderUtils {
 
     private static final String TAG = ParsingUtils.TAG;
@@ -129,10 +131,8 @@ public class ParsedProviderUtils {
                     .setFlags(provider.getFlags() | flag(ProviderInfo.FLAG_SINGLE_USER,
                             R.styleable.AndroidManifestProvider_singleUser, sa));
 
-            if (android.app.privatecompute.flags.Flags.enablePccFrameworkSupport()) {
-                provider.setFlags(provider.getFlags() | flag(ProviderInfo.FLAG_RUN_IN_PCC_SANDBOX,
-                        R.styleable.AndroidManifestProvider_privateComputeCore, sa));
-            }
+            provider.setFlags(provider.getFlags() | flag(ProviderInfo.FLAG_RUN_IN_PCC_SANDBOX,
+                    R.styleable.AndroidManifestProvider_privateComputeCore, sa));
 
             if (Flags.enableSystemUserOnlyForServicesAndProviders()) {
                 provider.setFlags(provider.getFlags() | flag(ProviderInfo.FLAG_SYSTEM_USER_ONLY,

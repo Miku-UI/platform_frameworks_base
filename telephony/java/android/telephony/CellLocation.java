@@ -16,6 +16,7 @@
 
 package android.telephony;
 
+import android.annotation.Hide;
 import android.app.ActivityThread;
 import android.compat.annotation.UnsupportedAppUsage;
 import android.content.Context;
@@ -78,41 +79,33 @@ public abstract class CellLocation {
      *
      * @param bundle Bundle from intent notifier
      * @return newly created CellLocation
-     *
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage
     public static CellLocation newFromBundle(Bundle bundle) {
         // TelephonyManager.getDefault().getCurrentPhoneType() handles the case when
         // ITelephony interface is not up yet.
-        switch(TelephonyManager.getDefault().getCurrentPhoneType()) {
-        case PhoneConstants.PHONE_TYPE_CDMA:
-            return new CdmaCellLocation(bundle);
-        case PhoneConstants.PHONE_TYPE_GSM:
-            return new GsmCellLocation(bundle);
-        default:
-            return null;
-        }
+        return switch (TelephonyManager.getDefault().getCurrentPhoneType()) {
+            case PhoneConstants.PHONE_TYPE_CDMA -> new CdmaCellLocation(bundle);
+            case PhoneConstants.PHONE_TYPE_GSM -> new GsmCellLocation(bundle);
+            default -> null;
+        };
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     @SuppressWarnings("HiddenAbstractMethod")
     @UnsupportedAppUsage
     public abstract void fillInNotifierBundle(Bundle bundle);
 
-    /**
-     * @hide
-     */
+    @Hide
     @SuppressWarnings("HiddenAbstractMethod")
     @UnsupportedAppUsage
     public abstract boolean isEmpty();
 
     /**
      * Invalidate this object.  The location area code and the cell id are set to -1.
-     * @hide
      */
+    @Hide
     @SuppressWarnings("HiddenAbstractMethod")
     public abstract void setStateInvalid();
 
@@ -124,13 +117,10 @@ public abstract class CellLocation {
     public static CellLocation getEmpty() {
         // TelephonyManager.getDefault().getCurrentPhoneType() handles the case when
         // ITelephony interface is not up yet.
-        switch(TelephonyManager.getDefault().getCurrentPhoneType()) {
-        case PhoneConstants.PHONE_TYPE_CDMA:
-            return new CdmaCellLocation();
-        case PhoneConstants.PHONE_TYPE_GSM:
-            return new GsmCellLocation();
-        default:
-            return null;
-        }
+        return switch (TelephonyManager.getDefault().getCurrentPhoneType()) {
+            case PhoneConstants.PHONE_TYPE_CDMA -> new CdmaCellLocation();
+            case PhoneConstants.PHONE_TYPE_GSM -> new GsmCellLocation();
+            default -> null;
+        };
     }
 }

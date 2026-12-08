@@ -26,14 +26,10 @@ import android.content.Context;
 import android.content.pm.PackageManager;
 import android.os.PowerManager;
 import android.os.Process;
-import android.platform.test.annotations.EnableFlags;
-import android.platform.test.flag.junit.SetFlagsRule;
 
 import com.android.server.power.WakeLockLog.TagData;
-import com.android.server.power.feature.flags.Flags;
 
 import org.junit.Before;
-import org.junit.Rule;
 import org.junit.Test;
 import org.mockito.Mock;
 import org.mockito.MockitoAnnotations;
@@ -48,8 +44,6 @@ import java.util.TimeZone;
  */
 public class WakeLockLogTest {
 
-    @Rule
-    public final SetFlagsRule mSetFlagsRule = new SetFlagsRule();
     @Mock
     private Context mContext;
 
@@ -472,7 +466,6 @@ public class WakeLockLogTest {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_DONT_CHURN_TAG_DATABASE_ON_RELEASE)
     public void testReleaseUnknownTagDoesNotEvict() {
         final int tagDatabaseSize = 2;
         final int tagStartingSize = 2;
@@ -543,5 +536,18 @@ public class WakeLockLogTest {
             SimpleDateFormat format = new SimpleDateFormat(super.getDateFormat().toPattern());
             return format;
         }
+    }
+
+    @Test
+    public void testTranslateFlags_partialSleepWakeLock() {
+        WakeLockLog log = new WakeLockLog(mContext);
+
+        // 1. Pass the raw API flag into the translator
+        int translatedFlags =
+            log.translateFlagsFromPowerManager(PowerManager.PARTIAL_SLEEP_WAKE_LOCK);
+
+        // 2. Verify it does NOT hit the 'default' case (which causes the warning)
+        // and instead successfully maps to LEVEL_PARTIAL_SLEEP_WAKE_LOCK (8)
+        assertEquals(8, translatedFlags);
     }
 }

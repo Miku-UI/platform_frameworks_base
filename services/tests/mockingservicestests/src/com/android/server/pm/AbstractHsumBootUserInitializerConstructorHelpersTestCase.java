@@ -15,25 +15,20 @@
  */
 package com.android.server.pm;
 
-import static android.multiuser.Flags.FLAG_DEMOTE_MAIN_USER;
-
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.doReturn;
 import static com.android.server.pm.HsumBootUserInitializer.SYSPROP_DESIGNATE_MAIN_USER;
 
-import static org.mockito.ArgumentMatchers.anyBoolean;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 
 import android.content.Context;
 import android.content.res.Resources;
-import android.multiuser.Flags;
 import android.os.Build;
-import android.os.SystemProperties;
 import android.platform.test.flag.junit.SetFlagsRule;
 import android.util.Log;
 
 import com.android.internal.R;
 import com.android.modules.utils.testing.ExtendedMockitoRule;
+import com.android.modules.utils.testing.TestableSystemProperties;
 
 import com.google.common.truth.Expect;
 
@@ -53,7 +48,7 @@ abstract class AbstractHsumBootUserInitializerConstructorHelpersTestCase {
     @Rule
     public final ExtendedMockitoRule extendedMockito = new ExtendedMockitoRule.Builder(this)
             .mockStatic(Build.class)
-            .mockStatic(SystemProperties.class)
+            .addStaticMockFixtures(TestableSystemProperties::new)
             .build();
 
     @Rule
@@ -71,12 +66,6 @@ abstract class AbstractHsumBootUserInitializerConstructorHelpersTestCase {
     @Before
     public final void setCommonFixtures() {
         when(mMockContext.getResources()).thenReturn(mMockResources);
-    }
-
-    protected final void mockConfigDesignateMainUser(boolean value) {
-        Log.v(mTag, "mockConfigDesignateMainUser(" + value + ")");
-        when(mMockResources.getBoolean(R.bool.config_experimental_designateMainUser))
-            .thenReturn(value);
     }
 
     protected final void mockConfigIsMainUserPermanentAdmin(boolean value) {
@@ -97,23 +86,7 @@ abstract class AbstractHsumBootUserInitializerConstructorHelpersTestCase {
 
     protected final void mockSysPropDesignateMainUser(boolean value) {
         Log.v(mTag, "mockSysPropDesignateMainUser(" + value + ")");
-        doReturn(value).when(
-                () -> SystemProperties.getBoolean(eq(SYSPROP_DESIGNATE_MAIN_USER), anyBoolean()));
-    }
-
-    @SuppressWarnings("deprecation") // TODO(b/341129262): SetFlagsRule methods are deprecated
-    protected final void setDemoteMainUserFlag(boolean value) {
-        boolean before =  Flags.demoteMainUser();
-        if (before == value) {
-            Log.v(mTag, "setDemoteMainUserFlag(): already " + value);
-            return;
-        }
-        Log.v(mTag, "setDemoteMainUserFlag(): changing from " + before + " to " + value);
-        if (value) {
-            setFlagsRule.enableFlags(FLAG_DEMOTE_MAIN_USER);
-        } else {
-            setFlagsRule.disableFlags(FLAG_DEMOTE_MAIN_USER);
-        }
+        TestableSystemProperties.set(SYSPROP_DESIGNATE_MAIN_USER, String.valueOf(value));
     }
 
 
@@ -130,20 +103,11 @@ abstract class AbstractHsumBootUserInitializerConstructorHelpersTestCase {
         return value;
     }
 
-    protected static boolean FLAG(boolean value) {
-        return value;
-    }
-
-    protected static boolean CFG_DESIGNATE(boolean value) {
-        return value;
-    }
-
     protected static boolean CFG_IS_PERM_ADM(boolean value) {
         return value;
     }
 
-    // NOTE: called CREAT on purpose as lines fit. After all, there's a creat() method on UNIX...
-    protected static boolean CFG_CREAT_INITIAL(boolean value) {
+    protected static boolean CFG_CREATE_INITIAL(boolean value) {
         return value;
     }
 

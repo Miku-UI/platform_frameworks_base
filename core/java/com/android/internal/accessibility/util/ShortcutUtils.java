@@ -21,8 +21,12 @@ import static android.provider.Settings.Secure.ACCESSIBILITY_BUTTON_MODE_FLOATIN
 import static android.provider.Settings.Secure.ACCESSIBILITY_BUTTON_MODE_GESTURE;
 import static android.provider.Settings.Secure.ACCESSIBILITY_BUTTON_MODE_NAVIGATION_BAR;
 
+import static com.android.internal.accessibility.AccessibilityShortcutController.BOUNCE_KEYS_COMPONENT_NAME;
 import static com.android.internal.accessibility.AccessibilityShortcutController.COLOR_INVERSION_COMPONENT_NAME;
 import static com.android.internal.accessibility.AccessibilityShortcutController.MAGNIFICATION_CONTROLLER_NAME;
+import static com.android.internal.accessibility.AccessibilityShortcutController.MOUSE_KEYS_COMPONENT_NAME;
+import static com.android.internal.accessibility.AccessibilityShortcutController.STICKY_KEYS_COMPONENT_NAME;
+import static com.android.internal.accessibility.AccessibilityShortcutController.SLOW_KEYS_COMPONENT_NAME;
 import static com.android.internal.accessibility.common.ShortcutConstants.AccessibilityFragmentType.INVISIBLE_TOGGLE;
 import static com.android.internal.accessibility.common.ShortcutConstants.SERVICES_SEPARATOR;
 import static com.android.internal.accessibility.common.ShortcutConstants.USER_SHORTCUT_TYPES;
@@ -35,6 +39,7 @@ import static com.android.internal.accessibility.common.ShortcutConstants.UserSh
 import static com.android.internal.accessibility.common.ShortcutConstants.UserShortcutType.SOFTWARE;
 import static com.android.internal.accessibility.common.ShortcutConstants.UserShortcutType.TOP_ROW_KEY;
 import static com.android.internal.accessibility.common.ShortcutConstants.UserShortcutType.TRIPLETAP;
+import static com.android.hardware.input.Flags.enableKeyboardA11yConfirmationDialogs;
 
 import android.accessibilityservice.AccessibilityServiceInfo;
 import android.annotation.NonNull;
@@ -268,12 +273,16 @@ public final class ShortcutUtils {
     }
 
     /**
-     * Updates an accessibility state if the accessibility service is a Always-On a11y service,
-     * a.k.a. AccessibilityServices that has FLAG_REQUEST_ACCESSIBILITY_BUTTON
+     * Updates an accessibility state if the accessibility service is an Always-On a11y service,
+     * a.k.a. AccessibilityServices that has FLAG_REQUEST_ACCESSIBILITY_BUTTON.
      * <p>
      * Turn on the accessibility service when there is any shortcut associated to it.
      * <p>
      * Turn off the accessibility service when there is no shortcut associated to it.
+     * <p>
+     * Note: Services with FLAG_REQUIRE_SHORTCUT are ignored by this method. They are not
+     * automatically enabled when a shortcut is associated with them, and they remain disabled
+     * until explicitly invoked by the user via a shortcut.
      *
      * @param componentNames the a11y shortcut target's component names
      */
@@ -286,10 +295,15 @@ public final class ShortcutUtils {
                 am.getInstalledAccessibilityServiceList();
 
         final Set<String> invisibleToggleServices = new ArraySet<>();
+        final Set<String> requireShortcutServices = new ArraySet<>();
         for (AccessibilityServiceInfo serviceInfo : installedServices) {
             if (AccessibilityUtils.getAccessibilityServiceFragmentType(serviceInfo)
                     == INVISIBLE_TOGGLE) {
                 invisibleToggleServices.add(serviceInfo.getComponentName().flattenToString());
+            }
+            if (android.view.accessibility.Flags.newShortcutLifecycle()
+                    && (serviceInfo.flags & AccessibilityServiceInfo.FLAG_REQUIRE_SHORTCUT) != 0) {
+                requireShortcutServices.add(serviceInfo.getComponentName().flattenToString());
             }
         }
 
@@ -304,9 +318,15 @@ public final class ShortcutUtils {
         }
 
         for (String componentName : componentNames) {
-            // Only needs to update the Always-On A11yService's state when the shortcut changes.
-            if (invisibleToggleServices.contains(componentName)) {
+            // Only needs to update the Always-On A11yService state when the shortcut changes.
+            // Skip services that have FLAG_REQUIRE_SHORTCUT. These services should not be
+            // enabled/bound here just because a shortcut is added. Instead, they remain
+            // disabled until the user actually invokes the shortcut.
+            if (requireShortcutServices.contains(componentName)) {
+                continue;
+            }
 
+            if (invisibleToggleServices.contains(componentName)) {
                 boolean enableA11yService = servicesWithShortcuts.contains(componentName);
                 AccessibilityUtils.setAccessibilityServiceState(
                         context,
@@ -433,6 +453,17 @@ public final class ShortcutUtils {
     public static String getLabelFromKeyCode(Context context, int keyCode) {
         String language =
             context.getResources().getConfiguration().getLocales().get(0).getLanguage();
+        if (enableKeyboardA11yConfirmationDialogs()) {
+            if (keyCode == KeyEvent.KEYCODE_3) {
+                return "3";
+            } else if (keyCode == KeyEvent.KEYCODE_4) {
+                return "4";
+            } else if (keyCode == KeyEvent.KEYCODE_5) {
+                return "5";
+            } else if (keyCode == KeyEvent.KEYCODE_6) {
+                return "6";
+            }
+        }
         return switch (keyCode) {
             case KeyEvent.KEYCODE_I -> "tr".equals(language) ? "\u0130" : "I";
             case KeyEvent.KEYCODE_M -> "M";
@@ -479,6 +510,18 @@ public final class ShortcutUtils {
             return KeyEvent.KEYCODE_M;
         }
 
+        if (enableKeyboardA11yConfirmationDialogs()) {
+            if (targetName.equals(BOUNCE_KEYS_COMPONENT_NAME.flattenToString())) {
+                return KeyEvent.KEYCODE_3;
+            } else if (targetName.equals(MOUSE_KEYS_COMPONENT_NAME.flattenToString())) {
+                return KeyEvent.KEYCODE_4;
+            } else if (targetName.equals(STICKY_KEYS_COMPONENT_NAME.flattenToString())) {
+                return KeyEvent.KEYCODE_5;
+            } else if (targetName.equals(SLOW_KEYS_COMPONENT_NAME.flattenToString())) {
+                return KeyEvent.KEYCODE_6;
+            }
+        }
+
         final Map<String, Integer> serviceToKeyCodeMap = new LinkedHashMap<>();
         serviceToKeyCodeMap.put(getSelectToSpeakTargetName(context), KeyEvent.KEYCODE_S);
         serviceToKeyCodeMap.put(getScreenReaderTargetName(context), KeyEvent.KEYCODE_T);
@@ -512,6 +555,18 @@ public final class ShortcutUtils {
             return COLOR_INVERSION_COMPONENT_NAME.flattenToString();
         } else if (keyCode == KeyEvent.KEYCODE_M) {
             return MAGNIFICATION_CONTROLLER_NAME;
+        }
+
+        if (enableKeyboardA11yConfirmationDialogs()) {
+            if (keyCode == KeyEvent.KEYCODE_3) {
+                return BOUNCE_KEYS_COMPONENT_NAME.flattenToString();
+            } else if (keyCode == KeyEvent.KEYCODE_4) {
+                return MOUSE_KEYS_COMPONENT_NAME.flattenToString();
+            } else if (keyCode == KeyEvent.KEYCODE_5) {
+                return STICKY_KEYS_COMPONENT_NAME.flattenToString();
+            } else if (keyCode == KeyEvent.KEYCODE_6) {
+                return SLOW_KEYS_COMPONENT_NAME.flattenToString();
+            }
         }
 
         String feature = switch (keyCode) {

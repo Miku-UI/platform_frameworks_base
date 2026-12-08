@@ -16,26 +16,29 @@
 
 package com.android.server.companion.utils;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
+import android.annotation.Nullable;
 import android.bluetooth.BluetoothDevice;
 import android.os.Parcel;
 import android.os.ResultReceiver;
 
 import java.security.SecureRandom;
+import java.util.HashSet;
+import java.util.Set;
 
 /**
  * A miscellaneous util class for CDM
- *
- * @hide
  */
+@Hide
 public final class Utils {
 
     /**
      * Convert an instance of a "locally-defined" ResultReceiver to an instance of
      * {@link android.os.ResultReceiver} itself, which the receiving process will be able to
      * unmarshall.
-     * @hide
      */
+    @Hide
     public static <T extends ResultReceiver> ResultReceiver prepareForIpc(T resultReceiver) {
         final Parcel parcel = Parcel.obtain();
         resultReceiver.writeToParcel(parcel, 0);
@@ -80,6 +83,16 @@ public final class Utils {
     }
 
     /**
+     * @return concatenation of two byte arrays.
+     */
+    public static byte[] concatByteArrays(byte[] a, byte[] b) {
+        byte[] result = new byte[a.length + b.length];
+        System.arraycopy(a, 0, result, 0, a.length);
+        System.arraycopy(b, 0, result, a.length, b.length);
+        return result;
+    }
+
+    /**
      * @return bitwise OR of two byte arrays.
      */
     public static byte[] bitwiseOr(byte[] a, byte[] b) {
@@ -99,6 +112,31 @@ public final class Utils {
             System.arraycopy(b, minLength, result, minLength, b.length - minLength);
         }
 
+        return result;
+    }
+
+    /**
+     * @return combined array containing unique integers from both arrays.
+     */
+    public static int[] combineIntArrays(@Nullable int[] a, @Nullable int[] b) {
+        if (a == null || a.length == 0) {
+            return b;
+        }
+        if (b == null || b.length == 0) {
+            return a;
+        }
+        Set<Integer> combined = new HashSet<>();
+        for (int val : a) {
+            combined.add(val);
+        }
+        for (int val : b) {
+            combined.add(val);
+        }
+        int[] result = new int[combined.size()];
+        int idx = 0;
+        for (int val : combined) {
+            result[idx++] = val;
+        }
         return result;
     }
 

@@ -18,12 +18,15 @@ package com.android.systemui.scene.ui.view
 
 import android.content.Context
 import android.util.Log
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
 import android.widget.FrameLayout
 import androidx.compose.foundation.LocalIndication
+import androidx.compose.material3.LocalRippleThemeConfiguration
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RippleDefaults.InsetFocusRingRippleThemeConfiguration
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
@@ -38,6 +41,7 @@ import com.android.compose.animation.scene.content.state.TransitionState
 import com.android.compose.modifiers.thenIf
 import com.android.compose.snapshot.ObserveReadsRoot
 import com.android.compose.theme.PlatformTheme
+import com.android.internal.annotations.VisibleForTesting
 import com.android.systemui.Flags
 import com.android.systemui.bouncer.ui.composable.BouncerSceneContainer
 import com.android.systemui.common.ui.compose.windowinsets.LocalDisplayCutout
@@ -67,10 +71,15 @@ import com.android.systemui.scene.ui.compose.assertPointerState
 import com.android.systemui.scene.ui.viewmodel.DualShadeEducationalTooltipsViewModel
 import com.android.systemui.scene.ui.viewmodel.SceneContainerViewModel
 import com.android.systemui.scene.ui.viewmodel.ToBouncerTransitionViewModel
+import com.android.systemui.shade.TouchLogger
+import com.android.systemui.shade.shared.flag.DualShadeFlag
 import com.android.systemui.shade.ui.composable.LocalStatusIconContext
 import com.android.systemui.shade.ui.composable.rememberStatusIconContext
 import com.android.systemui.statusbar.notification.stack.ui.view.SharedNotificationContainer
+import com.android.systemui.statusbar.notification.stack.ui.viewbinder.SharedNotificationContainerBinderNotifier
 import com.android.systemui.statusbar.phone.ui.TintedIconManager
+import com.android.tunable.LocalTunableRegistry
+import com.android.tunable.TunableRegistry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.awaitCancellation
 
@@ -85,6 +94,7 @@ object SceneWindowRootViewBinder {
         windowInsets: State<WindowInsets?>,
         containerConfig: SceneContainerConfig,
         sharedNotificationContainer: SharedNotificationContainer,
+        sharedNotificationContainerBinderNotifier: SharedNotificationContainerBinderNotifier,
         scenes: Set<Scene>,
         overlays: Set<Overlay>,
         onVisibilityChangedInternal: (isVisible: Boolean) -> Unit,
@@ -93,6 +103,7 @@ object SceneWindowRootViewBinder {
         sceneTransitionLatencyMonitor: SceneTransitionLatencyMonitor,
         tintedIconManagerFactory: TintedIconManager.Factory,
         authRippleViewModelFactory: AuthRippleScrimViewModel.Factory,
+        tunableRegistry: TunableRegistry,
     ) {
         val unsortedSceneByKey: Map<SceneKey, Scene> = scenes.associateBy { scene -> scene.key }
         val sortedSceneByKey: Map<SceneKey, Scene> =
@@ -107,8 +118,9 @@ object SceneWindowRootViewBinder {
                 }
             }
 
-        val unsortedOverlayByKey: Map<OverlayKey, Overlay> =
-            overlays.associateBy { overlay -> overlay.key }
+        val unsortedOverlayByKey: Map<OverlayKey, Overlay> = overlays.associateBy { overlay ->
+            overlay.key
+        }
         val sortedOverlayByKey: Map<OverlayKey, Overlay> =
             LinkedHashMap<OverlayKey, Overlay>(containerConfig.overlayKeys.size).apply {
                 containerConfig.overlayKeys.forEach { overlayKey ->
@@ -134,8 +146,9 @@ object SceneWindowRootViewBinder {
                     )
 
                     val bouncerOverlay = unsortedOverlayByKey[Overlays.Bouncer]
-                    val bouncerSceneTransitionCoordinator =
-                        bouncerOverlay?.let { BouncerSceneTransitionCoordinator(viewModel) }
+                    val bouncerSceneTransitionCoordinator = bouncerOverlay?.let {
+                        BouncerSceneTransitionCoordinator(viewModel)
+                    }
 
                     view.addView(
                         createSceneContainerView(
@@ -146,6 +159,8 @@ object SceneWindowRootViewBinder {
                                 overlayByKey = sortedOverlayByKey,
                                 dataSourceDelegator = dataSourceDelegator,
                                 containerConfig = containerConfig,
+                                sharedNotificationContainerBinderNotifier =
+                                    sharedNotificationContainerBinderNotifier,
                                 sceneJankMonitorFactory = sceneJankMonitorFactory,
                                 sceneTransitionLatencyMonitor = sceneTransitionLatencyMonitor,
                                 tintedIconManagerFactory = tintedIconManagerFactory,
@@ -158,6 +173,7 @@ object SceneWindowRootViewBinder {
                                         idle.currentOverlays.contains(Overlays.Bouncer)
                                     )
                                 },
+                                tunableRegistry = tunableRegistry,
                             )
                             .also { it.id = R.id.scene_container_root_composable }
                     )
@@ -166,22 +182,34 @@ object SceneWindowRootViewBinder {
                     legacyView.isVisible = false
 
                     // This moves the SharedNotificationContainer to the WindowRootView just after
-                    //  the SceneContainerView. This SharedNotificationContainer should contain NSSL
-                    //  due to the NotificationStackScrollLayoutSection (legacy) or
-                    //  NotificationSection (scene container) moving it there.
+                    // the SceneContainerView. This SharedNotificationContainer should contain NSSL
+                    // due to the NotificationStackScrollLayoutSection (legacy) or
+                    // NotificationSection (scene container) moving it there.
                     (sharedNotificationContainer.parent as? ViewGroup)?.removeView(
                         sharedNotificationContainer
                     )
                     view.addView(sharedNotificationContainer)
+                    // Reset any margins in case the sharedNotificationContainer still holds
+                    // non-zero margins from its time as a child of legacyView.
+                    val marginLayoutParams =
+                        sharedNotificationContainer.layoutParams as? ViewGroup.MarginLayoutParams
+                    marginLayoutParams?.apply {
+                        leftMargin = 0
+                        topMargin = 0
+                        rightMargin = 0
+                        bottomMargin = 0
+                    }
 
-                    view.addView(
-                        createDualShadeEducationalTooltipsView(
-                            context = view.context,
-                            viewModelFactory =
-                                viewModel.dualShadeEducationalTooltipsViewModelFactory,
-                            windowInsets = windowInsets,
+                    if (enableDualShadeEducationalTooltips(view.context)) {
+                        view.addView(
+                            createDualShadeEducationalTooltipsView(
+                                context = view.context,
+                                viewModelFactory =
+                                    viewModel.dualShadeEducationalTooltipsViewModelFactory,
+                                windowInsets = windowInsets,
+                            )
                         )
-                    )
+                    }
 
                     // If the Bouncer overlay is present in the build, add a view to host it so it
                     // renders above the notifications view. The scene container that shows all
@@ -198,6 +226,7 @@ object SceneWindowRootViewBinder {
                                 tintedIconManagerFactory = tintedIconManagerFactory,
                                 toBouncerTransitionViewModel =
                                     viewModel.toBouncerTransitionViewModel,
+                                tunableRegistry = tunableRegistry,
                             )
                         )
                     }
@@ -228,45 +257,66 @@ object SceneWindowRootViewBinder {
         overlayByKey: Map<OverlayKey, Overlay>,
         dataSourceDelegator: SceneDataSourceDelegator,
         containerConfig: SceneContainerConfig,
+        sharedNotificationContainerBinderNotifier: SharedNotificationContainerBinderNotifier,
         sceneJankMonitorFactory: SceneJankMonitor.Factory,
         sceneTransitionLatencyMonitor: SceneTransitionLatencyMonitor,
         tintedIconManagerFactory: TintedIconManager.Factory,
         onTransitionStart:
             (transition: TransitionState.Transition, animationScope: CoroutineScope) -> Unit,
         onSnap: (idle: TransitionState.Idle) -> Unit,
+        tunableRegistry: TunableRegistry,
     ): View {
-        return ComposeView(context).apply {
-            setSnapshotBinding {
-                accessibilityPaneTitle = viewModel.accessibilityTitle?.let(context::getString)
-            }
-            setContent {
-                SceneContainerContainer(
-                    windowInsets = windowInsets,
-                    tintedIconManagerFactory = tintedIconManagerFactory,
-                    modifier =
-                        Modifier
-                            // Gated because attaching a pointer modifier (even a passive one) can
-                            // subtly change event propagation or hit-testing behavior.
-                            .thenIf(Flags.notificationDeveloperLogging()) {
-                                Modifier.assertPointerState { Log.wtf(TAG, it) }
-                            },
-                ) { modifier ->
-                    SceneContainer(
-                        viewModel = viewModel,
-                        sceneByKey = sceneByKey,
-                        overlayByKey = overlayByKey,
-                        initialSceneKey = containerConfig.initialSceneKey,
-                        transitionsBuilder = containerConfig.transitionsBuilder,
-                        dataSourceDelegator = dataSourceDelegator,
-                        sceneJankMonitorFactory = sceneJankMonitorFactory,
-                        sceneTransitionLatencyMonitor = sceneTransitionLatencyMonitor,
-                        onTransitionStart = onTransitionStart,
-                        onSnap = onSnap,
-                        modifier = modifier,
-                    )
+        val composeView =
+            ComposeView(context).apply {
+                setSnapshotBinding {
+                    accessibilityPaneTitle = viewModel.accessibilityTitle?.let(context::getString)
+                    // Hide this view from accessibility if it's occluded by something else, such as
+                    // the bouncer overlay. This prevents accessibility tools such as TalkBack from
+                    // being able to focus on elements behind the bouncer.
+                    importantForAccessibility =
+                        if (viewModel.isImportantForAccessibility) {
+                            View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+                        } else {
+                            View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                        }
+                }
+                setContent {
+                    SceneContainerContainer(
+                        windowInsets = windowInsets,
+                        tintedIconManagerFactory = tintedIconManagerFactory,
+                        tunableRegistry = tunableRegistry,
+                        modifier =
+                            Modifier
+                                // Gated because attaching a pointer modifier (even a passive one)
+                                // can subtly change event propagation or hit-testing behavior.
+                                .thenIf(Flags.notificationDeveloperLogging()) {
+                                    Modifier.assertPointerState { Log.wtf(TAG, it) }
+                                },
+                    ) { modifier ->
+                        SceneContainer(
+                            viewModel = viewModel,
+                            sceneByKey = sceneByKey,
+                            overlayByKey = overlayByKey,
+                            initialSceneKey = containerConfig.initialSceneKey,
+                            transitionsBuilder = containerConfig.transitionsBuilder,
+                            dataSourceDelegator = dataSourceDelegator,
+                            sharedNotificationContainerBinderNotifier =
+                                sharedNotificationContainerBinderNotifier,
+                            sceneJankMonitorFactory = sceneJankMonitorFactory,
+                            sceneTransitionLatencyMonitor = sceneTransitionLatencyMonitor,
+                            onTransitionStart = onTransitionStart,
+                            onSnap = onSnap,
+                            modifier = modifier,
+                        )
+                    }
                 }
             }
-        }
+        return TouchLoggingViewWrapper(context, "SceneContainer").apply { addView(composeView) }
+    }
+
+    private fun enableDualShadeEducationalTooltips(context: Context): Boolean {
+        return DualShadeFlag.isEnabled &&
+            !context.resources.getBoolean(R.bool.config_disableDualShadeEducationalTooltips)
     }
 
     private fun createDualShadeEducationalTooltipsView(
@@ -274,19 +324,33 @@ object SceneWindowRootViewBinder {
         viewModelFactory: DualShadeEducationalTooltipsViewModel.Factory,
         windowInsets: State<WindowInsets?>,
     ): View {
-        return ComposeView(context).apply {
+        val composeView =
+            ComposeView(context).apply {
+                setContent {
+                    PlatformTheme {
+                        ScreenDecorProvider(windowInsets = { windowInsets.value }) {
+                            DualShadeEducationalTooltips(
+                                viewModelFactory = viewModelFactory,
+                                onImportantForAccessibilityChange = { isImportant ->
+                                    importantForAccessibility =
+                                        if (isImportant) {
+                                            View.IMPORTANT_FOR_ACCESSIBILITY_YES
+                                        } else {
+                                            View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                                        }
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        return TouchLoggingViewWrapper(context, "DualShadeEducationalTooltips").apply {
             layoutParams =
                 FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.MATCH_PARENT,
                     FrameLayout.LayoutParams.WRAP_CONTENT,
                 )
-            setContent {
-                PlatformTheme {
-                    ScreenDecorProvider(windowInsets = { windowInsets.value }) {
-                        DualShadeEducationalTooltips(viewModelFactory = viewModelFactory)
-                    }
-                }
-            }
+            addView(composeView)
         }
     }
 
@@ -298,23 +362,39 @@ object SceneWindowRootViewBinder {
         windowInsets: State<WindowInsets?>,
         tintedIconManagerFactory: TintedIconManager.Factory,
         toBouncerTransitionViewModel: ToBouncerTransitionViewModel,
+        tunableRegistry: TunableRegistry,
     ): View {
-        return ComposeView(context).apply {
-            setContent {
-                SceneContainerContainer(
-                    windowInsets = windowInsets,
-                    tintedIconManagerFactory = tintedIconManagerFactory,
-                ) { modifier ->
-                    BouncerSceneContainer(
-                        viewModel = viewModel,
-                        state = state,
-                        bouncerOverlay = bouncerOverlay,
-                        modifier = modifier,
-                        toBouncerTransitionViewModel = toBouncerTransitionViewModel,
-                    )
+        val composeView =
+            ComposeView(context).apply {
+                setContent {
+                    SceneContainerContainer(
+                        windowInsets = windowInsets,
+                        tintedIconManagerFactory = tintedIconManagerFactory,
+                        tunableRegistry = tunableRegistry,
+                    ) { modifier ->
+                        BouncerSceneContainer(
+                            viewModel = viewModel,
+                            state = state,
+                            bouncerOverlay = bouncerOverlay,
+                            modifier = modifier,
+                            toBouncerTransitionViewModel = toBouncerTransitionViewModel,
+                        )
+                    }
                 }
             }
-        }
+        return object : TouchLoggingViewWrapper(context, "BouncerSceneContainer") {
+                override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+                    if (!viewModel.isBouncerShowing) {
+                        return TouchLogger.logDispatchTouch(
+                            "BouncerSceneContainer(hidden)",
+                            ev,
+                            false,
+                        )
+                    }
+                    return super.dispatchTouchEvent(ev)
+                }
+            }
+            .apply { addView(composeView) }
     }
 
     private fun createAuthRippleScrim(
@@ -322,58 +402,76 @@ object SceneWindowRootViewBinder {
         viewModelFactory: AuthRippleScrimViewModel.Factory,
         windowInsets: State<WindowInsets?>,
     ): View {
-        return ComposeView(context).apply {
+        val composeView =
+            ComposeView(context).apply {
+                setContent {
+                    PlatformTheme {
+                        ScreenDecorProvider(windowInsets = { windowInsets.value }) {
+                            AuthRippleScrim(viewModelFactory = viewModelFactory)
+                        }
+                    }
+                }
+            }
+        return TouchLoggingViewWrapper(context, "AuthRippleScrim").apply {
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             layoutParams =
                 FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.MATCH_PARENT,
                     FrameLayout.LayoutParams.MATCH_PARENT,
                 )
-            setContent {
-                PlatformTheme {
-                    ScreenDecorProvider(windowInsets = { windowInsets.value }) {
-                        AuthRippleScrim(viewModelFactory = viewModelFactory)
-                    }
-                }
-            }
-        }
-    }
-
-    /**
-     * Helper function to make all SceneContainer type composables be wrapped in the exact same
-     * logic so they behave the same exact way as each other.
-     *
-     * To use properly, the passed in [content] must apply the [Modifier] it is given to its root
-     * composable.
-     */
-    @Composable
-    private fun SceneContainerContainer(
-        windowInsets: State<WindowInsets?>,
-        tintedIconManagerFactory: TintedIconManager.Factory,
-        modifier: Modifier = Modifier,
-        content: @Composable (modifier: Modifier) -> Unit,
-    ) {
-        PlatformTheme {
-            CompositionLocalProvider(
-                LocalScreenCornerRadius provides rememberScreenCornerRadius(),
-                LocalDisplayCutout provides rememberDisplayCutout { windowInsets.value },
-                LocalStatusIconContext provides rememberStatusIconContext(tintedIconManagerFactory),
-                LocalIndication provides
-                    rememberShortcutHelperIndication(
-                        InteractionsConfig(
-                            hoverOverlayColor = MaterialTheme.colorScheme.onSurface,
-                            hoverOverlayAlpha = 0.11f,
-                            pressedOverlayColor = MaterialTheme.colorScheme.onSurface,
-                            pressedOverlayAlpha = 0.15f,
-                            // we are OK using this as our content is clipped and all
-                            // corner radius are larger than this
-                            surfaceCornerRadius = 16.dp,
-                        )
-                    ),
-            ) {
-                ObserveReadsRoot { content(modifier.sysUiResTagContainer()) }
-            }
+            addView(composeView)
         }
     }
 
     private const val TAG = "SceneWindowRootViewBinder"
+}
+
+/**
+ * Helper function to make all SceneContainer type composables be wrapped in the exact same logic so
+ * they behave the same exact way as each other.
+ *
+ * To use properly, the passed in [content] must apply the [Modifier] it is given to its root
+ * composable.
+ */
+@Composable
+@VisibleForTesting
+fun SceneContainerContainer(
+    windowInsets: State<WindowInsets?>,
+    tintedIconManagerFactory: TintedIconManager.Factory,
+    tunableRegistry: TunableRegistry,
+    modifier: Modifier = Modifier,
+    content: @Composable (modifier: Modifier) -> Unit,
+) {
+    PlatformTheme {
+        CompositionLocalProvider(
+            // TODO(b/507561771): The M3 focus ring config will be removed after the flag is
+            // enabled
+            LocalRippleThemeConfiguration provides InsetFocusRingRippleThemeConfiguration,
+            LocalScreenCornerRadius provides rememberScreenCornerRadius(),
+            LocalDisplayCutout provides rememberDisplayCutout { windowInsets.value },
+            LocalStatusIconContext provides rememberStatusIconContext(tintedIconManagerFactory),
+            LocalTunableRegistry provides tunableRegistry,
+            LocalIndication provides
+                rememberShortcutHelperIndication(
+                    InteractionsConfig(
+                        hoverOverlayColor = MaterialTheme.colorScheme.onSurface,
+                        hoverOverlayAlpha = 0.11f,
+                        pressedOverlayColor = MaterialTheme.colorScheme.onSurface,
+                        pressedOverlayAlpha = 0.15f,
+                        // we are OK using this as our content is clipped and all corner radii
+                        // are larger than this.
+                        surfaceCornerRadius = 16.dp,
+                    )
+                ),
+        ) {
+            ObserveReadsRoot { content(modifier.sysUiResTagContainer()) }
+        }
+    }
+}
+
+open class TouchLoggingViewWrapper(context: Context, private val loggerTag: String) :
+    FrameLayout(context) {
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        return TouchLogger.logDispatchTouch(loggerTag, ev, super.dispatchTouchEvent(ev))
+    }
 }

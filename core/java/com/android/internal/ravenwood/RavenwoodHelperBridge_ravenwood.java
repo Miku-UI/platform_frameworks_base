@@ -15,13 +15,17 @@
  */
 package com.android.internal.ravenwood;
 
+import static android.platform.test.ravenwood.RavenwoodEnvironment.TRACE_LEVEL_ENTER;
+import static android.platform.test.ravenwood.RavenwoodEnvironment.TRACE_LEVEL_EXIT;
+import static android.platform.test.ravenwood.RavenwoodEnvironment.TRACE_LEVEL_STACK;
+
+import android.platform.test.ravenwood.RavenwoodEnvironment;
 import android.platform.test.ravenwood.RavenwoodImplUtils;
 import android.util.Log;
 
-import com.android.ravenwood.OpenJdkWorkaround;
 import com.android.ravenwood.common.RavenwoodInternalUtils;
+import com.android.ravenwood.jdkpatch.OpenJdkWorkaround;
 
-import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicLong;
 
 public class RavenwoodHelperBridge_ravenwood {
@@ -29,16 +33,9 @@ public class RavenwoodHelperBridge_ravenwood {
     }
 
     /**
-     * Called from {@link RavenwoodHelperBridge#getRavenwoodRuntimePath()}.
-     */
-    public static String getRavenwoodRuntimePath(RavenwoodHelperBridge env) {
-        return RavenwoodInternalUtils.getRavenwoodRuntimePath();
-    }
-
-    /**
      * Called from {@link RavenwoodHelperBridge#fromAddress(long)}.
      */
-    public static <T> T fromAddress(RavenwoodHelperBridge env, long address) {
+    public static <T> T fromAddress(long address) {
         return OpenJdkWorkaround.fromAddress(address);
     }
 
@@ -50,27 +47,93 @@ public class RavenwoodHelperBridge_ravenwood {
     }
 
     /**
-     * Number used to easily find a matching enter/exit pair of method log. We start with this
+     * Number used to easily find a matching enter/exit pair of method log. We start with an
      * arbitrary number to so we can easily identify them.
      */
     private static final AtomicLong sMethodLogToken = RavenwoodInternalUtils.getNextIdGenerator();
 
     private static final String CALL_TAG = "Ravenwood-call";
 
+    public static volatile boolean sMethodCallHookEnabled = false;
+
+    private static final ThreadLocal<Boolean> sInHelperBridge =
+            ThreadLocal.withInitial(() -> false);
+
     static long enterMethod(Class<?> clazz, Object obj, String method, String desc, Object[] args) {
-
-        var token = sMethodLogToken.getAndIncrement();
-        var trace = RavenwoodImplUtils.getStackTrace(clazz.getSimpleName() + "."
-                + method + "() was called here", clazz, /*removeMatchingFrameToo=*/ false);
-
-        Log.v(CALL_TAG, clazz.getName() + "." + method + desc + ": enter["  + token + "]: args="
-                + Arrays.toString(args), trace);
-        return token;
+        if (!sMethodCallHookEnabled || sInHelperBridge.get()) {
+            return 0;
+        }
+        sInHelperBridge.set(true);
+        try {
+            var token = sMethodLogToken.getAndIncrement();
+            var level = RavenwoodEnvironment.getInstance().getMethodTraceLogLevel();
+            if (level >= TRACE_LEVEL_ENTER) {
+                var trace = level < TRACE_LEVEL_STACK ? null
+                        : RavenwoodImplUtils.getStackTrace(clazz.getSimpleName() + "."
+                        + method + "() was called here", clazz, /*removeMatchingFrameToo=*/ false);
+                Log.v(CALL_TAG, clazz.getName() + "." + method + desc + ": enter[" + token + "]:"
+                        + " this=" + s(obj) + ", args=" + s(args), trace);
+            }
+            return token;
+        } finally {
+            sInHelperBridge.set(false);
+        }
     }
 
     static void exitMethod(long token, Class<?> clazz, Object obj, String method, String desc,
-            Object ret) {
-        Log.v(CALL_TAG,
-                clazz.getName() + "." + method + desc + ": exit[" + token + "] : ret=" + ret);
+            Object ret, Throwable th) {
+        if (!sMethodCallHookEnabled || sInHelperBridge.get()) {
+            return;
+        }
+        sInHelperBridge.set(true);
+        try {
+            var level = RavenwoodEnvironment.getInstance().getMethodTraceLogLevel();
+            if (level >= TRACE_LEVEL_EXIT) {
+                Log.v(CALL_TAG,
+                        clazz.getName() + "." + method + desc + ": exit[" + token + "] : ret="
+                                + s(ret) + " th=" + s(th));
+            }
+        } finally {
+            sInHelperBridge.set(false);
+        }
+    }
+
+    /**
+     * Call toString(), ignoring exceptions.
+     */
+    private static String s(Object o) {
+        if (o == null) {
+            return "null";
+        }
+        try {
+            return o.toString();
+        } catch (Throwable ignore) {
+            // Fallback to the default implementation.
+            return o.getClass().getName() + "@" + Integer.toHexString(System.identityHashCode(o));
+        }
+    }
+
+    /**
+     * Same as ArrayUtils.toString(), but uses {@link #s} instead.
+     */
+    public static String s(Object[] a) {
+        if (a == null) {
+            return "null";
+        }
+
+        int iMax = a.length - 1;
+        if (iMax == -1) {
+            return "[]";
+        }
+
+        StringBuilder b = new StringBuilder();
+        b.append('[');
+        for (int i = 0; ; i++) {
+            b.append(s(a[i]));
+            if (i == iMax) {
+                return b.append(']').toString();
+            }
+            b.append(", ");
+        }
     }
 }

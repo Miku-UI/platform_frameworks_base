@@ -29,6 +29,7 @@ import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.content.pm.ServiceInfo;
 import android.content.pm.UserInfo;
+import android.graphics.Bitmap;
 import android.graphics.Rect;
 import android.media.PlaybackParams;
 import android.media.tv.AdBuffer;
@@ -49,6 +50,7 @@ import android.media.tv.ad.TvAdService;
 import android.media.tv.ad.TvAdServiceInfo;
 import android.media.tv.flags.Flags;
 import android.media.tv.interactive.AppLinkInfo;
+import android.media.tv.interactive.OperatorAppServiceInfo;
 import android.media.tv.interactive.ITvInteractiveAppClient;
 import android.media.tv.interactive.ITvInteractiveAppManager;
 import android.media.tv.interactive.ITvInteractiveAppManagerCallback;
@@ -104,6 +106,20 @@ public class TvInteractiveAppManagerService extends SystemService {
             "android.media.tv.interactive.AppLinkInfo.ClassName";
     private static final String METADATA_URI =
             "android.media.tv.interactive.AppLinkInfo.Uri";
+    private static final String ACTION_SEARCH_OPERATOR_APP = "searchOperatorApp";
+    private static final String ACTION_CANCEL_ONGOING_OPERATOR_APP_PACKAGE_OPERATION =
+            "cancelOngoingOperatorAppPackageOperation";
+    private static final String ACTION_UPDATE_OPERATOR_APP = "updateOperatorApp";
+    private static final String ACTION_INSTALL_OPERATOR_APP = "installOperatorApp";
+    private static final String ACTION_UNINSTALL_OPERATOR_APP = "uninstallOperatorApp";
+    private static final String ACTION_REQUEST_OPERATOR_APP_PACKAGE_STATUS =
+            "requestOperatorAppPackageStatus";
+    private static final String ACTION_REQUEST_OPERATOR_APP_ICON = "requestOperatorAppIcon";
+    private static final String KEY_ACTION = "action";
+    private static final String KEY_OPAPPINFO = "opAppInfo";
+    private static final String KEY_METHOD = "method";
+    private static final String KEY_EXTRA = "extra";
+    private static final String KEY_LAUNCH_LOCATION = "launchLocation";
     // A global lock.
     private final Object mLock = new Object();
     private final Context mContext;
@@ -478,6 +494,52 @@ public class TvInteractiveAppManagerService extends SystemService {
             }
         }
         userState.mCallbacks.finishBroadcast();
+    }
+
+    @GuardedBy("mLock")
+    private void notifyOperatorAppPackageStatusLocked(UserState userState, String iAppServiceId,
+            OperatorAppServiceInfo opAppInfo, int status, Bundle extra) {
+        if (DEBUG) {
+            Slog.d(TAG, "notifyOperatorAppPackageStatus(iAppServiceId=" + iAppServiceId
+                    + ", status=" + status + ")");
+        }
+        int n = userState.mCallbacks.beginBroadcast();
+        for (int i = 0; i < n; ++i) {
+            try {
+                userState.mCallbacks.getBroadcastItem(i)
+                        .onNotifyOperatorAppPackageStatus(iAppServiceId, opAppInfo, status, extra);
+            } catch (RemoteException e) {
+                Slog.e(TAG, "failed to report operator app package status", e);
+            }
+        }
+        userState.mCallbacks.finishBroadcast();
+    }
+
+    private void sendOperatorAppIconLocked(UserState userState, String iAppServiceId,
+            OperatorAppServiceInfo opAppInfo, Bitmap icon) {
+        if (DEBUG) {
+            Slog.d(TAG, "sendOperatorAppIcon(iAppServiceId=" + iAppServiceId + ")");
+        }
+        if (icon == null) {
+            Slog.w(TAG, "broadcastSendOperatorAppIcon: null icon");
+            return;
+        }
+        int n = userState.mCallbacks.beginBroadcast();
+        try {
+            Bitmap sharedIcon = icon.asShared();
+            for (int i = 0; i < n; ++i) {
+                try {
+                    userState.mCallbacks.getBroadcastItem(i)
+                            .onSendOperatorAppIcon(iAppServiceId, opAppInfo, sharedIcon);
+                } catch (RemoteException e) {
+                    Slog.e(TAG, "failed to report operator app icon", e);
+                }
+            }
+        } catch (IllegalStateException e) {
+            Slog.e(TAG, "Bitmap is not available", e);
+        } finally {
+            userState.mCallbacks.finishBroadcast();
+        }
     }
 
     private int getInteractiveAppUid(TvInteractiveAppServiceInfo info) {
@@ -1642,7 +1704,7 @@ public class TvInteractiveAppManagerService extends SystemService {
         @Override
         public void createSession(
                 final ITvInteractiveAppClient client, final String iAppServiceId, int type,
-                int seq, int userId) {
+                int subtype, int seq, int userId) {
             final int callingUid = Binder.getCallingUid();
             final int callingPid = Binder.getCallingPid();
             final int resolvedUserId = resolveCallingUserId(callingPid, callingUid,
@@ -1682,7 +1744,7 @@ public class TvInteractiveAppManagerService extends SystemService {
                     // Create a new session token and a session state.
                     IBinder sessionToken = new Binder();
                     SessionState sessionState = new SessionState(sessionToken, iAppServiceId, type,
-                            iAppState.mComponentName, client, seq, callingUid,
+                            subtype, iAppState.mComponentName, client, seq, callingUid,
                             callingPid, resolvedUserId);
 
                     // Add them to the global session state map of the current user.
@@ -1945,11 +2007,34 @@ public class TvInteractiveAppManagerService extends SystemService {
             try {
                 synchronized (mLock) {
                     try {
-                        SessionState sessionState = getSessionStateLocked(sessionToken, callingUid,
-                                resolvedUserId);
+                        SessionState sessionState =
+                                getSessionStateLocked(sessionToken, callingUid, resolvedUserId);
                         getSessionLocked(sessionState).notifyTvMessage(type, data);
                     } catch (RemoteException | SessionNotFoundException e) {
                         Slogf.e(TAG, "error in notifyTvMessage", e);
+                    }
+                }
+            } finally {
+                Binder.restoreCallingIdentity(identity);
+            }
+        }
+
+        @Override
+        public void notifyInteractiveAppFocusChanged(IBinder sessionToken, boolean focusLost,
+                int userId) {
+            final int callingUid = Binder.getCallingUid();
+            final int callingPid = Binder.getCallingPid();
+            final int resolvedUserId = resolveCallingUserId(callingPid, callingUid, userId,
+                    "notifyInteractiveAppFocusChanged");
+            final long identity = Binder.clearCallingIdentity();
+            try {
+                synchronized (mLock) {
+                    try {
+                        SessionState sessionState =
+                                getSessionStateLocked(sessionToken, callingUid, resolvedUserId);
+                        getSessionLocked(sessionState).notifyInteractiveAppFocusChanged(focusLost);
+                    } catch (RemoteException | SessionNotFoundException e) {
+                        Slogf.e(TAG, "error in notifyInteractiveAppFocusChanged", e);
                     }
                 }
             } finally {
@@ -2096,6 +2181,31 @@ public class TvInteractiveAppManagerService extends SystemService {
                         getSessionLocked(sessionState).startInteractiveAppWithHandle(handle);
                     } catch (RemoteException | SessionNotFoundException e) {
                         Slogf.e(TAG, "error in start", e);
+                    }
+                }
+            } finally {
+                Binder.restoreCallingIdentity(identity);
+            }
+        }
+
+        @Override
+        public void stopInteractiveAppWithHandle(IBinder sessionToken, int userId, int handle) {
+            if (DEBUG) {
+                Slogf.d(TAG, "BinderService#stop(userId=%d)", userId);
+            }
+            final int callingUid = Binder.getCallingUid();
+            final int resolvedUserId = resolveCallingUserId(Binder.getCallingPid(), callingUid,
+                    userId, "stopInteractiveAppWithHandle");
+            SessionState sessionState = null;
+            final long identity = Binder.clearCallingIdentity();
+            try {
+                synchronized (mLock) {
+                    try {
+                        sessionState = getSessionStateLocked(sessionToken, callingUid,
+                                resolvedUserId);
+                        getSessionLocked(sessionState).stopInteractiveAppWithHandle(handle);
+                    } catch (RemoteException | SessionNotFoundException e) {
+                        Slogf.e(TAG, "error in stop", e);
                     }
                 }
             } finally {
@@ -2324,6 +2434,112 @@ public class TvInteractiveAppManagerService extends SystemService {
                         getSessionLocked(sessionState).sendSelectedTrackInfo(tracks);
                     } catch (RemoteException | SessionNotFoundException e) {
                         Slogf.e(TAG, "error in sendSelectedTrackInfo", e);
+                    }
+                }
+            } finally {
+                Binder.restoreCallingIdentity(identity);
+            }
+        }
+
+        @Override
+        public void sendParentalControlApprovalResult(IBinder sessionToken, int requestId,
+                boolean granted, int userId) {
+            if (DEBUG) {
+                Slogf.d(TAG, "sendParentalControlApprovalResult(requestId=%d, granted=%b)",
+                        requestId, granted);
+            }
+            final int callingUid = Binder.getCallingUid();
+            final int resolvedUserId = resolveCallingUserId(Binder.getCallingPid(), callingUid,
+                    userId, "sendParentalControlApprovalResult");
+            SessionState sessionState = null;
+            final long identity = Binder.clearCallingIdentity();
+            try {
+                synchronized (mLock) {
+                    try {
+                        sessionState = getSessionStateLocked(sessionToken, callingUid,
+                                resolvedUserId);
+                        getSessionLocked(sessionState).sendParentalControlApprovalResult(
+                                requestId, granted);
+                    } catch (RemoteException | SessionNotFoundException e) {
+                        Slogf.e(TAG, "error in sendParentalControlApprovalResult", e);
+                    }
+                }
+            } finally {
+                Binder.restoreCallingIdentity(identity);
+            }
+        }
+
+        @Override
+        public void sendVerifyParentalControlPinResult(IBinder sessionToken, int requestId,
+                int result, int userId) {
+            if (DEBUG) {
+                Slogf.d(TAG, "sendVerifyParentalControlPinResult(requestId=%d, result=%d)",
+                        requestId, result);
+            }
+            final int callingUid = Binder.getCallingUid();
+            final int resolvedUserId = resolveCallingUserId(Binder.getCallingPid(), callingUid,
+                    userId, "sendVerifyParentalControlPinResult");
+            SessionState sessionState = null;
+            final long identity = Binder.clearCallingIdentity();
+            try {
+                synchronized (mLock) {
+                    try {
+                        sessionState = getSessionStateLocked(sessionToken, callingUid,
+                                resolvedUserId);
+                        getSessionLocked(sessionState).sendVerifyParentalControlPinResult(
+                                requestId, result);
+                    } catch (RemoteException | SessionNotFoundException e) {
+                        Slogf.e(TAG, "error in sendVerifyParentalControlPinResult", e);
+                    }
+                }
+            } finally {
+                Binder.restoreCallingIdentity(identity);
+            }
+        }
+
+        @Override
+        public void sendParentalControlPinLength(IBinder sessionToken, int length, int userId) {
+            if (DEBUG) {
+                Slogf.d(TAG, "sendParentalControlPinLength(length=%d)", length);
+            }
+            final int callingUid = Binder.getCallingUid();
+            final int resolvedUserId = resolveCallingUserId(Binder.getCallingPid(), callingUid,
+                    userId, "sendParentalControlPinLength");
+            SessionState sessionState = null;
+            final long identity = Binder.clearCallingIdentity();
+            try {
+                synchronized (mLock) {
+                    try {
+                        sessionState = getSessionStateLocked(sessionToken, callingUid,
+                                resolvedUserId);
+                        getSessionLocked(sessionState).sendParentalControlPinLength(length);
+                    } catch (RemoteException | SessionNotFoundException e) {
+                        Slogf.e(TAG, "error in sendParentalControlPinLength", e);
+                    }
+                }
+            } finally {
+                Binder.restoreCallingIdentity(identity);
+            }
+        }
+
+        @Override
+        public void sendSetParentalControlPinResult(IBinder sessionToken, int result, int userId) {
+            if (DEBUG) {
+                Slogf.d(TAG, "sendSetParentalControlPinResult(result=%d)", result);
+            }
+            final int callingUid = Binder.getCallingUid();
+            final int resolvedUserId = resolveCallingUserId(Binder.getCallingPid(), callingUid,
+                    userId, "sendSetParentalControlPinResult");
+            SessionState sessionState = null;
+            final long identity = Binder.clearCallingIdentity();
+            try {
+                synchronized (mLock) {
+                    try {
+                        sessionState = getSessionStateLocked(sessionToken, callingUid,
+                                resolvedUserId);
+                        getSessionLocked(sessionState).sendSetParentalControlPinResult(result);
+                    } catch (RemoteException | SessionNotFoundException e) {
+                        Slogf.e(TAG, "error in sendSetParentalControlPinResult", e);
                     }
                 }
             } finally {
@@ -3010,6 +3226,27 @@ public class TvInteractiveAppManagerService extends SystemService {
         }
 
         @Override
+        public void selectInteractiveAppStreamingTrack(
+                IBinder sessionToken, int type, String trackId, int userId) {
+            final int callingUid = Binder.getCallingUid();
+            final int resolvedUserId = resolveCallingUserId(Binder.getCallingPid(), callingUid,
+                    userId, "selectInteractiveAppStreamingTrack");
+            final long identity = Binder.clearCallingIdentity();
+            try {
+                synchronized (mLock) {
+                    try {
+                        getSessionLocked(sessionToken, callingUid, resolvedUserId)
+                                .selectInteractiveAppStreamingTrack(type, trackId);
+                    } catch (RemoteException | SessionNotFoundException e) {
+                        Slog.e(TAG, "error in selectInteractiveAppStreamingTrack", e);
+                    }
+                }
+            } finally {
+                Binder.restoreCallingIdentity(identity);
+            }
+        }
+
+        @Override
         public void requestWebServiceClients(IBinder sessionToken, int userId) {
             final int callingUid = Binder.getCallingUid();
             final int resolvedUserId = resolveCallingUserId(Binder.getCallingPid(), callingUid,
@@ -3069,6 +3306,387 @@ public class TvInteractiveAppManagerService extends SystemService {
                 Binder.restoreCallingIdentity(identity);
             }
         }
+
+        @Override
+        public void requestOperatorAppSupportedStatus(IBinder sessionToken, int userId) {
+            final int callingUid = Binder.getCallingUid();
+            final int resolvedUserId = resolveCallingUserId(Binder.getCallingPid(), callingUid,
+                    userId, "requestOperatorAppSupportedStatus");
+
+            final long identity = Binder.clearCallingIdentity();
+            try {
+                synchronized (mLock) {
+                    SessionState sessionState = getSessionStateLocked(sessionToken, callingUid,
+                            resolvedUserId);
+                    getSessionLocked(sessionState).requestOperatorAppSupportedStatus();
+                }
+            } catch (RemoteException e) {
+                Slog.e(TAG, "error in requestOperatorAppSupportedStatus", e);
+            } finally {
+                Binder.restoreCallingIdentity(identity);
+            }
+        }
+
+        @Override
+        public void searchOperatorApp(String iAppServiceId, OperatorAppServiceInfo opAppInfo,
+                int method, Bundle extra, int userId) {
+            final int resolvedUserId = resolveCallingUserId(Binder.getCallingPid(),
+                    Binder.getCallingUid(), userId, "searchOperatorApp");
+            final long identity = Binder.clearCallingIdentity();
+            try {
+                synchronized (mLock) {
+                    UserState userState = getOrCreateUserStateLocked(resolvedUserId);
+                    TvInteractiveAppState iAppState = userState.mIAppMap.get(iAppServiceId);
+                    if (iAppState == null) {
+                        Slogf.e(TAG, "failed to searchOperatorApp - unknown TIAS id "
+                                + iAppServiceId);
+                        return;
+                    }
+                    ComponentName componentName = iAppState.mInfo.getComponent();
+                    ServiceState serviceState = userState.mServiceStateMap.get(componentName);
+                    if (serviceState != null && serviceState.mService != null) {
+                        try {
+                            serviceState.mService.searchOperatorApp(opAppInfo, method, extra);
+                        } catch (RemoteException e) {
+                            Slog.e(TAG, "error in searchOperatorApp", e);
+                        }
+                    } else {
+                        if (serviceState == null) {
+                            serviceState = new ServiceState(
+                                    componentName, iAppServiceId, resolvedUserId);
+                            userState.mServiceStateMap.put(componentName, serviceState);
+                        }
+                        Bundle request = new Bundle();
+                        request.putString(KEY_ACTION, ACTION_SEARCH_OPERATOR_APP);
+                        request.putParcelable(KEY_OPAPPINFO, opAppInfo);
+                        request.putInt(KEY_METHOD, method);
+                        request.putBundle(KEY_EXTRA, extra);
+                        serviceState.addPendingOperatorAppRequest(request);
+                        updateServiceConnectionLocked(componentName, resolvedUserId);
+                    }
+                }
+            } finally {
+                Binder.restoreCallingIdentity(identity);
+            }
+        }
+
+        @Override
+        public void cancelOngoingOperatorAppPackageOperation(String iAppServiceId,
+                OperatorAppServiceInfo opAppInfo, int userId) {
+            final int resolvedUserId = resolveCallingUserId(Binder.getCallingPid(),
+                    Binder.getCallingUid(), userId, "cancelOngoingOperatorAppPackageOperation");
+            final long identity = Binder.clearCallingIdentity();
+            try {
+                synchronized (mLock) {
+                    UserState userState = getOrCreateUserStateLocked(resolvedUserId);
+                    TvInteractiveAppState iAppState = userState.mIAppMap.get(iAppServiceId);
+                    if (iAppState == null) {
+                        Slogf.e(TAG, "failed to cancelOngoingOperatorAppPackageOperation"
+                                + " - unknown TIAS id " + iAppServiceId);
+                        return;
+                    }
+                    ComponentName componentName = iAppState.mInfo.getComponent();
+                    ServiceState serviceState = userState.mServiceStateMap.get(componentName);
+                    if (serviceState != null && serviceState.mService != null) {
+                        try {
+                            serviceState.mService.cancelOngoingOperatorAppPackageOperation(
+                                    opAppInfo);
+                        } catch (RemoteException e) {
+                            Slog.e(TAG, "error in cancelOngoingOperatorAppPackageOperation", e);
+                        }
+                    } else {
+                        if (serviceState == null) {
+                            serviceState = new ServiceState(
+                                    componentName, iAppServiceId, resolvedUserId);
+                            userState.mServiceStateMap.put(componentName, serviceState);
+                        }
+                        Bundle request = new Bundle();
+                        request.putString(KEY_ACTION,
+                                ACTION_CANCEL_ONGOING_OPERATOR_APP_PACKAGE_OPERATION);
+                        request.putParcelable(KEY_OPAPPINFO, opAppInfo);
+                        serviceState.addPendingOperatorAppRequest(request);
+                        updateServiceConnectionLocked(componentName, resolvedUserId);
+                    }
+                }
+            } finally {
+                Binder.restoreCallingIdentity(identity);
+            }
+        }
+
+        @Override
+        public void startOperatorApp(IBinder sessionToken, OperatorAppServiceInfo opAppInfo,
+                String startupLocation, String launchLocation, Bundle extra, int userId) {
+            final int callingUid = Binder.getCallingUid();
+            final int resolvedUserId = resolveCallingUserId(Binder.getCallingPid(), callingUid,
+                    userId, "startOperatorApp");
+            final long identity = Binder.clearCallingIdentity();
+            try {
+                synchronized (mLock) {
+                    try {
+                        getSessionLocked(sessionToken, callingUid, resolvedUserId)
+                                .startOperatorApp(opAppInfo, startupLocation, launchLocation,
+                                        extra);
+                    } catch (RemoteException | SessionNotFoundException e) {
+                        Slog.e(TAG, "error in startOperatorApp", e);
+                    }
+                }
+            } finally {
+                Binder.restoreCallingIdentity(identity);
+            }
+        }
+
+        @Override
+        public void stopOperatorApp(IBinder sessionToken, OperatorAppServiceInfo opAppInfo,
+                int userId) {
+            final int callingUid = Binder.getCallingUid();
+            final int resolvedUserId = resolveCallingUserId(Binder.getCallingPid(), callingUid,
+                    userId, "stopOperatorApp");
+            final long identity = Binder.clearCallingIdentity();
+            try {
+                synchronized (mLock) {
+                    try {
+                        getSessionLocked(sessionToken, callingUid, resolvedUserId)
+                                .stopOperatorApp(opAppInfo);
+                    } catch (RemoteException | SessionNotFoundException e) {
+                        Slog.e(TAG, "error in stopOperatorApp", e);
+                    }
+                }
+            } finally {
+                Binder.restoreCallingIdentity(identity);
+            }
+        }
+
+        @Override
+        public void switchOperatorAppState(IBinder sessionToken, OperatorAppServiceInfo opAppInfo,
+                int state, int userId) {
+            final int callingUid = Binder.getCallingUid();
+            final int resolvedUserId = resolveCallingUserId(Binder.getCallingPid(), callingUid,
+                    userId, "switchOperatorAppState");
+            final long identity = Binder.clearCallingIdentity();
+            try {
+                synchronized (mLock) {
+                    try {
+                        getSessionLocked(sessionToken, callingUid, resolvedUserId)
+                                .switchOperatorAppState(opAppInfo, state);
+                    } catch (RemoteException | SessionNotFoundException e) {
+                        Slog.e(TAG, "error in switchOperatorAppState", e);
+                    }
+                }
+            } finally {
+                Binder.restoreCallingIdentity(identity);
+            }
+        }
+
+        @Override
+        public void updateOperatorApp(String iAppServiceId, OperatorAppServiceInfo opAppInfo,
+                int method, Bundle extra, int userId) {
+            final int resolvedUserId = resolveCallingUserId(Binder.getCallingPid(),
+                    Binder.getCallingUid(), userId, "updateOperatorApp");
+            final long identity = Binder.clearCallingIdentity();
+            try {
+                synchronized (mLock) {
+                    UserState userState = getOrCreateUserStateLocked(resolvedUserId);
+                    TvInteractiveAppState iAppState = userState.mIAppMap.get(iAppServiceId);
+                    if (iAppState == null) {
+                        Slogf.e(TAG, "failed to updateOperatorApp - unknown TIAS id "
+                                + iAppServiceId);
+                        return;
+                    }
+                    ComponentName componentName = iAppState.mInfo.getComponent();
+                    ServiceState serviceState = userState.mServiceStateMap.get(componentName);
+                    if (serviceState != null && serviceState.mService != null) {
+                        try {
+                            serviceState.mService.updateOperatorApp(opAppInfo, method, extra);
+                        } catch (RemoteException e) {
+                            Slog.e(TAG, "error in updateOperatorApp", e);
+                        }
+                    } else {
+                        if (serviceState == null) {
+                            serviceState = new ServiceState(
+                                    componentName, iAppServiceId, resolvedUserId);
+                            userState.mServiceStateMap.put(componentName, serviceState);
+                        }
+                        Bundle request = new Bundle();
+                        request.putString(KEY_ACTION, ACTION_UPDATE_OPERATOR_APP);
+                        request.putParcelable(KEY_OPAPPINFO, opAppInfo);
+                        request.putInt(KEY_METHOD, method);
+                        request.putBundle(KEY_EXTRA, extra);
+                        serviceState.addPendingOperatorAppRequest(request);
+                        updateServiceConnectionLocked(componentName, resolvedUserId);
+                    }
+                }
+            } finally {
+                Binder.restoreCallingIdentity(identity);
+            }
+        }
+
+        @Override
+        public void installOperatorApp(String iAppServiceId, OperatorAppServiceInfo opAppInfo,
+                int userId) {
+            final int resolvedUserId = resolveCallingUserId(Binder.getCallingPid(),
+                    Binder.getCallingUid(), userId, "installOperatorApp");
+            final long identity = Binder.clearCallingIdentity();
+            try {
+                synchronized (mLock) {
+                    UserState userState = getOrCreateUserStateLocked(resolvedUserId);
+                    TvInteractiveAppState iAppState = userState.mIAppMap.get(iAppServiceId);
+                    if (iAppState == null) {
+                        Slogf.e(TAG, "failed to installOperatorApp - unknown TIAS id "
+                                + iAppServiceId);
+                        return;
+                    }
+                    ComponentName componentName = iAppState.mInfo.getComponent();
+                    ServiceState serviceState = userState.mServiceStateMap.get(componentName);
+                    if (serviceState != null && serviceState.mService != null) {
+                        try {
+                            serviceState.mService.installOperatorApp(opAppInfo);
+                        } catch (RemoteException e) {
+                            Slog.e(TAG, "error in installOperatorApp", e);
+                        }
+                    } else {
+                        if (serviceState == null) {
+                            serviceState = new ServiceState(
+                                    componentName, iAppServiceId, resolvedUserId);
+                            userState.mServiceStateMap.put(componentName, serviceState);
+                        }
+                        Bundle request = new Bundle();
+                        request.putString(KEY_ACTION, ACTION_INSTALL_OPERATOR_APP);
+                        request.putParcelable(KEY_OPAPPINFO, opAppInfo);
+                        serviceState.addPendingOperatorAppRequest(request);
+                        updateServiceConnectionLocked(componentName, resolvedUserId);
+                    }
+                }
+            } finally {
+                Binder.restoreCallingIdentity(identity);
+            }
+        }
+
+        @Override
+        public void uninstallOperatorApp(String iAppServiceId, OperatorAppServiceInfo opAppInfo,
+                int method, String launchLocation, int userId) {
+            final int resolvedUserId = resolveCallingUserId(Binder.getCallingPid(),
+                    Binder.getCallingUid(), userId, "uninstallOperatorApp");
+            final long identity = Binder.clearCallingIdentity();
+            try {
+                synchronized (mLock) {
+                    UserState userState = getOrCreateUserStateLocked(resolvedUserId);
+                    TvInteractiveAppState iAppState = userState.mIAppMap.get(iAppServiceId);
+                    if (iAppState == null) {
+                        Slogf.e(TAG, "failed to uninstallOperatorApp - unknown TIAS id "
+                                + iAppServiceId);
+                        return;
+                    }
+                    ComponentName componentName = iAppState.mInfo.getComponent();
+                    ServiceState serviceState = userState.mServiceStateMap.get(componentName);
+                    if (serviceState != null && serviceState.mService != null) {
+                        try {
+                            serviceState.mService.uninstallOperatorApp(opAppInfo, method,
+                                    launchLocation);
+                        } catch (RemoteException e) {
+                            Slog.e(TAG, "error in uninstallOperatorApp", e);
+                        }
+                    } else {
+                        if (serviceState == null) {
+                            serviceState = new ServiceState(
+                                    componentName, iAppServiceId, resolvedUserId);
+                            userState.mServiceStateMap.put(componentName, serviceState);
+                        }
+                        Bundle request = new Bundle();
+                        request.putString(KEY_ACTION, ACTION_UNINSTALL_OPERATOR_APP);
+                        request.putParcelable(KEY_OPAPPINFO, opAppInfo);
+                        request.putInt(KEY_METHOD, method);
+                        request.putString(KEY_LAUNCH_LOCATION, launchLocation);
+                        serviceState.addPendingOperatorAppRequest(request);
+                        updateServiceConnectionLocked(componentName, resolvedUserId);
+                    }
+                }
+            } finally {
+                Binder.restoreCallingIdentity(identity);
+            }
+        }
+
+        @Override
+        public void requestOperatorAppPackageStatus(String iAppServiceId,
+                OperatorAppServiceInfo opAppInfo, int userId) {
+            final int resolvedUserId = resolveCallingUserId(Binder.getCallingPid(),
+                    Binder.getCallingUid(), userId, "requestOperatorAppPackageStatus");
+            final long identity = Binder.clearCallingIdentity();
+            try {
+                synchronized (mLock) {
+                    UserState userState = getOrCreateUserStateLocked(resolvedUserId);
+                    TvInteractiveAppState iAppState = userState.mIAppMap.get(iAppServiceId);
+                    if (iAppState == null) {
+                        Slogf.e(TAG, "failed to requestOperatorAppPackageStatus"
+                                + " - unknown TIAS id " + iAppServiceId);
+                        return;
+                    }
+                    ComponentName componentName = iAppState.mInfo.getComponent();
+                    ServiceState serviceState = userState.mServiceStateMap.get(componentName);
+                    if (serviceState != null && serviceState.mService != null) {
+                        try {
+                            serviceState.mService.requestOperatorAppPackageStatus(opAppInfo);
+                        } catch (RemoteException e) {
+                            Slog.e(TAG, "error in requestOperatorAppPackageStatus", e);
+                        }
+                    } else {
+                        if (serviceState == null) {
+                            serviceState = new ServiceState(
+                                    componentName, iAppServiceId, resolvedUserId);
+                            userState.mServiceStateMap.put(componentName, serviceState);
+                        }
+                        Bundle request = new Bundle();
+                        request.putString(KEY_ACTION, ACTION_REQUEST_OPERATOR_APP_PACKAGE_STATUS);
+                        request.putParcelable(KEY_OPAPPINFO, opAppInfo);
+                        serviceState.addPendingOperatorAppRequest(request);
+                        updateServiceConnectionLocked(componentName, resolvedUserId);
+                    }
+                }
+            } finally {
+                Binder.restoreCallingIdentity(identity);
+            }
+        }
+
+        @Override
+        public void requestOperatorAppIcon(String iAppServiceId,
+                OperatorAppServiceInfo opAppInfo, Bundle extra, int userId) {
+            final int resolvedUserId = resolveCallingUserId(Binder.getCallingPid(),
+                    Binder.getCallingUid(), userId, "requestOperatorAppIcon");
+            final long identity = Binder.clearCallingIdentity();
+            try {
+                synchronized (mLock) {
+                    UserState userState = getOrCreateUserStateLocked(resolvedUserId);
+                    TvInteractiveAppState iAppState = userState.mIAppMap.get(iAppServiceId);
+                    if (iAppState == null) {
+                        Slogf.e(TAG, "failed to requestOperatorAppIcon"
+                                + " - unknown TIAS id " + iAppServiceId);
+                        return;
+                    }
+                    ComponentName componentName = iAppState.mInfo.getComponent();
+                    ServiceState serviceState = userState.mServiceStateMap.get(componentName);
+                    if (serviceState != null && serviceState.mService != null) {
+                        try {
+                            serviceState.mService.requestOperatorAppIcon(opAppInfo, extra);
+                        } catch (RemoteException e) {
+                            Slog.e(TAG, "error in requestOperatorAppIcon", e);
+                        }
+                    } else {
+                        if (serviceState == null) {
+                            serviceState = new ServiceState(
+                                    componentName, iAppServiceId, resolvedUserId);
+                            userState.mServiceStateMap.put(componentName, serviceState);
+                        }
+                        Bundle request = new Bundle();
+                        request.putString(KEY_ACTION, ACTION_REQUEST_OPERATOR_APP_ICON);
+                        request.putParcelable(KEY_OPAPPINFO, opAppInfo);
+                        request.putBundle(KEY_EXTRA, extra);
+                        serviceState.addPendingOperatorAppRequest(request);
+                        updateServiceConnectionLocked(componentName, resolvedUserId);
+                    }
+                }
+            } finally {
+                Binder.restoreCallingIdentity(identity);
+            }
+        }
     }
 
     @GuardedBy("mLock")
@@ -3111,7 +3729,8 @@ public class TvInteractiveAppManagerService extends SystemService {
         // Create a session. When failed, send a null token immediately.
         try {
             service.createSession(
-                    channels[1], callback, sessionState.mIAppServiceId, sessionState.mType);
+                    channels[1], callback, sessionState.mIAppServiceId, sessionState.mType,
+                    sessionState.mSubtype);
         } catch (RemoteException e) {
             Slogf.e(TAG, "error in createSession", e);
             sendSessionTokenToClientLocked(sessionState.mClient, sessionState.mIAppServiceId, null,
@@ -3450,6 +4069,7 @@ public class TvInteractiveAppManagerService extends SystemService {
         private ITvInteractiveAppSession mSession;
         private final String mIAppServiceId;
         private final int mType;
+        private final int mSubtype;
         private final ITvInteractiveAppClient mClient;
         private final int mSeq;
         private final ComponentName mComponent;
@@ -3464,13 +4084,14 @@ public class TvInteractiveAppManagerService extends SystemService {
 
         private final int mUserId;
 
-        private SessionState(IBinder sessionToken, String iAppServiceId, int type,
+        private SessionState(IBinder sessionToken, String iAppServiceId, int type, int subtype,
                 ComponentName componentName, ITvInteractiveAppClient client, int seq,
                 int callingUid, int callingPid, int userId) {
             mSessionToken = sessionToken;
             mIAppServiceId = iAppServiceId;
             mComponent = componentName;
             mType = type;
+            mSubtype = subtype;
             mClient = client;
             mSeq = seq;
             mCallingUid = callingUid;
@@ -3579,6 +4200,7 @@ public class TvInteractiveAppManagerService extends SystemService {
         private final String mIAppServiceId;
         private final List<Pair<AppLinkInfo, Boolean>> mPendingAppLinkInfo = new ArrayList<>();
         private final List<Bundle> mPendingAppLinkCommand = new ArrayList<>();
+        private final List<Bundle> mPendingOperatorAppRequests = new ArrayList<>();
 
         private ITvInteractiveAppService mService;
         private ServiceCallback mCallback;
@@ -3597,6 +4219,10 @@ public class TvInteractiveAppManagerService extends SystemService {
 
         private void addPendingAppLinkCommand(Bundle command) {
             mPendingAppLinkCommand.add(command);
+        }
+
+        private void addPendingOperatorAppRequest(Bundle request) {
+            mPendingOperatorAppRequests.add(request);
         }
     }
 
@@ -3690,6 +4316,51 @@ public class TvInteractiveAppManagerService extends SystemService {
                         } catch (RemoteException e) {
                             Slogf.e(TAG, "error in sendAppLinkCommand(" + command
                                     + ") when onServiceConnected", e);
+                        } finally {
+                            Binder.restoreCallingIdentity(identity);
+                        }
+                    }
+                }
+
+                if (!serviceState.mPendingOperatorAppRequests.isEmpty()) {
+                    for (Iterator<Bundle> it =
+                            serviceState.mPendingOperatorAppRequests.iterator();
+                            it.hasNext(); ) {
+                        Bundle request = it.next();
+                        final long identity = Binder.clearCallingIdentity();
+                        try {
+                            String action = request.getString(KEY_ACTION);
+                            OperatorAppServiceInfo opAppInfo = request.getParcelable(
+                                    KEY_OPAPPINFO, OperatorAppServiceInfo.class);
+                            switch (action) {
+                                case ACTION_SEARCH_OPERATOR_APP ->
+                                    serviceState.mService.searchOperatorApp(
+                                            opAppInfo, request.getInt(KEY_METHOD),
+                                            request.getBundle(KEY_EXTRA));
+                                case ACTION_CANCEL_ONGOING_OPERATOR_APP_PACKAGE_OPERATION ->
+                                    serviceState.mService.cancelOngoingOperatorAppPackageOperation(
+                                            opAppInfo);
+                                case ACTION_UPDATE_OPERATOR_APP ->
+                                    serviceState.mService.updateOperatorApp(
+                                            opAppInfo, request.getInt(KEY_METHOD),
+                                            request.getBundle(KEY_EXTRA));
+                                case ACTION_INSTALL_OPERATOR_APP ->
+                                    serviceState.mService.installOperatorApp(opAppInfo);
+                                case ACTION_UNINSTALL_OPERATOR_APP ->
+                                    serviceState.mService.uninstallOperatorApp(
+                                            opAppInfo, request.getInt(KEY_METHOD),
+                                            request.getString(KEY_LAUNCH_LOCATION));
+                                case ACTION_REQUEST_OPERATOR_APP_PACKAGE_STATUS ->
+                                    serviceState.mService.requestOperatorAppPackageStatus(
+                                            opAppInfo);
+                                case ACTION_REQUEST_OPERATOR_APP_ICON ->
+                                    serviceState.mService.requestOperatorAppIcon(
+                                            opAppInfo, request.getBundle(KEY_EXTRA));
+                            }
+                            it.remove();
+                        } catch (RemoteException e) {
+                            Slog.e(TAG, "error in pending operator app request when "
+                                    + "onServiceConnected", e);
                         } finally {
                             Binder.restoreCallingIdentity(identity);
                         }
@@ -3851,6 +4522,39 @@ public class TvInteractiveAppManagerService extends SystemService {
                 Binder.restoreCallingIdentity(identity);
             }
         }
+
+        @Override
+        public void onNotifyOperatorAppPackageStatus(OperatorAppServiceInfo opAppInfo, int status,
+                Bundle extra) {
+            final long identity = Binder.clearCallingIdentity();
+            try {
+                synchronized (mLock) {
+                    ServiceState serviceState = getServiceStateLocked(mComponent, mUserId);
+                    String iAppServiceId = serviceState.mIAppServiceId;
+                    UserState userState = getUserStateLocked(mUserId);
+                    notifyOperatorAppPackageStatusLocked(userState, iAppServiceId, opAppInfo,
+                            status, extra);
+                }
+            } finally {
+                Binder.restoreCallingIdentity(identity);
+            }
+        }
+
+        @Override
+        public void onSendOperatorAppIcon(OperatorAppServiceInfo opAppInfo, Bitmap icon) {
+            final long identity = Binder.clearCallingIdentity();
+            try {
+                synchronized (mLock) {
+                    ServiceState serviceState = getServiceStateLocked(mComponent, mUserId);
+                    String iAppServiceId = serviceState.mIAppServiceId;
+                    UserState userState = getUserStateLocked(mUserId);
+                    sendOperatorAppIconLocked(userState, iAppServiceId, opAppInfo, icon);
+                }
+            } finally {
+                Binder.restoreCallingIdentity(identity);
+            }
+        }
+
     }
 
 
@@ -3952,6 +4656,81 @@ public class TvInteractiveAppManagerService extends SystemService {
         }
 
         @Override
+        public void onOperatorAppSupportedStatus(boolean supported) {
+            synchronized (mLock) {
+                if (DEBUG) {
+                    Slogf.d(TAG, "onOperatorAppSupportedStatus (supported=" + supported + ")");
+                }
+                if (mSessionState.mSession == null || mSessionState.mClient == null) {
+                    return;
+                }
+                try {
+                    mSessionState.mClient.onOperatorAppSupportedStatus(
+                            supported, mSessionState.mSeq);
+                } catch (RemoteException e) {
+                    Slogf.e(TAG, "error in onOperatorAppSupportedStatus", e);
+                }
+            }
+        }
+
+        @Override
+        public void onOperatorAppUpdateRequest(OperatorAppServiceInfo opAppInfo,
+                boolean immediate) {
+            synchronized (mLock) {
+                if (DEBUG) {
+                    Slogf.d(TAG, "onOperatorAppUpdateRequest (opAppInfo=" + opAppInfo
+                            + ", immediate=" + immediate + ")");
+                }
+                if (mSessionState.mSession == null || mSessionState.mClient == null) {
+                    return;
+                }
+                try {
+                    mSessionState.mClient.onOperatorAppUpdateRequest(
+                            opAppInfo, immediate, mSessionState.mSeq);
+                } catch (RemoteException e) {
+                    Slogf.e(TAG, "error in onOperatorAppUpdateRequest", e);
+                }
+            }
+        }
+
+        @Override
+        public void onOperatorAppStatusChanged(OperatorAppServiceInfo opAppInfo, int status,
+                Bundle extra) {
+            synchronized (mLock) {
+                if (DEBUG) {
+                    Slogf.d(TAG, "onOperatorAppStatusChanged (status=" + status + ")");
+                }
+                if (mSessionState.mSession == null || mSessionState.mClient == null) {
+                    return;
+                }
+                try {
+                    mSessionState.mClient.onOperatorAppStatusChanged(
+                            opAppInfo, status, extra, mSessionState.mSeq);
+                } catch (RemoteException e) {
+                    Slogf.e(TAG, "error in onOperatorAppStatusChanged", e);
+                }
+            }
+        }
+
+        @Override
+        public void onOperatorAppStateChanged(OperatorAppServiceInfo opAppInfo, int state) {
+            synchronized (mLock) {
+                if (DEBUG) {
+                    Slogf.d(TAG, "onOperatorAppStateChanged (state=" + state + ")");
+                }
+                if (mSessionState.mSession == null || mSessionState.mClient == null) {
+                    return;
+                }
+                try {
+                    mSessionState.mClient.onOperatorAppStateChanged(
+                            opAppInfo, state, mSessionState.mSeq);
+                } catch (RemoteException e) {
+                    Slogf.e(TAG, "error in onOperatorAppStateChanged", e);
+                }
+            }
+        }
+
+        @Override
         public void onCommandRequest(
                 @TvInteractiveAppService.PlaybackCommandType String cmdType,
                 Bundle parameters) {
@@ -3993,6 +4772,96 @@ public class TvInteractiveAppManagerService extends SystemService {
         }
 
         @Override
+        public void onRequestParentalControlApproval(
+                int requestId, boolean challengeUser, Bundle keyValues) {
+            synchronized (mLock) {
+                if (DEBUG) {
+                    Slogf.d(TAG, "onRequestParentalControlApproval (requestId=" + requestId
+                            + ", challengeUser=" + challengeUser + ")");
+                }
+                if (mSessionState.mSession == null || mSessionState.mClient == null) {
+                    return;
+                }
+                try {
+                    mSessionState.mClient.onRequestParentalControlApproval(
+                            requestId, challengeUser, keyValues, mSessionState.mSeq);
+                } catch (RemoteException e) {
+                    Slogf.e(TAG, "error in onRequestParentalControlApproval", e);
+                }
+            }
+        }
+
+        @Override
+        public void onCancelParentalControlApproval() {
+            synchronized (mLock) {
+                if (DEBUG) {
+                    Slogf.d(TAG, "onCancelParentalControlApproval");
+                }
+                if (mSessionState.mSession == null || mSessionState.mClient == null) {
+                    return;
+                }
+                try {
+                    mSessionState.mClient.onCancelParentalControlApproval(mSessionState.mSeq);
+                } catch (RemoteException e) {
+                    Slogf.e(TAG, "error in onCancelParentalControlApproval", e);
+                }
+            }
+        }
+
+        @Override
+        public void onRequestVerifyParentalControlPin(int requestId, String pcPin) {
+            synchronized (mLock) {
+                if (DEBUG) {
+                    Slogf.d(TAG, "onRequestVerifyParentalControlPin (requestId=" + requestId + ")");
+                }
+                if (mSessionState.mSession == null || mSessionState.mClient == null) {
+                    return;
+                }
+                try {
+                    mSessionState.mClient.onRequestVerifyParentalControlPin(
+                            requestId, pcPin, mSessionState.mSeq);
+                } catch (RemoteException e) {
+                    Slogf.e(TAG, "error in onRequestVerifyParentalControlPin", e);
+                }
+            }
+        }
+
+        @Override
+        public void onRequestParentalControlPinLength() {
+            synchronized (mLock) {
+                if (DEBUG) {
+                    Slogf.d(TAG, "onRequestParentalControlPinLength");
+                }
+                if (mSessionState.mSession == null || mSessionState.mClient == null) {
+                    return;
+                }
+                try {
+                    mSessionState.mClient.onRequestParentalControlPinLength(mSessionState.mSeq);
+                } catch (RemoteException e) {
+                    Slogf.e(TAG, "error in onRequestParentalControlPinLength", e);
+                }
+            }
+        }
+
+        @Override
+        public void onSetParentalControlPin(String oldPcPin, String newPcPin) {
+            synchronized (mLock) {
+                if (DEBUG) {
+                    Slogf.d(TAG, "onSetParentalControlPin");
+                }
+                if (mSessionState.mSession == null || mSessionState.mClient == null) {
+                    return;
+                }
+                try {
+                    mSessionState.mClient.onSetParentalControlPin(
+                            oldPcPin, newPcPin, mSessionState.mSeq);
+                } catch (RemoteException e) {
+                    Slogf.e(TAG, "error in onSetParentalControlPin", e);
+                }
+            }
+        }
+
+        @Override
         public void onSetVideoBounds(Rect rect) {
             synchronized (mLock) {
                 if (DEBUG) {
@@ -4005,6 +4874,43 @@ public class TvInteractiveAppManagerService extends SystemService {
                     mSessionState.mClient.onSetVideoBounds(rect, mSessionState.mSeq);
                 } catch (RemoteException e) {
                     Slogf.e(TAG, "error in onSetVideoBounds", e);
+                }
+            }
+        }
+
+        @Override
+        public void onSetVideoBoundsSourceDisplay(Rect sourceBound, Rect displayBound) {
+            synchronized (mLock) {
+                if (DEBUG) {
+                    Slogf.d(TAG, "onSetVideoBoundsSourceDisplay(sourceBound=" + sourceBound
+                            + ", displayBound=" + displayBound + ")");
+                }
+                if (mSessionState.mSession == null || mSessionState.mClient == null) {
+                    return;
+                }
+                try {
+                    mSessionState.mClient.onSetVideoBoundsSourceDisplay(sourceBound, displayBound,
+                            mSessionState.mSeq);
+                } catch (RemoteException e) {
+                    Slogf.e(TAG, "error in onSetVideoBoundsSourceDisplay", e);
+                }
+            }
+        }
+
+        @Override
+        public void onRequestCurrentVideoBoundsWithTarget(int target) {
+            synchronized (mLock) {
+                if (DEBUG) {
+                    Slogf.d(TAG, "onRequestCurrentVideoBoundsWithTarget");
+                }
+                if (mSessionState.mSession == null || mSessionState.mClient == null) {
+                    return;
+                }
+                try {
+                    mSessionState.mClient.onRequestCurrentVideoBoundsWithTarget(
+                            target, mSessionState.mSeq);
+                } catch (RemoteException e) {
+                    Slogf.e(TAG, "error in onRequestCurrentVideoBoundsWithTarget", e);
                 }
             }
         }
@@ -4466,6 +5372,94 @@ public class TvInteractiveAppManagerService extends SystemService {
                             mSessionState.mSeq);
                 } catch (RemoteException e) {
                     Slogf.e(TAG, "error in onSendWebServiceClientList", e);
+                }
+            }
+        }
+
+        @Override
+        public void onInteractiveAppStreamingTracksChanged(List<TvTrackInfo> tracks) {
+            synchronized (mLock) {
+                if (DEBUG) {
+                    Slogf.d(TAG, "onInteractiveAppStreamingTracksChanged");
+                }
+                if (mSessionState.mSession == null || mSessionState.mClient == null) {
+                    return;
+                }
+                try {
+                    mSessionState.mClient.onInteractiveAppStreamingTracksChanged(
+                            tracks, mSessionState.mSeq);
+                } catch (RemoteException e) {
+                    Slogf.e(TAG, "error in onInteractiveAppStreamingTracksChanged", e);
+                }
+            }
+        }
+
+        @Override
+        public void onKeySetChanged(int value, int[] otherKeys) {
+            synchronized (mLock) {
+                if (DEBUG) {
+                    Slogf.d(TAG, "onKeySetChanged");
+                }
+                if (mSessionState.mSession == null || mSessionState.mClient == null) {
+                    return;
+                }
+                try {
+                    mSessionState.mClient.onKeySetChanged(value, otherKeys, mSessionState.mSeq);
+                } catch (RemoteException e) {
+                    Slogf.e(TAG, "error in onKeySetChanged", e);
+                }
+            }
+        }
+
+        @Override
+        public void onReplaceUiElements(int[] elements) {
+            synchronized (mLock) {
+                if (DEBUG) {
+                    Slogf.d(TAG, "onReplaceUiElements");
+                }
+                if (mSessionState.mSession == null || mSessionState.mClient == null) {
+                    return;
+                }
+                try {
+                    mSessionState.mClient.onReplaceUiElements(elements, mSessionState.mSeq);
+                } catch (RemoteException e) {
+                    Slogf.e(TAG, "error in onReplaceUiElements", e);
+                }
+            }
+        }
+
+        @Override
+        public void onInteractiveAppStreamingTrackSelected(int type, String trackId) {
+            synchronized (mLock) {
+                if (DEBUG) {
+                    Slogf.d(TAG, "onInteractiveAppStreamingTrackSelected");
+                }
+                if (mSessionState.mSession == null || mSessionState.mClient == null) {
+                    return;
+                }
+                try {
+                    mSessionState.mClient.onInteractiveAppStreamingTrackSelected(
+                            type, trackId, mSessionState.mSeq);
+                } catch (RemoteException e) {
+                    Slogf.e(TAG, "error in onInteractiveAppStreamingTrackSelected", e);
+                }
+            }
+        }
+
+        @Override
+        public void onStreamingPlaybackStatusChanged(int status) {
+            synchronized (mLock) {
+                if (DEBUG) {
+                    Slogf.d(TAG, "onStreamingPlaybackStatusChanged");
+                }
+                if (mSessionState.mSession == null || mSessionState.mClient == null) {
+                    return;
+                }
+                try {
+                    mSessionState.mClient.onStreamingPlaybackStatusChanged(
+                            status, mSessionState.mSeq);
+                } catch (RemoteException e) {
+                    Slogf.e(TAG, "error in onStreamingPlaybackStatusChanged", e);
                 }
             }
         }

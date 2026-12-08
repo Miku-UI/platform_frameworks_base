@@ -19,6 +19,7 @@ package android.webkit;
 import static java.lang.annotation.ElementType.TYPE_USE;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.SystemApi;
 import android.content.Context;
@@ -38,33 +39,27 @@ import java.util.List;
  * processing activities are included in the menu and the handling of menu item clicks. This object
  * is requested by WebView through the WebViewDelegate. The object is app process global and the
  * same instance may be used across multiple WebView instances.
- *
- * @hide
  */
 @SystemApi
 @FlaggedApi(Flags.FLAG_SELECTION_ACTION_MENU_CLIENT)
 public class SelectionActionMenuClient {
+
     /**
      * IntDef representing whether the selection menu is shown as a floating action menu or as a
      * dropdown menu anchored at the selected text.
-     *
-     * @hide
      */
+    @Hide
     @IntDef({MENU_TYPE_FLOATING, MENU_TYPE_DROPDOWN})
     @Retention(RetentionPolicy.SOURCE)
     public @interface MenuType {}
 
     /**
      * Menu is shown above or below the selected text as a floating action menu.
-     *
-     * @hide
      */
     @SystemApi public static final int MENU_TYPE_FLOATING = 0;
 
     /**
      * Menu is shown as a dropdown window anchored to the selected text position.
-     *
-     * @hide
      */
     @SystemApi public static final int MENU_TYPE_DROPDOWN = 1;
 
@@ -72,9 +67,8 @@ public class SelectionActionMenuClient {
      * IntDef representing each of the default items that may appear in a selection menu. These
      * items may not necessarily appear in all selection menus but are added if they are applicable
      * to the selected text.
-     *
-     * @hide
      */
+    @Hide
     @IntDef({
         DEFAULT_ITEM_CUT,
         DEFAULT_ITEM_COPY,
@@ -90,51 +84,37 @@ public class SelectionActionMenuClient {
 
     /**
      * Item which, when clicked, cuts the text and stores it in the clipboard.
-     *
-     * @hide
      */
     @SystemApi public static final int DEFAULT_ITEM_CUT = 1;
 
     /**
      * Item which, when clicked, copies the text into the clipboard.
-     *
-     * @hide
      */
     @SystemApi public static final int DEFAULT_ITEM_COPY = 2;
 
     /**
      * Item which, when clicked, inserts text from the clipboard at the selection position.
-     *
-     * @hide
      */
     @SystemApi public static final int DEFAULT_ITEM_PASTE = 3;
 
     /**
      * Item which, when clicked, inserts unstyled text from the clipboard at the selection position.
-     *
-     * @hide
      */
     @SystemApi public static final int DEFAULT_ITEM_PASTE_AS_PLAIN_TEXT = 4;
 
     /**
      * Item which, when clicked, opens a share dialog to send the text using one of the installed
      * apps.
-     *
-     * @hide
      */
     @SystemApi public static final int DEFAULT_ITEM_SHARE = 5;
 
     /**
      * Item which, when clicked, selects all of the text in the currently focused element.
-     *
-     * @hide
      */
     @SystemApi public static final int DEFAULT_ITEM_SELECT_ALL = 6;
 
     /**
      * Item which, when clicked, searches the web for the selected text.
-     *
-     * @hide
      */
     @SystemApi public static final int DEFAULT_ITEM_WEB_SEARCH = 7;
 

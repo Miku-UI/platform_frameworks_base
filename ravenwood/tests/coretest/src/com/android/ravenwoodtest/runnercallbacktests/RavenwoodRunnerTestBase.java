@@ -24,7 +24,9 @@ import android.os.Looper;
 import android.platform.test.ravenwood.RavenwoodAwareTestRunner;
 import android.platform.test.ravenwood.RavenwoodConfigPrivate;
 import android.platform.test.ravenwood.RavenwoodEnablementChecker;
+import android.platform.test.ravenwood.RavenwoodEnablementChecker.PolicyChecker;
 import android.platform.test.ravenwood.RavenwoodEnablementChecker.RunMode;
+import android.platform.test.ravenwood.RavenwoodEnvironment;
 import android.util.Log;
 
 import junitparams.JUnitParamsRunner;
@@ -39,10 +41,13 @@ import org.junit.runner.RunWith;
 import org.junit.runner.notification.Failure;
 import org.junit.runner.notification.RunListener;
 
+import java.io.IOException;
+import java.io.StringReader;
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicReference;
@@ -81,8 +86,11 @@ public abstract class RavenwoodRunnerTestBase {
         RunMode runMode() default RunMode.Normal;
         String enablementPolicy() default "";
         String overridingRegex() default "";
-        boolean ignoreLargeTests() default false;
+        String knownBadTests() default "";
+
         boolean dumpTestsOnly() default false;
+        boolean excludeFlakyTests() default false;
+        boolean excludeLargeTests() default false;
     }
 
     private static final AtomicReference<Throwable> sError = new AtomicReference<>();
@@ -145,6 +153,21 @@ public abstract class RavenwoodRunnerTestBase {
         doTest(testClazz, testClazz.getAnnotation(Expected.class));
     }
 
+    private static PolicyChecker parseKnownBadTests(String knownBadTests) {
+        if (knownBadTests == null || knownBadTests.isEmpty()) {
+            return null;
+        }
+        try {
+            return RavenwoodEnablementChecker.parseKnownBadTests(
+                    "[in-memory]",
+                    new StringReader(knownBadTests),
+                    RavenwoodEnvironment.getInstance().getTestModuleName(),
+                    LocalDate.now());
+        } catch (IOException e) {
+            throw new RuntimeException(e);
+        }
+    }
+
     /**
      * Run a given test class, and compare the result collected with
      * {@link ResultCollectingListener} to expected results (as a string).
@@ -158,8 +181,10 @@ public abstract class RavenwoodRunnerTestBase {
                 expected.runMode(),
                 expected.enablementPolicy(),
                 expected.overridingRegex(),
-                expected.ignoreLargeTests(),
-                expected.dumpTestsOnly());
+                expected.dumpTestsOnly(),
+                expected.excludeFlakyTests(),
+                expected.excludeLargeTests(),
+                parseKnownBadTests(expected.knownBadTests()));
 
         sError.set(null);
 

@@ -25,7 +25,7 @@ import com.android.systemui.media.controls.shared.model.MediaDeviceData
 import javax.inject.Inject
 
 /** A [LogBuffer] for media device changes */
-class MediaDeviceLogger @Inject constructor(@MediaDeviceLog private val buffer: LogBuffer) {
+class MediaDeviceLogger @Inject constructor(@param:MediaDeviceLog private val buffer: LogBuffer) {
 
     fun logBroadcastEvent(event: String, reason: Int, broadcastId: Int) {
         buffer.log(
@@ -124,6 +124,25 @@ class MediaDeviceLogger @Inject constructor(@MediaDeviceLog private val buffer: 
                 str2 = title.toString()
             },
             { "media notification entered MediaDeviceManager, packageName: $str1, title: $str2" },
+        )
+    }
+
+    fun logMediaDeviceUpdate(
+        key: String,
+        mediaDeviceData: MediaDeviceData?,
+        isMediaAvailable: Boolean = true,
+    ) {
+        buffer.log(
+            TAG,
+            LogLevel.DEBUG,
+            {
+                str1 = key
+                str2 = mediaDeviceData?.name?.toString()
+                bool1 = isMediaAvailable
+            },
+            {
+                "media device is updated, key: $str1, isMediaDataAvailable: $bool1, deviceName: $str2"
+            },
         )
     }
 

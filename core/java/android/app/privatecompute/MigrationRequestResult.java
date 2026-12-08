@@ -17,6 +17,7 @@
 package android.app.privatecompute;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -30,7 +31,6 @@ import java.lang.annotation.RetentionPolicy;
 /**
  * Result of a migration request initiated by a PCC component.
  */
-@FlaggedApi(android.app.privatecompute.flags.Flags.FLAG_ENABLE_PCC_FRAMEWORK_SUPPORT)
 public final class MigrationRequestResult implements Parcelable {
 
     /** The non-PCC process has accepted the request and will begin migration. */
@@ -39,7 +39,7 @@ public final class MigrationRequestResult implements Parcelable {
     /** The non-PCC process has rejected the request. */
     public static final int MIGRATION_REQUEST_REJECTED = 2;
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = { "MIGRATION_REQUEST_" }, value = {
             MIGRATION_REQUEST_ACCEPTED,
             MIGRATION_REQUEST_REJECTED

@@ -16,6 +16,7 @@
 
 package android.media.tv.extension;
 
+import android.annotation.Hide;
 import android.content.Context;
 import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteOpenHelper;
@@ -35,10 +36,8 @@ import android.util.Log;
  * <p>This class implements the {@link #onCreate}, {@link #onUpgrade} that is
  * inherited from SQLiteOpenHelper. The on create pre-creates the tv_extension.db
  * and populates it. </p>
- *
- * @hide
- *
  */
+@Hide
 public class TvExtensionDbHelper extends SQLiteOpenHelper {
     private static final int DATABASE_VERSION = 1;
     private static final String DATABASE_NAME = "tv_extension.db";
@@ -281,6 +280,18 @@ public class TvExtensionDbHelper extends SQLiteOpenHelper {
                 + " INTEGER, "
                 + InteractiveSettings.COLUMN_OPAPP_LAUNCH_PARAMS
                 + " TEXT,"
+                + InteractiveSettings.COLUMN_AEAS_FILTER_AUDIENCE
+                + " INTEGER DEFAULT 0, "
+                + InteractiveSettings.COLUMN_AEAS_FILTER_PRIORITY
+                + " INTEGER DEFAULT 0, "
+                + InteractiveSettings.COLUMN_IS_ATSC_3_0_SUPPORTED
+                + " INTEGER DEFAULT 0, "
+                + InteractiveSettings.COLUMN_IS_AEAS_ENABLED
+                + " INTEGER DEFAULT 1, "
+                + InteractiveSettings.COLUMN_IS_AEAS_AUDIO_ENABLED
+                + " INTEGER DEFAULT 0, "
+                + InteractiveSettings.COLUMN_SIGNED_SIGNAL_CHECK_ENABLED
+                + " INTEGER DEFAULT 0, "
                 + "CHECK (" + InteractiveSettings.COLUMN_GINGA_STATE + " BETWEEN 0 AND 1),"
                 + "CHECK (" + InteractiveSettings.COLUMN_GINGA_AUTO_START_APPLICATION_STATE
                 + " BETWEEN 0 AND 1),"
@@ -295,7 +306,15 @@ public class TvExtensionDbHelper extends SQLiteOpenHelper {
                 + "CHECK ("
                 + InteractiveSettings.COLUMN_HBBTV_PRIVACY_POLICY_PERSISTENT_STORAGE
                 + " BETWEEN 0 AND 1), "
-                + "CHECK (" + InteractiveSettings.COLUMN_HBBTV_ENABLE + " BETWEEN 0 AND 1) "
+                + "CHECK (" + InteractiveSettings.COLUMN_HBBTV_ENABLE + " BETWEEN 0 AND 1), "
+                + "CHECK (" + InteractiveSettings.COLUMN_IS_ATSC_3_0_SUPPORTED
+                + " BETWEEN 0 AND 1),"
+                + "CHECK (" + InteractiveSettings.COLUMN_IS_AEAS_ENABLED
+                + " BETWEEN 0 AND 1),"
+                + "CHECK (" + InteractiveSettings.COLUMN_IS_AEAS_AUDIO_ENABLED
+                + " BETWEEN 0 AND 1),"
+                + "CHECK (" + InteractiveSettings.COLUMN_SIGNED_SIGNAL_CHECK_ENABLED
+                + " BETWEEN 0 AND 1)"
                 + ");");
         db.execSQL("INSERT INTO " + TvExtensionContract.INTERACTIVE_SETTING_TABLE
                 + " DEFAULT VALUES;");

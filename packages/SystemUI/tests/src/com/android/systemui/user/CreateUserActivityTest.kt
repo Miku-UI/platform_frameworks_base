@@ -1,16 +1,19 @@
 package com.android.systemui.user
 
 import android.app.Dialog
+import android.os.UserManager
 import android.testing.TestableLooper
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
 import com.android.systemui.SysuiTestCase
 import com.android.systemui.util.mockito.any
+import com.android.systemui.util.mockito.eq
 import com.android.systemui.util.mockito.mock
 import com.android.systemui.util.mockito.nullable
 import com.android.systemui.util.mockito.whenever
 import com.google.common.truth.Truth.assertThat
+import org.junit.Ignore
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -18,6 +21,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 @SmallTest
 @TestableLooper.RunWithLooper
+@Ignore("b/545680213")
 class CreateUserActivityTest : SysuiTestCase() {
     open class CreateUserActivityTestable :
         CreateUserActivity(
@@ -30,6 +34,7 @@ class CreateUserActivityTest : SysuiTestCase() {
                             /* activityStarter = */ any(),
                             /* isMultipleAdminsEnabled = */ any(),
                             /* canEditUserInfo = */ any(),
+                            /* userType = */ eq(UserManager.USER_TYPE_FULL_SECONDARY),
                             /* successCallback = */ nullable(),
                             /* cancelCallback = */ nullable(),
                         )

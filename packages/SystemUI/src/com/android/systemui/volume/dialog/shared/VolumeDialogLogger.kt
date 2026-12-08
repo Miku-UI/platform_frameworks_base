@@ -20,12 +20,13 @@ import com.android.systemui.log.LogBuffer
 import com.android.systemui.log.core.LogLevel
 import com.android.systemui.log.dagger.VolumeLog
 import com.android.systemui.volume.Events
+import com.android.systemui.volume.dialog.ringer.ui.viewmodel.RingerDrawerState
 import javax.inject.Inject
 
 private const val TAG = "SysUI_VolumeDialog"
 
 /** Logs events related to the Volume Panel. */
-class VolumeDialogLogger @Inject constructor(@VolumeLog private val logBuffer: LogBuffer) {
+class VolumeDialogLogger @Inject constructor(@param:VolumeLog private val logBuffer: LogBuffer) {
 
     fun onShow(reason: Int) {
         logBuffer.log(
@@ -78,12 +79,18 @@ class VolumeDialogLogger @Inject constructor(@VolumeLog private val logBuffer: L
         )
     }
 
-    fun onRingerDrawerAvailable(modes: List<RingerMode>) {
+    fun onRingerDrawerAvailable(
+        modes: List<RingerMode>,
+        drawerState: RingerDrawerState,
+        selected: RingerMode,
+    ) {
         logBuffer.log(
             TAG,
             LogLevel.DEBUG,
             { str1 = modes.joinToString(",") { it.value.toString() } },
-            { "Ringer drawer available with modes: $str1" },
+            {
+                "Ringer drawer available with modes: $str1; drawerState: $drawerState; selected mode = $selected"
+            },
         )
     }
 

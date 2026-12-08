@@ -18,10 +18,14 @@ package com.android.systemui.window.ui
 
 import android.util.Log
 import android.view.Choreographer
+import android.view.SurfaceControl
 import android.view.View
+import android.view.ViewTreeObserver
 import androidx.annotation.MainThread
 import com.android.app.tracing.coroutines.TrackTracer
 import com.android.systemui.dagger.SysUISingleton
+import com.android.systemui.scene.shared.flag.DepthControllerCleanupFlag
+import com.android.systemui.scene.shared.flag.SceneContainerFlag
 import com.android.systemui.scene.ui.view.WindowRootView
 import com.android.systemui.statusbar.BlurUtils
 import com.android.systemui.util.Assert
@@ -40,6 +44,12 @@ typealias BlurAppliedListener = (BlurEffect) -> Unit
 interface BlurChoreographer {
     /** Apply the specific blur effect */
     fun applyBlur(blurEffect: BlurEffect)
+
+    /** Apply the specific blur effect on a SurfaceControl Transaction */
+    fun applyBlur(transaction: SurfaceControl.Transaction, radius: Int)
+
+    /** Apply throttling on the blur applied to the root view. */
+    fun applyBlurThrottling(throttled: Boolean)
 
     /**
      * Set/reset early wakeup flag on SurfaceFlinger, the system compositor. Setting true will
@@ -64,6 +74,10 @@ interface BlurChoreographer {
 class NoopBlurChoreographer : BlurChoreographer {
     override fun applyBlur(blurEffect: BlurEffect) = Unit
 
+    override fun applyBlur(transaction: SurfaceControl.Transaction, radius: Int) = Unit
+
+    override fun applyBlurThrottling(throttled: Boolean) = Unit
+
     override fun setPersistentEarlyWakeup(persistentEarlyWakeup: Boolean) = Unit
 
     override fun registerOnBlurAppliedListener(listener: BlurAppliedListener) = Unit
@@ -82,6 +96,49 @@ class DefaultBlurChoreographer(
     private var wasUpdateScheduledForThisFrame = false
     private var lastScheduledBlurEffect = BlurEffect(radius = 0f, scale = 1.0f)
     private var blurAppliedListener: BlurAppliedListener? = null
+    private var registeredViewTreeObserver: ViewTreeObserver? = null
+    private var retryBlurEffect: BlurEffect? = null
+
+    private val attachStateChangeListener =
+        object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) {}
+
+            override fun onViewDetachedFromWindow(v: View) {
+                logger.logDetachedFromWindow()
+                unregisterOnDrawListener()
+            }
+        }
+
+    private val onDrawListener =
+        ViewTreeObserver.OnDrawListener {
+            val effect = retryBlurEffect ?: return@OnDrawListener
+            retryBlurEffect = null
+            rootView.post {
+                unregisterOnDrawListener()
+                logger.logRetryBlurAttempt(effect)
+                applyBlur(effect)
+            }
+        }
+
+    private fun registerOnDrawListener() {
+        if (registeredViewTreeObserver != null) return
+        logger.logRegisterOnDrawListener()
+        val observer = rootView.viewTreeObserver
+        registeredViewTreeObserver = observer
+        observer.addOnDrawListener(onDrawListener)
+        rootView.addOnAttachStateChangeListener(attachStateChangeListener)
+    }
+
+    private fun unregisterOnDrawListener() {
+        if (registeredViewTreeObserver == null) return
+        logger.logUnregisterOnDrawListener()
+        val observer = registeredViewTreeObserver ?: rootView.viewTreeObserver
+        if (observer.isAlive) {
+            observer.removeOnDrawListener(onDrawListener)
+        }
+        rootView.removeOnAttachStateChangeListener(attachStateChangeListener)
+        registeredViewTreeObserver = null
+    }
 
     private val newFrameCallback =
         Choreographer.FrameCallback {
@@ -92,7 +149,7 @@ class DefaultBlurChoreographer(
                 false,
                 lastScheduledBlurEffect.scale,
             )
-            TrackTracer.instantForGroup(
+            TrackTracer.legacyInstantForGroup(
                 traceTag,
                 "appliedBlurRadius",
                 lastScheduledBlurEffect.radius.toInt(),
@@ -104,6 +161,24 @@ class DefaultBlurChoreographer(
     override fun applyBlur(blurEffect: BlurEffect) {
         Assert.isMainThread()
         val newBlurRadius = blurEffect.radius.toInt()
+        if (SceneContainerFlag.isEnabled && rootView.viewRootImpl == null) {
+            return
+        }
+        if (rootView.viewRootImpl?.surfaceControl?.isValid == false) {
+            if (DepthControllerCleanupFlag.isEnabled) {
+                logger.logSurfaceControlInvalid(blurEffect)
+                retryBlurEffect = blurEffect
+                registerOnDrawListener()
+                return
+            } else if (SceneContainerFlag.isEnabled) {
+                return
+            }
+        }
+        if (DepthControllerCleanupFlag.isEnabled) {
+            unregisterOnDrawListener()
+            retryBlurEffect = null // Cancel any pending retry because we have a new, valid request
+        }
+
         // Expectation is that we schedule only one frame callback per frame
         if (wasUpdateScheduledForThisFrame) {
             // Update this value so that the frame callback picks up this value when it runs
@@ -112,19 +187,26 @@ class DefaultBlurChoreographer(
             }
             lastScheduledBlurEffect = blurEffect
             return
-        } else if (lastScheduledBlurEffect == blurEffect) {
-            logger.logSkipApplyBlur(
-                blurEffect,
-                wasUpdateScheduledForThisFrame,
-                lastScheduledBlurEffect,
-            )
+        } else if (SceneContainerFlag.isEnabled && lastScheduledBlurEffect == blurEffect) {
+            logger.logSkipApplyBlur(blurEffect, false, lastScheduledBlurEffect)
             return
         }
-        TrackTracer.instantForGroup(traceTag, "preparedBlurRadius", newBlurRadius)
+        TrackTracer.legacyInstantForGroup(traceTag, "preparedBlurRadius", newBlurRadius)
         lastScheduledBlurEffect = blurEffect
         wasUpdateScheduledForThisFrame = true
         blurUtils.prepareBlur(newBlurRadius)
         choreographer.postFrameCallback(newFrameCallback)
+    }
+
+    override fun applyBlur(transaction: SurfaceControl.Transaction, radius: Int) {
+        val surface = rootView.viewRootImpl?.surfaceControl
+        if (surface?.isValid == true) {
+            transaction.setBackgroundBlurRadius(surface, radius)
+        }
+    }
+
+    override fun applyBlurThrottling(throttled: Boolean) {
+        blurUtils.applyBlurThrottling(rootView.viewRootImpl, throttled)
     }
 
     override fun setPersistentEarlyWakeup(persistentEarlyWakeup: Boolean) {

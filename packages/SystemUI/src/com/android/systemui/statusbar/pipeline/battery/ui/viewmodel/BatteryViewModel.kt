@@ -21,9 +21,8 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.unit.TextUnit
-import androidx.compose.ui.unit.sp
 import com.android.systemui.common.shared.model.ContentDescription
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.lifecycle.HydratedActivatable
@@ -247,26 +246,16 @@ sealed class BatteryViewModel(
 
     companion object {
         /**
-         * Status bar battery height, based on a 26.5x13 base canvas. Defined in [sp] so that the
-         * icon properly scales when the font size changes (consistent with other status bar icons)
-         */
-        fun getStatusBarBatteryHeight(context: Context): TextUnit {
-            return (13 * getScaleFactor(context)).sp
-        }
-
-        /**
          * [TextStyle] for status bar battery text [Composable]s. The size of this text will scale
          * consistent with display size changes
          */
         @OptIn(ExperimentalMaterial3ExpressiveApi::class) // Required for bodyMediumEmphasized style
         @Composable
-        fun getStatusBarBatteryTextStyle(context: Context): TextStyle {
+        fun getStatusBarBatteryTextStyle(): TextStyle {
+            val scaleFactor =
+                LocalResources.current.getFloat(R.dimen.status_bar_icon_scale_factor)
             val baseStyle = MaterialTheme.typography.bodyMediumEmphasized
-            return baseStyle.copy(fontSize = baseStyle.fontSize * getScaleFactor(context))
-        }
-
-        private fun getScaleFactor(context: Context): Float {
-            return context.resources.getFloat(R.dimen.status_bar_icon_scale_factor)
+            return baseStyle.copy(fontSize = baseStyle.fontSize * scaleFactor)
         }
 
         /** Resource id used to identify battery composable view in SysUI tests */

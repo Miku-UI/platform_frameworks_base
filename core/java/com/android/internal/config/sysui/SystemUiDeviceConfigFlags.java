@@ -547,6 +547,56 @@ public final class SystemUiDeviceConfigFlags {
      */
     public static final String NLS_COMPLETION_DURATION_MS = "nls_completion_duration_ms";
 
+    // Flags related to ContextualCursor GestureDetection
+
+    /**
+     * (boolean) Whether to print the cursor positions to the system log when (and ONLY WHEN) a
+     * trigger gesture is detected, so that they can be included in the user feedback.
+     */
+    public static final String
+            CONTEXTUAL_CURSOR_GESTURE_LOGGING_FOR_FEEDBACK =
+            "contextual_cursor_gesture_logging_for_feedback";
+
+    /**
+     * (long) The cooldown between the last trigger and the next detection cycle.
+     * The value is a positive integer.
+     * The unit is milliseconds.
+     */
+    public static final String CONTEXTUAL_CURSOR_GESTURE_COOLDOWN_MS =
+            "contextual_cursor_gesture_cooldown_ms";
+
+    /**
+     * (long) The threshold after which the first cursor movement window is ignored.
+     * If the cursor is in an idle state for X milliseconds then ignore cursor movement for the next
+     * Y milliseconds: this parameter is X.
+     * The value is a positive integer.
+     * The unit is milliseconds.
+     */
+    public static final String CONTEXTUAL_CURSOR_GESTURE_IDLE_THRESHOLD_MS =
+            "contextual_cursor_gesture_idle_threshold_ms";
+
+    /**
+     * (long) How long to ignore cursor movement after an idle period has passed.
+     * If the cursor is in an idle state for X milliseconds then ignore cursor movement for the next
+     * Y milliseconds: this parameter is Y.
+     * The value is a positive integer.
+     * The unit is milliseconds.
+     */
+    public static final String CONTEXTUAL_CURSOR_GESTURE_IDLE_IGNORE_FORWARD_MS =
+            "contextual_cursor_gesture_idle_ignore_forward_ms";
+
+    /**
+     * (long) How long the detection is paused after a click-release action.
+     * The value is a positive integer.
+     * The unit is milliseconds.
+     */
+    public static final String CONTEXTUAL_CURSOR_GESTURE_POST_CLICK_IGNORE_MS =
+            "contextual_cursor_gesture_post_click_ignore_ms";
+
+
+
+
+
     private SystemUiDeviceConfigFlags() {
     }
 }

@@ -15,9 +15,14 @@ package com.android.systemui.shared.clocks
 
 import android.app.ActivityManager
 import android.app.UserSwitchObserver
+import android.app.customization.clock.ClockDescription
+import android.app.customization.clock.ClockManager
+import android.app.customization.clock.IClockManagerCallback
+import android.content.ComponentName
 import android.content.Context
 import android.database.ContentObserver
 import android.net.Uri
+import android.os.PersistableBundle
 import android.os.Trace
 import android.os.UserHandle
 import android.provider.Settings
@@ -31,6 +36,7 @@ import com.android.systemui.plugins.PluginListener
 import com.android.systemui.plugins.PluginManager
 import com.android.systemui.plugins.keyguard.VPointF
 import com.android.systemui.plugins.keyguard.VRectF
+import com.android.systemui.plugins.keyguard.ui.clocks.ClockAssets
 import com.android.systemui.plugins.keyguard.ui.clocks.ClockController
 import com.android.systemui.plugins.keyguard.ui.clocks.ClockEventListener
 import com.android.systemui.plugins.keyguard.ui.clocks.ClockId
@@ -38,6 +44,7 @@ import com.android.systemui.plugins.keyguard.ui.clocks.ClockMessageBuffers
 import com.android.systemui.plugins.keyguard.ui.clocks.ClockMetadata
 import com.android.systemui.plugins.keyguard.ui.clocks.ClockPickerConfig
 import com.android.systemui.plugins.keyguard.ui.clocks.ClockProvider
+import com.android.systemui.plugins.keyguard.ui.clocks.ClockProviderEventListener
 import com.android.systemui.plugins.keyguard.ui.clocks.ClockProviderPlugin
 import com.android.systemui.plugins.keyguard.ui.clocks.ClockSettings
 import com.android.systemui.util.ThreadAssert
@@ -47,7 +54,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -55,6 +64,7 @@ import org.json.JSONObject
 private const val KEY_TIMESTAMP = "appliedTimestamp"
 private val KNOWN_PLUGINS: Map<String, List<ClockMetadata>> =
     mapOf(
+        "com.android.systemui.clocks.atlas" to listOf(ClockMetadata("DIGITAL_CLOCK_ATLAS")),
         "com.android.systemui.clocks.bignum" to listOf(ClockMetadata("ANALOG_CLOCK_BIGNUM")),
         "com.android.systemui.clocks.calligraphy" to
             listOf(ClockMetadata("DIGITAL_CLOCK_CALLIGRAPHY")),
@@ -125,6 +135,12 @@ open class ClockRegistry(
             }
         }
 
+    private val clockChangedListener = ClockManager.OnClockChangedListener {
+        scope.launch(bgDispatcher) { querySettings() }
+        triggerOnCurrentClockChanged()
+        triggerOnAvailableClocksChanged()
+    }
+
     private val pluginListener =
         object : PluginListener<ClockProviderPlugin> {
             override val logBuffer: MessageBuffer = logger.buffer
@@ -192,7 +208,15 @@ open class ClockRegistry(
                 pluginContext: Context,
                 manager: PluginLifecycleManager<ClockProviderPlugin>,
             ) {
-                plugin.initialize(clockBuffers)
+                plugin.initialize(
+                    bgDispatcher.asExecutor(),
+                    clockBuffers,
+                    object : ClockProviderEventListener {
+                        override fun onClockAvailabilityChanged() {
+                            triggerOnAvailableClocksChanged()
+                        }
+                    },
+                )
 
                 var isClockListChanged = false
                 for (clock in plugin.getClocks()) {
@@ -274,7 +298,23 @@ open class ClockRegistry(
 
     private val userSwitchObserver =
         object : UserSwitchObserver() {
+            var currentListeningUserId = UserHandle.USER_NULL
+
             override fun onUserSwitchComplete(newUserId: Int) {
+                // Shift the ClockManager listener to the new user profile
+                val clockManager = ClockManager.getInstance(context)
+                if (currentListeningUserId != UserHandle.USER_NULL) {
+                    clockManager?.removeOnClockChangedListenerAsUser(
+                        clockChangedListener,
+                        currentListeningUserId,
+                    )
+                }
+                currentListeningUserId = newUserId
+                clockManager?.addOnClockChangedListenerAsUser(
+                    clockChangedListener,
+                    currentListeningUserId,
+                )
+
                 scope.launch(bgDispatcher) { querySettings() }
             }
         }
@@ -324,6 +364,21 @@ open class ClockRegistry(
 
     var isRegistered: Boolean = false
         private set
+
+    fun refreshSettings() {
+        scope.launch(bgDispatcher) {
+            availableClocks["DIGITAL_CLOCK_ATLAS"]?.manager?.let { manager ->
+                if (!manager.isLoaded) return@let
+                manager.unloadPlugin()
+                delay(250)
+                manager.loadPlugin()
+            }
+
+            querySettings()
+            triggerOnCurrentClockChanged()
+            triggerOnAvailableClocksChanged()
+        }
+    }
 
     @OpenForTesting
     open fun querySettings() {
@@ -413,7 +468,37 @@ open class ClockRegistry(
     }
 
     suspend fun mutateSetting(mutator: (ClockSettings) -> ClockSettings) {
-        withContext(bgDispatcher) { applySettings(mutator(settings ?: ClockSettings())) }
+        withContext(bgDispatcher) {
+            applySettings(mutator(settings ?: ClockSettings()))
+
+            // Update ClockManager if the clock is not DIGITAL_CLOCK_ATLAS
+            val clockManager: ClockManager? = ClockManager.getInstance(context)
+            val currentClockId = settings?.clockId ?: DEFAULT_CLOCK_ID
+            if (clockManager != null && currentClockId != "DIGITAL_CLOCK_ATLAS") {
+                val componentName =
+                    availableClocks[currentClockId]?.manager?.componentName
+                        ?: ComponentName("UNKNOWN_CLOCK_PACKAGE_NAME", "UNKNOWN_CLOCK_CLASS_NAME")
+                val clockDescription =
+                    ClockDescription(
+                        /* componentName= */ componentName,
+                        /* id= */ currentClockId,
+                        /* title= */ null,
+                        /* description= */ null,
+                        /* seedColor= */ null,
+                        /* assetNames= */ null,
+                        PersistableBundle(),
+                    )
+                clockManager.setClock(
+                    clockDescription,
+                    null,
+                    object : IClockManagerCallback.Stub() {
+                        override fun onClockChanged() {
+                            logger.i("setClock with id $currentClockId completed")
+                        }
+                    },
+                )
+            }
+        }
     }
 
     var currentClockId: ClockId
@@ -443,7 +528,15 @@ open class ClockRegistry(
 
     init {
         // Initialize & register default clock designs
-        defaultClockProvider.initialize(clockBuffers)
+        defaultClockProvider.initialize(
+            bgDispatcher.asExecutor(),
+            clockBuffers,
+            object : ClockProviderEventListener {
+                override fun onClockAvailabilityChanged() {
+                    triggerOnAvailableClocksChanged()
+                }
+            },
+        )
         for (clock in defaultClockProvider.getClocks()) {
             availableClocks[clock.clockId] = ClockInfo(clock, defaultClockProvider, null)
             clock.replacementTarget?.let { replacementMap[clock.clockId] = it }
@@ -469,6 +562,8 @@ open class ClockRegistry(
             ClockProviderPlugin::class.java,
             /*allowMultiple=*/ true,
         )
+
+        ClockManager.getInstance(context)?.addOnClockChangedListener(clockChangedListener)
 
         scope.launch(bgDispatcher) { querySettings() }
         if (handleAllUsers) {
@@ -497,6 +592,7 @@ open class ClockRegistry(
         isRegistered = false
 
         pluginManager.removePluginListener(pluginListener)
+        ClockManager.getInstance(context)?.removeOnClockChangedListener(clockChangedListener)
         context.contentResolver.unregisterContentObserver(settingObserver)
         if (handleAllUsers) {
             ActivityManager.getService().unregisterUserSwitchObserver(userSwitchObserver)
@@ -618,19 +714,24 @@ open class ClockRegistry(
         return availableClocks[clockId]?.provider?.getClockPickerConfig(clockSettings)
     }
 
-    fun createExampleClock(ctx: Context, clockId: ClockId): ClockController? {
-        return createClock(ctx, clockId)
+    fun createExampleClock(
+        ctx: Context,
+        clockId: ClockId,
+        assets: ClockAssets? = null,
+    ): ClockController? {
+        return createClock(ctx, clockId, assets)
     }
 
     suspend fun createPreviewClockAsync(
         ctx: Context,
         settings: ClockSettings,
+        assets: ClockAssets? = null,
     ): Deferred<ClockController> {
         return withContext(bgDispatcher) {
             async {
                 synchronized(availableClocks) {
                     availableClocks[settings.clockId]?.manager?.loadPlugin()
-                    val result = createClock(ctx, settings)
+                    val result = createClock(ctx, settings, assets)
                     verifyLoadedProviders()
 
                     if (result != null) {
@@ -697,16 +798,33 @@ open class ClockRegistry(
         return createDefaultClock(ctx) { attachEndChangeTrace(this) }
     }
 
-    private fun createClock(ctx: Context, targetClockId: ClockId): ClockController? {
+    private fun createClock(
+        ctx: Context,
+        targetClockId: ClockId,
+        assets: ClockAssets? = null,
+    ): ClockController? {
         var settings = this.settings ?: ClockSettings()
         if (targetClockId != settings.clockId) {
             settings = settings.copy(clockId = targetClockId)
         }
-        return createClock(ctx, settings)
+        return createClock(ctx, settings, assets)
     }
 
-    private fun createClock(ctx: Context, settings: ClockSettings): ClockController? {
-        return availableClocks[settings.clockId]?.provider?.createClock(ctx, settings)
+    private fun createClock(
+        ctx: Context,
+        settings: ClockSettings,
+        assets: ClockAssets? = null,
+    ): ClockController? {
+        if (handleAllUsers && settings.clockId == "DIGITAL_CLOCK_ATLAS" && assets == null) {
+            val currentUserId = ActivityManager.getCurrentUser()
+            val currentUserHandle = UserHandle.of(currentUserId)
+            val userContext = ctx.createContextAsUser(currentUserHandle, 0 /* flags */)
+
+            return availableClocks[settings.clockId]
+                ?.provider
+                ?.createClock(userContext, settings, assets)
+        }
+        return availableClocks[settings.clockId]?.provider?.createClock(ctx, settings, assets)
     }
 
     fun dump(pw: PrintWriter, args: Array<out String>) {

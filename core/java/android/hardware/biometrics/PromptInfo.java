@@ -17,6 +17,7 @@
 package android.hardware.biometrics;
 
 import android.annotation.DrawableRes;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.content.ComponentName;
@@ -31,8 +32,8 @@ import java.util.List;
 
 /**
  * Contains the information set/requested by the caller of the {@link BiometricPrompt}
- * @hide
  */
+@Hide
 public class PromptInfo implements Parcelable {
     @DrawableRes private int mLogoRes;
     @Nullable private Bitmap mLogoBitmap;
@@ -63,8 +64,15 @@ public class PromptInfo implements Parcelable {
     private ComponentName mRealCallerForConfirmDeviceCredentialActivity = null;
     private String mClassNameIfItIsConfirmDeviceCredentialActivity = null;
     private boolean mIsSystemCaller = false;
+    private boolean mIsEmbeddedPrompt = false;
     private int mDisplayId = Display.DEFAULT_DISPLAY;
+    private int mPreviousTranslationOffset = -1;
+    private int mNextTranslationOffset = -1;
     private boolean mNotifyVdmAuthenticationRequested = false;
+    private int mEmbeddedPromptStartMode = 0;
+
+    @BiometricManager.AuthenticationPurpose
+    private int mAuthenticationPurpose = BiometricManager.AUTHENTICATION_PURPOSE_UNKNOWN;
 
     public PromptInfo() {
     }
@@ -107,6 +115,11 @@ public class PromptInfo implements Parcelable {
                 IdentityCheckInfo.class);
         mDisplayId = in.readInt();
         mNotifyVdmAuthenticationRequested = in.readBoolean();
+        mIsEmbeddedPrompt = in.readBoolean();
+        mEmbeddedPromptStartMode = in.readInt();
+        mAuthenticationPurpose = in.readInt();
+        mPreviousTranslationOffset = in.readInt();
+        mNextTranslationOffset = in.readInt();
     }
 
     public static final Creator<PromptInfo> CREATOR = new Creator<PromptInfo>() {
@@ -159,6 +172,11 @@ public class PromptInfo implements Parcelable {
         dest.writeParcelable(mIdentityCheckInfo, 0 /* parcelableFlags */);
         dest.writeInt(mDisplayId);
         dest.writeBoolean(mNotifyVdmAuthenticationRequested);
+        dest.writeBoolean(mIsEmbeddedPrompt);
+        dest.writeInt(mEmbeddedPromptStartMode);
+        dest.writeInt(mAuthenticationPurpose);
+        dest.writeInt(mPreviousTranslationOffset);
+        dest.writeInt(mNextTranslationOffset);
     }
 
     // LINT.IfChange
@@ -177,7 +195,8 @@ public class PromptInfo implements Parcelable {
             return true;
         } else if (mShowEmergencyCallButton) {
             return true;
-        } else if (mRealCallerForConfirmDeviceCredentialActivity != null) {
+        } else if (mRealCallerForConfirmDeviceCredentialActivity != null
+                || mClassNameIfItIsConfirmDeviceCredentialActivity != null) {
             return true;
         }
         return false;
@@ -318,7 +337,7 @@ public class PromptInfo implements Parcelable {
     }
 
     public void setAuthenticators(int authenticators) {
-        if (Flags.doubleAuth() && authenticators
+        if (authenticators
                 == BiometricManager.Authenticators.DEVICE_CREDENTIAL_AND_IDENTITY_CHECK) {
             mIdentityCheckInfo.setDeviceCredentialAndIdentityCheck(true);
             authenticators = BiometricManager.Authenticators.DEVICE_CREDENTIAL
@@ -374,7 +393,7 @@ public class PromptInfo implements Parcelable {
     /**
      * Set the class name of ConfirmDeviceCredentialActivity.
      */
-    void setClassNameIfItIsConfirmDeviceCredentialActivity(String className) {
+    public void setClassNameIfItIsConfirmDeviceCredentialActivity(String className) {
         mClassNameIfItIsConfirmDeviceCredentialActivity = className;
     }
 
@@ -382,8 +401,48 @@ public class PromptInfo implements Parcelable {
         mIsSystemCaller = isSystemCaller;
     }
 
+    /**
+     * Whether this is an instance of embedded biometric prompt.
+     * @param isEmbeddedPrompt wWhether this is an instance of embedded biometric prompt
+     */
+    public void setIsEmbeddedPrompt(boolean isEmbeddedPrompt) {
+        mIsEmbeddedPrompt = isEmbeddedPrompt;
+    }
+
+    /**
+     * For embedded biometric prompt, sets the start mode indicating whether the BiometricPrompt
+     * launches and immediately presents the full prompt, or if the prompt is initially hidden
+     * until the client resumes authentication.
+     * @param startMode the start mode for the embedded biometric prompt.
+     */
+    public void setEmbeddedPromptStartMode(int startMode) {
+        mEmbeddedPromptStartMode = startMode;
+    }
+
+    /**
+     * For embedded biometric prompt, gets the start mode indicating whether the BiometricPrompt
+     * launches and immediately presents the full prompt, or if the prompt is initially hidden
+     * until the client resumes authentication.
+     * @return the start mode for the embedded biometric prompt.
+     */
+    public int getEmbeddedPromptStartMode() {
+        return mEmbeddedPromptStartMode;
+    }
+
+    public void setAuthenticationPurpose(@BiometricManager.AuthenticationPurpose int purpose) {
+        mAuthenticationPurpose = purpose;
+    }
+
     public void setDisplayId(int displayId) {
         mDisplayId = displayId;
+    }
+
+    public void setPreviousTranslationOffset(int offset) {
+        mPreviousTranslationOffset = offset;
+    }
+
+    public void setNextTranslationOffset(int offset) {
+        mNextTranslationOffset = offset;
     }
 
     public void notifyVdmAuthenticationRequested() {
@@ -549,6 +608,27 @@ public class PromptInfo implements Parcelable {
         return mIsSystemCaller;
     }
 
+    /**
+     * Returns if this is an instance of embedded BiometricPrompt.
+     * @return true if this is an instance of embedded BiometricPrompt.
+     */
+    public boolean isEmbeddedPrompt() {
+        return mIsEmbeddedPrompt;
+    }
+
+    /**
+     * Returns whether the embedded biometric prompt launches in a deferred state.
+     * @return whether the embedded biometric prompt launches in a deferred state.
+     */
+    public boolean isDelayedAuthEnabled() {
+        return mEmbeddedPromptStartMode == 2 /* DEFERRED */;
+    }
+
+    @BiometricManager.AuthenticationPurpose
+    public int getAuthenticationPurpose() {
+        return mAuthenticationPurpose;
+    }
+
     public List<FallbackOption> getFallbackOptions() {
         return Collections.unmodifiableList(mFallbackOptions);
     }
@@ -562,5 +642,13 @@ public class PromptInfo implements Parcelable {
 
     public boolean isDeviceCredentialAndIdentityCheckRequested() {
         return mIdentityCheckInfo.isDeviceCredentialAndIdentityCheckRequested();
+    }
+
+    public int getPreviousTranslationOffset() {
+        return mPreviousTranslationOffset;
+    }
+
+    public int getNextTranslationOffset() {
+        return mNextTranslationOffset;
     }
 }

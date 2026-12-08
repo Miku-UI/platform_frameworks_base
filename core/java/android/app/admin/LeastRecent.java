@@ -16,20 +16,19 @@
 
 package android.app.admin;
 
+import static android.app.admin.flags.Flags.FLAG_POLICY_STREAMLINING;
+
+import android.annotation.FlaggedApi;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.TestApi;
-import android.annotation.FlaggedApi;
 import android.os.Parcel;
 import android.os.Parcelable;
-import static android.app.admin.flags.Flags.FLAG_POLICY_STREAMLINING;
 
 /**
  * Class to identify a least-recent-setter wins resolution mechanism that is used to resolve the
  * enforced policy when being set by multiple admins (see {@link
  * PolicyState#getResolutionMechanism()}).
- *
- * @hide
  */
 @FlaggedApi(FLAG_POLICY_STREAMLINING)
 @TestApi

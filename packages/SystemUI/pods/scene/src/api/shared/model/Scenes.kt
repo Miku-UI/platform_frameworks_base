@@ -84,6 +84,19 @@ public object Scenes {
      * `NotificationsShade` and `QuickSettingsShade` are used, respectively.
      */
     @JvmField public val Shade: SceneKey = SceneKey("shade")
+
+    /**
+     * The supervision lockscreen scene sits between the lockscreen scene and the gone scene, and is
+     * displayed when supervision is enabled and device is restricted.
+     */
+    @JvmField public val Supervision: SceneKey = SceneKey("supervision")
+
+    /**
+     * The user selection scene displays a list of OS level users that exist on the device. After
+     * selecting one of them, a human can log into that user by going through an authentication
+     * flow. Optionally, this scene also allows adding new users and launching Guest sessions.
+     */
+    @JvmField public val UserSelection: SceneKey = SceneKey("user_selection")
 }
 
 /**

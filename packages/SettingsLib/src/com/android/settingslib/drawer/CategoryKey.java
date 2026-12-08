@@ -25,6 +25,9 @@ public final class CategoryKey {
 
     // Top level category.
     public static final String CATEGORY_NETWORK = "com.android.settings.category.ia.wireless";
+    public static final String CATEGORY_MOBILE_NETWORK =
+            "com.android.settings.category.ia.mobile_network";
+    public static final String CATEGORY_BLUETOOTH = "com.android.settings.category.ia.bluetooth";
     public static final String CATEGORY_CONNECT = "com.android.settings.category.ia.connect";
     public static final String CATEGORY_DEVICE = "com.android.settings.category.ia.device";
     public static final String CATEGORY_APPS = "com.android.settings.category.ia.apps";
@@ -92,6 +95,8 @@ public final class CategoryKey {
             "com.android.settings.category.ia.sc_system_and_updates";
     public static final String CATEGORY_SC_CELLULAR_NETWORK_SECURITY =
             "com.android.settings.category.ia.sc_cellular_network_security";
+    public static final String CATEGORY_PERSONAL_CONTEXT =
+            "com.android.settings.category.ia.personal_context";
 
     public static final Map<String, String> KEY_COMPAT_MAP;
 

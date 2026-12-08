@@ -16,16 +16,26 @@
 
 package com.android.systemui.personalcontext.dagger
 
+import com.android.personalcontext.ace.visualizer.compat.EnergyEffectsAnimationCompat
 import com.android.personalcontext.ace.visualizer.compat.CardInsightCompat
+import com.android.personalcontext.ace.visualizer.compat.ClientActionInsightCompat
 import com.android.personalcontext.ace.visualizer.compat.ClientSignalCompat
 import com.android.personalcontext.ace.visualizer.compat.EmbeddedScrollCompat
 import com.android.personalcontext.ace.visualizer.compat.EmptyRenderCompat
 import com.android.personalcontext.ace.visualizer.compat.FlexFontCompat
-import com.android.personalcontext.ace.visualizer.compat.InsightEventReporterCompat
+import com.android.personalcontext.ace.visualizer.compat.InsightEventReporterFactoryCompat
+import com.android.personalcontext.ace.visualizer.compat.InsightGridCompat
 import com.android.personalcontext.ace.visualizer.compat.PrototypeTransformCompat
+import com.android.personalcontext.ace.visualizer.compat.ThemeCompat
+import com.android.personalcontext.ace.visualizer.compat.VisualMetadataCompat
 import dagger.Module
 import dagger.Provides
 
+/**
+ * Provides personal context visualizer dependencies from the libs/systemui/ace directory.
+ *
+ * Module lives here as libs/systemui/ace is synced with copybara.
+ */
 @Module
 interface PersonalContextModuleCompat {
     companion object {
@@ -51,8 +61,8 @@ interface PersonalContextModuleCompat {
         }
 
         @Provides
-        fun provideInsightEventReporterCompat(): InsightEventReporterCompat {
-            return object : InsightEventReporterCompat {}
+        fun provideInsightEventReporterFactoryCompat(): InsightEventReporterFactoryCompat {
+            return object : InsightEventReporterFactoryCompat {}
         }
 
         @Provides
@@ -64,5 +74,28 @@ interface PersonalContextModuleCompat {
         fun provideClientSignalCompat(): ClientSignalCompat {
             return object : ClientSignalCompat {}
         }
+
+        @Provides
+        fun provideInsightGridCompat(): InsightGridCompat {
+            return object : InsightGridCompat {}
+        }
+
+        @Provides
+        fun provideClientActionInsightCompat(): ClientActionInsightCompat {
+            return object : ClientActionInsightCompat {}
+        }
+
+        @Provides fun provideVisualMetadataCompat(): VisualMetadataCompat {
+            return object : VisualMetadataCompat {}
+        }
+
+        @Provides fun provideEnergyEffectsAnimationCompat(): EnergyEffectsAnimationCompat {
+            return object : EnergyEffectsAnimationCompat {}
+        }
+
+        @Provides fun provideThemeCompat(): ThemeCompat {
+            return object : ThemeCompat {}
+        }
+
     }
 }

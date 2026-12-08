@@ -25,24 +25,14 @@ import android.os.Parcel;
 /**
  * Class used to identify that authority of the {@link EnforcingAdmin} setting a policy is a DPC or
  * an app acting as a DPC (e.g. delegate apps).
- *
- * @hide
  */
 @SystemApi
 public final class DpcAuthority extends Authority {
 
-    /**
-     * Object representing a DPC authority.
-     *
-     * @hide
-     */
-    @NonNull
-    @TestApi
-    public static final DpcAuthority DPC_AUTHORITY = new DpcAuthority();
+    /** Object representing a DPC authority. */
+    @NonNull @TestApi public static final DpcAuthority DPC_AUTHORITY = new DpcAuthority();
 
-    /**
-     * Creates an authority that represents a DPC admin.
-     */
+    /** Creates an authority that represents a DPC admin. */
     public DpcAuthority() {}
 
     @Override

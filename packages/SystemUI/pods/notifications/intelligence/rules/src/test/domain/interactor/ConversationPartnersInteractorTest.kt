@@ -17,7 +17,6 @@
 package com.android.systemui.notifications.intelligence.rules.domain.interactor
 
 import android.graphics.drawable.Icon
-import android.platform.test.annotations.EnableFlags
 import androidx.core.graphics.createBitmap
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
@@ -25,7 +24,8 @@ import com.android.systemui.SysuiTestCase
 import com.android.systemui.kosmos.Kosmos
 import com.android.systemui.kosmos.runTest
 import com.android.systemui.notifications.intelligence.rules.data.repository.fakeConversationPartnersRepository
-import com.android.systemui.notifications.intelligence.rules.shared.NmContextualDisplayLaunch
+import com.android.systemui.notifications.intelligence.rules.shared.EnableNotificationRulesUi
+import com.android.systemui.notifications.intelligence.rules.shared.model.AppModel
 import com.android.systemui.notifications.intelligence.rules.shared.model.PersonModel
 import com.android.systemui.testKosmosNew
 import com.google.common.truth.Truth.assertThat
@@ -40,7 +40,7 @@ class ConversationPartnersInteractorTest : SysuiTestCase() {
     private val Kosmos.underTest by Kosmos.Fixture { kosmos.conversationPartnersInteractor }
 
     @Test
-    @EnableFlags(NmContextualDisplayLaunch.FLAG_NAME)
+    @EnableNotificationRulesUi
     fun fetchRecentConversationPartners_emptySearchQuery_returnsAll() =
         kosmos.runTest {
             val partner1 =
@@ -48,14 +48,14 @@ class ConversationPartnersInteractorTest : SysuiTestCase() {
                     id = "1",
                     displayLabel = "Conversation #1",
                     avatarIcon = Icon.createWithBitmap(createBitmap(1, 1)),
-                    appBadgeIcon = null,
+                    app = AppModel(uid = 0, label = "App #1", packageName = "com.pkg"),
                 )
             val partner2 =
                 PersonModel.ConversationPartner(
                     id = "2",
                     displayLabel = "Conversation #2",
                     avatarIcon = Icon.createWithBitmap(createBitmap(1, 1)),
-                    appBadgeIcon = null,
+                    app = AppModel(uid = 0, label = "App #2", packageName = "com.pkg"),
                 )
             fakeConversationPartnersRepository.conversationPartners = listOf(partner1, partner2)
 
@@ -65,7 +65,7 @@ class ConversationPartnersInteractorTest : SysuiTestCase() {
         }
 
     @Test
-    @EnableFlags(NmContextualDisplayLaunch.FLAG_NAME)
+    @EnableNotificationRulesUi
     fun fetchRecentConversationPartners_hasSearchQuery_returnsAllMatchingCaseIgnored() =
         kosmos.runTest {
             val eeveeCapital =
@@ -73,21 +73,21 @@ class ConversationPartnersInteractorTest : SysuiTestCase() {
                     id = "1",
                     displayLabel = "Eevee",
                     avatarIcon = Icon.createWithBitmap(createBitmap(1, 1)),
-                    appBadgeIcon = null,
+                    app = AppModel(uid = 0, label = "App #1", packageName = "com.pkg"),
                 )
             val eeveeAllCaps =
                 PersonModel.ConversationPartner(
                     id = "2",
                     displayLabel = "EEVEE",
                     avatarIcon = Icon.createWithBitmap(createBitmap(1, 1)),
-                    appBadgeIcon = null,
+                    app = AppModel(uid = 0, label = "App #2", packageName = "com.pkg"),
                 )
             val vaporeon =
                 PersonModel.ConversationPartner(
                     id = "3",
                     displayLabel = "Vaporeon",
                     avatarIcon = Icon.createWithBitmap(createBitmap(1, 1)),
-                    appBadgeIcon = null,
+                    app = AppModel(uid = 0, label = "App #3", packageName = "com.pkg"),
                 )
             fakeConversationPartnersRepository.conversationPartners =
                 listOf(eeveeCapital, vaporeon, eeveeAllCaps)

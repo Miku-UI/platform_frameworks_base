@@ -19,9 +19,11 @@ package android.service.personalcontext.hint;
 import static java.util.Objects.requireNonNull;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.SystemApi;
 import android.os.Bundle;
+import android.os.Parcel;
 import android.service.personalcontext.Flags;
 import android.service.personalcontext.Token;
 
@@ -38,7 +40,6 @@ import java.util.Objects;
  * <p>Messages should all originate from a single conversation. Mixing messages from multiple
  * conversations may cause insights to be generated that are not relevant to the conversation the
  * user is viewing.
- * @hide
  */
 @SystemApi
 @FlaggedApi(Flags.FLAG_ENABLE_PERSONAL_CONTEXT_SERVICE)
@@ -49,8 +50,8 @@ public final class MessagesHint extends ContextHint {
     private final String mPackageName;
     private final List<ChatMessageData> mChatMessages;
 
-    /** Creates a new {@link MessagesHint}. */
-    private MessagesHint(
+    @Hide
+    public MessagesHint(
             @NonNull ConstructorParams baseParams,
             @NonNull String packageName,
             @NonNull List<ChatMessageData> chatMessages) {
@@ -61,9 +62,8 @@ public final class MessagesHint extends ContextHint {
 
     /**
      * Internal constructor only for use by {@link ContextHint#createHintFromBundle(Bundle)}.
-     *
-     * @hide
      */
+    @Hide
     MessagesHint(@NonNull ConstructorParams baseParams, @NonNull Bundle bundle) {
         super(baseParams);
         mPackageName = bundle.getString(KEY_PACKAGE_NAME);
@@ -72,10 +72,23 @@ public final class MessagesHint extends ContextHint {
         requireNonNull(mChatMessages, "Bundle must contain chat messages list");
     }
 
-    /** @hide */
+    /** Internal constructor only for use by {@link ContextHint#readFromParcel}. */
+    MessagesHint(@NonNull ConstructorParams baseParams, @NonNull Parcel src) {
+        this(
+                baseParams,
+                requireNonNull(src.readString8()),
+                List.of(requireNonNull(src.readParcelableArray(null, ChatMessageData.class))));
+    }
+
+    @Override
+    void writeImplementationDataToParcel(@NonNull Parcel dest, int flags) {
+        dest.writeString8(mPackageName);
+        dest.writeParcelableArray(mChatMessages.toArray(new ChatMessageData[0]), flags);
+    }
+
     @Override
     @HintType
-    public int getHintType() {
+    int getHintType() {
         return HINT_TYPE_MESSAGE;
     }
 
@@ -150,7 +163,11 @@ public final class MessagesHint extends ContextHint {
          * Adds a token to the resulting {@link MessagesHint}.
          *
          * @param token the token to add
+         *
+         * @deprecated {@link Token} is no longer used
          */
+        @Deprecated
+        @FlaggedApi(Flags.FLAG_PUBLIC_APIS)
         @NonNull
         public Builder addToken(@NonNull Token token) {
             mBaseBuilder.addToken(token);

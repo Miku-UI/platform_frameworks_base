@@ -20,6 +20,7 @@ import static android.Manifest.permission.START_TASKS_FROM_RECENTS;
 import static android.content.ClipDescription.MIMETYPE_APPLICATION_ACTIVITY;
 import static android.content.ClipDescription.MIMETYPE_APPLICATION_SHORTCUT;
 import static android.content.ClipDescription.MIMETYPE_APPLICATION_TASK;
+import static android.content.pm.PackageManager.PERMISSION_DENIED;
 import static android.content.pm.PackageManager.PERMISSION_GRANTED;
 import static android.view.DragEvent.ACTION_DRAG_ENDED;
 import static android.view.DragEvent.ACTION_DRAG_STARTED;
@@ -29,7 +30,9 @@ import static android.view.WindowManager.LayoutParams.TYPE_BASE_APPLICATION;
 
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.any;
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.doReturn;
+import static com.android.dx.mockito.inline.extended.ExtendedMockito.doThrow;
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.mock;
+import static com.android.dx.mockito.inline.extended.ExtendedMockito.mockitoSession;
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.spyOn;
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.when;
 import static com.android.server.wm.DragDropController.MSG_UNHANDLED_DROP_LISTENER_TIMEOUT;
@@ -39,21 +42,32 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.reset;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 import android.annotation.Nullable;
+import android.app.ActivityManager;
+import android.app.ActivityManagerInternal;
+import android.app.ActivityOptions;
 import android.app.PendingIntent;
 import android.content.ClipData;
 import android.content.ClipDescription;
+import android.content.IIntentSender;
 import android.content.Intent;
+import android.content.IntentSender;
 import android.content.pm.ShortcutServiceInternal;
 import android.graphics.PixelFormat;
 import android.graphics.Rect;
@@ -66,6 +80,7 @@ import android.os.Message;
 import android.os.Parcelable;
 import android.os.RemoteException;
 import android.os.UserHandle;
+import android.platform.test.annotations.EnableFlags;
 import android.platform.test.annotations.Presubmit;
 import android.view.DragEvent;
 import android.view.InputChannel;
@@ -77,11 +92,14 @@ import android.view.View;
 import android.view.WindowManager;
 import android.view.accessibility.AccessibilityManager;
 import android.window.IGlobalDragListener;
+import android.window.InputTransferToken;
 
 import androidx.test.filters.SmallTest;
 
 import com.android.server.LocalServices;
+import com.android.server.dataleakprevention.DataLeakPreventionManagerInternal;
 import com.android.server.pm.UserManagerInternal;
+import com.android.testing.wm.util.StubTransaction;
 
 import org.junit.After;
 import org.junit.AfterClass;
@@ -91,11 +109,13 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mockito;
+import org.mockito.MockitoSession;
 
 import java.util.ArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 /**
  * Tests for the {@link DragDropController} class.
@@ -114,9 +134,10 @@ public class DragDropControllerTests extends WindowTestsBase {
     private static final String TEST_PACKAGE = "com.test.package";
 
     private TestDragDropController mTarget;
-    private WindowProcessController mProcess;
+    private WindowProcessController mDragSourceProcess;
+    private WindowProcessController mOtherAppProcess;
     private WindowState mWindow;
-    private IBinder mToken;
+    private IBinder mDragToken;
 
     static class TestDragDropController extends DragDropController {
         private Runnable mCloseCallback;
@@ -169,31 +190,40 @@ public class DragDropControllerTests extends WindowTestsBase {
     }
 
     private WindowState createDropTargetWindow(String name) {
-        return createDropTargetWindow(name, null /* targetDisplay */);
+        return createDropTargetWindow(name, mDragSourceProcess);
+    }
+
+    private WindowState createDropTargetWindow(String name, DisplayContent targetDisplay) {
+        return createDropTargetWindow(newWindowBuilder(name, TYPE_BASE_APPLICATION).setDisplay(
+                targetDisplay).setClientWindow(new TestIWindow()));
     }
 
     /**
      * Creates a window state which can be used as a drop target.
      */
-    private WindowState createDropTargetWindow(String name,
-            @Nullable DisplayContent targetDisplay) {
-        final WindowState window;
-        if (targetDisplay == null) {
-            final Task task = new TaskBuilder(mSupervisor).build();
-            final ActivityRecord activity = new ActivityBuilder(mAtm).setTask(task).setUseProcess(
-                    mProcess).build();
-            window = newWindowBuilder(name, TYPE_BASE_APPLICATION).setWindowToken(
-                    activity).setClientWindow(new TestIWindow()).build();
-        } else {
-            window = newWindowBuilder(name, TYPE_BASE_APPLICATION).setDisplay(
-                    targetDisplay).setClientWindow(new TestIWindow()).build();
-        }
+    private WindowState createDropTargetWindow(String name, WindowProcessController process) {
+        final Task task = new TaskBuilder(mSupervisor).build();
+        final ActivityRecord activity = new ActivityBuilder(mAtm).setTask(task)
+                .setUseProcess(process).setUid(process.mUid).build();
+        return createDropTargetWindow(newWindowBuilder(name, TYPE_BASE_APPLICATION).setWindowToken(
+                activity).setClientWindow(new TestIWindow()));
+    }
+
+    private WindowState createDropTargetWindow(WindowStateBuilder windowStateBuilder) {
+        final WindowState window = windowStateBuilder.build();
 
         // Use a new TestIWindow so we don't collect events for other windows
         final InputChannel channel = window.openInputChannel();
         channel.dispose();
         window.mHasSurface = true;
         mWm.mWindowMap.put(window.mClient.asBinder(), window);
+        return window;
+    }
+
+    private WindowState createGlobalDragInterceptWindow() {
+        WindowState window = createDropTargetWindow("Global drag test window", mOtherAppProcess);
+        window.mAttrs.privateFlags |= PRIVATE_FLAG_INTERCEPT_GLOBAL_DRAG_AND_DROP;
+        window.setViewVisibility(View.GONE);
         return window;
     }
 
@@ -211,10 +241,15 @@ public class DragDropControllerTests extends WindowTestsBase {
     @Before
     public void setUp() throws Exception {
         mTarget = new TestDragDropController(mWm, mWm.mH.getLooper());
-        mProcess = mSystemServicesTestRule.addProcess(TEST_PACKAGE, "testProc", TEST_PID, TEST_UID);
+        mDragSourceProcess =
+                mSystemServicesTestRule.addProcess(TEST_PACKAGE, "testProc", TEST_PID, TEST_UID);
+        mOtherAppProcess = mSystemServicesTestRule.addProcess(
+                TEST_PACKAGE, "otherAppProc", TEST_PID + 1, TEST_UID + 1);
         mWindow = createDropTargetWindow("Drag test window");
         doReturn(mWindow).when(mDisplayContent).getTouchableWinAtPointLocked(0, 0);
         when(mWm.mInputManager.startDragAndDrop(any(IBinder.class), any(IBinder.class))).thenReturn(
+                true);
+        when(mWm.mInputManager.waitForWindow(any(IBinder.class), anyLong())).thenReturn(
                 true);
 
         mWm.mWindowMap.put(mWindow.mClient.asBinder(), mWindow);
@@ -226,8 +261,8 @@ public class DragDropControllerTests extends WindowTestsBase {
         if (!mTarget.dragDropActiveLocked()) {
             return;
         }
-        if (mToken != null) {
-            mTarget.cancelDragAndDrop(mToken, false);
+        if (mDragToken != null) {
+            mTarget.cancelDragAndDrop(mDragToken, false);
         }
         latch = new CountDownLatch(1);
         mTarget.setOnClosedCallbackLocked(latch::countDown);
@@ -241,6 +276,53 @@ public class DragDropControllerTests extends WindowTestsBase {
     @Test
     public void testDragFlow() {
         doDragAndDrop(0, ClipData.newPlainText("label", "Test"), 0, 0);
+    }
+
+    @Test
+    public void testEmbeddedWindowNotNotifiedOfDragStart_HostNotVisible() {
+        final WindowState hostWindow = createDropTargetWindow("Test window", mOtherAppProcess);
+        hostWindow.setViewVisibility(View.GONE);
+        spyOn(hostWindow);
+        doReturn(false).when(hostWindow).isVisibleNow();
+
+        final TestIWindow embeddedIWindow = new TestIWindow();
+        final ArrayList<DragEvent> embeddedWindowDragEvents = new ArrayList<>();
+        embeddedIWindow.setDragEventJournal(embeddedWindowDragEvents);
+
+        final InputTransferToken transferToken = mock(InputTransferToken.class);
+        final EmbeddedWindowController.EmbeddedWindow embeddedWindow =
+                new EmbeddedWindowController.EmbeddedWindow(
+                        mock(Session.class), mWm, embeddedIWindow.asBinder(), hostWindow,
+                        TEST_UID, TEST_PID, TEST_PACKAGE, TYPE_BASE_APPLICATION,
+                        hostWindow.getDisplayId(), transferToken, "test", false);
+        try {
+            embeddedWindow.openInputChannel();
+            mWm.mEmbeddedWindowController.add(embeddedIWindow.asBinder(), embeddedWindow);
+
+            startDrag(0, 0, View.DRAG_FLAG_GLOBAL | View.DRAG_FLAG_GLOBAL_URI_READ,
+                    ClipData.newPlainText("label", "text"), (unused) -> {
+                        // Verify the start-drag event is NOT sent for the embedded window because
+                        // the host is not visible
+                        assertTrue(embeddedWindowDragEvents.isEmpty());
+                    });
+        } finally {
+            embeddedWindow.onRemoved();
+        }
+    }
+
+    @Test
+    public void testShowInputSurface_noTrustedOverlay() {
+        final Supplier<SurfaceControl.Transaction> orgFactory = mWm.mTransactionFactory;
+        try {
+            final SurfaceControl.Transaction dragInputTx = spy(new StubTransaction());
+            mWm.mTransactionFactory = () -> dragInputTx;
+            startDrag(0, 0, View.DRAG_FLAG_GLOBAL, ClipData.newPlainText("label", "text"), (s) -> {
+                verify(dragInputTx, never()).setTrustedOverlay(any(), anyBoolean());
+                verify(dragInputTx, never()).setTrustedOverlay(any(), anyInt());
+            });
+        } finally {
+            mWm.mTransactionFactory = orgFactory;
+        }
     }
 
     @Test
@@ -261,19 +343,18 @@ public class DragDropControllerTests extends WindowTestsBase {
         attrs.privateFlags |= PRIVATE_FLAG_INTERCEPT_GLOBAL_DRAG_AND_DROP;
         policy.validateAddingWindowLw(attrs, Binder.getCallingPid(), Binder.getCallingUid());
 
-        verify(mWm.mContext).enforcePermission(
-                eq(android.Manifest.permission.MANAGE_ACTIVITY_TASKS), anyInt(), anyInt(), any());
+        verify(mWm.mContext).checkPermission(
+                eq(android.Manifest.permission.MANAGE_ACTIVITY_TASKS), anyInt(), anyInt());
     }
 
     @Test
     public void testPrivateInterceptGlobalDragDropFlagBehaviour() {
-        mWindow.mAttrs.privateFlags |= PRIVATE_FLAG_INTERCEPT_GLOBAL_DRAG_AND_DROP;
-        mWindow.setViewVisibility(View.GONE);
+        WindowState dropTargetWindow = createGlobalDragInterceptWindow();
 
         // Necessary for now since DragState.sendDragStartedLocked() will recycle drag events
         // immediately after dispatching, which is a problem when using mockito arguments captor
         // because it returns and modifies the same drag event
-        TestIWindow iwindow = (TestIWindow) mWindow.mClient;
+        TestIWindow iwindow = (TestIWindow) dropTargetWindow.mClient;
         final ArrayList<DragEvent> dragEvents = new ArrayList<>();
         iwindow.setDragEventJournal(dragEvents);
 
@@ -286,9 +367,10 @@ public class DragDropControllerTests extends WindowTestsBase {
                     // Verify after consuming that the drag surface is relinquished
                     try {
                         mTarget.deferDragStateClose();
-                        mTarget.reportDropWindow(mWindow.mInputChannelToken, 0, 0, 0, 0);
+                        mTarget.reportDropWindow(
+                                dropTargetWindow.mInputChannelToken, 0, 0, 0, 0, 0);
                         // Verify the drop event includes the drag surface
-                        mTarget.handleMotionEvent(false, mWindow.getDisplayId(), 0, 0);
+                        mTarget.handleMotionEvent(false, dropTargetWindow.getDisplayId(), 0, 0);
                         final DragEvent dropEvent = dragEvents.get(dragEvents.size() - 1);
                         assertTrue(dropEvent.getDragSurface() != null);
 
@@ -302,9 +384,11 @@ public class DragDropControllerTests extends WindowTestsBase {
 
     @Test
     public void testPrivateInterceptGlobalDragDropIgnoresNonLocalWindows() {
-        WindowState nonLocalWindow = createDropTargetWindow("App drag test window");
-        WindowState globalInterceptWindow = createDropTargetWindow("Global drag test window");
-        globalInterceptWindow.mAttrs.privateFlags |= PRIVATE_FLAG_INTERCEPT_GLOBAL_DRAG_AND_DROP;
+        WindowState sameAppWindow =
+                createDropTargetWindow("App drag same app test window", mDragSourceProcess);
+        WindowState otherAppWindow =
+                createDropTargetWindow("App drag test window", mOtherAppProcess);
+        WindowState globalInterceptWindow = createGlobalDragInterceptWindow();
 
         // Necessary for now since DragState.sendDragStartedLocked() will recycle drag events
         // immediately after dispatching, which is a problem when using mockito arguments captor
@@ -312,9 +396,15 @@ public class DragDropControllerTests extends WindowTestsBase {
         TestIWindow localIWindow = (TestIWindow) mWindow.mClient;
         final ArrayList<DragEvent> localWindowDragEvents = new ArrayList<>();
         localIWindow.setDragEventJournal(localWindowDragEvents);
-        TestIWindow nonLocalIWindow = (TestIWindow) nonLocalWindow.mClient;
-        final ArrayList<DragEvent> nonLocalWindowDragEvents = new ArrayList<>();
-        nonLocalIWindow.setDragEventJournal(nonLocalWindowDragEvents);
+
+        TestIWindow sameAppIWindow = (TestIWindow) sameAppWindow.mClient;
+        final ArrayList<DragEvent> sameAppWindowDragEvents = new ArrayList<>();
+        sameAppIWindow.setDragEventJournal(sameAppWindowDragEvents);
+
+        TestIWindow otherAppIWindow = (TestIWindow) otherAppWindow.mClient;
+        final ArrayList<DragEvent> otherAppWindowDragEvents = new ArrayList<>();
+        otherAppIWindow.setDragEventJournal(otherAppWindowDragEvents);
+
         TestIWindow globalInterceptIWindow = (TestIWindow) globalInterceptWindow.mClient;
         final ArrayList<DragEvent> globalInterceptWindowDragEvents = new ArrayList<>();
         globalInterceptIWindow.setDragEventJournal(globalInterceptWindowDragEvents);
@@ -323,7 +413,8 @@ public class DragDropControllerTests extends WindowTestsBase {
                 createClipDataForActivity(null, mock(UserHandle.class)), (unused) -> {
                     // Verify the start-drag event is sent for the local and global intercept window
                     // but not the other window
-                    assertTrue(nonLocalWindowDragEvents.isEmpty());
+                    assertTrue(otherAppWindowDragEvents.isEmpty());
+                    assertTrue(sameAppWindowDragEvents.isEmpty());
                     assertTrue(localWindowDragEvents.get(0).getAction() == ACTION_DRAG_STARTED);
                     assertTrue(globalInterceptWindowDragEvents.get(0).getAction()
                             == ACTION_DRAG_STARTED);
@@ -334,12 +425,13 @@ public class DragDropControllerTests extends WindowTestsBase {
                     assertTrue(globalInterceptWindowDragEvents.get(
                             0).getClipData().willParcelWithActivityInfo());
 
-                    mTarget.reportDropWindow(globalInterceptWindow.mInputChannelToken, 0, 0, 0, 0);
+                    mTarget.reportDropWindow(globalInterceptWindow.mInputChannelToken, 0, 0, 0, 0,
+                            0);
                     mTarget.handleMotionEvent(false, globalInterceptWindow.getDisplayId(), 0, 0);
-                    mToken = globalInterceptWindow.mClient.asBinder();
 
                     // Verify the drop event is only sent for the global intercept window
-                    assertTrue(nonLocalWindowDragEvents.isEmpty());
+                    assertTrue(otherAppWindowDragEvents.isEmpty());
+                    assertTrue(sameAppWindowDragEvents.isEmpty());
                     assertNotEquals(ACTION_DROP, localWindowDragEvents.getLast().getAction());
                     assertEquals(ACTION_DROP,
                             globalInterceptWindowDragEvents.getLast().getAction());
@@ -352,14 +444,76 @@ public class DragDropControllerTests extends WindowTestsBase {
     }
 
     @Test
-    public void testPrivateInterceptGlobalDragDropGetsDragFlags() {
-        mWindow.mAttrs.privateFlags |= PRIVATE_FLAG_INTERCEPT_GLOBAL_DRAG_AND_DROP;
-        mWindow.setViewVisibility(View.GONE);
+    public void testPrivateInterceptGlobalInSameAppDragDropIgnoresNonAppWindows() {
+        WindowState sameAppWindow =
+                createDropTargetWindow("App drag same app test window", mDragSourceProcess);
+        WindowState otherAppWindow =
+                createDropTargetWindow("App drag test window", mOtherAppProcess);
+        WindowState globalInterceptWindow = createGlobalDragInterceptWindow();
 
         // Necessary for now since DragState.sendDragStartedLocked() will recycle drag events
         // immediately after dispatching, which is a problem when using mockito arguments captor
         // because it returns and modifies the same drag event
-        TestIWindow iwindow = (TestIWindow) mWindow.mClient;
+        TestIWindow localIWindow = (TestIWindow) mWindow.mClient;
+        final ArrayList<DragEvent> localWindowDragEvents = new ArrayList<>();
+        localIWindow.setDragEventJournal(localWindowDragEvents);
+
+        TestIWindow sameAppIWindow = (TestIWindow) sameAppWindow.mClient;
+        final ArrayList<DragEvent> sameAppWindowDragEvents = new ArrayList<>();
+        sameAppIWindow.setDragEventJournal(sameAppWindowDragEvents);
+
+        TestIWindow otherAppIWindow = (TestIWindow) otherAppWindow.mClient;
+        final ArrayList<DragEvent> otherAppWindowDragEvents = new ArrayList<>();
+        otherAppIWindow.setDragEventJournal(otherAppWindowDragEvents);
+
+        TestIWindow globalInterceptIWindow = (TestIWindow) globalInterceptWindow.mClient;
+        final ArrayList<DragEvent> globalInterceptWindowDragEvents = new ArrayList<>();
+        globalInterceptIWindow.setDragEventJournal(globalInterceptWindowDragEvents);
+
+        startDrag(View.DRAG_FLAG_GLOBAL_SAME_APPLICATION | View.DRAG_FLAG_GLOBAL_URI_READ,
+                createClipDataForActivity(null, mock(UserHandle.class)), (unused) -> {
+                    // Verify the start-drag event is sent for the local and global intercept window
+                    // but not the other window
+                    assertTrue(otherAppWindowDragEvents.isEmpty());
+                    assertTrue(localWindowDragEvents.get(0).getAction() == ACTION_DRAG_STARTED);
+                    assertTrue(sameAppWindowDragEvents.get(0).getAction() == ACTION_DRAG_STARTED);
+                    assertTrue(globalInterceptWindowDragEvents.get(0).getAction()
+                            == ACTION_DRAG_STARTED);
+
+                    // Verify that only the global intercept window receives the clip data with the
+                    // resolved activity info for the drag
+                    assertNull(localWindowDragEvents.get(0).getClipData());
+                    assertNull(sameAppWindowDragEvents.get(0).getClipData());
+                    assertTrue(globalInterceptWindowDragEvents.get(
+                            0).getClipData().willParcelWithActivityInfo());
+
+                    mTarget.reportDropWindow(globalInterceptWindow.mInputChannelToken, 0, 0, 0, 0,
+                            0);
+                    mTarget.handleMotionEvent(false, globalInterceptWindow.getDisplayId(), 0, 0);
+
+                    // Verify the drop event is only sent for the global intercept window
+                    assertTrue(otherAppWindowDragEvents.isEmpty());
+                    assertNotEquals(ACTION_DROP, localWindowDragEvents.getLast().getAction());
+                    assertNotEquals(ACTION_DROP, sameAppWindowDragEvents.getLast().getAction());
+                    assertEquals(ACTION_DROP,
+                            globalInterceptWindowDragEvents.getLast().getAction());
+
+                    // Verify that item extras were not sent with the drop event
+                    assertNull(localWindowDragEvents.getLast().getClipData());
+                    assertNull(sameAppWindowDragEvents.getLast().getClipData());
+                    assertFalse(globalInterceptWindowDragEvents.getLast().getClipData()
+                            .willParcelWithActivityInfo());
+                });
+    }
+
+    @Test
+    public void testPrivateInterceptGlobalDragDropGetsDragFlags() {
+        WindowState dropTargetWindow = createGlobalDragInterceptWindow();
+
+        // Necessary for now since DragState.sendDragStartedLocked() will recycle drag events
+        // immediately after dispatching, which is a problem when using mockito arguments captor
+        // because it returns and modifies the same drag event
+        TestIWindow iwindow = (TestIWindow) dropTargetWindow.mClient;
         final ArrayList<DragEvent> dragEvents = new ArrayList<>();
         iwindow.setDragEventJournal(dragEvents);
 
@@ -373,9 +527,10 @@ public class DragDropControllerTests extends WindowTestsBase {
 
                     try {
                         mTarget.deferDragStateClose();
-                        mTarget.reportDropWindow(mWindow.mInputChannelToken, 0, 0, 0, 0);
+                        mTarget.reportDropWindow(
+                                dropTargetWindow.mInputChannelToken, 0, 0, 0, 0, 0);
                         // Verify the drop event does not have the drag flags
-                        mTarget.handleMotionEvent(false, mWindow.getDisplayId(), 0, 0);
+                        mTarget.handleMotionEvent(false, dropTargetWindow.getDisplayId(), 0, 0);
                         final DragEvent dropEvent = dragEvents.get(dragEvents.size() - 1);
                         assertTrue(dropEvent.getDragFlags() == (View.DRAG_FLAG_GLOBAL
                                 | View.DRAG_FLAG_START_INTENT_SENDER_ON_UNHANDLED_DRAG));
@@ -427,10 +582,10 @@ public class DragDropControllerTests extends WindowTestsBase {
                         // x, y is window-local coordinate.
                         mTarget.reportDropWindow(window2.mInputChannelToken, dropCoordsPx,
                                 dropCoordsPx, window2.getBounds().left + dropCoordsPx,
-                                window2.getBounds().top + dropCoordsPx);
+                                window2.getBounds().top + dropCoordsPx, /*metaState=*/0);
                         mTarget.handleMotionEvent(false, window2.getDisplayId(), dropCoordsPx,
                                 dropCoordsPx);
-                        mToken = window2.mClient.asBinder();
+
                         // Verify only window2 received the DROP event and coords are sent as-is.
                         assertEquals(1, dragEvents.size());
                         assertEquals(2, dragEvents2.size());
@@ -491,10 +646,10 @@ public class DragDropControllerTests extends WindowTestsBase {
                         // x, y is window-local coordinate.
                         mTarget.reportDropWindow(window2.mInputChannelToken, dropCoordsPx,
                                 dropCoordsPx, window2.getBounds().left + dropCoordsPx,
-                                window2.getBounds().top + dropCoordsPx);
+                                window2.getBounds().top + dropCoordsPx, /*metaState=*/0);
                         mTarget.handleMotionEvent(false, testDisplay.getDisplayId(), dropCoordsPx,
                                 dropCoordsPx);
-                        mToken = window2.mClient.asBinder();
+
                         // Verify only window2 received the DROP event and coords are sent as-is
                         assertEquals(1, dragEvents.size());
                         assertEquals(2, dragEvents2.size());
@@ -532,10 +687,9 @@ public class DragDropControllerTests extends WindowTestsBase {
                     verify(transaction).setPosition(surface, dragMoveX, dragMoveY);
 
                     // Clean-up.
-                    mTarget.reportDropWindow(mWindow.mInputChannelToken, 0, 0, 0, 0);
+                    mTarget.reportDropWindow(mWindow.mInputChannelToken, 0, 0, 0, 0, 0);
                     mTarget.handleMotionEvent(false /* keepHandling */, mWindow.getDisplayId(), 0,
                             0);
-                    mToken = mWindow.mClient.asBinder();
                 });
     }
 
@@ -562,10 +716,9 @@ public class DragDropControllerTests extends WindowTestsBase {
                             testDensityMultiplier);
 
                     // Clean-up.
-                    mTarget.reportDropWindow(mWindow.mInputChannelToken, 0, 0, 0, 0);
+                    mTarget.reportDropWindow(mWindow.mInputChannelToken, 0, 0, 0, 0, 0);
                     mTarget.handleMotionEvent(false /* keepHandling */, mWindow.getDisplayId(), 0,
                             0);
-                    mToken = mWindow.mClient.asBinder();
                 });
     }
 
@@ -608,13 +761,22 @@ public class DragDropControllerTests extends WindowTestsBase {
         }
     }
 
-    private ClipData createClipDataForActivity(PendingIntent pi, UserHandle user) {
+    private ClipData createClipDataForActivity(@Nullable PendingIntent pi,
+            @Nullable UserHandle user) {
+        return createClipDataForActivity(pi, user, null /* options */);
+    }
+
+    private ClipData createClipDataForActivity(@Nullable PendingIntent pi,
+            @Nullable UserHandle user, @Nullable ActivityOptions options) {
         final Intent data = new Intent();
         if (pi != null) {
             data.putExtra(ClipDescription.EXTRA_PENDING_INTENT, (Parcelable) pi);
         }
         if (user != null) {
             data.putExtra(Intent.EXTRA_USER, user);
+        }
+        if (options != null) {
+            data.putExtra(ClipDescription.EXTRA_ACTIVITY_OPTIONS, options.toBundle());
         }
         final ClipData clipData = new ClipData(
                 new ClipDescription("drag", new String[]{MIMETYPE_APPLICATION_ACTIVITY}),
@@ -713,17 +875,18 @@ public class DragDropControllerTests extends WindowTestsBase {
 
     @Test
     public void testValidateFlags() {
+        final ClipData data = ClipData.newPlainText("label", "text");
         final Session session = getTestSession();
         try {
-            session.validateDragFlags(View.DRAG_FLAG_DISABLE_DEFAULT_POINTER_ICON,
+            session.validateAndSanitizeDragFlags(data, View.DRAG_FLAG_DISABLE_DEFAULT_POINTER_ICON,
                     0 /* callingUid */);
             fail("Expected failure without permission");
         } catch (SecurityException e) {
             // Expected failure
         }
         try {
-            session.validateDragFlags(View.DRAG_FLAG_REQUEST_SURFACE_FOR_RETURN_ANIMATION,
-                    0 /* callingUid */);
+            session.validateAndSanitizeDragFlags(data,
+                    View.DRAG_FLAG_REQUEST_SURFACE_FOR_RETURN_ANIMATION, 0 /* callingUid */);
             fail("Expected failure without permission");
         } catch (SecurityException e) {
             // Expected failure
@@ -734,16 +897,27 @@ public class DragDropControllerTests extends WindowTestsBase {
     public void testValidateFlagsWithPermission() {
         doReturn(PERMISSION_GRANTED).when(mWm.mContext).checkCallingOrSelfPermission(
                 eq(START_TASKS_FROM_RECENTS));
+        final ClipData data = ClipData.newPlainText("label", "text");
         final Session session = createTestSession(mAtm);
         try {
-            session.validateDragFlags(View.DRAG_FLAG_DISABLE_DEFAULT_POINTER_ICON,
-                    0 /* callingUid */);
-            session.validateDragFlags(View.DRAG_FLAG_REQUEST_SURFACE_FOR_RETURN_ANIMATION,
-                    0 /* callingUid */);
+            session.validateAndSanitizeDragFlags(data,
+                    View.DRAG_FLAG_DISABLE_DEFAULT_POINTER_ICON, 0 /* callingUid */);
+            session.validateAndSanitizeDragFlags(data,
+                    View.DRAG_FLAG_REQUEST_SURFACE_FOR_RETURN_ANIMATION, 0 /* callingUid */);
             // Expected pass
         } catch (SecurityException e) {
             fail("Expected no failure with permission");
         }
+    }
+
+    @Test
+    public void testValidateFlags_nullDataDefaultsToLocalDrag() {
+        final Session session = getTestSession();
+        final int flags = View.DRAG_FLAG_GLOBAL | View.DRAG_FLAG_GLOBAL_SAME_APPLICATION
+                | View.DRAG_FLAG_OPAQUE;
+        final int resultFlags = session.validateAndSanitizeDragFlags(null /* data */, flags,
+                0 /* callingUid */);
+        assertEquals(View.DRAG_FLAG_GLOBAL_SAME_APPLICATION | View.DRAG_FLAG_OPAQUE, resultFlags);
     }
 
     @Test
@@ -768,9 +942,8 @@ public class DragDropControllerTests extends WindowTestsBase {
                     clearInvocations(transaction);
 
                     // Verify after consuming that the drag surface is relinquished
-                    mTarget.reportDropWindow(otherWindow.mInputChannelToken, 0, 0, 0, 0);
+                    mTarget.reportDropWindow(otherWindow.mInputChannelToken, 0, 0, 0, 0, 0);
                     mTarget.handleMotionEvent(false, otherWindow.getDisplayId(), 0, 0);
-                    mToken = otherWindow.mClient.asBinder();
                     mTarget.reportDropResult(otherIWindow, true);
 
                     // Verify the DRAG_ENDED event does NOT include the drag surface
@@ -804,9 +977,8 @@ public class DragDropControllerTests extends WindowTestsBase {
                     clearInvocations(transaction);
 
                     // Verify after consuming that the drag surface is relinquished
-                    mTarget.reportDropWindow(otherWindow.mInputChannelToken, 0, 0, 0, 0);
+                    mTarget.reportDropWindow(otherWindow.mInputChannelToken, 0, 0, 0, 0, 0);
                     mTarget.handleMotionEvent(false, otherWindow.getDisplayId(), 0, 0);
-                    mToken = otherWindow.mClient.asBinder();
                     mTarget.reportDropResult(otherIWindow, false);
 
                     // Verify the DRAG_ENDED event includes the drag surface
@@ -842,12 +1014,12 @@ public class DragDropControllerTests extends WindowTestsBase {
                     final int windowX = displayXY - mWindow.getBounds().left;
                     final int windowY = displayXY - mWindow.getBounds().top;
                     mTarget.reportDropWindow(mWindow.mInputChannelToken, windowX, windowY,
-                            displayXY, displayXY);
+                            displayXY, displayXY, /*metaState=*/0);
                     mTarget.handleMotionEvent(false /* keepHandling */, mWindow.getDisplayId(),
                             displayXY, displayXY);
                     mTarget.reportDropResult(mWindow.mClient, false);
                     mTarget.onUnhandledDropCallback(true);
-                    mToken = null;
+                    mDragToken = null;
                     try {
                         final ArgumentCaptor<DragEvent> dragEventCaptor =
                                 ArgumentCaptor.forClass(DragEvent.class);
@@ -873,12 +1045,12 @@ public class DragDropControllerTests extends WindowTestsBase {
         startDrag(View.DRAG_FLAG_GLOBAL | View.DRAG_FLAG_START_INTENT_SENDER_ON_UNHANDLED_DRAG,
                 ClipData.newPlainText("label", "Test"), (unused) -> {
                     // Trigger an unhandled drop and verify the global drag listener was called
-                    mTarget.reportDropWindow(
-                            mock(IBinder.class), invalidXY, invalidXY, invalidXY, invalidXY);
+                    mTarget.reportDropWindow(mock(IBinder.class), invalidXY, invalidXY, invalidXY,
+                            invalidXY, /*metaState=*/0);
                     mTarget.handleMotionEvent(false /* keepHandling */, mWindow.getDisplayId(),
                             invalidXY, invalidXY);
                     mTarget.onUnhandledDropCallback(true);
-                    mToken = null;
+                    mDragToken = null;
                     try {
                         verify(listener, times(1)).onUnhandledDrop(any(), any());
                     } catch (RemoteException e) {
@@ -895,11 +1067,11 @@ public class DragDropControllerTests extends WindowTestsBase {
         final int invalidXY = 100_000;
         startDrag(View.DRAG_FLAG_GLOBAL, ClipData.newPlainText("label", "Test"), (unused) -> {
             // Trigger an unhandled drop and verify the global drag listener was not called
-            mTarget.reportDropWindow(
-                    mock(IBinder.class), invalidXY, invalidXY, invalidXY, invalidXY);
+            mTarget.reportDropWindow(mock(IBinder.class), invalidXY, invalidXY, invalidXY,
+                    invalidXY, /*metaState=*/0);
             mTarget.handleMotionEvent(false /* keepHandling */, mDisplayContent.getDisplayId(),
                     invalidXY, invalidXY);
-            mToken = null;
+            mDragToken = null;
             try {
                 verify(listener, never()).onUnhandledDrop(any(), any());
             } catch (RemoteException e) {
@@ -917,8 +1089,8 @@ public class DragDropControllerTests extends WindowTestsBase {
         startDrag(View.DRAG_FLAG_GLOBAL | View.DRAG_FLAG_START_INTENT_SENDER_ON_UNHANDLED_DRAG,
                 ClipData.newPlainText("label", "Test"), (unused) -> {
                     // Trigger an unhandled drop and verify the global drag listener was called
-                    mTarget.reportDropWindow(
-                            mock(IBinder.class), invalidXY, invalidXY, invalidXY, invalidXY);
+                    mTarget.reportDropWindow(mock(IBinder.class), invalidXY, invalidXY, invalidXY,
+                            invalidXY, /*metaState=*/0);
                     mTarget.handleMotionEvent(false /* keepHandling */,
                             mDisplayContent.getDisplayId(), invalidXY, invalidXY);
 
@@ -932,7 +1104,7 @@ public class DragDropControllerTests extends WindowTestsBase {
                             Message.obtain(handler, MSG_UNHANDLED_DROP_LISTENER_TIMEOUT));
                     assertFalse(handler.hasMessages(MSG_UNHANDLED_DROP_LISTENER_TIMEOUT));
                     assertFalse(mTarget.dragDropActiveLocked());
-                    mToken = null;
+                    mDragToken = null;
                 });
     }
 
@@ -957,12 +1129,86 @@ public class DragDropControllerTests extends WindowTestsBase {
         reset(inputManager);
     }
 
+    @Test
+    @EnableFlags(android.app.dataleakprevention.flags.Flags.FLAG_ENABLE_DATA_LEAK_PREVENTION)
+    public void testDragDropAllowed_DataLeakPreventionAllowed() {
+        final TestIWindow iwindow = (TestIWindow) mWindow.mClient;
+        final ArrayList<DragEvent> dragEvents = new ArrayList<>();
+        iwindow.setDragEventJournal(dragEvents);
+
+        final DataLeakPreventionManagerInternal dlpManager =
+                mock(DataLeakPreventionManagerInternal.class);
+        when(dlpManager.checkDragAndDropAction(anyInt(), anyInt(), any())).thenReturn(true);
+        LocalServices.addService(DataLeakPreventionManagerInternal.class, dlpManager);
+        try {
+            doDragAndDrop(0, ClipData.newPlainText("label", "Test"), 0, 0);
+
+            verify(dlpManager).checkDragAndDropAction(anyInt(), anyInt(), any());
+            // Verify that we received both ACTION_DRAG_STARTED and ACTION_DROP
+            assertEquals(2, dragEvents.size());
+            assertEquals(ACTION_DRAG_STARTED, dragEvents.get(0).getAction());
+            assertEquals(ACTION_DROP, dragEvents.get(1).getAction());
+        } finally {
+            LocalServices.removeServiceForTest(DataLeakPreventionManagerInternal.class);
+        }
+    }
+
+    @Test
+    @EnableFlags(android.app.dataleakprevention.flags.Flags.FLAG_ENABLE_DATA_LEAK_PREVENTION)
+    public void testDragDropAllowed_DataLeakPreventionBlocked() {
+        final TestIWindow iwindow = (TestIWindow) mWindow.mClient;
+        final ArrayList<DragEvent> dragEvents = new ArrayList<>();
+        iwindow.setDragEventJournal(dragEvents);
+
+        final DataLeakPreventionManagerInternal dlpManager =
+                mock(DataLeakPreventionManagerInternal.class);
+        when(dlpManager.checkDragAndDropAction(anyInt(), anyInt(), any())).thenReturn(false);
+        LocalServices.addService(DataLeakPreventionManagerInternal.class, dlpManager);
+        try {
+            doDragAndDrop(0, ClipData.newPlainText("label", "Test"), 0, 0);
+
+            verify(dlpManager).checkDragAndDropAction(anyInt(), anyInt(), any());
+            // Verify that we received the start-drag event, but NOT the drop event
+            assertFalse(dragEvents.isEmpty());
+            assertEquals(ACTION_DRAG_STARTED, dragEvents.get(0).getAction());
+            for (DragEvent event : dragEvents) {
+                assertNotEquals(ACTION_DROP, event.getAction());
+            }
+        } finally {
+            LocalServices.removeServiceForTest(DataLeakPreventionManagerInternal.class);
+        }
+    }
+
+    @Test
+    public void testPerformDrag_SetupFailureRollback() {
+        when(mWm.mInputManager.createInputChannel(anyString()))
+                .thenThrow(new RuntimeException("Mock InputManager failure"));
+
+        final SurfaceSession appSession = new SurfaceSession();
+        try {
+            final SurfaceControl surface = new SurfaceControl.Builder(appSession).setName(
+                    "drag surface").setBufferSize(100, 100).setFormat(
+                    PixelFormat.TRANSLUCENT).build();
+            // Verify that the exception is thrown to the caller
+            assertThrows(RuntimeException.class, () -> {
+                mTarget.performDrag(TEST_PID, TEST_UID, mWindow.mClient,
+                        View.DRAG_FLAG_GLOBAL, surface, InputDevice.SOURCE_MOUSE, 0, 0, 0,
+                        0, 0, 0, 0, ClipData.newPlainText("label", "text"));
+            });
+
+            // Verify that drag state was cleaned up and is not active
+            assertFalse(mTarget.dragDropActiveLocked());
+        } finally {
+            appSession.kill();
+        }
+    }
+
     private void doDragAndDrop(int flags, ClipData data, float dropX, float dropY) {
         startDrag(flags, data, (unused) -> {
-            mTarget.reportDropWindow(mWindow.mInputChannelToken, dropX, dropY, dropX, dropY);
+            mTarget.reportDropWindow(mWindow.mInputChannelToken, dropX, dropY, dropX,
+                    dropY, /*metaState=*/0);
             mTarget.handleMotionEvent(false /* keepHandling */, mWindow.getDisplayId(), dropX,
                     dropY);
-            mToken = mWindow.mClient.asBinder();
         });
     }
 
@@ -984,9 +1230,9 @@ public class DragDropControllerTests extends WindowTestsBase {
                     "drag surface").setBufferSize(100, 100).setFormat(
                     PixelFormat.TRANSLUCENT).build();
             assertTrue(mWm.mInputManager.startDragAndDrop(new Binder(), new Binder()));
-            mToken = mTarget.performDrag(TEST_PID, 0, mWindow.mClient, flag, surface,
-                    InputDevice.SOURCE_MOUSE, 0, 0, startInWindowX, startInWindowY, 0, 0, data);
-            assertNotNull(mToken);
+            mDragToken = mTarget.performDrag(TEST_PID, TEST_UID, mWindow.mClient, flag, surface,
+                    InputDevice.SOURCE_MOUSE, 0, 0, 0, startInWindowX, startInWindowY, 0, 0, data);
+            assertNotNull(mDragToken);
 
             c.accept(surface);
         } finally {
@@ -1000,15 +1246,222 @@ public class DragDropControllerTests extends WindowTestsBase {
         when(accessibilityManager.isEnabled()).thenReturn(true);
         doReturn(accessibilityManager).when(mTarget).getAccessibilityManager();
         startA11yDrag(flags, data, () -> {
+            mTarget.setAccessibilityDropWindowToken(mWindow.mClient.asBinder());
             boolean dropped = mTarget.dropForAccessibility(mWindow.mClient, dropX, dropY);
-            mToken = mWindow.mClient.asBinder();
         });
     }
 
     private void startA11yDrag(int flags, ClipData data, Runnable r) {
-        mToken = mTarget.performDrag(0, 0, mWindow.mClient,
-                flags | View.DRAG_FLAG_ACCESSIBILITY_ACTION, null, 0, 0, 0, 0, 0, 0, 0, data);
-        assertNotNull(mToken);
+        mTarget.setAccessibilityDragWindowToken(mWindow.mClient.asBinder());
+        mDragToken = mTarget.performDrag(0, 0, mWindow.mClient,
+                flags | View.DRAG_FLAG_ACCESSIBILITY_ACTION, null, 0, 0, 0, 0, 0, 0, 0, 0, data);
+        assertNotNull(mDragToken);
         r.run();
+    }
+
+    @Test
+    public void testValidateAndResolveDragMimeTypeExtras_Activity_InvalidUser_ThrowsException() {
+        final Session session = getTestSession();
+        final UserHandle invalidUser = UserHandle.of(10);
+        final ClipData clipData = createClipDataForActivity(mock(PendingIntent.class), invalidUser);
+
+        final MockitoSession mockSession = mockitoSession()
+                .mockStatic(ActivityManager.class)
+                .startMocking();
+        try {
+            doThrow(new SecurityException("Invalid user")).when(() ->
+                    ActivityManager.handleIncomingUser(anyInt(), anyInt(), eq(10),
+                            anyBoolean(), anyBoolean(), anyString(), nullable(String.class)));
+
+            assertThrows(SecurityException.class, () ->
+                    session.validateAndResolveDragMimeTypeExtras(clipData, TEST_UID, TEST_PID,
+                            TEST_PACKAGE));
+        } finally {
+            mockSession.finishMocking();
+        }
+    }
+
+    @Test
+    public void testValidateAndResolveDragMimeTypeExtras_Activity_InvalidActOpts_ThrowsException() {
+        final Session session = getTestSession();
+        final UserHandle user = UserHandle.of(0);
+        final ActivityOptions options = ActivityOptions.makeBasic();
+        options.setLaunchTaskId(999);
+        final ClipData clipData = createClipDataForActivity(mock(PendingIntent.class), user,
+                options);
+
+        // Mock ActivityManagerInternal to avoid NPE on getIntentForIntentSender
+        final ActivityManagerInternal amInternal = LocalServices.getService(
+                ActivityManagerInternal.class);
+        final Intent dummyIntent = new Intent();
+        doReturn(dummyIntent).when(amInternal).getIntentForIntentSender(any());
+
+        // Stub PendingIntent to avoid NPE on pi.getIntentSender().getTarget()
+        final PendingIntent pi = clipData.getItemAt(0).getIntent().getParcelableExtra(
+                ClipDescription.EXTRA_PENDING_INTENT);
+        final IntentSender mockIntentSender = mock(IntentSender.class);
+        final IIntentSender mockIIntentSender = mock(IIntentSender.class);
+        doReturn(mockIntentSender).when(pi).getIntentSender();
+        doReturn(mockIIntentSender).when(mockIntentSender).getTarget();
+
+        final MockitoSession mockSession = mockitoSession()
+                .mockStatic(ActivityManager.class)
+                .startMocking();
+        try {
+            doReturn(0).when(() -> ActivityManager.handleIncomingUser(anyInt(), anyInt(), anyInt(),
+                    anyBoolean(), anyBoolean(), anyString(), nullable(String.class)));
+            doReturn(PERMISSION_DENIED).when(() -> ActivityManager.checkComponentPermission(
+                    eq(START_TASKS_FROM_RECENTS), anyInt(), anyInt(), anyInt(), anyBoolean()));
+
+            assertThrows(SecurityException.class, () ->
+                    session.validateAndResolveDragMimeTypeExtras(clipData, TEST_UID, TEST_PID,
+                            TEST_PACKAGE));
+        } finally {
+            mockSession.finishMocking();
+        }
+    }
+
+    @Test
+    public void testPerformDrag_secureWindow_localDrag() {
+        final Supplier<SurfaceControl.Transaction> orgFactory = mWm.mTransactionFactory;
+        try {
+            final SurfaceControl.Transaction transaction = spy(new StubTransaction());
+            mWm.mTransactionFactory = () -> transaction;
+            mWindow.mAttrs.flags |= WindowManager.LayoutParams.FLAG_SECURE;
+            startDrag(0, 0, 0 /* local */, ClipData.newPlainText("label", "text"), (surface) -> {
+                verify(transaction).setSecure(surface, true);
+            });
+        } finally {
+            mWm.mTransactionFactory = orgFactory;
+        }
+    }
+
+    @Test
+    public void testPerformDrag_secureWindow_globalDrag() {
+        final Supplier<SurfaceControl.Transaction> orgFactory = mWm.mTransactionFactory;
+        try {
+            final SurfaceControl.Transaction transaction = spy(new StubTransaction());
+            mWm.mTransactionFactory = () -> transaction;
+            mWindow.mAttrs.flags |= WindowManager.LayoutParams.FLAG_SECURE;
+            startDrag(0, 0, View.DRAG_FLAG_GLOBAL, ClipData.newPlainText("label", "text"),
+                    (surface) ->
+                            verify(transaction, never()).setSecure(eq(surface), anyBoolean()));
+        } finally {
+            mWm.mTransactionFactory = orgFactory;
+        }
+    }
+
+    @Test
+    public void testPerformDrag_secureEmbeddedWindow_localDrag() {
+        final Supplier<SurfaceControl.Transaction> orgFactory = mWm.mTransactionFactory;
+        final IBinder clientToken = new Binder();
+        final TestIWindow mockIWindow = mock(TestIWindow.class);
+        when(mockIWindow.asBinder()).thenReturn(clientToken);
+
+        mWindow.mAttrs.flags |= WindowManager.LayoutParams.FLAG_SECURE;
+
+        final EmbeddedWindowController.EmbeddedWindow embeddedWindow =
+                new EmbeddedWindowController.EmbeddedWindow(mock(Session.class), mWm, clientToken,
+                        mWindow /* hostWindow */, TEST_UID, TEST_PID,
+                        TEST_PACKAGE, TYPE_BASE_APPLICATION,
+                        mDefaultDisplay.mDisplayId, mock(InputTransferToken.class),
+                        "inputHandleName", true /* isFocusable */);
+        embeddedWindow.mInputChannelToken = new Binder();
+        mWm.mEmbeddedWindowController.add(clientToken, embeddedWindow);
+
+        try {
+            final SurfaceControl.Transaction transaction = spy(new StubTransaction());
+            mWm.mTransactionFactory = () -> transaction;
+
+            final SurfaceSession appSession = new SurfaceSession();
+            try {
+                final SurfaceControl surface = new SurfaceControl.Builder(appSession).setName(
+                        "drag surface").setBufferSize(100, 100).setFormat(
+                        PixelFormat.TRANSLUCENT).build();
+                assertTrue(mWm.mInputManager.startDragAndDrop(new Binder(), new Binder()));
+                mDragToken = mTarget.performDrag(TEST_PID, TEST_UID, mockIWindow,
+                        0 /* local */, surface,
+                        InputDevice.SOURCE_MOUSE, 0, 0, 0, 0, 0, 0, 0,
+                        ClipData.newPlainText("label", "text"));
+                assertNotNull(mDragToken);
+
+                verify(transaction).setSecure(surface, true);
+            } finally {
+                appSession.kill();
+            }
+        } finally {
+            mWm.mTransactionFactory = orgFactory;
+            mWm.mEmbeddedWindowController.remove(clientToken);
+        }
+    }
+
+    @Test
+    public void testPerformDrag_secureEmbeddedWindow_globalDrag() {
+        final Supplier<SurfaceControl.Transaction> orgFactory = mWm.mTransactionFactory;
+        final IBinder clientToken = new Binder();
+        final TestIWindow mockIWindow = mock(TestIWindow.class);
+        when(mockIWindow.asBinder()).thenReturn(clientToken);
+
+        mWindow.mAttrs.flags |= WindowManager.LayoutParams.FLAG_SECURE;
+
+        final EmbeddedWindowController.EmbeddedWindow embeddedWindow =
+                new EmbeddedWindowController.EmbeddedWindow(mock(Session.class), mWm, clientToken,
+                        mWindow /* hostWindow */, TEST_UID, TEST_PID,
+                        TEST_PACKAGE, TYPE_BASE_APPLICATION,
+                        mDefaultDisplay.mDisplayId, mock(InputTransferToken.class),
+                        "inputHandleName", true /* isFocusable */);
+        embeddedWindow.mInputChannelToken = new Binder();
+        mWm.mEmbeddedWindowController.add(clientToken, embeddedWindow);
+
+        try {
+            final SurfaceControl.Transaction transaction = spy(new StubTransaction());
+            mWm.mTransactionFactory = () -> transaction;
+
+            final SurfaceSession appSession = new SurfaceSession();
+            try {
+                final SurfaceControl surface = new SurfaceControl.Builder(appSession).setName(
+                        "drag surface").setBufferSize(100, 100).setFormat(
+                        PixelFormat.TRANSLUCENT).build();
+                assertTrue(mWm.mInputManager.startDragAndDrop(new Binder(), new Binder()));
+                mDragToken = mTarget.performDrag(TEST_PID, TEST_UID, mockIWindow,
+                        View.DRAG_FLAG_GLOBAL, surface,
+                        InputDevice.SOURCE_MOUSE, 0, 0, 0, 0, 0, 0, 0,
+                        ClipData.newPlainText("label", "text"));
+                assertNotNull(mDragToken);
+
+                verify(transaction, never()).setSecure(eq(surface), anyBoolean());
+            } finally {
+                appSession.kill();
+            }
+        } finally {
+            mWm.mTransactionFactory = orgFactory;
+            mWm.mEmbeddedWindowController.remove(clientToken);
+        }
+    }
+
+    @Test
+    public void testPerformDrag_accessibilityAction_rejectedWithoutToken() {
+        mTarget.mIsAccessibilityDrag = true;
+        // Exploit attempt: Starting an accessibility drag without authorization
+        final IBinder dragToken = mTarget.performDrag(TEST_PID, TEST_UID, mWindow.mClient,
+                View.DRAG_FLAG_ACCESSIBILITY_ACTION | View.DRAG_FLAG_GLOBAL,
+                mock(SurfaceControl.class), 0, 0, 0, 0, 0, 0, 0, 0, mock(ClipData.class));
+        assertNull("performDrag should return null if missing accessibility token", dragToken);
+    }
+
+    @Test
+    public void testDropForAccessibility_rejectedWithoutToken() {
+        spyOn(mTarget);
+        mTarget.mIsAccessibilityDrag = true;
+        AccessibilityManager accessibilityManager = Mockito.mock(AccessibilityManager.class);
+        when(accessibilityManager.isEnabled()).thenReturn(true);
+        doReturn(accessibilityManager).when(mTarget).getAccessibilityManager();
+
+        startA11yDrag(0, ClipData.newPlainText("label", "Test"), () -> {
+            // Exploit attempt: unauthorized app trying to claim the drop
+            boolean dropResult = mTarget.dropForAccessibility(mWindow.mClient, 0, 0);
+            assertFalse("dropForAccessibility should return false if missing accessibility token",
+                    dropResult);
+        });
     }
 }

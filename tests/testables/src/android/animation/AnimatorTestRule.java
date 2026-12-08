@@ -33,7 +33,6 @@ import androidx.test.platform.app.InstrumentationRegistry;
 
 import com.android.internal.util.Preconditions;
 
-import org.junit.AssumptionViolatedException;
 import org.junit.rules.TestRule;
 import org.junit.runner.Description;
 import org.junit.runners.model.Statement;
@@ -221,16 +220,10 @@ public final class AnimatorTestRule implements TestRule {
                     + " but should only be locked on " + mLooperWithLockedAnimationClock);
         }
         long desiredTime = getCurrentTime();
-        AnimationUtils.lockAnimationClock(desiredTime);
+        AnimationUtils.lockAnimationClock(desiredTime * TimeUtils.NANOS_PER_MS, /*120Hz*/8333333);
         if (!mCanLockAnimationClock) {
             AnimationUtils.unlockAnimationClock();
             throw new AssertionError("Threading error when locking the animation clock");
-        }
-        long outputTime = AnimationUtils.currentAnimationTimeMillis();
-        if (outputTime != desiredTime) {
-            // Skip the test (rather than fail it) if there's a clock issue
-            throw new AssumptionViolatedException("currentAnimationTimeMillis() is " + outputTime
-                    + " after locking to " + desiredTime);
         }
     }
 
@@ -354,18 +347,19 @@ public final class AnimatorTestRule implements TestRule {
 
     private class TestProvider implements AnimationHandler.AnimationFrameCallbackProvider {
         private long mFrameDelay = 10;
-        private Choreographer.FrameCallback mFrameCallback = null;
+        private Choreographer.VsyncCallback mFrameCallback = null;
 
         public void animateFrame() {
-            Choreographer.FrameCallback frameCallback = mFrameCallback;
+            Choreographer.VsyncCallback frameCallback = mFrameCallback;
             mFrameCallback = null;
             if (frameCallback != null) {
-                frameCallback.doFrame(getCurrentTime() * TimeUtils.NANOS_PER_MS);
+                frameCallback.onVsync(
+                        new Choreographer.FrameData(getCurrentTime() * TimeUtils.NANOS_PER_MS));
             }
         }
 
         @Override
-        public void postFrameCallback(Choreographer.FrameCallback callback) {
+        public void postVsyncCallback(Choreographer.VsyncCallback callback) {
             assert mFrameCallback == null;
             mFrameCallback = callback;
         }

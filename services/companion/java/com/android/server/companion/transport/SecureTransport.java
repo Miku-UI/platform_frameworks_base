@@ -19,10 +19,15 @@ package com.android.server.companion.transport;
 import static android.security.attestationverification.AttestationVerificationManager.FLAG_FAILURE_PATCH_LEVEL_DIFF;
 
 import android.annotation.NonNull;
+import android.companion.AssociationInfo;
+import android.companion.CompanionDeviceManager;
 import android.content.Context;
 import android.os.ParcelFileDescriptor;
+import android.security.trusttoken.TrustTokenManager;
 import android.util.Slog;
 
+import com.android.internal.annotations.VisibleForTesting;
+import com.android.server.companion.association.AssociationStore;
 import com.android.server.companion.securechannel.AttestationVerificationException;
 import com.android.server.companion.securechannel.AttestationVerifier;
 import com.android.server.companion.securechannel.SecureChannel;
@@ -30,27 +35,68 @@ import com.android.server.companion.securechannel.SecureChannel;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 
-class SecureTransport extends Transport implements SecureChannel.Callback {
+public class SecureTransport extends Transport implements SecureChannel.Callback {
     private final SecureChannel mSecureChannel;
+    private final AssociationStore mAssociationStore;
 
-    private volatile boolean mShouldProcessRequests = false;
+    private volatile boolean mIsSecureChannelEstablished = false;
+
+    private static @SecureChannel.ProtocolVersion int secureChannelVersion(Context context) {
+        if (!android.companion.Flags.forwardCompatibleSecureChannel()) {
+            return SecureChannel.V1;
+        }
+        if (!android.companion.Flags.useTalismanAttestation()) {
+            return SecureChannel.V2;
+        }
+        TrustTokenManager trustTokenManager = context.getSystemService(TrustTokenManager.class);
+        if (trustTokenManager != null && trustTokenManager.canVerifyTokens()) {
+            return SecureChannel.V3;
+        } else {
+
+            return SecureChannel.V2;
+        }
+    }
 
     SecureTransport(int associationId, ParcelFileDescriptor fd, Context context, int flags) {
+        this(associationId, fd, context, flags, null);
+    }
+
+    SecureTransport(int associationId, ParcelFileDescriptor fd, Context context, int flags,
+            AssociationStore associationStore) {
         super(associationId, fd, context);
-        mSecureChannel = new SecureChannel(mRemoteIn, mRemoteOut, this, context, flags);
+        mAssociationStore = associationStore;
+        mSecureChannel =
+                new SecureChannel(
+                        secureChannelVersion(context), mRemoteIn, mRemoteOut, this, context, flags);
     }
 
     SecureTransport(int associationId, ParcelFileDescriptor fd, Context context,
             byte[] preSharedKey, AttestationVerifier verifier, int flags) {
+        this(associationId, fd, context, preSharedKey, verifier, flags, null);
+    }
+
+    SecureTransport(int associationId, ParcelFileDescriptor fd, Context context,
+            byte[] preSharedKey, AttestationVerifier verifier, int flags,
+            AssociationStore associationStore) {
         super(associationId, fd, context);
-        mSecureChannel = new SecureChannel(
-                mRemoteIn,
-                mRemoteOut,
-                this,
-                preSharedKey,
-                verifier,
-                flags
-        );
+        mAssociationStore = associationStore;
+        mSecureChannel =
+                new SecureChannel(
+                        secureChannelVersion(context),
+                        mRemoteIn,
+                        mRemoteOut,
+                        this,
+                        preSharedKey,
+                        verifier,
+                        flags);
+    }
+
+    @VisibleForTesting
+    SecureTransport(int associationId, ParcelFileDescriptor fd, Context context,
+            SecureChannel secureChannel, AssociationStore associationStore) {
+        super(associationId, fd, context);
+        mAssociationStore = associationStore;
+        mSecureChannel = secureChannel;
     }
 
     @Override
@@ -61,13 +107,13 @@ class SecureTransport extends Transport implements SecureChannel.Callback {
     @Override
     void stop() {
         mSecureChannel.stop();
-        mShouldProcessRequests = false;
+        mIsSecureChannelEstablished = false;
     }
 
     @Override
     void close() {
         mSecureChannel.close();
-        mShouldProcessRequests = false;
+        mIsSecureChannelEstablished = false;
 
         super.close();
     }
@@ -92,19 +138,26 @@ class SecureTransport extends Transport implements SecureChannel.Callback {
         super.enqueueMessage(message, sequence, data);
 
         // Check if channel is secured; otherwise start securing
-        if (!mShouldProcessRequests) {
+        if (!mIsSecureChannelEstablished) {
             establishSecureConnection();
         }
     }
 
-    private void establishSecureConnection() {
-        Slog.d(TAG, "Establishing secure connection.");
-        try {
-            mSecureChannel.establishSecureConnection();
-        } catch (Exception e) {
-            Slog.e(TAG, "Failed to initiate secure channel handshake.", e);
-            eventCallback(translateError(e));
-            close();
+    @Override
+    public boolean isSecure() {
+        return mIsSecureChannelEstablished;
+    }
+
+    public void establishSecureConnection() {
+        if (!mIsSecureChannelEstablished) {
+            Slog.d(TAG, "Establishing secure connection.");
+            try {
+                mSecureChannel.establishSecureConnection();
+            } catch (Exception e) {
+                Slog.e(TAG, "Failed to initiate secure channel handshake.", e);
+                eventCallback(translateError(e));
+                close();
+            }
         }
     }
 
@@ -118,15 +171,46 @@ class SecureTransport extends Transport implements SecureChannel.Callback {
         return mSecureChannel.getRole();
     }
 
+    /**
+     * Return the attestation level of the remote device.
+     *
+     * @return the attestation level.
+     */
+    public int getAttestationLevel() {
+        return mSecureChannel.getAttestationLevel();
+    }
+
     @Override
     public void onSecureConnection() {
-        mShouldProcessRequests = true;
-        Slog.d(TAG, "Secure connection established.");
+        mIsSecureChannelEstablished = true;
+        int attestationLevel = mSecureChannel.getAttestationLevel();
+        Slog.d(TAG, "Secure connection established. Attestation level: " + attestationLevel);
+
+        if (mAssociationStore != null
+                && attestationLevel != CompanionDeviceManager.ATTESTATION_LEVEL_NOT_SET) {
+            mAssociationStore.updateAssociation(mAssociationId,
+                    a -> new AssociationInfo.Builder(a)
+                            .setAttestationLevel(attestationLevel)
+                            .build(),
+                    /* writeToDisk= */ false);
+        }
 
         new Thread(() -> {
-            while (mShouldProcessRequests) {
+            while (mIsSecureChannelEstablished) {
                 try {
                     byte[] request = mMessageQueue.take();
+                    final int message = ByteBuffer.wrap(request).getInt();
+                    if (!mSecureChannel.isPskVerified()) {
+                        final int minAttestationLevel =
+                                CompanionDeviceManager.getMinAttestationLevel(message);
+                        if (attestationLevel < minAttestationLevel) {
+                            Slog.e(TAG, "Attestation level " + attestationLevel
+                                    + " is insufficient for message 0x"
+                                    + Integer.toHexString(message)
+                                    + ", required " + minAttestationLevel);
+                            continue;
+                        }
+                    }
                     mSecureChannel.sendSecureMessage(request);
                 } catch (Exception e) {
                     Slog.e(TAG, "Failed to send secure message.", e);
@@ -146,6 +230,14 @@ class SecureTransport extends Transport implements SecureChannel.Callback {
         final int length = payload.getInt();
         final byte[] content = new byte[length];
         payload.get(content);
+
+        final int minAttestationLevel = CompanionDeviceManager.getMinAttestationLevel(message);
+        if (!mSecureChannel.isPskVerified() && getAttestationLevel() < minAttestationLevel) {
+            Slog.e(TAG, "Attestation level " + getAttestationLevel()
+                    + " is insufficient for message 0x" + Integer.toHexString(message)
+                    + ", required " + minAttestationLevel);
+            return;
+        }
 
         try {
             handleMessage(message, sequence, content);

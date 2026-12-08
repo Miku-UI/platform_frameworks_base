@@ -21,6 +21,7 @@ import static android.provider.Settings.Secure.USER_SETUP_COMPLETE;
 import static com.android.internal.app.IntentForwarderActivity.FORWARD_INTENT_TO_MANAGED_PROFILE;
 
 import android.Manifest;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.app.ActivityManager;
@@ -88,6 +89,7 @@ import java.util.Map;
 import java.util.stream.Collectors;
 
 public class UsbProfileGroupSettingsManager {
+
     /**
      * &lt;application&gt; level property that an app can specify to restrict any overlaying of
      * activities when usb device is attached.
@@ -95,8 +97,8 @@ public class UsbProfileGroupSettingsManager {
      *
      * <p>This should only be set by privileged apps having {@link Manifest.permission#MANAGE_USB}
      * permission.
-     * @hide
      */
+    @Hide
     public static final String PROPERTY_RESTRICT_USB_OVERLAY_ACTIVITIES =
             "android.app.PROPERTY_RESTRICT_USB_OVERLAY_ACTIVITIES";
     private static final String TAG = UsbProfileGroupSettingsManager.class.getSimpleName();
@@ -1043,7 +1045,7 @@ public class UsbProfileGroupSettingsManager {
         Intent activityIntent = new Intent(intent);
         activityIntent.setComponent(component);
         try {
-            mContext.startActivityAsUser(activityIntent, mParentUser);
+            UsbHandlerManager.startActivityAsUserInSystem(mContext, activityIntent, mParentUser);
         } catch (ActivityNotFoundException e) {
             Slog.e(TAG, "unable to start activity " + activityIntent);
         }
@@ -1142,7 +1144,7 @@ public class UsbProfileGroupSettingsManager {
 
                 UserHandle user = UserHandle.getUserHandleForUid(
                         defaultActivity.applicationInfo.uid);
-                mContext.startActivityAsUser(intent, user);
+                UsbHandlerManager.startActivityAsUserInSystem(mContext, intent, user);
             } catch (ActivityNotFoundException e) {
                 Slog.e(TAG, "startActivity failed", e);
             }

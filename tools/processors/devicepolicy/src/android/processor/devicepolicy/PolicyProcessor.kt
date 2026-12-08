@@ -70,7 +70,7 @@ abstract class PolicyProcessor<T : Annotation>(protected val processingEnv: Proc
 
     /** Print an error and make compilation fail. */
     protected fun printError(element: Element, message: String) {
-        processingEnv.messager.printMessage(Diagnostic.Kind.ERROR, message, element)
+        printError(processingEnv, element, message)
     }
 
     /**
@@ -134,12 +134,23 @@ abstract class PolicyProcessor<T : Annotation>(protected val processingEnv: Proc
             valid = false
         }
 
-        // Temporary check until the API is rolled out. Later other module should be able to use
-        // @PolicyDefinition.
-        if (!processingEnv.typeUtils.isAssignable(enclosingType, genericPolicyIdentifierType)) {
+        val enclosingElement = element.enclosingElement
+        val packageName =
+            processingEnv.elementUtils.getPackageOf(enclosingElement).qualifiedName.toString()
+
+        // TODO: b/498144646 - Create allowlist for policy groups, and check
+        // against that instead once we have the group defined.
+        val isPackageValid = packageName.startsWith("android.app.admin.policy")
+        // TODO: b/498144646 - Policies should be moved under the namespace
+        // android.app.admin.policy.*, remove the check of
+        // isDefinedInPolicyIdentifierClass once all policies are moved.
+        if (!isDefinedInPolicyIdentifierClass(element) && !isPackageValid) {
             printError(
                 element,
-                "@PolicyDefinition can only be applied to fields in $policyIdentifierType, it was applied to a field in $enclosingType.",
+                "@PolicyDefinition can only be applied to fields in " +
+                    "$policyIdentifierType or classes in " +
+                    "android.app.admin.policy.*, it was applied to a field " +
+                    "in $enclosingType (package: $packageName).",
             )
 
             valid = false
@@ -148,15 +159,24 @@ abstract class PolicyProcessor<T : Annotation>(protected val processingEnv: Proc
         return valid
     }
 
+    private fun isDefinedInPolicyIdentifierClass(element: Element): Boolean {
+        val enclosingType = element.enclosingElement.asType()
+        return processingEnv.typeUtils.isAssignable(enclosingType, genericPolicyIdentifierType)
+    }
+
     /**
-     * Make sure that policy fields look like: {@code private static final POLICY_NAME = new
-     * PolicyIdentifier<>("POLICY_NAME"); }
+     * Make sure that policy fields look like: {@code public static final PolicyIdentifier<Type>
+     * POLICY_NAME = new SimplePolicyIdentifier<>("POLICY_NAME"); }
+     *
+     * <p>Note: {@code SimplePolicyIdentifier} must be imported directly, not referenced as {@code
+     * PolicyIdentifier.SimplePolicyIdentifier}. Legacy usage of {@code new PolicyIdentifier<>} is
+     * temporarily supported during migration (see TODO: b/493550644).
      */
     private fun checkPolicyFieldStructure(element: Element) {
         checkPolicyFieldModifiers(element)
 
         val expectedName = element.simpleName
-        val expectedInitializer = "'new PolicyIdentifier<>($expectedName)'"
+        val expectedInitializer = "'new SimplePolicyIdentifier<>($expectedName)'"
 
         fun error(cause: String) {
             printError(element, "Policy must be initialized to $expectedInitializer: $cause.")
@@ -175,7 +195,10 @@ abstract class PolicyProcessor<T : Annotation>(protected val processingEnv: Proc
             return
         }
 
-        if (initializer.identifier.toString() != "PolicyIdentifier<>") {
+        // TODO: b/493550644 - Remove support for legacy PolicyIdentifier<> once migration is
+        // complete.
+        val typeName = initializer.identifier.toString()
+        if (typeName != "SimplePolicyIdentifier<>" && typeName != "PolicyIdentifier<>") {
             error("found type ${initializer.identifier} instead")
             return
         }
@@ -238,19 +261,6 @@ abstract class PolicyProcessor<T : Annotation>(protected val processingEnv: Proc
             .setPackageName(className.packageName)
             .build()
     }
-
-    private fun classTypeMirrorToName(type: TypeMirror): FullyQualifiedClassName {
-        val element = processingEnv.typeUtils.asElement(type)
-
-        val packageName = processingEnv.elementUtils.getPackageOf(element).qualifiedName.toString()
-        val className = type.toString().removePrefix("$packageName.")
-
-        return FullyQualifiedClassName.newBuilder()
-            .setClassName(className)
-            .setPackageName(packageName)
-            .build()
-    }
-
     private fun loadPolicyDefinition(
         element: Element,
         definition: PolicyDefinition,
@@ -258,7 +268,7 @@ abstract class PolicyProcessor<T : Annotation>(protected val processingEnv: Proc
     ): PolicyMetadata? {
         val identifier = getFullyQualifiedFieldName(element)
 
-        val type = classTypeMirrorToName(policyType(element))
+        val type = classTypeMirrorToName(processingEnv, policyType(element))
         val documentation =
             processingEnv.elementUtils.getDocComment(element)?.trimIndent()?.trim() ?: ""
         val allowedScopes = convertScopes(element, definition.allowedScopes.toList())
@@ -266,6 +276,7 @@ abstract class PolicyProcessor<T : Annotation>(protected val processingEnv: Proc
             convertResourceType(element, definition.affectedResource) ?: return null
         val allowedDpcTypes = convertDpcTypes(element, definition.allowedDpcTypes)
         val flaggedApi = readFlaggedApi(element)
+        val allowedRoles = convertRoles(element, definition.allowedRoles)
 
         if (documentation.isEmpty()) {
             printError(element, "Missing JavaDoc")
@@ -273,6 +284,9 @@ abstract class PolicyProcessor<T : Annotation>(protected val processingEnv: Proc
 
         val requiredPermission = definition.requiredPermission
         val requiredCrossUserPermission = definition.requiredCrossUserPermission
+
+        verifyLoginScreenScope(element, allowedScopes, affectedResource)
+        verifyDoAndCopeDpcMatch(element, definition)
 
         val builder =
             PolicyMetadata.newBuilder()
@@ -283,6 +297,8 @@ abstract class PolicyProcessor<T : Annotation>(protected val processingEnv: Proc
                 .addAllAllowedScopes(allowedScopes)
                 .setAffectedResource(affectedResource)
                 .addAllAllowedDpcTypes(allowedDpcTypes)
+                .addAllAllowedRoles(allowedRoles)
+                .setApplyOnFullUsersOnly(definition.applyOnFullUsersOnly)
 
         if (!requiredPermission.isEmpty()) {
             builder.setRequiredPermission(requiredPermission)
@@ -292,10 +308,49 @@ abstract class PolicyProcessor<T : Annotation>(protected val processingEnv: Proc
             builder.setRequiredCrossUserPermission(requiredCrossUserPermission)
         }
         if (flaggedApi != null) {
-            builder.setFlag(flaggedApi)
+            builder.setFeatureFlag(flaggedApi)
         }
 
         return builder.build()
+    }
+
+    private fun verifyLoginScreenScope(
+        element: Element,
+        allowedScopes: List<PolicyMetadata.PolicyScope>,
+        affectedResource: PolicyMetadata.ResourceType,
+    ) {
+        if (
+            allowedScopes.contains(PolicyMetadata.PolicyScope.POLICY_SCOPE_LOGIN_SCREEN) &&
+                affectedResource == PolicyMetadata.ResourceType.RESOURCE_PER_USER
+        ) {
+            printError(
+                element,
+                "Policies scoped to POLICY_SCOPE_LOGIN_SCREEN must affect device-wide " +
+                    "resources (RESOURCE_DEVICE_WIDE).",
+            )
+        }
+    }
+
+    private fun verifyDoAndCopeDpcMatch(element: Element, definition: PolicyDefinition) {
+        val deviceOwnerAllowed = definition.allowedDpcTypes.deviceOwner == AllowedDpcTypes.ALLOWED
+        val managedProfileOwnerAllowed =
+            definition.allowedDpcTypes.managedProfileOwnerOfOrganizationOwnedDevice ==
+                AllowedDpcTypes.ALLOWED
+
+        if (deviceOwnerAllowed != managedProfileOwnerAllowed) {
+            if (
+                definition.requiredCrossUserPermission !=
+                    "android.permission.MANAGE_DEVICE_POLICY_ACROSS_USERS_FULL"
+            ) {
+                printError(
+                    element,
+                    "For streamlined policy annotation, if either of deviceOwner and " +
+                        "managedProfileOwnerOfOrganizationOwnedDevice is ALLOWED, then both " +
+                        "of them should be allowed, unless requiredCrossUserPermission is " +
+                        "MANAGE_DEVICE_POLICY_ACROSS_USERS_FULL.",
+                )
+            }
+        }
     }
 
     private fun validateRequiredCrossUserPermission(
@@ -357,9 +412,7 @@ abstract class PolicyProcessor<T : Annotation>(protected val processingEnv: Proc
             when (input) {
                 AllowedDpcTypes.ALLOWED -> result.add(dpcType)
                 AllowedDpcTypes.DISALLOWED -> {}
-                AllowedDpcTypes.SAME_AS_UNAFFILIATED ->
-                    printError(element, "$dpcType cannot be set to SAME_AS_UNAFFILIATED.")
-                else -> throw IllegalArgumentException("Invalid value for $dpcType: ${input}")
+                else -> throw IllegalArgumentException("Invalid value for $dpcType: $input")
             }
         }
 
@@ -377,30 +430,28 @@ abstract class PolicyProcessor<T : Annotation>(protected val processingEnv: Proc
             PolicyMetadata.DpcType.DPC_TYPE_MANAGED_PROFILE_OWNER_OF_PERSONAL_OWNED_DEVICE,
             input.managedProfileOwnerOfPersonalOwnedDevice,
         )
-        addDpcType(
-            PolicyMetadata.DpcType.DPC_TYPE_UNAFFILIATED_FULL_USER_PROFILE_OWNER,
-            input.unaffiliatedFullUserProfileOwner,
-        )
-
-        // affiliatedFullUserProfileOwner supports SAME_AS_UNAFFILIATED.
-        // Handle it separately.
-        when (input.affiliatedFullUserProfileOwner) {
-            AllowedDpcTypes.ALLOWED ->
+        when (input.fullUserProfileOwner) {
+            AllowedDpcTypes.ALLOWED -> {
+                result.add(PolicyMetadata.DpcType.DPC_TYPE_UNAFFILIATED_FULL_USER_PROFILE_OWNER)
                 result.add(PolicyMetadata.DpcType.DPC_TYPE_AFFILIATED_FULL_USER_PROFILE_OWNER)
-            AllowedDpcTypes.DISALLOWED -> {}
-            AllowedDpcTypes.SAME_AS_UNAFFILIATED -> {
-                if (input.unaffiliatedFullUserProfileOwner == AllowedDpcTypes.ALLOWED) {
-                    result.add(PolicyMetadata.DpcType.DPC_TYPE_AFFILIATED_FULL_USER_PROFILE_OWNER)
-                }
             }
+            AllowedDpcTypes.ALLOWED_WHEN_AFFILIATED -> {
+                result.add(PolicyMetadata.DpcType.DPC_TYPE_AFFILIATED_FULL_USER_PROFILE_OWNER)
+            }
+            AllowedDpcTypes.DISALLOWED -> {}
             else ->
                 throw IllegalArgumentException(
-                    "Invalid value for affiliatedFullUserProfileOwner: ${input.affiliatedFullUserProfileOwner}"
+                    "Invalid value for fullUserProfileOwner: ${input.fullUserProfileOwner}"
                 )
         }
 
         return result
     }
+
+    private fun convertRoles(element: Element, input: AllowedRoles): List<PolicyMetadata.Role> =
+        listOf(input.deviceController to PolicyMetadata.Role.ROLE_DEVICE_CONTROLLER)
+            .filter { it.first == AllowedRoles.ALLOWED }
+            .map { it.second }
 
     /**
      * Checks for duplicates in `values`, and prints an error if any are found.
@@ -500,4 +551,26 @@ abstract class PolicyProcessor<T : Annotation>(protected val processingEnv: Proc
 
         return flaggedApiAnnotation.value
     }
+}
+
+/** Print an error and make compilation fail. */
+fun printError(processingEnv: ProcessingEnvironment, element: Element?, message: String) {
+    if (element != null) {
+        processingEnv.messager.printMessage(Diagnostic.Kind.ERROR, message, element)
+    } else {
+        processingEnv.messager.printMessage(Diagnostic.Kind.ERROR, message)
+    }
+}
+
+fun classTypeMirrorToName(
+    processingEnv: ProcessingEnvironment,
+    type: TypeMirror,
+): FullyQualifiedClassName {
+    val element = processingEnv.typeUtils.asElement(type)
+    val packageName = processingEnv.elementUtils.getPackageOf(element).qualifiedName.toString()
+    val className = type.toString().removePrefix("$packageName.")
+    return FullyQualifiedClassName.newBuilder()
+        .setClassName(className)
+        .setPackageName(packageName)
+        .build()
 }

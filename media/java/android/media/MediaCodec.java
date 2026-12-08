@@ -24,6 +24,7 @@ import static android.media.tv.flags.Flags.mediaQualityFw;
 
 import android.Manifest;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -1715,7 +1716,7 @@ final public class MediaCodec {
         @BufferFlag
         public int flags;
 
-        /** @hide */
+        @Hide
         @NonNull
         public BufferInfo dup() {
             BufferInfo copy = new BufferInfo();
@@ -1769,9 +1770,8 @@ final public class MediaCodec {
      * For example, when it contains Exif data sent to a MediaMuxer track of
      * {@link MediaFormat#MIMETYPE_IMAGE_ANDROID_HEIC} type, the data must start with
      * Exif header ("Exif\0\0"), followed by the TIFF header (See JEITA CP-3451C Section 4.5.2.)
-     *
-     * @hide
      */
+    @Hide
     public static final int BUFFER_FLAG_MUXER_DATA = 16;
 
     /**
@@ -1801,7 +1801,7 @@ final public class MediaCodec {
      */
     public static final int BUFFER_FLAG_DECODE_ONLY = 32;
 
-    /** @hide */
+    @Hide
     @IntDef(
         flag = true,
         value = {
@@ -2149,8 +2149,6 @@ final public class MediaCodec {
      * @throws IllegalArgumentException if name is not valid.
      * @throws NullPointerException if name is null.
      * @throws SecurityException if the MEDIA_RESOURCE_OVERRIDE_PID permission is not granted.
-     *
-     * @hide
      */
     @NonNull
     @SystemApi
@@ -2277,7 +2275,7 @@ final public class MediaCodec {
     @FlaggedApi(FLAG_NULL_OUTPUT_SURFACE)
     public static final int CONFIGURE_FLAG_DETACHED_SURFACE = 8;
 
-    /** @hide */
+    @Hide
     @IntDef(
         flag = true,
         value = {
@@ -2318,7 +2316,6 @@ final public class MediaCodec {
     }
 
     /**
-     * @hide
      * Abstraction for the Global Codec resources.
      * This encapsulates all the available codec resources on the device.
      *
@@ -2356,7 +2353,6 @@ final public class MediaCodec {
     };
 
     /**
-     * @hide
      * Get a list of globally available codec resources.
      *
      * To be able to enforce and test the implementation of codec availability hal APIs,
@@ -2459,7 +2455,7 @@ final public class MediaCodec {
         }
 
         // at the moment no codecs support detachable surface
-        boolean canDetach = GetFlag(() -> android.media.codec.Flags.nullOutputSurfaceSupport());
+        boolean canDetach = true;
         if (GetFlag(() -> android.media.codec.Flags.nullOutputSurface())) {
             // Detached surface flag is only meaningful if surface is null. Otherwise, it is
             // ignored.
@@ -2481,64 +2477,13 @@ final public class MediaCodec {
 
             int i = 0;
             for (Map.Entry<String, Object> entry: formatMap.entrySet()) {
-                if (entry.getKey().equals(MediaFormat.KEY_AUDIO_SESSION_ID)) {
-                    int sessionId = 0;
-                    try {
-                        sessionId = (Integer)entry.getValue();
-                    }
-                    catch (Exception e) {
-                        throw new IllegalArgumentException("Wrong Session ID Parameter!");
-                    }
-                    keys[i] = "audio-hw-sync";
-                    values[i] = AudioSystem.getAudioHwSyncForSession(sessionId);
-                } else if (applyPictureProfiles() && mediaQualityFw()
-                        && entry.getKey().equals(MediaFormat.KEY_PICTURE_PROFILE_INSTANCE)) {
-                    PictureProfile pictureProfile = null;
-                    try {
-                        pictureProfile = (PictureProfile) entry.getValue();
-                    } catch (ClassCastException e) {
-                        throw new IllegalArgumentException(
-                                "Cannot cast the instance parameter to PictureProfile!");
-                    } catch (Exception e) {
-                        Log.e(TAG, Log.getStackTraceString(e));
-                        throw new IllegalArgumentException("Unexpected exception when casting the "
-                                + "instance parameter to PictureProfile!");
-                    }
-                    if (pictureProfile == null) {
-                        throw new IllegalArgumentException(
-                                "Picture profile instance parameter is null!");
-                    }
-                    PictureProfileHandle handle = pictureProfile.getHandle();
-                    if (handle != PictureProfileHandle.NONE) {
-                        keys[i] = PARAMETER_KEY_PICTURE_PROFILE_HANDLE;
-                        values[i] = Long.valueOf(handle.getId());
-                    }
-                } else if (applyPictureProfiles() && mediaQualityFw()
-                        && entry.getKey().equals(MediaFormat.KEY_PICTURE_PROFILE_ID)) {
-                    String pictureProfileId = null;
-                    try {
-                        pictureProfileId = (String) entry.getValue();
-                    } catch (ClassCastException e) {
-                        throw new IllegalArgumentException(
-                                "Cannot cast the KEY_PICTURE_PROFILE_ID parameter to String!");
-                    } catch (Exception e) {
-                        Log.e(TAG, Log.getStackTraceString(e));
-                        throw new IllegalArgumentException("Unexpected exception when casting the "
-                                + "KEY_PICTURE_PROFILE_ID parameter!");
-                    }
-                    if (pictureProfileId == null) {
-                        throw new IllegalArgumentException(
-                                "KEY_PICTURE_PROFILE_ID parameter is null!");
-                    }
-                    if (!pictureProfileId.isEmpty()) {
-                        keys[i] = MediaFormat.KEY_PICTURE_PROFILE_ID;
-                        values[i] = pictureProfileId;
-                    }
-                } else {
-                    keys[i] = entry.getKey();
-                    values[i] = entry.getValue();
+                if (mapFormatEntryToNative(keys, values, i, entry.getKey(), entry.getValue())) {
+                    ++i;
                 }
-                ++i;
+            }
+            if (i < keys.length) {
+                keys = Arrays.copyOf(keys, i);
+                values = Arrays.copyOf(values, i);
             }
         }
 
@@ -2564,7 +2509,6 @@ final public class MediaCodec {
     }
 
     /**
-     * @hide
      * Abstraction for the resources associated with a codec instance.
      * This encapsulates the required codec resources for a configured codec instance.
      *
@@ -2602,7 +2546,6 @@ final public class MediaCodec {
     };
 
     /**
-     * @hide
      * Get a list of required codec resources for this configuration.
      *
      * To be able to enforce and test the implementation of codec availability hal APIs,
@@ -2674,11 +2617,7 @@ final public class MediaCodec {
         // note: we still have a surface in detached mode, so keep mHasSurface
         // we also technically allow calling detachOutputSurface multiple times in a row
 
-        if (GetFlag(() -> android.media.codec.Flags.nullOutputSurfaceSupport())) {
-            native_detachOutputSurface();
-        } else {
-            throw new IllegalStateException("codec does not support detaching output surface");
-        }
+        native_detachOutputSurface();
     }
 
     private native void native_detachOutputSurface();
@@ -2899,7 +2838,7 @@ final public class MediaCodec {
          */
         public static final int ERROR_RECLAIMED = 1101;
 
-        /** @hide */
+        @Hide
         @IntDef({
             ERROR_INSUFFICIENT_RESOURCE,
             ERROR_RECLAIMED,
@@ -2925,9 +2864,7 @@ final public class MediaCodec {
             this(detailMessage, errorCode, 0, 0, 0, null);
         }
 
-        /**
-         * @hide
-         */
+        @Hide
         public CryptoException(String message, int errorCode, int vendorError, int oemError,
                 int errorContext, @Nullable CryptoInfo cryptoInfo) {
             super(message);
@@ -3021,7 +2958,7 @@ final public class MediaCodec {
          */
         public static final int ERROR_LOST_STATE = MediaDrm.ErrorCodes.ERROR_LOST_STATE;
 
-        /** @hide */
+        @Hide
         @IntDef({
             MediaDrm.ErrorCodes.ERROR_NO_KEY,
             MediaDrm.ErrorCodes.ERROR_KEY_EXPIRED,
@@ -4242,7 +4179,7 @@ final public class MediaCodec {
      */
     public static final int INFO_OUTPUT_BUFFERS_CHANGED = -3;
 
-    /** @hide */
+    @Hide
     @IntDef({
         INFO_TRY_AGAIN_LATER,
         INFO_OUTPUT_FORMAT_CHANGED,
@@ -5103,7 +5040,7 @@ final public class MediaCodec {
      */
     public static final int VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING = 2;
 
-    /** @hide */
+    @Hide
     @IntDef({
         VIDEO_SCALING_MODE_SCALE_TO_FIT,
         VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING,
@@ -5344,10 +5281,10 @@ final public class MediaCodec {
      * called.
      *<p>
      * The value is an Integer object containing the value 1 to enable or the value 0 to disable.
+     * Once a frame has been rendered, changing this parameter has no effect until a
+     * subsequent {@link #flush} or {@link #stop}/{@link #start}.
      *<p>
-     * The default for this parameter is <b>enabled</b>. Once a frame has been rendered, changing
-     * this parameter has no effect until a subsequent {@link #flush} or
-     * {@link #stop}/{@link #start}.
+     * If this parameter isn't set, the OEM determines the behavior for the device.
      *
      * @see #setParameters(Bundle)
      */
@@ -5419,6 +5356,77 @@ final public class MediaCodec {
 
     private static final String PARAMETER_KEY_PICTURE_PROFILE_HANDLE = "picture-profile-handle";
 
+    private boolean mapFormatEntryToNative(
+            String[] keys, Object[] values, int i, String key, Object value) {
+        if (key.equals(MediaFormat.KEY_AUDIO_SESSION_ID)) {
+            int sessionId = 0;
+            try {
+                sessionId = (Integer) value;
+            } catch (Exception e) {
+                throw new IllegalArgumentException("Wrong Session ID Parameter!");
+            }
+            keys[i] = "audio-hw-sync";
+            values[i] = AudioSystem.getAudioHwSyncForSession(sessionId);
+            return true;
+        } else if (applyPictureProfiles() && mediaQualityFw()
+                && key.equals(MediaFormat.KEY_PICTURE_PROFILE_INSTANCE)) {
+            PictureProfile pictureProfile = null;
+            try {
+                pictureProfile = (PictureProfile) value;
+            } catch (ClassCastException e) {
+                throw new IllegalArgumentException(
+                        "Cannot cast the instance parameter to PictureProfile!");
+            } catch (Exception e) {
+                Log.e(TAG, Log.getStackTraceString(e));
+                throw new IllegalArgumentException("Unexpected exception when casting the "
+                        + "instance parameter to PictureProfile!");
+            }
+            if (pictureProfile == null) {
+                Log.w(TAG, "Picture profile instance parameter is null!");
+                return false;
+            }
+            PictureProfileHandle handle = pictureProfile.getHandle();
+            if (handle != PictureProfileHandle.NONE) {
+                keys[i] = PARAMETER_KEY_PICTURE_PROFILE_HANDLE;
+                values[i] = Long.valueOf(handle.getId());
+                return true;
+            }
+            return false;
+        } else if (applyPictureProfiles() && mediaQualityFw()
+                && key.equals(MediaFormat.KEY_PICTURE_PROFILE_ID)) {
+            String pictureProfileId = null;
+            try {
+                pictureProfileId = (String) value;
+            } catch (ClassCastException e) {
+                throw new IllegalArgumentException(
+                        "Cannot cast the KEY_PICTURE_PROFILE_ID parameter to String!");
+            } catch (Exception e) {
+                Log.e(TAG, Log.getStackTraceString(e));
+                throw new IllegalArgumentException("Unexpected exception when casting the "
+                        + "KEY_PICTURE_PROFILE_ID parameter!");
+            }
+            if (pictureProfileId == null) {
+                Log.w(TAG, "KEY_PICTURE_PROFILE_ID parameter is null!");
+                return false;
+            }
+            if (!pictureProfileId.isEmpty()) {
+                keys[i] = MediaFormat.KEY_PICTURE_PROFILE_ID;
+                values[i] = pictureProfileId;
+                return true;
+            }
+            return false;
+        } else {
+            keys[i] = key;
+            // Bundle's byte array is a byte[], JNI layer only takes ByteBuffer
+            if (value instanceof byte[]) {
+                values[i] = ByteBuffer.wrap((byte[]) value);
+            } else {
+                values[i] = value;
+            }
+            return true;
+        }
+    }
+
     /**
      * Communicate additional parameter changes to the component instance.
      * <b>Note:</b> Some of these parameter changes may silently fail to apply.
@@ -5436,69 +5444,14 @@ final public class MediaCodec {
 
         int i = 0;
         for (final String key: params.keySet()) {
-            if (key.equals(MediaFormat.KEY_AUDIO_SESSION_ID)) {
-                int sessionId = 0;
-                try {
-                    sessionId = (Integer) params.get(key);
-                } catch (Exception e) {
-                    throw new IllegalArgumentException("Wrong Session ID Parameter!");
-                }
-                keys[i] = "audio-hw-sync";
-                values[i] = AudioSystem.getAudioHwSyncForSession(sessionId);
-            } else if (applyPictureProfiles() && mediaQualityFw()
-                    && key.equals(MediaFormat.KEY_PICTURE_PROFILE_INSTANCE)) {
-                PictureProfile pictureProfile = null;
-                try {
-                    pictureProfile = (PictureProfile) params.get(key);
-                } catch (ClassCastException e) {
-                    throw new IllegalArgumentException(
-                            "Cannot cast the instance parameter to PictureProfile!");
-                } catch (Exception e) {
-                    Log.e(TAG, Log.getStackTraceString(e));
-                    throw new IllegalArgumentException("Unexpected exception when casting the "
-                                                       + "instance parameter to PictureProfile!");
-                }
-                if (pictureProfile == null) {
-                    throw new IllegalArgumentException(
-                            "Picture profile instance parameter is null!");
-                }
-                PictureProfileHandle handle = pictureProfile.getHandle();
-                if (handle != PictureProfileHandle.NONE) {
-                    keys[i] = PARAMETER_KEY_PICTURE_PROFILE_HANDLE;
-                    values[i] = Long.valueOf(handle.getId());
-                }
-            } else if (applyPictureProfiles() && mediaQualityFw()
-                    && key.equals(MediaFormat.KEY_PICTURE_PROFILE_ID)) {
-                String pictureProfileId = null;
-                try {
-                    pictureProfileId = (String) params.get(key);
-                } catch (ClassCastException e) {
-                    throw new IllegalArgumentException(
-                            "Cannot cast the KEY_PICTURE_PROFILE_ID parameter to String!");
-                } catch (Exception e) {
-                    Log.e(TAG, Log.getStackTraceString(e));
-                    throw new IllegalArgumentException("Unexpected exception when casting the "
-                            + "KEY_PICTURE_PROFILE_ID parameter!");
-                }
-                if (pictureProfileId == null) {
-                    throw new IllegalArgumentException("KEY_PICTURE_PROFILE_ID parameter is null!");
-                }
-                if (!pictureProfileId.isEmpty()) {
-                    keys[i] = MediaFormat.KEY_PICTURE_PROFILE_ID;
-                    values[i] = pictureProfileId;
-                }
-            } else {
-                keys[i] = key;
-                Object value = params.get(key);
-
-                // Bundle's byte array is a byte[], JNI layer only takes ByteBuffer
-                if (value instanceof byte[]) {
-                    values[i] = ByteBuffer.wrap((byte[]) value);
-                } else {
-                    values[i] = value;
-                }
+            if (mapFormatEntryToNative(keys, values, i, key, params.get(key))) {
+                ++i;
             }
-            ++i;
+        }
+
+        if (i < keys.length) {
+            keys = Arrays.copyOf(keys, i);
+            values = Arrays.copyOf(values, i);
         }
 
         setParameters(keys, values);
@@ -5995,7 +5948,6 @@ final public class MediaCodec {
         }
 
         /**
-         * @hide
          * Called when there is a change in the required resources for the codec.
          * <p>
          * Upon receiving this notification, the updated resource requirement
@@ -6097,7 +6049,7 @@ final public class MediaCodec {
         mNativeContextLock.unlock();
     }
 
-    /** @hide */
+    @Hide
     public static class MediaImage extends Image {
         private final boolean mIsReadOnly;
         private final int mWidth;

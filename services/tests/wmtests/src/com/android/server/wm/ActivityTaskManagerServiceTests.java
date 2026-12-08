@@ -16,20 +16,26 @@
 
 package com.android.server.wm;
 
+import static android.app.WindowConfiguration.WINDOWING_MODE_MULTI_WINDOW;
 import static android.app.WindowConfiguration.WINDOWING_MODE_PINNED;
+import static android.companion.virtualdevice.flags.Flags.FLAG_SUPPORT_SINGLE_APP_MIRRORING;
 import static android.content.pm.ActivityInfo.PERSIST_ACROSS_REBOOTS;
 import static android.content.pm.ActivityInfo.RESIZE_MODE_RESIZEABLE;
 import static android.content.pm.ActivityInfo.RESIZE_MODE_UNRESIZEABLE;
+import static android.content.pm.PackageManager.PERMISSION_DENIED;
+import static android.content.pm.PackageManager.PERMISSION_GRANTED;
 import static android.content.res.Configuration.ORIENTATION_LANDSCAPE;
 import static android.content.res.Configuration.ORIENTATION_PORTRAIT;
-import static android.service.dreams.Flags.FLAG_DREAMS_QUERY_APPLICATION_INFO;
+import static android.view.WindowManager.TRANSIT_TO_FRONT;
 
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.doAnswer;
+import static com.android.dx.mockito.inline.extended.ExtendedMockito.doNothing;
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.doReturn;
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.mock;
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.mockitoSession;
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.spyOn;
 import static com.android.dx.mockito.inline.extended.ExtendedMockito.verify;
+import static android.server.Flags.FLAG_ENABLE_WEAR_ACTIVITY_PREWARMING_SERVICE;
 import static com.android.server.display.feature.flags.Flags.FLAG_ENABLE_DISPLAY_CONTENT_MODE_MANAGEMENT;
 import static com.android.server.wm.ActivityInterceptorCallback.MAINLINE_FIRST_ORDERED_ID;
 import static com.android.server.wm.ActivityInterceptorCallback.SYSTEM_FIRST_ORDERED_ID;
@@ -38,7 +44,10 @@ import static com.android.server.wm.ActivityRecord.State.PAUSED;
 import static com.android.server.wm.ActivityRecord.State.PAUSING;
 import static com.android.server.wm.ActivityRecord.State.RESUMED;
 import static com.android.server.wm.ActivityRecord.State.STOPPING;
+import static com.android.window.flags.Flags.FLAG_DEPRECATE_ACTIVITY_EMBEDDING_PERMISSION;
+import static com.android.window.flags.Flags.FLAG_ENABLE_RECENTS_WITH_ALWAYS_ON_TOP_TASKS_BUGFIX;
 import static com.android.window.flags.Flags.FLAG_ENABLE_SYS_DECORS_CALLBACKS_VIA_WM;
+import static com.android.window.flags.Flags.FLAG_SHELL_CONTROLLED_LAUNCH_PARAMS;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -54,6 +63,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doCallRealMethod;
 import static org.mockito.Mockito.doThrow;
@@ -61,12 +71,14 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.when;
 
+import android.Manifest;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.app.Activity;
 import android.app.ActivityManager;
 import android.app.ActivityManager.TaskDescription;
 import android.app.ActivityManagerInternal;
+import android.app.ActivityOptions;
 import android.app.AppGlobals;
 import android.app.ApplicationExitInfo;
 import android.app.HandoffActivityData;
@@ -77,6 +89,7 @@ import android.app.IApplicationThread;
 import android.app.IHandoffTaskDataReceiver;
 import android.app.PictureInPictureParams;
 import android.app.PictureInPictureUiState;
+import android.app.ProfilerInfo;
 import android.app.servertransaction.ClientTransactionItem;
 import android.app.servertransaction.EnterPipRequestedItem;
 import android.content.ComponentName;
@@ -84,16 +97,22 @@ import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.IPackageManager;
+import android.content.pm.PackageManager;
 import android.content.pm.PackageManagerInternal;
 import android.content.pm.ParceledListSlice;
 import android.content.pm.ResolveInfo;
 import android.content.res.Configuration;
+import android.graphics.Bitmap;
 import android.graphics.Rect;
+import android.graphics.drawable.Icon;
 import android.net.Uri;
 import android.os.Binder;
+import android.os.Bundle;
 import android.os.IBinder;
 import android.os.LocaleList;
 import android.os.PowerManagerInternal;
+import android.os.Process;
+import android.os.RemoteCallback;
 import android.os.RemoteException;
 import android.os.UserHandle;
 import android.platform.test.annotations.DisableFlags;
@@ -136,6 +155,10 @@ public class ActivityTaskManagerServiceTests extends WindowTestsBase {
 
     private static final String DEFAULT_PACKAGE_NAME = "my.application.package";
     private static final int DEFAULT_USER_ID = 100;
+    private static final int TEST_UID = 10000;
+    private static final int TEST_PID = 12345;
+    private static final int TEST_DEVICE_ID = 123;
+    private static final int TEST_ANOTHER_DEVICE_ID = 456;
 
     private static class TestDisplayWindowListenerBase extends IDisplayWindowListener.Stub {
         @Override
@@ -1700,7 +1723,6 @@ public class ActivityTaskManagerServiceTests extends WindowTestsBase {
     }
 
     @Test
-    @EnableFlags(com.android.window.flags.Flags.FLAG_ENABLE_APP_RESTART_AFTER_UPDATE)
     public void testStopAndKillAppForUpdate_processWithActivities_callsOrganizer() {
         class PackageUpdateOrganizer extends StubOrganizer {
             List<ActivityManager.RunningTaskInfo> mUpdatingTaskInfos = new ArrayList<>();
@@ -1746,7 +1768,8 @@ public class ActivityTaskManagerServiceTests extends WindowTestsBase {
                 appId,
                 uid,
                 "killDueToPackageUpdate",
-                ApplicationExitInfo.REASON_PACKAGE_UPDATED
+                ApplicationExitInfo.REASON_PACKAGE_UPDATED,
+                ApplicationExitInfo.SUBREASON_UNKNOWN
         );
     }
 
@@ -1759,9 +1782,42 @@ public class ActivityTaskManagerServiceTests extends WindowTestsBase {
         WindowProcessController wpc = new WindowProcessController(
                 mAtm, info, packageName, 0, userId, owner, mMockListener);
         mAtm.mInternal.preBindApplication(wpc, info);
-        mAtm.mInternal.onProcessAdded(wpc);
+        if (com.android.window.flags.Flags.reduceLockOnProcessStart()) {
+            final int pid = nextPid();
+            wpc.setPid(pid);
+            mAtm.mInternal.onProcessMapped(pid, wpc);
+        } else {
+            mAtm.mInternal.onProcessAdded(wpc);
+        }
         wpc.setThread(mock(IApplicationThread.class));
         return wpc;
+    }
+
+    @Test
+    @EnableFlags(com.android.window.flags.Flags.FLAG_REDUCE_LOCK_ON_PROCESS_START)
+    public void testProcessMapManagement() {
+        final String name = DEFAULT_COMPONENT_PACKAGE_NAME;
+        final int pid = TEST_PID;
+        final int uid = TEST_UID;
+
+        final ApplicationInfo info = new ApplicationInfo();
+        info.packageName = name;
+        info.uid = uid;
+        final WindowProcessController wpc = new WindowProcessController(mAtm, info,
+                name, uid, 0 /* userId */, mock(ProcessRecordInternal.class),
+                mock(WindowProcessListener.class));
+
+        mAtm.mInternal.onProcessAdded(wpc);
+        assertNull(mAtm.getProcessController(name, uid));
+
+        wpc.setPid(pid);
+        mAtm.mInternal.onProcessMapped(pid, wpc);
+        assertEquals(wpc, mAtm.getProcessController(name, uid));
+        assertEquals(wpc, mAtm.getProcessController(pid, uid));
+
+        mAtm.mInternal.onProcessUnMapped(pid, wpc);
+        assertNull(mAtm.getProcessController(name, uid));
+        assertNull(mAtm.getProcessController(pid, uid));
     }
 
     @Test(expected = IllegalArgumentException.class)
@@ -1871,6 +1927,34 @@ public class ActivityTaskManagerServiceTests extends WindowTestsBase {
     }
 
     @Test
+    @EnableFlags(FLAG_ENABLE_RECENTS_WITH_ALWAYS_ON_TOP_TASKS_BUGFIX)
+    public void testFocusTopTask_withSkippingPinnedTasks() {
+        final Task aotTask = new TaskBuilder(mSupervisor).setCreateActivity(true)
+                .setWindowingMode(WINDOWING_MODE_MULTI_WINDOW).build();
+        aotTask.setAlwaysOnTop(true);
+        final Task standardTask = new TaskBuilder(mSupervisor).setCreateActivity(true)
+                .setWindowingMode(WINDOWING_MODE_MULTI_WINDOW).build();
+        mAtm.focusTopTask(mDisplayContent.mDisplayId);
+
+        assertTrue(standardTask.isFocused());
+        assertFalse(aotTask.isFocused());
+    }
+
+    @Test
+    @DisableFlags(FLAG_ENABLE_RECENTS_WITH_ALWAYS_ON_TOP_TASKS_BUGFIX)
+    public void testFocusTopTask_withoutSkippingPinnedTasks() {
+        final Task aotTask = new TaskBuilder(mSupervisor).setCreateActivity(true)
+                .setWindowingMode(WINDOWING_MODE_MULTI_WINDOW).build();
+        aotTask.setAlwaysOnTop(true);
+        final Task standardTask = new TaskBuilder(mSupervisor).setCreateActivity(true)
+                .setWindowingMode(WINDOWING_MODE_MULTI_WINDOW).build();
+        mAtm.focusTopTask(mDisplayContent.mDisplayId);
+
+        assertTrue(aotTask.isFocused());
+        assertFalse(standardTask.isFocused());
+    }
+
+    @Test
     public void testContinueWindowLayout_notifyClientLifecycleManager() {
         clearInvocations(mClientLifecycleManager);
         mAtm.deferWindowLayout();
@@ -1887,15 +1971,14 @@ public class ActivityTaskManagerServiceTests extends WindowTestsBase {
         // Ensure that we do not hold MANAGE_ACTIVITY_TASKS
         doThrow(new SecurityException()).when(mAtm).enforceActivityTaskPermission(any());
 
-        final String filePath = "abc/def";
-        // Create an activity with a task description at the test icon filepath
         final ActivityRecord activity = new ActivityBuilder(mAtm)
                 .setUid(android.os.Process.myUid())
                 .setCreateTask(true)
                 .build();
-        final TaskDescription td = new TaskDescription.Builder().build();
-        td.setIconFilename(filePath);
+        final Icon icon = Icon.createWithBitmap(Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888));
+        final TaskDescription td = new TaskDescription.Builder().setIcon(icon).build();
         activity.setTaskDescription(td);
+        final String filePath = activity.taskDescription.getIconFilename();
 
         // Verify this calls and does not throw a security exception
         try {
@@ -1912,7 +1995,7 @@ public class ActivityTaskManagerServiceTests extends WindowTestsBase {
         // Ensure that we do not hold MANAGE_ACTIVITY_TASKS
         doThrow(new SecurityException()).when(mAtm).enforceActivityTaskPermission(any());
 
-        final String filePath = "abc/def";
+        final String filePath = "/data/system_ce/0/recent_images/0_activity_icon_test.png";
 
         // Verify this throws a security exception due to no matching activity
         assertThrows(SecurityException.class,
@@ -1924,15 +2007,15 @@ public class ActivityTaskManagerServiceTests extends WindowTestsBase {
         // Ensure that we do not hold MANAGE_ACTIVITY_TASKS
         doThrow(new SecurityException()).when(mAtm).enforceActivityTaskPermission(any());
 
-        final String filePath = "abc/def";
         // Create an activity with a task description at the test icon filepath
         final ActivityRecord activity = new ActivityBuilder(mAtm)
                 .setCreateTask(true)
                 .setUid(101010)
                 .build();
-        final TaskDescription td = new TaskDescription.Builder().build();
-        td.setIconFilename(filePath);
+        final Icon icon = Icon.createWithBitmap(Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888));
+        final TaskDescription td = new TaskDescription.Builder().setIcon(icon).build();
         activity.setTaskDescription(td);
+        final String filePath = activity.taskDescription.getIconFilename();
 
         // Verify this throws a security exception due to no matching UID
         assertThrows(SecurityException.class,
@@ -2090,8 +2173,7 @@ public class ActivityTaskManagerServiceTests extends WindowTestsBase {
     private static final int DREAM_PID = 2000;
 
     @Test
-    @EnableFlags(FLAG_DREAMS_QUERY_APPLICATION_INFO)
-    public void startDreamActivity_flagEnabled_usesFreshApplicationInfo() throws Exception {
+    public void startDreamActivity_usesFreshApplicationInfo() throws Exception {
         // Depends on the mocked package manager set in SystemServicesTestRule#setUpLocalServices.
         final PackageManagerInternal pmi = LocalServices.getService(PackageManagerInternal.class);
         // Setup mocks for fresh app info
@@ -2127,39 +2209,7 @@ public class ActivityTaskManagerServiceTests extends WindowTestsBase {
     }
 
     @Test
-    @DisableFlags(FLAG_DREAMS_QUERY_APPLICATION_INFO)
-    public void startDreamActivity_flagDisabled_usesProcessApplicationInfo() throws Exception {
-        // Depends on the mocked package manager set in SystemServicesTestRule#setUpLocalServices.
-        final PackageManagerInternal pmi = LocalServices.getService(PackageManagerInternal.class);
-
-        // Setup process with its app info
-        final ApplicationInfo processAppInfo = new ApplicationInfo();
-        processAppInfo.packageName = DREAM_PACKAGE_NAME;
-        processAppInfo.uid = DREAM_UID;
-        processAppInfo.flags = ApplicationInfo.FLAG_PERSISTENT;
-        setupDreamProcess(DREAM_PACKAGE_NAME, DREAM_UID, DREAM_PID, processAppInfo);
-
-        // Capture what is passed to ActivityStarter
-        final ActivityStarter starter = setupStarterMock();
-
-        // Call the method
-        final Intent intent = new Intent().setPackage(DREAM_PACKAGE_NAME);
-        final IAppTask task = mAtm.mInternal.startDreamActivity(intent, DREAM_UID, DREAM_PID);
-
-        // Verify
-        assertNotNull("startDreamActivity should return a non-null task", task);
-        verify(pmi, never()).getApplicationInfo(anyString(), anyInt(), anyInt(), anyInt());
-        final ArgumentCaptor<ActivityInfo> activityInfoCaptor =
-                ArgumentCaptor.forClass(ActivityInfo.class);
-        verify(starter).setActivityInfo(activityInfoCaptor.capture());
-        final ApplicationInfo usedAppInfo = activityInfoCaptor.getValue().applicationInfo;
-        assertEquals("Process's ApplicationInfo should be used",
-                processAppInfo.flags, usedAppInfo.flags);
-    }
-
-    @Test
-    @EnableFlags(FLAG_DREAMS_QUERY_APPLICATION_INFO)
-    public void startDreamActivity_flagEnabled_noProcess_returnsNull() {
+    public void startDreamActivity_noProcess_returnsNull() {
         // No process is set up, so getProcess will return null.
 
         // Call and verify
@@ -2168,8 +2218,7 @@ public class ActivityTaskManagerServiceTests extends WindowTestsBase {
     }
 
     @Test
-    @EnableFlags(FLAG_DREAMS_QUERY_APPLICATION_INFO)
-    public void startDreamActivity_flagEnabled_noAppInfo_returnsNull() {
+    public void startDreamActivity_noAppInfo_returnsNull() {
         // Depends on the mocked package manager set in SystemServicesTestRule#setUpLocalServices.
         final PackageManagerInternal pmi = LocalServices.getService(PackageManagerInternal.class);
         final int userId = UserHandle.getUserId(DREAM_UID);
@@ -2243,6 +2292,131 @@ public class ActivityTaskManagerServiceTests extends WindowTestsBase {
         // Intermediary is trusted (System), so propagate App A
         verify(starter).setCallingUid(eq(appAUid));
         verify(starter).setCallingPackage(eq(appAPackage));
+    }
+
+    @Test
+    public void testStartNextMatchingActivity_addsCreatorTokenAfterComponentResolved()
+            throws RemoteException {
+        // App A (Original Caller)
+        final int appAUid = 10001;
+        final String appAPackage = "com.app.a";
+
+        // App B (Intermediary - untrusted different UID)
+        final int appBUid = 10002;
+        final String appBPackage = "com.app.b";
+
+        ActivityManagerInternal amInternal = mock(ActivityManagerInternal.class);
+        mAtm.mAmInternal = amInternal;
+
+        // The targetComponent (com.app.target/TargetActivity) is the next matching activity
+        // set up by setupStartNextMatchingActivityMock. We want to verify that when
+        // addCreatorToken is called, the intent's component has already been updated to this
+        // target, rather than still pointing to the caller's component.
+        final ComponentName targetComponent = new ComponentName("com.app.target", "TargetActivity");
+
+        final boolean[] calledWithCorrectComponent = {false};
+        doAnswer(invocation -> {
+            Intent intent = invocation.getArgument(0);
+            if (targetComponent.equals(intent.getComponent())) {
+                calledWithCorrectComponent[0] = true;
+            }
+            return null;
+        }).when(amInternal).addCreatorToken(any(Intent.class), anyString());
+
+        setupStartNextMatchingActivityMock(appAUid, appAPackage, appBUid, appBPackage);
+
+        assertTrue("addCreatorToken should be called with resolved target component",
+                calledWithCorrectComponent[0]);
+    }
+
+    @Test
+    public void testHasActiveVisibleWindowForDevice_visibleActivity() {
+        spyOn(mSupervisor);
+        final DisplayContent dc = addNewDisplayContentAt(DisplayContent.POSITION_TOP);
+        final WindowProcessController wpc = mSystemServicesTestRule.addProcess(
+                "pkg", "pkg", TEST_PID, TEST_UID);
+        final Task task = new TaskBuilder(mSupervisor).setDisplay(dc).build();
+        final ActivityRecord activity = new ActivityBuilder(mAtm)
+                .setTask(task)
+                .setUseProcess(wpc)
+                .setUid(TEST_UID)
+                .build();
+        activity.setVisibleRequested(true);
+
+        doReturn(TEST_DEVICE_ID).when(mSupervisor).getDeviceIdForDisplayId(dc.mDisplayId);
+
+        assertTrue(mAtm.hasActiveVisibleWindowForDevice(TEST_UID, TEST_DEVICE_ID));
+        assertFalse(mAtm.hasActiveVisibleWindowForDevice(TEST_UID, TEST_ANOTHER_DEVICE_ID));
+    }
+
+    @Test
+    public void testHasActiveVisibleWindowForDevice_nonAppWindow() {
+        spyOn(mSupervisor);
+        final DisplayContent dc = addNewDisplayContentAt(DisplayContent.POSITION_TOP);
+        final WindowState window = newWindowBuilder("overlay",
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
+                .setDisplay(dc)
+                .setOwnerId(TEST_UID)
+                .build();
+        spyOn(window);
+        doReturn(true).when(window).isVisible();
+
+        doReturn(TEST_DEVICE_ID).when(mSupervisor).getDeviceIdForDisplayId(dc.mDisplayId);
+
+        assertTrue(mAtm.hasActiveVisibleWindowForDevice(TEST_UID, TEST_DEVICE_ID));
+        assertFalse(mAtm.hasActiveVisibleWindowForDevice(TEST_UID, TEST_ANOTHER_DEVICE_ID));
+    }
+
+    @Test
+    public void testHasActiveVisibleWindowForDevice_untrustedDisplay_returnsFalse() {
+        spyOn(mSupervisor);
+        // Create an untrusted display
+        final DisplayContent dc = new TestDisplayContent.Builder(mAtm,
+                1000 /* width */, 1500 /* height */)
+                .setPosition(DisplayContent.POSITION_TOP)
+                .build();
+        doReturn(false).when(dc).isTrusted();
+
+        final WindowProcessController wpc = mSystemServicesTestRule.addProcess(
+                "pkg", "pkg", TEST_PID, TEST_UID);
+        final Task task = new TaskBuilder(mSupervisor).setDisplay(dc).build();
+        final ActivityRecord activity = new ActivityBuilder(mAtm)
+                .setTask(task)
+                .setUseProcess(wpc)
+                .setUid(TEST_UID)
+                .build();
+        activity.setVisibleRequested(true);
+
+        doReturn(TEST_DEVICE_ID).when(mSupervisor).getDeviceIdForDisplayId(dc.mDisplayId);
+
+        // Even though the activity is visible requested, it's on untrusted display,
+        // so it should return false.
+        assertFalse(mAtm.hasActiveVisibleWindowForDevice(TEST_UID, TEST_DEVICE_ID));
+    }
+
+    @Test
+    public void testHasActiveVisibleWindowForDevice_untrustedDisplay_nonApp_returnsFalse() {
+        spyOn(mSupervisor);
+        // Create an untrusted display
+        final DisplayContent dc = new TestDisplayContent.Builder(mAtm,
+                1000 /* width */, 1500 /* height */)
+                .setPosition(DisplayContent.POSITION_TOP)
+                .build();
+        doReturn(false).when(dc).isTrusted();
+
+        final WindowState window = newWindowBuilder("overlay",
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
+                .setDisplay(dc)
+                .setOwnerId(TEST_UID)
+                .build();
+        spyOn(window);
+        doReturn(true).when(window).isVisible();
+
+        doReturn(TEST_DEVICE_ID).when(mSupervisor).getDeviceIdForDisplayId(dc.mDisplayId);
+
+        // Even though the system window is visible, it's on untrusted display,
+        // so it should return false.
+        assertFalse(mAtm.hasActiveVisibleWindowForDevice(TEST_UID, TEST_DEVICE_ID));
     }
 
     private ActivityStarter setupStartNextMatchingActivityMock(
@@ -2331,6 +2505,93 @@ public class ActivityTaskManagerServiceTests extends WindowTestsBase {
         return wpc;
     }
 
+    @Test
+    @EnableFlags(com.android.window.flags.Flags.FLAG_FIX_FOCUS_TOP_TASK_LEAK)
+    public void focusTopTask_withTransition_collectsIntoTransition() {
+        registerTestTransitionPlayer();
+        final Task task = new TaskBuilder(mSupervisor).setCreateActivity(true).build();
+        final Transition transition = mAtm.getTransitionController().createTransition(
+                WindowManager.TRANSIT_OPEN);
+
+        mAtm.focusTopTask(mDisplayContent.mDisplayId, transition);
+
+        assertTrue(transition.mParticipants.contains(task));
+    }
+
+    @Test
+    @EnableFlags(com.android.window.flags.Flags.FLAG_FIX_FOCUS_TOP_TASK_LEAK)
+    public void focusTopTask_withoutTransition_doesNotCollectIntoActiveTransition() {
+        registerTestTransitionPlayer();
+        final Task task = new TaskBuilder(mSupervisor).setCreateActivity(true).build();
+        final Transition transition = mAtm.getTransitionController().createTransition(
+                WindowManager.TRANSIT_OPEN);
+
+        mAtm.focusTopTask(mDisplayContent.mDisplayId);
+
+        assertFalse(transition.mParticipants.contains(task));
+    }
+
+    @Test
+    public void testStartActivityAsCaller_ignoreTargetSecurity_nonSystemUid_throwsException() {
+        final MockitoSession session =
+                mockitoSession().strictness(Strictness.LENIENT)
+                        .spyStatic(ActivityTaskManagerService.class)
+                        .startMocking();
+        try {
+            doReturn(PERMISSION_DENIED).when(() -> ActivityTaskManagerService.checkPermission(
+                    eq(Manifest.permission.START_ACTIVITY_AS_CALLER), anyInt(), anyInt()));
+
+            final ActivityRecord sourceRecord = new ActivityBuilder(mAtm)
+                    .setCreateTask(true)
+                    .setComponent(new ComponentName("android", "NfcResolverActivity"))
+                    .setUid(1027)
+                    .setLaunchedFromUid(1027)
+                    .build();
+
+            final Intent intent = new Intent();
+            intent.setComponent(new ComponentName("com.test", "TargetActivity"));
+
+            assertThrows(SecurityException.class, () ->
+                    mAtm.startActivityAsCaller(null /* caller */, "android" /* callingPackage */,
+                            intent, null /* resolvedType */, sourceRecord.token /* resultTo */,
+                            null /* resultWho */, 0 /* requestCode */, 0 /* startFlags */,
+                            null /* profilerInfo */, null /* bOptions */,
+                            true /* ignoreTargetSecurity */, 0 /* userId */));
+        } finally {
+            session.finishMocking();
+        }
+    }
+
+    @Test
+    public void testStartActivityAsCaller_ignoreTargetSecurity_systemUid_allowed() {
+        final ActivityStarter starter = setupStarterMock();
+        doReturn(starter).when(starter).setCallingFeatureId(any());
+        doReturn(starter).when(starter).setResolvedType(any());
+        doReturn(starter).when(starter).setResultTo(any());
+        doReturn(starter).when(starter).setResultWho(any());
+        doReturn(starter).when(starter).setRequestCode(anyInt());
+        doReturn(starter).when(starter).setStartFlags(anyInt());
+        doReturn(starter).when(starter).setUserId(anyInt());
+        doReturn(starter).when(starter).setIgnoreTargetSecurity(anyBoolean());
+        doReturn(starter).when(starter).setFilterCallingUid(anyInt());
+
+        final ActivityRecord sourceRecord = new ActivityBuilder(mAtm)
+                .setCreateTask(true)
+                .setComponent(new ComponentName("android", "ChooserActivity"))
+                .setUid(Process.SYSTEM_UID)
+                .setLaunchedFromUid(1027)
+                .build();
+
+        final Intent intent = new Intent();
+        intent.setComponent(new ComponentName("com.test", "TargetActivity"));
+
+        mAtm.startActivityAsCaller(null /* caller */, "android" /* callingPackage */,
+                intent, null /* resolvedType */, sourceRecord.token /* resultTo */,
+                null /* resultWho */, 0 /* requestCode */, 0 /* startFlags */,
+                null /* profilerInfo */, null /* bOptions */,
+                true /* ignoreTargetSecurity */, 0 /* userId */);
+    }
+
     private ActivityStarter setupStarterMock() {
         final ActivityStartController startController = mock(ActivityStartController.class);
         doReturn(startController).when(mAtm).getActivityStartController();
@@ -2356,5 +2617,535 @@ public class ActivityTaskManagerServiceTests extends WindowTestsBase {
 
         doReturn(ActivityManager.START_SUCCESS).when(starter).execute();
         return starter;
+    }
+
+    @Test
+    @EnableFlags(FLAG_SUPPORT_SINGLE_APP_MIRRORING)
+    public void testMoveAllTasks_invalidFromDisplay_noOp() {
+        spyOn(mAtm.mWindowOrganizerController);
+        final DisplayContent toDc = createNewDisplay();
+        mAtm.getAtmInternal().moveAllTasks(99999, toDc.getDisplayId(),
+                android.os.Process.myPid(), android.os.Process.myUid());
+        verify(mAtm.mWindowOrganizerController, never()).startNewTransition(anyInt(), any());
+    }
+
+    @Test
+    @EnableFlags(FLAG_SUPPORT_SINGLE_APP_MIRRORING)
+    public void testMoveAllTasks_invalidToDisplay_noOp() {
+        spyOn(mAtm.mWindowOrganizerController);
+        final DisplayContent fromDc = createNewDisplay();
+        mAtm.getAtmInternal().moveAllTasks(fromDc.getDisplayId(), 99999,
+                android.os.Process.myPid(), android.os.Process.myUid());
+        verify(mAtm.mWindowOrganizerController, never()).startNewTransition(anyInt(), any());
+    }
+
+    @Test
+    @EnableFlags(FLAG_SUPPORT_SINGLE_APP_MIRRORING)
+    public void testMoveAllTasks_sameDisplay_noOp() {
+        spyOn(mAtm.mWindowOrganizerController);
+        final DisplayContent dc = createNewDisplay();
+        mAtm.getAtmInternal().moveAllTasks(dc.getDisplayId(), dc.getDisplayId(),
+                android.os.Process.myPid(), android.os.Process.myUid());
+        verify(mAtm.mWindowOrganizerController, never()).startNewTransition(anyInt(), any());
+    }
+
+    @Test
+    @EnableFlags(FLAG_SUPPORT_SINGLE_APP_MIRRORING)
+    public void testMoveAllTasks_validDisplays_issuesReparentTasksTransition() {
+        spyOn(mAtm.mWindowOrganizerController);
+        final DisplayContent fromDc = createNewDisplay();
+        final DisplayContent toDc = createNewDisplay();
+        mAtm.getAtmInternal().moveAllTasks(fromDc.getDisplayId(), toDc.getDisplayId(),
+                android.os.Process.myPid(), android.os.Process.myUid());
+        verify(mAtm.mWindowOrganizerController).startNewTransition(eq(TRANSIT_TO_FRONT), any());
+    }
+
+    @Test
+    @EnableFlags(FLAG_SUPPORT_SINGLE_APP_MIRRORING)
+    public void testMoveAllTasks_placementDenied_throwsSecurityException() {
+        final DisplayContent fromDc = createNewDisplay();
+        final DisplayContent toDc = createNewDisplay();
+        final Task task = new TaskBuilder(mSupervisor).setDisplay(fromDc).build();
+
+        spyOn(mAtm.mDisplayLaunchPermissionChecker);
+        doReturn(false).when(mAtm.mDisplayLaunchPermissionChecker).canPlaceEntityOnDisplay(
+                anyInt(), anyInt(), anyInt(), anyInt(), any(Task.class));
+
+        assertThrows(SecurityException.class, () -> {
+            mAtm.getAtmInternal().moveAllTasks(fromDc.getDisplayId(), toDc.getDisplayId(),
+                    android.os.Process.myPid(), android.os.Process.myUid());
+        });
+    }
+
+    @Test
+    @EnableFlags(FLAG_SUPPORT_SINGLE_APP_MIRRORING)
+    public void testMoveRecordedTask_validTarget_startsTransitionAndReparentsTask() {
+        final DisplayContent dc = createNewDisplay();
+        spyOn(dc);
+        doReturn(true).when(dc).isCurrentlyRecording();
+        final Task task = new TaskBuilder(mSupervisor).setDisplay(mDisplayContent).build();
+        doReturn(task).when(dc).getCurrentlyRecordedTask();
+
+        mAtm.getAtmInternal().moveRecordedTask(dc.getDisplayId(),
+                android.os.Process.myPid(), android.os.Process.myUid());
+
+        assertEquals(dc.getDefaultTaskDisplayArea(), task.getDisplayArea());
+    }
+
+    @Test
+    @EnableFlags(FLAG_SUPPORT_SINGLE_APP_MIRRORING)
+    public void testMoveRecordedTask_sameDisplay_noOp() {
+        final DisplayContent dc = createNewDisplay();
+        spyOn(dc);
+        doReturn(true).when(dc).isCurrentlyRecording();
+        final Task task = new TaskBuilder(mSupervisor).setDisplay(dc).build();
+        doReturn(task).when(dc).getCurrentlyRecordedTask();
+
+        mAtm.getAtmInternal().moveRecordedTask(dc.getDisplayId(),
+                android.os.Process.myPid(), android.os.Process.myUid());
+
+        assertEquals(dc.getDefaultTaskDisplayArea(), task.getDisplayArea());
+    }
+
+    @Test
+    @EnableFlags(FLAG_SUPPORT_SINGLE_APP_MIRRORING)
+    public void testMoveRecordedTask_placementDenied_throwsSecurityException() {
+        final DisplayContent dc = createNewDisplay();
+        spyOn(dc);
+        doReturn(true).when(dc).isCurrentlyRecording();
+        final Task task = new TaskBuilder(mSupervisor).setDisplay(mDisplayContent).build();
+        doReturn(task).when(dc).getCurrentlyRecordedTask();
+
+        spyOn(mAtm.mDisplayLaunchPermissionChecker);
+        doReturn(false).when(mAtm.mDisplayLaunchPermissionChecker).canPlaceEntityOnDisplay(
+                anyInt(), anyInt(), anyInt(), anyInt(), any(Task.class));
+
+        assertThrows(SecurityException.class, () -> {
+            mAtm.getAtmInternal().moveRecordedTask(dc.getDisplayId(),
+                    android.os.Process.myPid(), android.os.Process.myUid());
+        });
+    }
+
+    @Test
+    @EnableFlags(FLAG_SUPPORT_SINGLE_APP_MIRRORING)
+    public void testMoveRecordedTask_invalidDisplayOrNotRecording_noOp() {
+        spyOn(mAtm.mWindowOrganizerController);
+        final DisplayContent dc = createNewDisplay();
+        mAtm.getAtmInternal().moveRecordedTask(dc.getDisplayId(),
+                android.os.Process.myPid(), android.os.Process.myUid());
+        verify(mAtm.mWindowOrganizerController, never()).startNewTransition(anyInt(), any());
+    }
+
+    @Test
+    @DisableFlags(FLAG_DEPRECATE_ACTIVITY_EMBEDDING_PERMISSION)
+    public void testMoveTaskToFront_demotesToUntrustedDisplay_throwsSecurityException() {
+        // Create a virtual display (untrusted) owned by the calling UID
+        final DisplayContent virtualDisplay = new TestDisplayContent.Builder(mAtm, 1000, 1000)
+                .setType(Display.TYPE_VIRTUAL)
+                .removeFlags(Display.FLAG_TRUSTED)
+                .setOwnerUid(Binder.getCallingUid())
+                .build();
+
+        // Create a task with two activities: one allowed to be embedded/moved to the display,
+        // and one disallowed.
+        final Task task = new TaskBuilder(mSupervisor).setCreateActivity(true).build();
+        final ActivityRecord allowedActivity = task.getTopNonFinishingActivity();
+        assertNotNull(allowedActivity);
+        allowedActivity.info.flags |= ActivityInfo.FLAG_ALLOW_EMBEDDED;
+
+        final ActivityRecord disallowedActivity = new ActivityBuilder(mAtm).setTask(task).build();
+        disallowedActivity.info.flags &= ~ActivityInfo.FLAG_ALLOW_EMBEDDED;
+
+        // Prepare options targeting the virtual display
+        final ActivityOptions options = ActivityOptions.makeBasic();
+        options.setLaunchDisplayId(virtualDisplay.mDisplayId);
+        final Bundle bOptions = options.toBundle();
+
+        // Run with mocked permissions
+        final MockitoSession session =
+                mockitoSession().strictness(Strictness.LENIENT)
+                        .spyStatic(ActivityTaskManagerService.class)
+                        .startMocking();
+        try {
+            // Grant REORDER_TASKS to allow entering the API
+            doReturn(PERMISSION_GRANTED).when(() -> ActivityTaskManagerService.checkPermission(
+                    eq(android.Manifest.permission.REORDER_TASKS), anyInt(), anyInt()));
+            // Grant ACTIVITY_EMBEDDING so the allowedActivity can pass embedding permission checks
+            doReturn(PERMISSION_GRANTED).when(() -> ActivityTaskManagerService.checkPermission(
+                    eq(android.Manifest.permission.ACTIVITY_EMBEDDING), anyInt(), anyInt()));
+            // Deny INTERNAL_SYSTEM_WINDOW to ensure display checks are enforced
+            doReturn(PERMISSION_DENIED).when(() -> ActivityTaskManagerService.checkPermission(
+                    eq(android.Manifest.permission.INTERNAL_SYSTEM_WINDOW), anyInt(), anyInt()));
+
+            // Verify that calling moveTaskToFront throws SecurityException due to the disallowed
+            // activity
+            assertThrows(SecurityException.class, () -> {
+                mAtm.moveTaskToFront(null /* appThread */, DEFAULT_PACKAGE_NAME, task.mTaskId,
+                        0 /* flags */, bOptions);
+            });
+        } finally {
+            session.finishMocking();
+        }
+    }
+
+    @Test
+    public void testEnforceActivityProfilerOrDebugPermissions() {
+        mAtm.mAmInternal = mock(ActivityManagerInternal.class);
+        doThrow(new SecurityException("Permission Denial"))
+                .when(mAtm.mAmInternal)
+                .enforceCallingPermission(eq(android.Manifest.permission.SET_ACTIVITY_WATCHER),
+                        anyString());
+
+        // Normal start (no profiler info, no debug flags) should not throw
+        mAtm.enforceActivityProfilerOrDebugPermissions(0, null, "test");
+
+        // ProfilerInfo non-null should throw SecurityException
+        assertThrows(SecurityException.class,
+                () -> mAtm.enforceActivityProfilerOrDebugPermissions(0,
+                        new ProfilerInfo("f", null, 0, false, false, null, false, 0, false, 0),
+                        "test"));
+
+        // START_FLAG_DEBUG should throw SecurityException
+        assertThrows(SecurityException.class,
+                () -> mAtm.enforceActivityProfilerOrDebugPermissions(
+                        ActivityManager.START_FLAG_DEBUG, null, "test"));
+
+        // START_FLAG_NATIVE_DEBUGGING should throw SecurityException
+        assertThrows(SecurityException.class,
+                () -> mAtm.enforceActivityProfilerOrDebugPermissions(
+                        ActivityManager.START_FLAG_NATIVE_DEBUGGING, null, "test"));
+
+        // START_FLAG_TRACK_ALLOCATION should throw SecurityException
+        assertThrows(SecurityException.class,
+                () -> mAtm.enforceActivityProfilerOrDebugPermissions(
+                        ActivityManager.START_FLAG_TRACK_ALLOCATION, null, "test"));
+
+        // START_FLAG_DEBUG_SUSPEND should throw SecurityException
+        assertThrows(SecurityException.class,
+                () -> mAtm.enforceActivityProfilerOrDebugPermissions(
+                        ActivityManager.START_FLAG_DEBUG_SUSPEND, null, "test"));
+
+        // Verify all 5 IActivityTaskManager entry points that accept ProfilerInfo
+        final ProfilerInfo profilerInfo =
+                new ProfilerInfo("f", null, 0, false, false, null, false, 0, false, 0);
+
+        assertThrows(SecurityException.class,
+                () -> mAtm.startActivityAsUser(null, "pkg", null, new Intent(), null, null,
+                        null, 0, 0, profilerInfo, null, 0));
+
+        assertThrows(SecurityException.class,
+                () -> mAtm.startActivity(null, "pkg", null, new Intent(), null, null,
+                        null, 0, 0, profilerInfo, null));
+
+        assertThrows(SecurityException.class,
+                () -> mAtm.startActivityAndWait(null, "pkg", null, new Intent(), null, null,
+                        null, 0, 0, profilerInfo, null, 0));
+
+        assertThrows(SecurityException.class,
+                () -> mAtm.startActivityAsCaller(null, "pkg", new Intent(), null, null, null,
+                        0, 0, profilerInfo, null, false, 0));
+
+        assertThrows(SecurityException.class,
+                () -> mAtm.startVoiceActivity("pkg", null, 0, 0, new Intent(), null, null,
+                        null, 0, profilerInfo, null, 0));
+    }
+
+    @Test
+    @EnableFlags(FLAG_SHELL_CONTROLLED_LAUNCH_PARAMS)
+    public void testGetLaunchParamsControllerV2_initialized_returnsController() {
+        assertNotNull(mAtm.getLaunchParamsControllerV2());
+    }
+
+    private ActivityStarter setupPrewarmStarterMock(ActivityRecord activityRecord) {
+        final ActivityStarter starter = mock(ActivityStarter.class, Mockito.RETURNS_DEEP_STUBS);
+        final ActivityStartController startController = mAtm.getActivityStartController();
+        spyOn(startController);
+        doReturn(starter).when(startController).obtainStarter(any(), anyString());
+
+        doReturn(starter).when(starter).setActivityOptions(any());
+        doReturn(starter).when(starter).setUserId(anyInt());
+
+        if (activityRecord != null) {
+            spyOn(activityRecord);
+            doReturn(false).when(activityRecord).attachedToProcess();
+        }
+
+        doAnswer(invocation -> {
+            Object[] args = invocation.getArguments();
+            ((ActivityRecord[]) args[0])[0] = activityRecord;
+            return starter;
+        }).when(starter).setOutActivity(any());
+
+        doReturn(ActivityManager.START_SUCCESS).when(starter).execute();
+
+        spyOn(mAtm.mTaskSupervisor);
+        doNothing().when(mAtm.mTaskSupervisor)
+                .startSpecificActivity(any(), anyBoolean(), anyBoolean());
+
+        return starter;
+    }
+
+    @Test
+    public void testPrewarmPackage_permissionDenied_throwsSecurityException() {
+        final MockitoSession session = mockitoSession()
+                .strictness(Strictness.LENIENT)
+                .spyStatic(ActivityTaskManagerService.class)
+                .startMocking();
+        try {
+            doReturn(PERMISSION_DENIED).when(() -> ActivityTaskManagerService.checkPermission(
+                    eq(Manifest.permission.MANAGE_ACTIVITY_TASKS), anyInt(), anyInt()));
+            doReturn(PERMISSION_DENIED).when(() -> ActivityTaskManagerService.checkPermission(
+                    eq(Manifest.permission.MANAGE_ACTIVITY_STACKS), anyInt(), anyInt()));
+
+            assertThrows(SecurityException.class, () ->
+                    mAtm.prewarmPackage("com.test.app", mock(RemoteCallback.class), 0));
+        } finally {
+            session.finishMocking();
+        }
+    }
+
+    @Test
+    @DisableFlags(FLAG_ENABLE_WEAR_ACTIVITY_PREWARMING_SERVICE)
+    public void testPrewarmPackage_flagDisabled_returnsFalseAndNotifiesCallback() {
+        final RemoteCallback callback = mock(RemoteCallback.class);
+        final boolean result = mAtm.prewarmPackage("com.test.app", callback, 0);
+
+        assertFalse(result);
+        verify(callback).sendResult(isNull());
+    }
+
+    @Test
+    @EnableFlags(FLAG_ENABLE_WEAR_ACTIVITY_PREWARMING_SERVICE)
+    public void testPrewarmPackage_nullPackageName_returnsFalseAndNotifiesCallback() {
+        final RemoteCallback callback = mock(RemoteCallback.class);
+        final boolean result = mAtm.prewarmPackage(null, callback, 0);
+
+        assertFalse(result);
+        verify(callback).sendResult(isNull());
+    }
+
+    @Test
+    @EnableFlags(FLAG_ENABLE_WEAR_ACTIVITY_PREWARMING_SERVICE)
+    public void testPrewarmPackage_noExportedMainActivity_returnsFalseAndNotifiesCallback() {
+        final String packageName = "com.test.noexport";
+        final PackageManager pm = mAtm.mContext.getPackageManager();
+        doReturn(null).when(pm).getLaunchIntentForPackage(packageName);
+
+        final ResolveInfo unexportedInfo = new ResolveInfo();
+        unexportedInfo.activityInfo = new ActivityInfo();
+        unexportedInfo.activityInfo.packageName = packageName;
+        unexportedInfo.activityInfo.name = "UnexportedActivity";
+        unexportedInfo.activityInfo.exported = false;
+        unexportedInfo.activityInfo.enabled = true;
+
+        final ResolveInfo disabledInfo = new ResolveInfo();
+        disabledInfo.activityInfo = new ActivityInfo();
+        disabledInfo.activityInfo.packageName = packageName;
+        disabledInfo.activityInfo.name = "DisabledActivity";
+        disabledInfo.activityInfo.exported = true;
+        disabledInfo.activityInfo.enabled = false;
+
+        doReturn(List.of(unexportedInfo, disabledInfo)).when(pm)
+                .queryIntentActivities(any(Intent.class), anyInt());
+        doReturn(List.of(unexportedInfo, disabledInfo)).when(pm)
+                .queryIntentActivities(any(Intent.class),
+                        any(PackageManager.ResolveInfoFlags.class));
+
+        final RemoteCallback callback = mock(RemoteCallback.class);
+        final boolean result = mAtm.prewarmPackage(packageName, callback,
+                mAtm.mContext.getUserId());
+
+        assertFalse(result);
+        verify(callback).sendResult(isNull());
+    }
+
+    @Test
+    @EnableFlags(FLAG_ENABLE_WEAR_ACTIVITY_PREWARMING_SERVICE)
+    public void testPrewarmPackage_launchIntentAvailable_startsActivityWithFlags() {
+        final String packageName = "com.test.launchintent";
+        final PackageManager pm = mAtm.mContext.getPackageManager();
+        final Intent launchIntent = new Intent(Intent.ACTION_MAIN)
+                .setComponent(new ComponentName(packageName, "MainActivity"));
+        doReturn(launchIntent).when(pm).getLaunchIntentForPackage(packageName);
+
+        final ActivityRecord activityRecord = new ActivityBuilder(mAtm).setCreateTask(true).build();
+        final ActivityStarter starter = setupPrewarmStarterMock(activityRecord);
+        final ArgumentCaptor<Intent> intentCaptor = ArgumentCaptor.forClass(Intent.class);
+        final ActivityStartController startController = mAtm.getActivityStartController();
+        doReturn(starter).when(startController)
+                .obtainStarter(intentCaptor.capture(), eq("start-in-bg"));
+
+        final RemoteCallback callback = mock(RemoteCallback.class);
+        final boolean result = mAtm.prewarmPackage(packageName, callback,
+                mAtm.mContext.getUserId());
+
+        assertTrue(result);
+        final Intent capturedIntent = intentCaptor.getValue();
+        assertEquals(new ComponentName(packageName, "MainActivity"), capturedIntent.getComponent());
+        assertEquals(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION,
+                capturedIntent.getFlags()
+                        & (Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION));
+    }
+
+    @Test
+    @EnableFlags(FLAG_ENABLE_WEAR_ACTIVITY_PREWARMING_SERVICE)
+    public void testPrewarmPackage_fallbackToExportedMainActivity_resolvesComponent() {
+        final String packageName = "com.test.fallback";
+        final PackageManager pm = mAtm.mContext.getPackageManager();
+        doReturn(null).when(pm).getLaunchIntentForPackage(packageName);
+
+        final ResolveInfo exportedInfo = new ResolveInfo();
+        exportedInfo.activityInfo = new ActivityInfo();
+        exportedInfo.activityInfo.packageName = packageName;
+        exportedInfo.activityInfo.name = "ExportedMainActivity";
+        exportedInfo.activityInfo.exported = true;
+        exportedInfo.activityInfo.enabled = true;
+        exportedInfo.activityInfo.applicationInfo = new ApplicationInfo();
+        exportedInfo.activityInfo.applicationInfo.packageName = packageName;
+        exportedInfo.activityInfo.applicationInfo.enabled = true;
+
+        doReturn(List.of(exportedInfo)).when(pm).queryIntentActivities(any(), anyInt());
+        doReturn(List.of(exportedInfo)).when(pm)
+                .queryIntentActivities(any(), any(PackageManager.ResolveInfoFlags.class));
+
+        final ActivityRecord activityRecord = new ActivityBuilder(mAtm).setCreateTask(true).build();
+        final ActivityStarter starter = setupPrewarmStarterMock(activityRecord);
+        final ArgumentCaptor<Intent> intentCaptor = ArgumentCaptor.forClass(Intent.class);
+        final ActivityStartController startController = mAtm.getActivityStartController();
+        doReturn(starter).when(startController)
+                .obtainStarter(intentCaptor.capture(), eq("start-in-bg"));
+
+        final RemoteCallback callback = mock(RemoteCallback.class);
+        final boolean result = mAtm.prewarmPackage(packageName, callback,
+                mAtm.mContext.getUserId());
+
+        assertTrue(result);
+        final Intent capturedIntent = intentCaptor.getValue();
+        assertEquals(new ComponentName(packageName, "ExportedMainActivity"),
+                capturedIntent.getComponent());
+        assertEquals(Intent.ACTION_MAIN, capturedIntent.getAction());
+        assertEquals(packageName, capturedIntent.getPackage());
+    }
+
+    @Test
+    @EnableFlags(FLAG_ENABLE_WEAR_ACTIVITY_PREWARMING_SERVICE)
+    public void testPrewarmPackage_startResultFailed_returnsFalseAndNotifiesCallback() {
+        final String packageName = "com.test.startfailed";
+        final PackageManager pm = mAtm.mContext.getPackageManager();
+        final Intent launchIntent = new Intent(Intent.ACTION_MAIN)
+                .setComponent(new ComponentName(packageName, "MainActivity"));
+        doReturn(launchIntent).when(pm).getLaunchIntentForPackage(packageName);
+
+        final ActivityRecord activityRecord = new ActivityBuilder(mAtm).setCreateTask(true).build();
+        final ActivityStarter starter = setupPrewarmStarterMock(activityRecord);
+        doReturn(ActivityManager.START_ABORTED).when(starter).execute();
+
+        final RemoteCallback callback = mock(RemoteCallback.class);
+        final boolean result = mAtm.prewarmPackage(packageName, callback,
+                mAtm.mContext.getUserId());
+
+        assertFalse(result);
+        verify(callback).sendResult(isNull());
+    }
+
+    @Test
+    @EnableFlags(FLAG_ENABLE_WEAR_ACTIVITY_PREWARMING_SERVICE)
+    public void testPrewarmPackage_outActivityNull_returnsFalseAndNotifiesCallback() {
+        final String packageName = "com.test.nulloutactivity";
+        final PackageManager pm = mAtm.mContext.getPackageManager();
+        final Intent launchIntent = new Intent(Intent.ACTION_MAIN)
+                .setComponent(new ComponentName(packageName, "MainActivity"));
+        doReturn(launchIntent).when(pm).getLaunchIntentForPackage(packageName);
+
+        setupPrewarmStarterMock(null);
+
+        final RemoteCallback callback = mock(RemoteCallback.class);
+        final boolean result = mAtm.prewarmPackage(packageName, callback,
+                mAtm.mContext.getUserId());
+
+        assertFalse(result);
+        verify(callback).sendResult(isNull());
+    }
+
+    @Test
+    @EnableFlags(FLAG_ENABLE_WEAR_ACTIVITY_PREWARMING_SERVICE)
+    public void
+            testPrewarmPackage_activityAlreadyAttachedToProcess_sendsEmptyBundleAndReturnsTrue() {
+        final String packageName = "com.test.attached";
+        final PackageManager pm = mAtm.mContext.getPackageManager();
+        final Intent launchIntent = new Intent(Intent.ACTION_MAIN)
+                .setComponent(new ComponentName(packageName, "MainActivity"));
+        doReturn(launchIntent).when(pm).getLaunchIntentForPackage(packageName);
+
+        final ActivityRecord activityRecord = new ActivityBuilder(mAtm).setCreateTask(true).build();
+        setupPrewarmStarterMock(activityRecord);
+        doReturn(true).when(activityRecord).attachedToProcess();
+
+        final RemoteCallback callback = mock(RemoteCallback.class);
+        final boolean result = mAtm.prewarmPackage(packageName, callback,
+                mAtm.mContext.getUserId());
+
+        assertTrue(result);
+        verify(callback).sendResult(eq(Bundle.EMPTY));
+        assertFalse(activityRecord.mPrewarming);
+        assertNull(activityRecord.mStartInBgCompleteCallback);
+    }
+
+    @Test
+    @EnableFlags(FLAG_ENABLE_WEAR_ACTIVITY_PREWARMING_SERVICE)
+    public void
+            testPrewarmPackage_activityNotAttached_marksPrewarmingAndStartsSpecificActivity() {
+        final String packageName = "com.test.notattached";
+        final PackageManager pm = mAtm.mContext.getPackageManager();
+        final Intent launchIntent = new Intent(Intent.ACTION_MAIN)
+                .setComponent(new ComponentName(packageName, "MainActivity"));
+        doReturn(launchIntent).when(pm).getLaunchIntentForPackage(packageName);
+
+        final ActivityRecord activityRecord = new ActivityBuilder(mAtm).setCreateTask(true).build();
+        setupPrewarmStarterMock(activityRecord);
+
+        final RemoteCallback callback = mock(RemoteCallback.class);
+        final boolean result = mAtm.prewarmPackage(packageName, callback,
+                mAtm.mContext.getUserId());
+
+        assertTrue(result);
+        assertTrue(activityRecord.mPrewarming);
+        assertEquals(callback, activityRecord.mStartInBgCompleteCallback);
+        verify(mAtm.mTaskSupervisor)
+                .startSpecificActivity(eq(activityRecord), eq(false), eq(false));
+    }
+
+    @Test
+    @EnableFlags(FLAG_ENABLE_WEAR_ACTIVITY_PREWARMING_SERVICE)
+    public void testPrewarmPackage_multipleCallbacks_chainsCallbacks() {
+        final String packageName = "com.test.chain";
+        final PackageManager pm = mAtm.mContext.getPackageManager();
+        final Intent launchIntent = new Intent(Intent.ACTION_MAIN)
+                .setComponent(new ComponentName(packageName, "MainActivity"));
+        doReturn(launchIntent).when(pm).getLaunchIntentForPackage(packageName);
+
+        final ActivityRecord activityRecord = new ActivityBuilder(mAtm).setCreateTask(true).build();
+        final RemoteCallback firstCallback = mock(RemoteCallback.class);
+        activityRecord.mStartInBgCompleteCallback = firstCallback;
+        activityRecord.mPrewarming = true;
+
+        setupPrewarmStarterMock(activityRecord);
+
+        final RemoteCallback secondCallback = mock(RemoteCallback.class);
+        final boolean result = mAtm.prewarmPackage(packageName, secondCallback,
+                mAtm.mContext.getUserId());
+
+        assertTrue(result);
+        assertNotNull(activityRecord.mStartInBgCompleteCallback);
+        verify(mAtm.mTaskSupervisor, never())
+                .startSpecificActivity(any(), anyBoolean(), anyBoolean());
+
+        // Verify that triggering the combined callback notifies both callbacks
+        final Bundle testResult = new Bundle();
+        testResult.putString("key", "value");
+        activityRecord.mStartInBgCompleteCallback.sendResult(testResult);
+
+        verify(firstCallback).sendResult(eq(testResult));
+        verify(secondCallback).sendResult(eq(testResult));
     }
 }

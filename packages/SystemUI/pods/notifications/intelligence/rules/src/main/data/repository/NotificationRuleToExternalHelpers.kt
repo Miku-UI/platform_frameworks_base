@@ -17,7 +17,9 @@
 package com.android.systemui.notifications.intelligence.rules.data.repository
 
 import android.app.NotificationRule
-import com.android.systemui.notifications.intelligence.rules.data.repository.NotificationRuleConversionHelper.toExternalModel
+import android.os.UserHandle
+import com.android.systemui.notifications.intelligence.rules.data.repository.NotificationRuleActionConversionHelper.toExternalModel
+import com.android.systemui.notifications.intelligence.rules.data.repository.NotificationRuleTimeConditionConversionHelper.toExternalModel
 import com.android.systemui.notifications.intelligence.rules.shared.model.PersonModel
 import com.android.systemui.notifications.intelligence.rules.shared.model.RuleModel
 
@@ -34,11 +36,25 @@ object NotificationRuleToExternalHelpers {
                             contacts.forEach { addContact(it.lookupUri) }
 
                             val conversationPartners =
-                                people.people.filterIsInstance<PersonModel.ConversationPartner>()
-                            conversationPartners.forEach { addShortcutId(it.id) }
+                                people.people
+                                    .filterIsInstance<PersonModel.ConversationPartner>()
+                                    .filter { it.app != null }
+                            conversationPartners.forEach {
+                                val app = it.app!!
+                                addShortcutId(
+                                    NotificationRule.PerUserPackageIdentifier(
+                                        UserHandle.getUserHandleForUid(app.uid),
+                                        app.packageName,
+                                        it.id,
+                                    )
+                                )
+                            }
                         }
                         internalFilter.includedApps?.let { apps ->
                             apps.apps.forEach { addIncludedPackageUid(it.uid) }
+                        }
+                        internalFilter.excludedApps?.let { apps ->
+                            apps.apps.forEach { addExcludedPackageUid(it.uid) }
                         }
                         internalFilter.keywords?.let { keywords ->
                             keywords.keywords.forEach { addKeyword(it) }
@@ -49,8 +65,13 @@ object NotificationRuleToExternalHelpers {
                 null
             }
 
+        val conditions = this.conditions.toExternalModel()
+
         return NotificationRule.Builder(this.id, this.action.toExternalModel())
-            .apply { filter?.let { addFilter(it) } }
+            .apply {
+                filter?.let { addFilter(it) }
+                conditions?.let { setConditions(conditions) }
+            }
             .build()
     }
 }

@@ -16,6 +16,7 @@
 
 package com.android.server.location.contexthub;
 
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.Nullable;
 import android.app.ActivityManager;
@@ -95,7 +96,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 
-/** @hide */
+@Hide
 public class ContextHubService extends IContextHubService.Stub {
     private static final String TAG = "ContextHubService";
 
@@ -114,11 +115,8 @@ public class ContextHubService extends IContextHubService.Stub {
 
     private static final int OS_APP_INSTANCE = -1;
 
-    /**
-     * Constants describing an async event from the Context Hub.
-     *
-     * @hide
-     */
+    /** Constants describing an async event from the Context Hub. */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(
             prefix = {"CONTEXT_HUB_EVENT_"},
@@ -204,6 +202,36 @@ public class ContextHubService extends IContextHubService.Stub {
 
     private final Map<Integer, AtomicLong> mLastRestartTimestampMap = new HashMap<>();
 
+    private final IContextHubWrapper.IHalLifecycleCallback mHalLifecycleCallback =
+            new IContextHubWrapper.IHalLifecycleCallback() {
+                @Override
+                public void handleServiceDied() {
+                    Log.i(TAG, "Context Hub HAL service died");
+                    if (mEndpointManager != null) {
+                        mEndpointManager.onHalDeath();
+                    }
+                }
+
+                @Override
+                public void handleServiceRestart() {
+                    Log.i(TAG, "Recovering from Context Hub HAL restart...");
+                    initExistingCallbacks();
+                    if (mHubInfoRegistry != null) {
+                        mHubInfoRegistry.onHalRestart();
+                    }
+                    if (mEndpointManager != null) {
+                        mEndpointManager.onHalRestart();
+                    }
+                    resetSettings();
+                    for (int contextHubId : mContextHubIdToInfoMap.keySet()) {
+                        mClientManager.forEachClientOfHub(
+                                contextHubId,
+                                ContextHubClientBroker::sendHostEndpointConnectedEvent);
+                    }
+                    Log.i(TAG, "Finished recovering from Context Hub HAL restart");
+                }
+            };
+
     /** Class extending the callback to register with a Context Hub. */
     private class ContextHubServiceCallback implements IContextHubWrapper.ICallback {
         private final int mContextHubId;
@@ -264,30 +292,6 @@ public class ContextHubService extends IContextHubService.Stub {
         }
 
         @Override
-        public void handleServiceDied() {
-            Log.i(TAG, "Context Hub HAL service died");
-            if (mEndpointManager != null) {
-                mEndpointManager.onHalDeath();
-            }
-        }
-
-        @Override
-        public void handleServiceRestart() {
-            Log.i(TAG, "Recovering from Context Hub HAL restart...");
-            initExistingCallbacks();
-            if (mHubInfoRegistry != null) {
-                mHubInfoRegistry.onHalRestart();
-            }
-            if (mEndpointManager != null) {
-                mEndpointManager.onHalRestart();
-            }
-            resetSettings();
-            mClientManager.forEachClientOfHub(
-                    mContextHubId, ContextHubClientBroker::sendHostEndpointConnectedEvent);
-            Log.i(TAG, "Finished recovering from Context Hub HAL restart");
-        }
-
-        @Override
         public void handleMessageDeliveryStatus(MessageDeliveryStatus messageDeliveryStatus) {
             handleMessageDeliveryStatusCallback(messageDeliveryStatus);
         }
@@ -337,6 +341,7 @@ public class ContextHubService extends IContextHubService.Stub {
         }
     }
 
+    @android.annotation.RequiresPermission(android.Manifest.permission.INTERACT_ACROSS_USERS_FULL)
     public ContextHubService(Context context, IContextHubWrapper contextHubWrapper) {
         Log.i(TAG, "Starting Context Hub Service init");
         mContext = context;
@@ -367,6 +372,7 @@ public class ContextHubService extends IContextHubService.Stub {
         mHubInfoRegistry = registry;
 
         initDefaultClientMap();
+        mContextHubWrapper.registerHalLifecycleCallback(mHalLifecycleCallback);
 
         initLocationSettingNotifications();
         initWifiSettingNotifications();
@@ -684,6 +690,7 @@ public class ContextHubService extends IContextHubService.Stub {
     }
 
     /** Handles the initialization of bluetooth settings notifications */
+    @android.annotation.RequiresPermission(android.Manifest.permission.INTERACT_ACROSS_USERS_FULL)
     private void initBtSettingNotifications() {
         if (mContextHubWrapper == null || !mContextHubWrapper.supportsBtSettingNotifications()) {
             return;
@@ -702,7 +709,12 @@ public class ContextHubService extends IContextHubService.Stub {
                 };
         IntentFilter filter = new IntentFilter();
         filter.addAction(BluetoothAdapter.ACTION_STATE_CHANGED);
-        mContext.registerReceiver(btReceiver, filter);
+        mContext.registerReceiverAsUser(
+                btReceiver,
+                UserHandle.ALL,
+                filter,
+                /* broadcastPermission= */ null,
+                /* scheduler= */ null);
 
         mContext.getContentResolver()
                 .registerContentObserver(

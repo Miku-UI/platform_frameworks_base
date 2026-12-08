@@ -17,8 +17,8 @@
 package android.os;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
-import static android.app.privatecompute.flags.Flags.enablePccFrameworkSupport;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.util.ArrayMap;
@@ -65,26 +65,15 @@ public final class PersistableBundle extends BaseBundle implements Cloneable, Pa
         EMPTY.mMap = ArrayMap.EMPTY;
     }
 
-    /** @hide */
+    @Hide
     public static boolean isValidType(Object value) {
-        // When enablePccFrameworkSupport is true, byte[] is supported.
-        // The previous behavior is to not support byte[].
-        if (enablePccFrameworkSupport()) {
-            return (value instanceof Integer) || (value instanceof Long) ||
-                (value instanceof Double) || (value instanceof String) ||
-                (value instanceof int[]) || (value instanceof long[]) ||
-                (value instanceof double[]) || (value instanceof String[]) ||
-                (value instanceof PersistableBundle) || (value == null) ||
-                (value instanceof Boolean) || (value instanceof boolean[]) ||
-                (value instanceof byte[]);
-        } else {
-            return (value instanceof Integer) || (value instanceof Long) ||
-                (value instanceof Double) || (value instanceof String) ||
-                (value instanceof int[]) || (value instanceof long[]) ||
-                (value instanceof double[]) || (value instanceof String[]) ||
-                (value instanceof PersistableBundle) || (value == null) ||
-                (value instanceof Boolean) || (value instanceof boolean[]);
-        }
+        return (value instanceof Integer) || (value instanceof Long) ||
+            (value instanceof Double) || (value instanceof String) ||
+            (value instanceof int[]) || (value instanceof long[]) ||
+            (value instanceof double[]) || (value instanceof String[]) ||
+            (value instanceof PersistableBundle) || (value == null) ||
+            (value instanceof Boolean) || (value instanceof boolean[]) ||
+            (value instanceof byte[]);
     }
 
     /**
@@ -92,7 +81,7 @@ public final class PersistableBundle extends BaseBundle implements Cloneable, Pa
      */
     public PersistableBundle() {
         super();
-        mFlags = FLAG_DEFUSABLE;
+        mFlags |= FLAG_DEFUSABLE;
     }
 
     /**
@@ -103,7 +92,7 @@ public final class PersistableBundle extends BaseBundle implements Cloneable, Pa
      */
     public PersistableBundle(int capacity) {
         super(capacity);
-        mFlags = FLAG_DEFUSABLE;
+        mFlags |= FLAG_DEFUSABLE;
     }
 
     /**
@@ -117,7 +106,6 @@ public final class PersistableBundle extends BaseBundle implements Cloneable, Pa
      */
     public PersistableBundle(PersistableBundle b) {
         super(b);
-        mFlags = b.mFlags;
     }
 
 
@@ -131,9 +119,8 @@ public final class PersistableBundle extends BaseBundle implements Cloneable, Pa
      * @param b a Bundle to be copied.
      *
      * @throws IllegalArgumentException if any element of {@code b} cannot be persisted.
-     *
-     * @hide
      */
+    @Hide
     public PersistableBundle(Bundle b) {
         this(b, true);
     }
@@ -150,7 +137,7 @@ public final class PersistableBundle extends BaseBundle implements Cloneable, Pa
      */
     private PersistableBundle(ArrayMap<String, Object> map, boolean throwException) {
         super();
-        mFlags = FLAG_DEFUSABLE;
+        mFlags |= FLAG_DEFUSABLE;
 
         // First stuff everything in.
         putAll(map);
@@ -180,7 +167,7 @@ public final class PersistableBundle extends BaseBundle implements Cloneable, Pa
 
     /* package */ PersistableBundle(Parcel parcelledData, int length) {
         super(parcelledData, length);
-        mFlags = FLAG_DEFUSABLE;
+        mFlags |= FLAG_DEFUSABLE;
     }
 
     /**
@@ -188,18 +175,16 @@ public final class PersistableBundle extends BaseBundle implements Cloneable, Pa
      *
      * @param from The bundle to be copied.
      * @param deep Whether is a deep or shallow copy.
-     *
-     * @hide
      */
+    @Hide
     PersistableBundle(PersistableBundle from, boolean deep) {
         super(from, deep);
     }
 
     /**
      * Make a PersistableBundle for a single key/value pair.
-     *
-     * @hide
      */
+    @Hide
     public static PersistableBundle forPair(String key, String value) {
         PersistableBundle b = new PersistableBundle(1);
         b.putString(key, value);
@@ -274,7 +259,7 @@ public final class PersistableBundle extends BaseBundle implements Cloneable, Pa
                 }
             };
 
-    /** @hide */
+    @Hide
     @Override
     public void writeUnknownObject(Object v, String name, TypedXmlSerializer out)
             throws XmlPullParserException, IOException {
@@ -288,12 +273,12 @@ public final class PersistableBundle extends BaseBundle implements Cloneable, Pa
         }
     }
 
-    /** @hide */
+    @Hide
     public void saveToXml(XmlSerializer out) throws IOException, XmlPullParserException {
         saveToXml(XmlUtils.makeTyped(out));
     }
 
-    /** @hide */
+    @Hide
     public void saveToXml(TypedXmlSerializer out) throws IOException, XmlPullParserException {
         unparcel();
         // Explicitly drop invalid types an attacker may have added before persisting.
@@ -314,9 +299,8 @@ public final class PersistableBundle extends BaseBundle implements Cloneable, Pa
      * Otherwise IOException is thrown.
      * @param limit length of String keys and values in the PersistableBundle, including nested
      *                    PersistableBundles to check against.
-     *
-     * @hide
      */
+    @Hide
     public boolean isBundleContentsWithinLengthLimit(int limit) {
         unparcel();
         if (mMap == null) {
@@ -345,7 +329,7 @@ public final class PersistableBundle extends BaseBundle implements Cloneable, Pa
         return true;
     }
 
-    /** @hide */
+    @Hide
     static class MyReadMapCallback implements  XmlUtils.ReadMapCallback {
         @Override
         public Object readThisUnknownObjectXml(TypedXmlPullParser in, String tag)
@@ -380,13 +364,13 @@ public final class PersistableBundle extends BaseBundle implements Cloneable, Pa
         }
     }
 
-    /** @hide */
+    @Hide
     public static PersistableBundle restoreFromXml(XmlPullParser in) throws IOException,
             XmlPullParserException {
         return restoreFromXml(XmlUtils.makeTyped(in));
     }
 
-    /** @hide */
+    @Hide
     public static PersistableBundle restoreFromXml(TypedXmlPullParser in) throws IOException,
             XmlPullParserException {
         final int outerDepth = in.getDepth();
@@ -424,7 +408,7 @@ public final class PersistableBundle extends BaseBundle implements Cloneable, Pa
         return "PersistableBundle[" + mMap.toString() + "]";
     }
 
-    /** @hide */
+    @Hide
     synchronized public String toShortString() {
         if (mParcelledData != null) {
             if (isEmptyParcel()) {
@@ -436,7 +420,7 @@ public final class PersistableBundle extends BaseBundle implements Cloneable, Pa
         return mMap.toString();
     }
 
-    /** @hide */
+    @Hide
     public void dumpDebug(ProtoOutputStream proto, long fieldId) {
         final long token = proto.start(fieldId);
 

@@ -17,10 +17,10 @@
 package com.android.server.display.brightness.clamper;
 
 import static android.service.notification.Flags.applyBrightnessClampingForModes;
-import static android.service.notification.Flags.enableBrightnessClampingForBedtime;
 import static android.view.Display.STATE_ON;
 
-import static com.android.server.display.feature.flags.Flags.refactorNormalBrightnessModeController;
+import static com.android.server.display.feature.flags.Flags.minBrightnessOverrideEnabled;
+import static com.android.server.display.feature.flags.Flags.minmodeCapBrightnessEnabled;
 
 import android.annotation.FloatRange;
 import android.annotation.NonNull;
@@ -47,9 +47,9 @@ import com.android.server.display.DisplayDeviceConfig;
 import com.android.server.display.DisplayDeviceConfig.PowerThrottlingConfigData;
 import com.android.server.display.DisplayDeviceConfig.PowerThrottlingData;
 import com.android.server.display.DisplayDeviceConfig.ThermalBrightnessThrottlingData;
+import com.android.server.display.brightness.BrightnessRangeOverride;
 import com.android.server.display.config.SensorData;
 import com.android.server.display.feature.DeviceConfigParameterProvider;
-import com.android.server.display.feature.DisplayManagerFlags;
 import com.android.server.display.plugin.PluginManager;
 
 import java.io.PrintWriter;
@@ -79,8 +79,12 @@ public class BrightnessClamperController {
     private final List<UserSwitchListener> mUserSwitchListeners = new ArrayList<>();
     private final List<DeviceConfigListener> mDeviceConfigListeners = new ArrayList<>();
 
-    private ModifiersAggregatedState mModifiersAggregatedState = new ModifiersAggregatedState();
+    // accessed in DisplayControllerHandler
+    private ModifiersAggregatedState mModifiersCurrentAggregatedState =
+            new ModifiersAggregatedState();
+
     @Nullable private ExternalBrightnessModifier mExternalBrightnessModifier;
+    @Nullable private BrightnessRangeOverrideModifier mBrightnessRangeOverrideModifier;
 
     private final DeviceConfig.OnPropertiesChangedListener mOnPropertiesChangedListener;
 
@@ -96,16 +100,16 @@ public class BrightnessClamperController {
 
     public BrightnessClamperController(Handler handler,
             ClamperChangeListener clamperChangeListener, DisplayDeviceData data, Context context,
-            DisplayManagerFlags flags, SensorManager sensorManager, PluginManager pluginManager,
+            SensorManager sensorManager, PluginManager pluginManager,
             float currentBrightness) {
-        this(new Injector(), handler, clamperChangeListener, data, context, flags, sensorManager,
+        this(new Injector(), handler, clamperChangeListener, data, context, sensorManager,
                 pluginManager, currentBrightness);
     }
 
     @VisibleForTesting
     BrightnessClamperController(Injector injector, Handler handler,
             ClamperChangeListener clamperChangeListener, DisplayDeviceData data, Context context,
-            DisplayManagerFlags flags, SensorManager sensorManager, PluginManager pluginManager,
+            SensorManager sensorManager, PluginManager pluginManager,
             float currentBrightness) {
         mDeviceConfigParameterProvider = injector.getDeviceConfigParameterProvider();
         mHandler = handler;
@@ -122,7 +126,7 @@ public class BrightnessClamperController {
             }
         };
 
-        mModifiers = injector.getModifiers(flags, context, pluginManager, handler,
+        mModifiers = injector.getModifiers(context, pluginManager, handler,
                 clamperChangeListenerInternal, data, currentBrightness);
 
         mModifiers.forEach(
@@ -146,6 +150,14 @@ public class BrightnessClamperController {
                                     "Cannot have more than one external brightness cap modifier");
                         }
                         mExternalBrightnessModifier = l;
+                    }
+                    if (minBrightnessOverrideEnabled()
+                            && m instanceof BrightnessRangeOverrideModifier l) {
+                        if (mBrightnessRangeOverrideModifier != null) {
+                            throw new IllegalStateException(
+                                    "Cannot have more than one brightness range override modifier");
+                        }
+                        mBrightnessRangeOverrideModifier = l;
                     }
                 });
         mOnPropertiesChangedListener = properties -> {
@@ -220,43 +232,61 @@ public class BrightnessClamperController {
      * TODO(b/387452517): introduce constrainBrightness method
      */
     public float getMaxBrightness() {
-        return mModifiersAggregatedState.mMaxBrightness;
+        return mModifiersCurrentAggregatedState.mMaxBrightness;
     }
 
     public float getMinBrightness() {
-        return mModifiersAggregatedState.mMinBrightness;
+        return mModifiersCurrentAggregatedState.mMinBrightness;
     }
 
     public boolean isThrottled() {
-        return mModifiersAggregatedState.mMaxBrightnessReason
+        return mModifiersCurrentAggregatedState.mMaxBrightnessReason
                 != BrightnessInfo.BRIGHTNESS_MAX_REASON_NONE;
     }
 
+    public boolean isThermalCapReleased() {
+        return mModifiersCurrentAggregatedState.mThermalCapReleased;
+    }
 
     // Called in DisplayControllerHandler
     private void recalculateModifiersState() {
         ModifiersAggregatedState newAggregatedState = new ModifiersAggregatedState();
         mStatefulModifiers.forEach((modifier) -> modifier.applyStateChange(newAggregatedState));
 
-        if (needToNotifyExternalListener(mModifiersAggregatedState, newAggregatedState)) {
+        boolean notifyExternal = needToNotifyExternalListener(newAggregatedState);
+        mModifiersCurrentAggregatedState = newAggregatedState;
+        if (notifyExternal) {
             mClamperChangeListenerExternal.onChanged();
         }
-        mModifiersAggregatedState = newAggregatedState;
     }
 
-    private boolean needToNotifyExternalListener(ModifiersAggregatedState state1,
-            ModifiersAggregatedState state2) {
-        return !BrightnessSynchronizer.floatEquals(state1.mMaxDesiredHdrRatio,
-                state2.mMaxDesiredHdrRatio)
-                || !BrightnessSynchronizer.floatEquals(state1.mMaxHdrBrightness,
-                state2.mMaxHdrBrightness)
-                || state1.mSdrHdrRatioSpline != state2.mSdrHdrRatioSpline
-                || state1.mHdrRatioScaleFactor != state2.mHdrRatioScaleFactor
-                || state1.mMaxBrightnessReason != state2.mMaxBrightnessReason
-                || !BrightnessSynchronizer.floatEquals(state1.mMaxBrightness,
-                state2.mMaxBrightness)
-                || !BrightnessSynchronizer.floatEquals(state1.mMinBrightness,
-                state2.mMinBrightness);
+    private boolean needToNotifyExternalListener(ModifiersAggregatedState newState) {
+        return !BrightnessSynchronizer.floatEquals(
+                mModifiersCurrentAggregatedState.mMaxDesiredHdrRatio,
+                newState.mMaxDesiredHdrRatio)
+                || !BrightnessSynchronizer.floatEquals(
+                mModifiersCurrentAggregatedState.mMaxHdrBrightness,
+                newState.mMaxHdrBrightness)
+                || mModifiersCurrentAggregatedState.mSdrHdrRatioSpline
+                != newState.mSdrHdrRatioSpline
+                || mModifiersCurrentAggregatedState.mHdrRatioScaleFactor
+                != newState.mHdrRatioScaleFactor
+                || mModifiersCurrentAggregatedState.mMaxBrightnessReason
+                != newState.mMaxBrightnessReason
+                || !BrightnessSynchronizer.floatEquals(
+                mModifiersCurrentAggregatedState.mMaxBrightness,
+                newState.mMaxBrightness)
+                || !BrightnessSynchronizer.floatEquals(
+                mModifiersCurrentAggregatedState.mMinBrightness,
+                newState.mMinBrightness)
+                || !BrightnessSynchronizer.floatEquals(
+                mModifiersCurrentAggregatedState.mMaxOverrideBrightness,
+                newState.mMaxOverrideBrightness)
+                || !BrightnessSynchronizer.floatEquals(
+                mModifiersCurrentAggregatedState.mMinOverrideBrightness,
+                newState.mMinOverrideBrightness)
+                || (!mModifiersCurrentAggregatedState.mThermalCapReleased
+                && newState.mThermalCapReleased);
     }
 
     private void start() {
@@ -289,6 +319,19 @@ public class BrightnessClamperController {
             mExternalBrightnessModifier.setBrightnessCap(cap, reason);
         } else {
             Log.e(TAG, "Unable to set brightness cap");
+        }
+    }
+
+    /** Replaces the brightness range override for the provided reason */
+    public void setBrightnessRangeOverride(@NonNull BrightnessRangeOverride request) {
+        if (!minBrightnessOverrideEnabled()) {
+            return;
+        }
+
+        if (mBrightnessRangeOverrideModifier != null) {
+            mBrightnessRangeOverrideModifier.setBrightnessRange(request);
+        } else {
+            Log.e(TAG, "Unable to set brightness range");
         }
     }
 
@@ -336,25 +379,22 @@ public class BrightnessClamperController {
             return new DeviceConfigParameterProvider(DeviceConfigInterface.REAL);
         }
 
-        List<BrightnessStateModifier> getModifiers(DisplayManagerFlags flags, Context context,
+        List<BrightnessStateModifier> getModifiers(Context context,
                 PluginManager pluginManager, Handler handler, ClamperChangeListener listener,
                 DisplayDeviceData data, float currentBrightness) {
             List<BrightnessStateModifier> modifiers = new ArrayList<>();
-            modifiers.add(new BrightnessThermalModifier(handler, listener, data));
-            if(!enableBrightnessClampingForBedtime()){
-                modifiers.add(
-                        new BrightnessWearBedtimeModeModifier(handler, context, listener, data));
+            if (minBrightnessOverrideEnabled()) {
+                modifiers.add(new BrightnessRangeOverrideModifier(handler, listener));
             }
+            modifiers.add(new BrightnessThermalModifier(handler, listener, data));
             if (applyBrightnessClampingForModes()) {
                 modifiers.add(new ExternalBrightnessModifier(handler, listener));
             }
-            if (flags.isPowerThrottlingClamperEnabled()) {
-                // Check if power-throttling config is present.
-                PowerThrottlingConfigData configData = data.getPowerThrottlingConfigData();
-                if (configData != null) {
-                    modifiers.add(new BrightnessPowerModifier(handler, listener,
-                            data, currentBrightness));
-                }
+            // Check if power-throttling config is present.
+            PowerThrottlingConfigData configData = data.getPowerThrottlingConfigData();
+            if (configData != null) {
+                modifiers.add(new BrightnessPowerModifier(handler, listener,
+                        data, currentBrightness));
             }
 
             modifiers.add(new DisplayDimModifier(data.mDisplayId, context));
@@ -364,15 +404,13 @@ public class BrightnessClamperController {
                         data.mDisplayDeviceConfig));
             }
             modifiers.add(new HdrBrightnessModifier(
-                    handler, context, flags, pluginManager, listener, data));
+                    handler, context, pluginManager, listener, data));
             modifiers.add(new BrightnessPluginModifier(
-                    handler, context, flags, pluginManager, listener, data));
-            if (flags.isMinmodeCapBrightnessEnabled()) {
+                    handler, context, pluginManager, listener, data));
+            if (minmodeCapBrightnessEnabled()) {
                 modifiers.add(new BrightnessMinModeModifier(handler, context, listener, data));
             }
-            if (refactorNormalBrightnessModeController()) {
-                modifiers.add(new BrightnessMaxLuxModifier(handler, listener, data));
-            }
+            modifiers.add(new BrightnessMaxLuxModifier(handler, listener, data));
             return modifiers;
         }
 
@@ -396,7 +434,6 @@ public class BrightnessClamperController {
      */
     public static class DisplayDeviceData implements BrightnessThermalModifier.ThermalData,
             BrightnessPowerModifier.PowerData,
-            BrightnessWearBedtimeModeModifier.WearBedtimeModeData,
             BrightnessMinModeModifier.MinModeBrightnessData {
         @NonNull
         private final String mUniqueDisplayId;
@@ -475,14 +512,6 @@ public class BrightnessClamperController {
         }
 
         @Override
-        public float getBrightnessWearBedtimeModeCap() {
-            if(!enableBrightnessClampingForBedtime()){
-                return mDisplayDeviceConfig.getBrightnessCapForWearBedtimeMode();
-            }
-            return PowerManager.BRIGHTNESS_MAX;
-        }
-
-        @Override
         public float getBrightnessMinModeCap() {
             return mDisplayDeviceConfig.getBrightnessCapForMinMode();
         }
@@ -545,5 +574,8 @@ public class BrightnessClamperController {
         int mMaxBrightnessReason = BrightnessInfo.BRIGHTNESS_MAX_REASON_NONE;
         float mMaxBrightness = PowerManager.BRIGHTNESS_MAX;
         float mMinBrightness = PowerManager.BRIGHTNESS_MIN;
+        float mMaxOverrideBrightness = PowerManager.BRIGHTNESS_MAX;
+        float mMinOverrideBrightness = PowerManager.BRIGHTNESS_MIN;
+        boolean mThermalCapReleased = false;
     }
 }

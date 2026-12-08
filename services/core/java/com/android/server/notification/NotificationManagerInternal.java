@@ -24,11 +24,16 @@ import android.app.NotificationChannelGroup;
 import android.app.NotificationManager;
 import android.app.NotificationManager.Policy;
 import android.app.backup.BackupRestoreEventLogger;
+import android.content.ComponentName;
+import android.os.Bundle;
 import android.os.UserHandle;
 import android.service.notification.Adjustment;
 import android.service.notification.DeviceEffectsApplier;
+import android.service.notification.INotificationListener;
 
 import com.android.internal.annotations.Keep;
+import com.android.server.modes.DefaultDeviceEffectsApplier;
+import com.android.server.modes.ZenModeHelper;
 
 import java.util.List;
 import java.util.Map;
@@ -53,7 +58,8 @@ public interface NotificationManagerInternal {
 
     void removeUserInitiatedJobFlagFromNotification(String pkg, int notificationId, int userId);
 
-    void removeComputerControlFlagFromNotification(String pkg, int notificationId, int userId);
+    void removeComputerControlFlagFromNotification(String pkg, String notificationTag,
+            int notificationId, int userId);
 
     void onConversationRemoved(String pkg, int uid, Set<String> shortcuts);
 
@@ -69,24 +75,6 @@ public interface NotificationManagerInternal {
     void cleanupHistoryFiles();
 
     void removeBitmaps();
-
-    /**
-     * Sets the {@link DeviceEffectsApplier} that will be used to apply the different
-     * {@link android.service.notification.ZenDeviceEffects} that are relevant for the platform
-     * when {@link android.service.notification.ZenModeConfig.ZenRule} instances are activated and
-     * deactivated.
-     *
-     * <p>This method is optional and needs only be called if the platform supports non-standard
-     * effects (i.e. any that are not <em>public APIs</em> in
-     * {@link android.service.notification.ZenDeviceEffects}, or if they must be applied in a
-     * non-standard fashion. If not used, a {@link DefaultDeviceEffectsApplier} will be invoked,
-     * which should be sufficient for most devices.
-     *
-     * <p>If this method is called, it <em>must</em> be during system startup and <em>before</em>
-     * the {@link com.android.server.SystemService#PHASE_THIRD_PARTY_APPS_CAN_START} boot phase.
-     * Otherwise an {@link IllegalStateException} will be thrown.
-     */
-    void setDeviceEffectsApplier(DeviceEffectsApplier applier);
 
     // Backup/restore interface
     byte[] getBackupPayload(int user, BackupRestoreEventLogger logger);
@@ -108,6 +96,55 @@ public interface NotificationManagerInternal {
      * @param adjustments the requested adjustments
      */
     void requestSystemAdjustments(@NonNull List<Adjustment> adjustments);
+
+    /**
+     * Triggers NMS to write settings to disk. Should only be called by system that are managing
+     * settings stored in notification_policy.xml
+     * TODO (b/433944399): split zen settings into its own xml file
+     */
+    void triggerSettingsWrite();
+
+    /**
+     * Reprocess all notification records. This should only be called by systems that manage
+     * device state that a {@link NotificationSignalExtractor} uses.
+     */
+    void triggerRankingSort();
+
+    /**
+     * Tells the notification system that the current interruption filter has been changed so
+     * {@link android.service.notification.NotificationListenerService} apps can be notified.
+     */
+    void onInterruptionFilterChanged(int newInterruptionFilter);
+
+    /**
+     * Validates that a caller has a valid, bound,
+     * {@link android.service.notification.NotificationListenerService}. Returns the ComponentName
+     * associated with the token if the app has access, or throws a SecurityException otherwise.
+     */
+    ComponentName checkNotificationListenerAccess(INotificationListener token);
+
+    float getContactAffinity(UserHandle userHandle, Bundle extras, int contactsTimeoutMs,
+            float timeoutAffinity);
+
+    // START TODO(b/501407192): remove when refactor_modes_code is cleaned up
+
+    /**
+     * Sets the {@link DeviceEffectsApplier} that will be used to apply the different
+     * {@link android.service.notification.ZenDeviceEffects} that are relevant for the platform
+     * when {@link android.service.notification.ZenModeConfig.ZenRule} instances are activated and
+     * deactivated.
+     *
+     * <p>This method is optional and needs only be called if the platform supports non-standard
+     * effects (i.e. any that are not <em>public APIs</em> in
+     * {@link android.service.notification.ZenDeviceEffects}, or if they must be applied in a
+     * non-standard fashion. If not used, a {@link DefaultDeviceEffectsApplier} will be invoked,
+     * which should be sufficient for most devices.
+     *
+     * <p>If this method is called, it <em>must</em> be during system startup and <em>before</em>
+     * the {@link com.android.server.SystemService#PHASE_THIRD_PARTY_APPS_CAN_START} boot phase.
+     * Otherwise an {@link IllegalStateException} will be thrown.
+     */
+    void setDeviceEffectsApplier(DeviceEffectsApplier applier);
 
     /** Check if manual zen rule is active for the provided user. */
     boolean isManualZenRuleActive(UserHandle userHandle);
@@ -137,4 +174,6 @@ public interface NotificationManagerInternal {
      * profile, secondary user, etc.
      */
     boolean hasZenModeConfig(UserHandle userHandle);
+
+    // END TODO(b/501407192): remove when refactor_modes_code is cleaned up
 }

@@ -349,6 +349,46 @@ public class SystemConfigTest {
     }
 
     /**
+     * Tests that readPermissions correctly parses and adds a feature when its associated
+     * feature flag is enabled.
+     */
+    @Test
+    public void testReadFeature_featureFlagEnabled() throws Exception {
+        final String contents =
+                "<permissions>\n"
+                        + "    <feature name=\"android.hardware.camera\" "
+                        + "featureFlag=\"" + ALWAYS_ON_FLAG + "\" />\n"
+                        + "</permissions>";
+
+        final File folder = createTempSubfolder("folder/etc/permissions");
+        createTempFile(folder, "platform.xml", contents);
+
+        readPermissions(folder, /* Grant all permission flags */ ~0);
+
+        assertThat(mSysConfig.getAvailableFeatures()).containsKey("android.hardware.camera");
+    }
+
+    /**
+     * Tests that readPermissions correctly skips a feature when its associated
+     * feature flag is disabled.
+     */
+    @Test
+    public void testReadFeature_featureFlagDisabled() throws Exception {
+        final String contents =
+                "<permissions>\n"
+                        + "    <feature name=\"android.hardware.camera\" "
+                        + "featureFlag=\"" + ALWAYS_OFF_FLAG + "\" />\n"
+                        + "</permissions>";
+
+        final File folder = createTempSubfolder("folder/etc/permissions");
+        createTempFile(folder, "platform.xml", contents);
+
+        readPermissions(folder, /* Grant all permission flags */ ~0);
+
+        assertThat(mSysConfig.getAvailableFeatures()).doesNotContainKey("android.hardware.camera");
+    }
+
+    /**
      * Tests that readPermissions works correctly with {@link SystemConfig#ALLOW_APP_CONFIGS}
      * permission flag for the tag: allowlisted-staged-installer.
      */
@@ -503,6 +543,42 @@ public class SystemConfigTest {
 
         assertThat(mSysConfig.getInstallConstraintsAllowlist())
                 .containsExactly("com.android.apex1");
+    }
+
+    /**
+     * Tests that readPermissions works correctly for the tag: {@code wear-prewarm-package}.
+     */
+    @Test
+    public void readPermissions_wearPrewarmPackage() throws IOException {
+        final String contents =
+                "<config>\n"
+                        + "    <wear-prewarm-package package=\"com.example.prewarm1\" />\n"
+                        + "</config>";
+        final File folder = createTempSubfolder("folder");
+        createTempFile(folder, "prewarm-allowlist.xml", contents);
+
+        readPermissions(folder, /* Grant all permission flags */ ~0);
+
+        assertThat(mSysConfig.getWearPrewarmPackages())
+                .containsExactly("com.example.prewarm1");
+    }
+
+    /**
+     * Tests that readPermissions works correctly for the tag: {@code wear-prewarm-packages}.
+     */
+    @Test
+    public void readPermissions_wearPrewarmPackages() throws IOException {
+        final String contents =
+                "<config>\n"
+                        + "    <wear-prewarm-packages package=\"com.example.prewarm2\" />\n"
+                        + "</config>";
+        final File folder = createTempSubfolder("folder");
+        createTempFile(folder, "prewarm-allowlist.xml", contents);
+
+        readPermissions(folder, /* Grant all permission flags */ ~0);
+
+        assertThat(mSysConfig.getWearPrewarmPackages())
+                .containsExactly("com.example.prewarm2");
     }
 
     /**
@@ -980,6 +1056,44 @@ public class SystemConfigTest {
                 .isEqualTo(expectedPackagesWithStrictSignatureCheck);
         assertThat(mSysConfig.getPreinstallPackagesWithVerifiedCompilation())
                 .isEqualTo(expectedPackagesWithSecureCompilation);
+    }
+
+    @Test
+    public void readPermissions_immutableBackgroundAndDataSaver() throws IOException {
+        final String contents =
+                "<permissions>\n"
+                    + "    <immutable-background-and-data-saver package=\"com.android.package1\""
+                    + " />\n"
+                    + "    <immutable-background-and-data-saver package=\"com.android.package2\""
+                    + " />\n"
+                    + "</permissions>";
+        final File folder = createTempSubfolder("folder");
+        createTempFile(folder, "immutablesaver.xml", contents);
+
+        readPermissions(folder, /* Grant all permission flags */ ~0);
+
+        assertThat(mSysConfig.getImmutableBackgroundAndDataSaver())
+                .containsExactly("com.android.package1", "com.android.package2");
+    }
+
+    @Test
+    public void readPermissions_immutableBackgroundAndDataSaver_invalidTag() throws IOException {
+        final String contents =
+                "<permissions>\n"
+                    + "    <immutable-background-and-data-saver-wrong"
+                    + " package=\"com.android.package1\" />\n"
+                    + "    <immutable-background-and-data-saver"
+                    + " package-wrong=\"com.android.package2\" />\n"
+                    + "    <immutable-background-and-data-saver package=\"com.android.package3\""
+                    + " />\n"
+                    + "</permissions>";
+        final File folder = createTempSubfolder("folder");
+        createTempFile(folder, "immutablesaver.xml", contents);
+
+        readPermissions(folder, /* Grant all permission flags */ ~0);
+
+        assertThat(mSysConfig.getImmutableBackgroundAndDataSaver())
+                .containsExactly("com.android.package3");
     }
 
     private void parseSharedLibraries(String contents) throws IOException {

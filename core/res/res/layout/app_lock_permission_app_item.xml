@@ -20,8 +20,7 @@
     android:layout_height="wrap_content"
     android:orientation="horizontal"
     android:gravity="center_vertical"
-    android:paddingTop="@dimen/app_lock_padding_extra_small"
-    android:paddingBottom="@dimen/app_lock_padding_extra_small" >
+    android:minHeight="@dimen/app_lock_permission_app_item_min_height">
 
     <ImageView
         android:id="@+id/app_lock_permission_review_list_app_icon"
@@ -33,8 +32,11 @@
         android:id="@+id/app_lock_permission_review_list_app_name"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginStart="@dimen/app_lock_item_margin"
+        android:layout_marginStart="@dimen/app_lock_spacing_s"
+        android:gravity="center_vertical"
+        android:paddingTop="@dimen/app_lock_spacing_s"
+        android:paddingBottom="@dimen/app_lock_spacing_s"
         android:textColor="?android:attr/textColorPrimary"
-        android:textAppearance="?attr/textAppearanceSmall"/>
+        android:textAppearance="@style/TextAppearance.DeviceDefault.AppLock.AppItemText" />
 
 </LinearLayout>

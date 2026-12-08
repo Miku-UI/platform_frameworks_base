@@ -28,14 +28,14 @@ import com.android.systemui.lifecycle.repeatWhenAttached
 import com.android.systemui.lifecycle.setSnapshotBinding
 import com.android.systemui.lifecycle.viewModel
 import com.android.systemui.res.R
-import java.util.function.Consumer
+import kotlinx.coroutines.awaitCancellation
 
 object DreamOverlayContainerViewBinder {
 
     fun bind(
         view: View,
         viewModel: DreamOverlayContainerViewModel,
-        onDialogShowingChanged: Consumer<Boolean>,
+        isDreamSwitcherSupported: Boolean,
     ) {
         view.repeatWhenAttached {
             view.viewModel(
@@ -47,29 +47,41 @@ object DreamOverlayContainerViewBinder {
                  */
                 factory = { viewModel },
             ) { _ ->
+                if (!isDreamSwitcherSupported) {
+                    // If dreams switcher isn't supported, create and activate the viewmodel but
+                    // don't create edge swipe logic.
+                    return@viewModel
+                }
+
                 createEdgeSwipeIndicatorView(view, viewModel)
 
                 var currentActionId: Int? = null
-                view.setSnapshotBinding {
-                    val actionModel = viewModel.dreamSwitcherAction
+                try {
+                    view.setSnapshotBinding {
+                        val actionModel = viewModel.dreamSwitcherAction
 
+                        currentActionId?.let {
+                            ViewCompat.removeAccessibilityAction(view, it)
+                            currentActionId = null
+                        }
+
+                        view.isFocusable = actionModel != null
+
+                        if (actionModel != null) {
+                            val actionLabel = view.resources.getString(actionModel.labelResId)
+                            currentActionId =
+                                ViewCompat.addAccessibilityAction(view, actionLabel) { _, _ ->
+                                    actionModel.action()
+                                    true
+                                }
+                        }
+                    }
+                    awaitCancellation()
+                } finally {
                     currentActionId?.let {
                         ViewCompat.removeAccessibilityAction(view, it)
                         currentActionId = null
                     }
-
-                    view.isFocusable = actionModel != null
-
-                    if (actionModel != null) {
-                        val actionLabel = view.resources.getString(actionModel.labelResId)
-                        currentActionId =
-                            ViewCompat.addAccessibilityAction(view, actionLabel) { _, _ ->
-                                actionModel.action()
-                                true
-                            }
-                    }
-
-                    onDialogShowingChanged.accept(viewModel.dialogShowing)
                 }
             }
         }

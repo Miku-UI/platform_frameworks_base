@@ -20,6 +20,32 @@ flag {
 }
 
 flag {
+    name: "aapm_device_config_bootloader_override_mte_fix"
+    namespace: "responsible_apis"
+    description: "MTE is listed as unavailable if the device has bootloader override set to force_off"
+    bug: "410070472"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "aapm_enterprise_integration"
+    namespace: "responsible_apis"
+    description: "Allow Enterprise to enforce AAPM on managed devices."
+    is_exported: true
+    bug: "514130817"
+}
+
+flag {
+    name: "aapm_feature_disable_debugging_features"
+    namespace: "responsible_apis"
+    description: "Android Advanced Protection Mode Feature: Disable Debugging Features"
+    is_exported: true
+    bug: "485599943"
+}
+
+flag {
     name: "aapm_feature_disable_insecure_wifi_autojoin"
     namespace: "responsible_apis"
     description: "Android Advanced Protection Mode Feature: Disable Insecure Wifi Autojoin"
@@ -31,6 +57,7 @@ flag {
     name: "aapm_feature_disable_insecure_wifi_autojoin_v2"
     namespace: "responsible_apis"
     description: "Android Advanced Protection Mode Feature: Disable Insecure Wifi Autojoin V2"
+    is_exported: true
     bug: "424512082"
 }
 
@@ -59,13 +86,6 @@ flag {
 }
 
 flag {
-    name: "aapm_feature_usb_data_protection_disable_data_for_charger_upon_lock"
-    namespace: "preload_safety"
-    description: "Disable USB data upon lock if existing connection is power brick"
-    bug: "444044714"
-}
-
-flag {
     name: "aapm_feature_usb_data_protection_error_reporting"
     namespace: "preload_safety"
     description: "Enable error reporting for USB data protection"
@@ -73,6 +93,13 @@ flag {
     metadata {
         purpose: PURPOSE_BUGFIX
     }
+}
+
+flag {
+    name: "aapm_pass_status_to_bootloader"
+    namespace: "preload_safety"
+    description: "Android Advanced Protection Mode Feature: Pass Status to Bootloader"
+    bug: "485599943"
 }
 
 flag {
@@ -98,13 +125,6 @@ flag {
 }
 
 flag {
-    name: "asm_restrictions_v2"
-    namespace: "responsible_apis"
-    description: "Enables ASM restrictions for activity starts and finishes"
-    bug: "416033243"
-}
-
-flag {
     name: "asm_toasts_enabled"
     namespace: "responsible_apis"
     description: "Enables toasts when ASM restrictions are triggered"
@@ -116,6 +136,13 @@ flag {
     namespace: "responsible_apis"
     description: "Do not allow intents without an action to match any intent filters"
     bug: "293560872"
+}
+
+flag {
+    name: "block_null_action_intents_for_system"
+    namespace: "backstage_power"
+    description: "Do not allow intents without an action to match any intent filters for system components"
+    bug: "404249613"
 }
 
 flag {
@@ -145,30 +172,6 @@ flag {
 }
 
 flag {
-    name: "dynamic_instrumentation_app_classloader"
-    namespace: "responsible_apis"
-    description: "Use the app's classloader for dynamic instrumentation offset lookups in ActivityThread"
-    bug: "489140321"
-    metadata {
-        purpose: PURPOSE_BUGFIX
-    }
-}
-
-flag {
-    name: "enable_intent_firewall_component_class_filter"
-    namespace: "responsible_apis"
-    description: "Flag for enabling component-class-filter in IntentFirewall"
-    bug: "428733109"
-}
-
-flag {
-    name: "enable_intent_firewall_extra_key_value_filter"
-    namespace: "responsible_apis"
-    description: "Flag for enable ExtraKeyValueFilter in IntentFirewall"
-    bug: "428733109"
-}
-
-flag {
     name: "enable_intent_matching_flags"
     is_exported: true
     namespace: "permissions"
@@ -186,14 +189,6 @@ flag {
 }
 
 flag {
-    name: "extend_aapm_to_a11y_services"
-    is_exported: true
-    namespace: "accessibility"
-    description: "Extend AAPM support to Accessibility Services."
-    bug: "433993016"
-}
-
-flag {
     name: "extend_ecm_to_all_settings"
     namespace: "responsible_apis"
     description: "Allow all app settings to be restrictable via configuration"
@@ -201,10 +196,20 @@ flag {
 }
 
 flag {
-    name: "fail_on_parcel_size_mismatch"
+    name: "fix_intent_redirect_uri_grant_intersection"
     namespace: "responsible_apis"
-    description: "Flag for failing instead of logging in case of parcel size mismatches"
-    bug: "416031865"
+    description: "Perform strict per-URI intersection on granted URIs during intent-redirect hardening dual-check."
+    bug: "527036444"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "fix_wm_deadlock_in_content_uri_permission_apis"
+    namespace: "responsible_apis"
+    description: "Flag for the WindowManager deadlock fix for content URI permission APIs"
+    bug: "406814241"
 }
 
 flag {
@@ -241,47 +246,13 @@ flag {
 }
 
 flag {
-    name: "prevent_intent_redirect_abort_or_throw_exception"
-    namespace: "responsible_apis"
-    description: "Prevent intent redirect attacks by aborting or throwing security exception"
-    bug: "361143368"
-}
-
-flag {
-    name: "prevent_intent_redirect_collect_nested_keys_on_server_if_not_collected"
-    namespace: "responsible_apis"
-    description: "Prevent intent redirect attacks by collecting nested keys on server if not yet collected"
-    bug: "361143368"
-    is_fixed_read_only: true
-}
-
-flag {
-    name: "prevent_intent_redirect_show_toast"
-    namespace: "responsible_apis"
-    description: "Prevent intent redirect attacks by showing a toast when activity start is blocked"
-    bug: "361143368"
-    is_fixed_read_only: true
-}
-
-flag {
-    name: "prevent_intent_redirect_show_toast_if_nested_keys_not_collected_r_w"
-    namespace: "responsible_apis"
-    description: "Prevent intent redirect attacks by showing a toast if not yet collected"
-    bug: "361143368"
-}
-
-flag {
-    name: "prevent_intent_redirect_throw_exception_if_nested_keys_not_collected"
-    namespace: "responsible_apis"
-    description: "Prevent intent redirect attacks by throwing exception if the intent does not collect nested keys"
-    bug: "361143368"
-}
-
-flag {
-    name: "service_uprobestats"
-    namespace: "responsible_apis"
-    description: "Flag that enables the uprobestats system service"
-    bug: "408041227"
+    name: "prevent_intent_redirect_in_finished_dispatcher"
+    namespace: "backstage_power"
+    description: "Call prepareToEnterProcess in FinishedDispatcher to prevent intent redirect"
+    bug: "525098566"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
 }
 
 flag {

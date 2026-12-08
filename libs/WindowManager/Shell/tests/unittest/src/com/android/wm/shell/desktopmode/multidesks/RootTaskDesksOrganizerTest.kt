@@ -19,6 +19,7 @@ import android.app.ActivityManager
 import android.app.ActivityOptions
 import android.app.FullscreenRequestHandler.REQUEST_ALLOW_MODE_ENTER
 import android.app.WindowConfiguration.WINDOWING_MODE_UNDEFINED
+import android.platform.test.annotations.DisableFlags
 import android.platform.test.annotations.EnableFlags
 import android.testing.AndroidTestingRunner
 import android.view.Display.DEFAULT_DISPLAY
@@ -116,6 +117,7 @@ class RootTaskDesksOrganizerTest : ShellTestCase() {
     @Test fun testCreateDesk_createsDeskAndMinimizationRoots() = runTest { createDeskSuspending() }
 
     @Test
+    @DisableFlags(Flags.FLAG_UNIQUE_GLOBAL_DESK_IDS)
     fun testCreateDesk_rootExistsForOtherUser_reusesRoot() = runTest {
         val desk = createDeskSuspending(userId = PRIMARY_USER_ID)
 
@@ -166,17 +168,33 @@ class RootTaskDesksOrganizerTest : ShellTestCase() {
     fun testWarmUpDefaultDesk_createRequestInProgress_noDeskCreated() = runTest {
         val deskRoot =
             TaskAppearedInfo(
-                createFreeformTask(displayId = DEFAULT_DISPLAY, userId = PRIMARY_USER_ID)
-                    .apply { parentTaskId = -1 },
+                createFreeformTask(displayId = DEFAULT_DISPLAY, userId = PRIMARY_USER_ID).apply {
+                    parentTaskId = -1
+                },
                 SurfaceControl(),
             )
-        whenever(mockShellTaskOrganizer.createTask(any(), eq(organizer)))
-            .thenReturn(deskRoot)
+        whenever(mockShellTaskOrganizer.createTask(any(), eq(organizer))).thenReturn(deskRoot)
         organizer.createDesk(displayId = DEFAULT_DISPLAY, userId = PRIMARY_USER_ID) {}
 
         warmUpDefaultDesk(userId = PRIMARY_USER_ID, displayId = DEFAULT_DISPLAY)
 
         assertThat(organizer.deskRootsByDeskId.size()).isEqualTo(0)
+    }
+
+    @Test
+    fun testIsDeskCreationInProgress_returnsTrueWhenRequestInProgress() = runTest {
+        val deskRoot =
+            TaskAppearedInfo(
+                createFreeformTask(displayId = DEFAULT_DISPLAY, userId = PRIMARY_USER_ID).apply {
+                    parentTaskId = -1
+                },
+                SurfaceControl(),
+            )
+        whenever(mockShellTaskOrganizer.createTask(any(), eq(organizer))).thenReturn(deskRoot)
+        organizer.createDesk(displayId = DEFAULT_DISPLAY, userId = PRIMARY_USER_ID) {}
+
+        assertThat(organizer.isDeskCreationInProgress(DEFAULT_DISPLAY, PRIMARY_USER_ID)).isTrue()
+        assertThat(organizer.isDeskCreationInProgress(SECOND_DISPLAY, PRIMARY_USER_ID)).isFalse()
     }
 
     @Test
@@ -255,12 +273,12 @@ class RootTaskDesksOrganizerTest : ShellTestCase() {
         val displayId = DEFAULT_DISPLAY
         val deskRoot =
             TaskAppearedInfo(
-                createFreeformTask(displayId = displayId, userId = PRIMARY_USER_ID)
-                    .apply { parentTaskId = -1 },
+                createFreeformTask(displayId = displayId, userId = PRIMARY_USER_ID).apply {
+                    parentTaskId = -1
+                },
                 SurfaceControl(),
             )
-        whenever(mockShellTaskOrganizer.createTask(any(), eq(organizer)))
-            .thenReturn(deskRoot)
+        whenever(mockShellTaskOrganizer.createTask(any(), eq(organizer))).thenReturn(deskRoot)
         organizer.warmUpDefaultDesk(userId = PRIMARY_USER_ID, displayId = displayId)
 
         organizer.createDesk(userId = PRIMARY_USER_ID, displayId = displayId) {}
@@ -272,15 +290,9 @@ class RootTaskDesksOrganizerTest : ShellTestCase() {
     @Test
     fun testCreateDesk_warmUpInProgress_appliesCallback() = runTest {
         val deskRoot =
-            TaskAppearedInfo(
-                createFreeformTask().apply { parentTaskId = -1 },
-                SurfaceControl(),
-            )
+            TaskAppearedInfo(createFreeformTask().apply { parentTaskId = -1 }, SurfaceControl())
         val minimizationRoot =
-            TaskAppearedInfo(
-                createFreeformTask().apply { parentTaskId = -1 },
-                SurfaceControl(),
-            )
+            TaskAppearedInfo(createFreeformTask().apply { parentTaskId = -1 }, SurfaceControl())
         whenever(mockShellTaskOrganizer.createTask(any(), eq(organizer)))
             .thenReturn(deskRoot, minimizationRoot)
         var callbackApplied = false
@@ -300,18 +312,19 @@ class RootTaskDesksOrganizerTest : ShellTestCase() {
         val displayId = DEFAULT_DISPLAY
         val root1 =
             TaskAppearedInfo(
-                createFreeformTask(displayId = displayId, userId = PRIMARY_USER_ID)
-                    .apply { parentTaskId = -1 },
+                createFreeformTask(displayId = displayId, userId = PRIMARY_USER_ID).apply {
+                    parentTaskId = -1
+                },
                 SurfaceControl(),
             )
         val root2 =
             TaskAppearedInfo(
-                createFreeformTask(displayId = displayId, userId = PRIMARY_USER_ID)
-                    .apply { parentTaskId = -1 },
+                createFreeformTask(displayId = displayId, userId = PRIMARY_USER_ID).apply {
+                    parentTaskId = -1
+                },
                 SurfaceControl(),
             )
-        whenever(mockShellTaskOrganizer.createTask(any(), eq(organizer)))
-            .thenReturn(root1, root2)
+        whenever(mockShellTaskOrganizer.createTask(any(), eq(organizer))).thenReturn(root1, root2)
         organizer.warmUpDefaultDesk(userId = PRIMARY_USER_ID, displayId = displayId)
 
         organizer.createDesk(userId = PRIMARY_USER_ID, displayId = displayId) {}
@@ -329,7 +342,6 @@ class RootTaskDesksOrganizerTest : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_ENABLE_BACK_NAVIGATION_DESKTOP_APP_NO_MINIMIZE)
     fun testCreateDeskRoot_interceptsBack() = runTest {
         val desk = createDeskSuspending()
 
@@ -531,6 +543,7 @@ class RootTaskDesksOrganizerTest : ShellTestCase() {
     }
 
     @Test
+    @DisableFlags(Flags.FLAG_UNIQUE_GLOBAL_DESK_IDS)
     fun testRemoveDesk_rootUsedByOtherUser_keepsDeskRoot() = runTest {
         val primaryUserDesk = createDeskSuspending(userId = PRIMARY_USER_ID)
         val secondaryUserDesk = createDeskSuspending(userId = SECONDARY_USER_ID)
@@ -563,8 +576,8 @@ class RootTaskDesksOrganizerTest : ShellTestCase() {
 
         val hasReorderToTop = hops.any {
             it.type == HierarchyOp.HIERARCHY_OP_TYPE_REORDER &&
-            it.toTop &&
-            it.container == deskRootTokenBinder
+                it.toTop &&
+                it.container == deskRootTokenBinder
         }
         assertWithMessage("Expected REORDER op to top for container, but got: $hops")
             .that(hasReorderToTop)
@@ -572,7 +585,7 @@ class RootTaskDesksOrganizerTest : ShellTestCase() {
 
         val hasSetLaunchRoot = hops.any {
             it.type == HierarchyOp.HIERARCHY_OP_TYPE_SET_LAUNCH_ROOT &&
-            it.container == deskRootTokenBinder
+                it.container == deskRootTokenBinder
         }
         assertWithMessage("Expected SET_LAUNCH_ROOT op for container, but got: $hops")
             .that(hasSetLaunchRoot)
@@ -612,7 +625,6 @@ class RootTaskDesksOrganizerTest : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_REPARENT_DESK_LEAF_TASKS_IF_RELAUNCHED)
     fun testActivateDesk__reparentLeafTaskIfRelaunchUnset() = runTest {
         val desk = createDeskSuspending()
 
@@ -785,8 +797,8 @@ class RootTaskDesksOrganizerTest : ShellTestCase() {
         val desk = createDeskSuspending()
         val notInDesk = createFreeformTask().apply { parentTaskId = -1 }
         val inDeskExpanded = createFreeformTask().apply { parentTaskId = desk.deskRoot.deskId }
-        val inDeskMinimized = createFreeformTask()
-            .apply { parentTaskId = desk.minimizationRoot.rootId }
+        val inDeskMinimized =
+            createFreeformTask().apply { parentTaskId = desk.minimizationRoot.rootId }
 
         organizer.onTaskAppeared(notInDesk, SurfaceControl())
         organizer.onTaskAppeared(inDeskExpanded, SurfaceControl())
@@ -795,6 +807,25 @@ class RootTaskDesksOrganizerTest : ShellTestCase() {
         assertThat(organizer.isTaskInDesk(notInDesk.taskId, desk.deskRoot.deskId)).isFalse()
         assertThat(organizer.isTaskInDesk(inDeskExpanded.taskId, desk.deskRoot.deskId)).isTrue()
         assertThat(organizer.isTaskInDesk(inDeskMinimized.taskId, desk.deskRoot.deskId)).isTrue()
+    }
+
+    @Test
+    fun testIsMinimizedInDesk() = runTest {
+        val desk = createDeskSuspending()
+        val notInDesk = createFreeformTask().apply { parentTaskId = -1 }
+        val inDeskExpanded = createFreeformTask().apply { parentTaskId = desk.deskRoot.deskId }
+        val inDeskMinimized =
+            createFreeformTask().apply { parentTaskId = desk.minimizationRoot.rootId }
+
+        organizer.onTaskAppeared(notInDesk, SurfaceControl())
+        organizer.onTaskAppeared(inDeskExpanded, SurfaceControl())
+        organizer.onTaskAppeared(inDeskMinimized, SurfaceControl())
+
+        assertThat(organizer.isMinimizedInDesk(notInDesk.taskId, desk.deskRoot.deskId)).isFalse()
+        assertThat(organizer.isMinimizedInDesk(inDeskExpanded.taskId, desk.deskRoot.deskId))
+            .isFalse()
+        assertThat(organizer.isMinimizedInDesk(inDeskMinimized.taskId, desk.deskRoot.deskId))
+            .isTrue()
     }
 
     @Test
@@ -808,9 +839,20 @@ class RootTaskDesksOrganizerTest : ShellTestCase() {
     }
 
     @Test
-    fun getDeskIdFromTaskInfo_taskNotInDesk_returnsNull() = runTest {
+    fun getDeskIdFromTaskInfo_taskMinimizedInDesk_returnsDesk() = runTest {
         val desk = createDeskSuspending()
-        val taskInDesk = createFreeformTask().apply { parentTaskId = desk.deskRoot.deskId + 1 }
+        val taskMinimizedInDesk =
+            createFreeformTask().apply { parentTaskId = desk.minimizationRoot.rootId }
+
+        val deskId = organizer.getDeskIdFromTaskInfo(taskMinimizedInDesk)
+
+        assertThat(deskId).isEqualTo(desk.minimizationRoot.deskId)
+    }
+
+    @Test
+    fun getDeskIdFromTaskInfo_taskNotInDesk_returnsNull() = runTest {
+        createDeskSuspending()
+        val taskInDesk = createFreeformTask().apply { parentTaskId = -1 }
 
         val deskId = organizer.getDeskIdFromTaskInfo(taskInDesk)
 
@@ -818,7 +860,6 @@ class RootTaskDesksOrganizerTest : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_REPARENT_DESK_LEAF_TASKS_IF_RELAUNCHED)
     fun deactivateDesk_reparentLeafTaskIfRelaunchSet() = runTest {
         val wct = WindowContainerTransaction()
         val desk = createDeskSuspending()
@@ -1308,7 +1349,6 @@ class RootTaskDesksOrganizerTest : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(com.android.window.flags.Flags.FLAG_ENABLE_BACK_NAVIGATION_DESKTOP_APP_NO_MINIMIZE)
     fun testOnBackOnTaskRoot_notOptIn_invokesListener() = runTest {
         val desk = createDeskSuspending()
         val task = createFreeformTask().apply { parentTaskId = desk.deskRoot.deskId }
@@ -1327,7 +1367,6 @@ class RootTaskDesksOrganizerTest : ShellTestCase() {
     }
 
     @Test
-    @EnableFlags(com.android.window.flags.Flags.FLAG_ENABLE_BACK_NAVIGATION_DESKTOP_APP_NO_MINIMIZE)
     fun testOnBackOnTaskRoot_optIn_doesNothing() = runTest {
         val desk = createDeskSuspending()
         val task = createFreeformTask().apply { parentTaskId = desk.deskRoot.deskId }
@@ -1397,10 +1436,74 @@ class RootTaskDesksOrganizerTest : ShellTestCase() {
             assertThat(min2Root.rootId).isEqualTo(min2Task.taskId)
         }
 
-    private data class DeskRoots(
-        val deskRoot: DeskRoot,
-        val minimizationRoot: DeskMinimizationRoot,
-    )
+    @Test
+    @EnableFlags(Flags.FLAG_UNIQUE_GLOBAL_DESK_IDS)
+    fun testUniqueGlobalDeskIds_warmUpBindsUserCorrectly() = runTest {
+        warmUpDefaultDesk(userId = PRIMARY_USER_ID, displayId = DEFAULT_DISPLAY)
+
+        assertThat(organizer.deskRootsByDeskId.size()).isEqualTo(1)
+        val root = organizer.deskRootsByDeskId.valueAt(0)
+        assertThat(root.userId).isEqualTo(PRIMARY_USER_ID)
+        assertThat(root.isClaimed).isFalse()
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_UNIQUE_GLOBAL_DESK_IDS)
+    fun testUniqueGlobalDeskIds_createDeskClaimsExclusively() = runTest {
+        warmUpDefaultDesk(userId = PRIMARY_USER_ID, displayId = DEFAULT_DISPLAY)
+        createDeskSuspending(userId = PRIMARY_USER_ID, displayId = DEFAULT_DISPLAY)
+
+        assertThat(organizer.deskRootsByDeskId.size()).isEqualTo(1)
+        val root = organizer.deskRootsByDeskId.valueAt(0)
+        assertThat(root.userId).isEqualTo(PRIMARY_USER_ID)
+        assertThat(root.isClaimed).isTrue()
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_UNIQUE_GLOBAL_DESK_IDS)
+    fun testUniqueGlobalDeskIds_newDeskRequestedByAnotherUser_doesNotReuse() = runTest {
+        warmUpDefaultDesk(userId = PRIMARY_USER_ID, displayId = DEFAULT_DISPLAY)
+        createDeskSuspending(userId = SECONDARY_USER_ID, displayId = DEFAULT_DISPLAY)
+
+        val rootsList = organizer.deskRootsByDeskId.valueIterator().asSequence().toList()
+        val secondaryRoot = rootsList.firstOrNull { it.userId == SECONDARY_USER_ID }
+        assertThat(secondaryRoot).isNotNull()
+        assertThat(secondaryRoot!!.userId).isEqualTo(SECONDARY_USER_ID)
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_UNIQUE_GLOBAL_DESK_IDS)
+    fun testUniqueGlobalDeskIds_warmUpForDifferentUserOnSameDisplay_createsSeparateRoot() =
+        runTest {
+            warmUpDefaultDesk(userId = PRIMARY_USER_ID, displayId = DEFAULT_DISPLAY)
+            warmUpDefaultDesk(userId = SECONDARY_USER_ID, displayId = DEFAULT_DISPLAY)
+
+            val rootsList = organizer.deskRootsByDeskId.valueIterator().asSequence().toList()
+            assertThat(rootsList.size).isEqualTo(2)
+            assertThat(rootsList.map { it.userId })
+                .containsExactly(PRIMARY_USER_ID, SECONDARY_USER_ID)
+        }
+
+    @Test
+    @EnableFlags(Flags.FLAG_UNIQUE_GLOBAL_DESK_IDS)
+    fun testUniqueGlobalDeskIds_removeDesk_deletesRootImmediately() = runTest {
+        val deskUser1 = createDeskSuspending(userId = PRIMARY_USER_ID, displayId = DEFAULT_DISPLAY)
+        val deskUser2 =
+            createDeskSuspending(userId = SECONDARY_USER_ID, displayId = DEFAULT_DISPLAY)
+        val wct = WindowContainerTransaction()
+
+        organizer.removeDesk(wct, deskUser2.deskRoot.deskId, PRIMARY_USER_ID)
+
+        assertThat(
+                wct.hierarchyOps.any { hop ->
+                    hop.type == HierarchyOp.HIERARCHY_OP_TYPE_REMOVE_ROOT_TASK &&
+                        hop.container == deskUser2.deskRoot.token.asBinder()
+                }
+            )
+            .isTrue()
+    }
+
+    private data class DeskRoots(val deskRoot: DeskRoot, val minimizationRoot: DeskMinimizationRoot)
 
     private suspend fun TestScope.createDeskSuspending(
         visible: Boolean = true,
@@ -1449,13 +1552,9 @@ class RootTaskDesksOrganizerTest : ShellTestCase() {
         displayId: Int = DEFAULT_DISPLAY,
     ) {
         val freeformRootTask =
-            createFreeformTask(userId = userId, displayId = displayId).apply {
-                parentTaskId = -1
-            }
+            createFreeformTask(userId = userId, displayId = displayId).apply { parentTaskId = -1 }
         val minimizationRootTask =
-            createFreeformTask(userId = userId, displayId = displayId).apply {
-                parentTaskId = -1
-            }
+            createFreeformTask(userId = userId, displayId = displayId).apply { parentTaskId = -1 }
         Mockito.reset(mockShellTaskOrganizer)
         whenever(mockShellTaskOrganizer.createTask(any(), eq(organizer)))
             .thenAnswer { invocation ->
@@ -1481,23 +1580,21 @@ class RootTaskDesksOrganizerTest : ShellTestCase() {
     private fun WindowContainerTransaction.hasMinimizationHops(
         desk: DeskRoots,
         task: WindowContainerToken,
-    ): Boolean =
-        hierarchyOps.any { hop ->
-            hop.isReparent &&
-                hop.container == task.asBinder() &&
-                hop.newParent == desk.minimizationRoot.token.asBinder()
-        }
+    ): Boolean = hierarchyOps.any { hop ->
+        hop.isReparent &&
+            hop.container == task.asBinder() &&
+            hop.newParent == desk.minimizationRoot.token.asBinder()
+    }
 
     private fun WindowContainerTransaction.hasUnminimizationHops(
         desk: DeskRoots,
         task: WindowContainerToken,
-    ): Boolean =
-        hierarchyOps.any { hop ->
-            hop.isReparent &&
-                hop.container == task.asBinder() &&
-                hop.newParent == desk.deskRoot.token.asBinder() &&
-                hop.toTop
-        }
+    ): Boolean = hierarchyOps.any { hop ->
+        hop.isReparent &&
+            hop.container == task.asBinder() &&
+            hop.newParent == desk.deskRoot.token.asBinder() &&
+            hop.toTop
+    }
 
     private fun WindowContainerTransaction.hasDeskReparentHops(
         desk: DeskRoots,

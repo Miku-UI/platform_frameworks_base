@@ -16,7 +16,9 @@
 
 package com.android.server;
 
+import android.annotation.Hide;
 import android.annotation.RequiresPermission;
+import android.annotation.Nullable;
 import android.app.ActivityManager;
 import android.app.WallpaperInfo;
 import android.app.WallpaperManager;
@@ -29,23 +31,25 @@ import android.os.ParcelFileDescriptor;
 import android.os.UserHandle;
 import android.util.Slog;
 
+import com.android.server.wallpaper.WallpaperUtils;
+
 /**
  * Receiver responsible for updating the wallpaper when the device
  * configuration has changed.
- *
- * @hide
  */
+@Hide
 public class WallpaperUpdateReceiver extends BroadcastReceiver {
 
     private static final String TAG = "WallpaperUpdateReceiver";
     private static final boolean DEBUG = false;
 
     @Override
-    public void onReceive(final Context context, final Intent intent) {
+    public void onReceive(final Context context, @Nullable final Intent intent) {
         if (DEBUG) Slog.d(TAG, "onReceive: " + intent);
 
         if (intent != null && Intent.ACTION_DEVICE_CUSTOMIZATION_READY.equals(intent.getAction())) {
             AsyncTask.execute(() -> {
+                WallpaperUtils.clearDefaultWallpaperCrops();
                 int userId = ActivityManager.getCurrentUser();
                 updateWallpaper(context, userId);
             });

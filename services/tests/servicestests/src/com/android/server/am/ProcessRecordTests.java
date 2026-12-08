@@ -20,33 +20,50 @@ import static android.testing.DexmakerShareClassLoaderRule.runWithDexmakerShareC
 
 import static androidx.test.platform.app.InstrumentationRegistry.getInstrumentation;
 
+import static com.android.server.am.psc.Constants.SCHED_GROUP_TOP_APP;
+
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doCallRealMethod;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
 
+import android.app.ActivityManager;
+import android.app.AnrTypes;
 import android.content.ComponentName;
 import android.content.Context;
+import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManagerInternal;
+import android.os.Process;
+import android.os.SystemClock;
+import android.platform.test.annotations.DisableFlags;
+import android.platform.test.annotations.EnableFlags;
 import android.platform.test.annotations.Presubmit;
+import android.platform.test.flag.junit.SetFlagsRule;
 
 import androidx.test.filters.FlakyTest;
 
 import com.android.internal.os.TimeoutRecord;
 import com.android.server.LocalServices;
+import com.android.server.am.psc.OomAdjuster;
 import com.android.server.am.psc.ProcessRecordInternal;
 import com.android.server.am.psc.ProcessStateController;
 import com.android.server.wm.ActivityTaskManagerService;
+import com.android.server.wm.WindowProcessController;
 
 import org.junit.AfterClass;
 import org.junit.Before;
 import org.junit.BeforeClass;
+import org.junit.Rule;
 import org.junit.Test;
 
 import java.lang.reflect.Field;
@@ -67,6 +84,9 @@ public class ProcessRecordTests {
     private ProcessErrorStateRecord mProcessErrorState;
     private ExecutorService mExecutorService;
 
+    @Rule
+    public final SetFlagsRule mSetFlagsRule = new SetFlagsRule();
+
     @BeforeClass
     public static void setUpOnce() throws Exception {
         sContext = getInstrumentation().getTargetContext();
@@ -82,6 +102,11 @@ public class ProcessRecordTests {
                     anyBoolean());
 
             sService = mock(ActivityManagerService.class);
+            final MemoryLimiter.Limiter limiter = mock(MemoryLimiter.Limiter.class);
+            doReturn(limiter).when(sService).newMemoryLimiter(any());
+            sService.mOomAdjuster = mock(OomAdjuster.class);
+            sService.mConstants = new ActivityManagerConstants(sContext, sService,
+                    new android.os.Handler(sContext.getMainLooper()));
             sService.mProcessStateController = psc;
             sService.mActivityTaskManager = new ActivityTaskManagerService(sContext);
             sService.mActivityTaskManager.initialize(null, null, psc, sContext.getMainLooper());
@@ -212,6 +237,28 @@ public class ProcessRecordTests {
     }
 
     @Test
+    public void testAppNotResponding_checksRegisteredAppStoreInstaller() {
+        final PackageManagerInternal pmInternal =
+                LocalServices.getService(PackageManagerInternal.class);
+        doReturn(pmInternal).when(sService).getPackageManagerInternal();
+
+        final int installerUid = 10050;
+        doReturn(installerUid).when(pmInternal).getPackageInstallerUid(
+                eq(mProcessRecord.info.packageName), eq(mProcessRecord.userId));
+        doReturn(true).when(pmInternal).isUidRegisteredAppStore(eq(installerUid));
+
+        try {
+            appNotResponding(mProcessErrorState, "Test ANR for registered app store");
+
+            verify(pmInternal).getPackageInstallerUid(
+                    eq(mProcessRecord.info.packageName), eq(mProcessRecord.userId));
+            verify(pmInternal).isUidRegisteredAppStore(eq(installerUid));
+        } finally {
+            doReturn(null).when(sService).getPackageManagerInternal();
+        }
+    }
+
+    @Test
     public void testHostingRecordCallerInfo() {
         final int callerUid = 54321;
         final String callerProcessName = "com.caller";
@@ -225,12 +272,145 @@ public class ProcessRecordTests {
         assertEquals(callerProcessName, mProcessRecord.getHostingRecord().getCallerProcessName());
     }
 
+    @Test
+    public void testLastProcStateChangeTimeUpdated() {
+        ActivityManagerService.OomAdjusterCallback callback = sService.new OomAdjusterCallback();
+
+        long nowUptime = SystemClock.uptimeMillis() + 1000;
+
+        callback.onProcStateUpdated(mProcessRecord,
+                ActivityManager.PROCESS_STATE_NONEXISTENT,
+                ActivityManager.PROCESS_STATE_TOP,
+                0, 0, nowUptime, SystemClock.elapsedRealtime(),
+                true /* doingAll */, false /* reportDebugMsgs */);
+
+        assertEquals(nowUptime, mProcessRecord.getLastProcStateChangeTime());
+    }
+
+    @Test
+    public void testLastProcStateChangeTimeNotUpdatedWhenStateUnchanged() {
+        ActivityManagerService.OomAdjusterCallback callback = sService.new OomAdjusterCallback();
+
+        long initialTime = mProcessRecord.getLastProcStateChangeTime();
+        long nowUptime = SystemClock.uptimeMillis() + 1000;
+
+        callback.onProcStateUpdated(mProcessRecord,
+                ActivityManager.PROCESS_STATE_TOP,
+                ActivityManager.PROCESS_STATE_TOP,
+                0, 0, nowUptime, SystemClock.elapsedRealtime(),
+                true /* doingAll */, false /* reportDebugMsgs */);
+
+        assertEquals(initialTime, mProcessRecord.getLastProcStateChangeTime());
+    }
+
     private void appNotResponding(ProcessErrorStateRecord processErrorState,
             String annotation) {
-        TimeoutRecord timeoutRecord = TimeoutRecord.forInputDispatchNoFocusedWindow(annotation);
+        TimeoutRecord timeoutRecord = TimeoutRecord.forAnrType(annotation,
+                AnrTypes.ANR_TYPE_INPUT_DISPATCH_NO_FOCUSED_WINDOW, 0);
         processErrorState.appNotResponding(null /* activityShortComponentName */, null /* aInfo */,
                 null /* parentShortComponentName */, null /* parentProcess */,
                 false /* aboveSystem */, timeoutRecord, mExecutorService, false /* onlyDumpSelf */,
                 false /*isContinuousAnr*/, null);
+    }
+
+    /**
+     * Verify that when isolated_process_accounting flag is DISABLED, getCgroupUid()
+     * returns the isolated process's own isolated UID.
+     */
+    @Test
+    @DisableFlags(com.android.server.am.Flags.FLAG_ISOLATED_PROCESS_ACCOUNTING)
+    public void testGetCgroupUid_isolatedProcessAccounting_disabled() {
+        // Isolated process record
+        final int isolatedUid = Process.FIRST_ISOLATED_UID + 12;
+        final ProcessRecord pr = new ProcessRecord(sService, sContext.getApplicationInfo(),
+                "isolated", isolatedUid);
+
+        // Under disabled flag, should return isolatedUid
+        assertEquals(isolatedUid, pr.getCgroupUid());
+    }
+
+    /**
+     * Verify that when isolated_process_accounting flag is ENABLED:
+     * 1. For normal processes, getCgroupUid() returns the process's own UID.
+     * 2. For isolated processes, getCgroupUid() returns the parent package's UID,
+     *    ensuring they share the parent's cgroup memory limit.
+     */
+    @Test
+    @EnableFlags(com.android.server.am.Flags.FLAG_ISOLATED_PROCESS_ACCOUNTING)
+    public void testGetCgroupUid_isolatedProcessAccounting_enabled() {
+        final ApplicationInfo info = sContext.getApplicationInfo();
+
+        // Normal process record
+        final ProcessRecord prNormal = new ProcessRecord(sService, info,
+                "normal", 12345);
+        assertEquals(12345, prNormal.getCgroupUid());
+
+        // Isolated process record
+        final int isolatedUid = Process.FIRST_ISOLATED_UID + 12;
+        final int parentUid = info.uid;
+        final ProcessRecord prIsolated = new ProcessRecord(sService, info,
+                "isolated", isolatedUid);
+
+        // Under enabled flag, should return parentUid (info.uid)
+        assertEquals(parentUid, prIsolated.getCgroupUid());
+    }
+
+    /**
+     * Verify that when isolated_process_accounting flag is ENABLED but the
+     * process record info (ApplicationInfo) is null, getCgroupUid() safely
+     * falls back to the isolated process's own UID rather than throwing an NPE.
+     */
+    @Test
+    @EnableFlags(com.android.server.am.Flags.FLAG_ISOLATED_PROCESS_ACCOUNTING)
+    public void testGetCgroupUid_isolatedProcessAccounting_enabled_nullInfo() {
+        // Isolated process record with null ApplicationInfo
+        final int isolatedUid = Process.FIRST_ISOLATED_UID + 12;
+        final ProcessRecord prIsolatedNullInfo = new ProcessRecord(sService,
+                sContext.getApplicationInfo(), "isolated_null_info", isolatedUid);
+        prIsolatedNullInfo.info = null;
+
+        // Under enabled flag but null info, should return isolatedUid (defensive NPE check)
+        assertEquals(isolatedUid, prIsolatedNullInfo.getCgroupUid());
+    }
+
+    /**
+     * Verify that when isolated_process_accounting flag is ENABLED but the parent UID
+     * is a system UID (e.g. SYSTEM_UID), getCgroupUid() falls back to the isolated
+     * process's own UID to avoid rooting them under system cgroup.
+     */
+    @Test
+    @EnableFlags(com.android.server.am.Flags.FLAG_ISOLATED_PROCESS_ACCOUNTING)
+    public void testGetCgroupUid_isolatedProcessAccounting_enabled_systemParent() {
+        final ApplicationInfo info = new ApplicationInfo();
+        info.packageName = "android";
+        info.uid = Process.SYSTEM_UID; // System parent UID
+
+        // Isolated process record
+        final int isolatedUid = Process.FIRST_ISOLATED_UID + 12;
+        final ProcessRecord prIsolatedSystemParent = new ProcessRecord(sService, info,
+                "isolated_system", isolatedUid);
+
+        // Under enabled flag but system parent, should return isolatedUid (fallback)
+        assertEquals(isolatedUid, prIsolatedSystemParent.getCgroupUid());
+    }
+
+    @Test
+    @EnableFlags(com.android.server.am.Flags.FLAG_ENCAPSULATE_CUR_SCHED_GROUP)
+    public void onSchedGroupUpdated_flagEnabled_updatesWindowProcessController() {
+        final WindowProcessController wpc = spy(mProcessRecord.getWindowProcessController());
+        setFieldValue(ProcessRecord.class, mProcessRecord, "mWindowProcessController", wpc);
+
+        mProcessRecord.onSchedGroupUpdated(SCHED_GROUP_TOP_APP);
+        verify(wpc).setCurrentSchedulingGroup(SCHED_GROUP_TOP_APP);
+    }
+
+    @Test
+    @DisableFlags(com.android.server.am.Flags.FLAG_ENCAPSULATE_CUR_SCHED_GROUP)
+    public void onSchedGroupUpdated_flagDisabled_doesNotUpdateWindowProcessController() {
+        final WindowProcessController wpc = spy(mProcessRecord.getWindowProcessController());
+        setFieldValue(ProcessRecord.class, mProcessRecord, "mWindowProcessController", wpc);
+
+        mProcessRecord.onSchedGroupUpdated(SCHED_GROUP_TOP_APP);
+        verify(wpc, never()).setCurrentSchedulingGroup(anyInt());
     }
 }

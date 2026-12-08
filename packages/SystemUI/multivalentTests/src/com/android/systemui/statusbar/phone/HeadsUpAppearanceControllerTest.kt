@@ -15,7 +15,6 @@
  */
 package com.android.systemui.statusbar.phone
 
-import android.platform.test.annotations.DisableFlags
 import android.testing.TestableLooper.RunWithLooper
 import android.view.LayoutInflater
 import android.widget.FrameLayout
@@ -30,7 +29,7 @@ import com.android.systemui.shade.ShadeHeadsUpTracker
 import com.android.systemui.shade.shadeViewController
 import com.android.systemui.statusbar.notification.collection.NotificationEntry
 import com.android.systemui.statusbar.notification.collection.buildNotificationEntry
-import com.android.systemui.statusbar.notification.headsup.PinnedStatus
+import com.android.systemui.statusbar.notification.headsup.FakeAlertModel
 import com.android.systemui.statusbar.notification.headsup.mockHeadsUpManager
 import com.android.systemui.statusbar.notification.row.ExpandableNotificationRow
 import com.android.systemui.statusbar.notification.row.createRowWithEntry
@@ -161,7 +160,7 @@ class HeadsUpAppearanceControllerTest : SysuiTestCase() {
 
         // Pulsing: Enabled
         entry.setHeadsUp(true)
-        underTest.onHeadsUpStateChanged(entry, true)
+        underTest.onHeadsUpStateChanged(FakeAlertModel(entry), true)
 
         val debugString: String = row.roundableState.debugString()
         // If Pulsing is enabled, roundness should be set to 1
@@ -170,7 +169,7 @@ class HeadsUpAppearanceControllerTest : SysuiTestCase() {
 
         // Pulsing: Disabled
         entry.setHeadsUp(false)
-        underTest.onHeadsUpStateChanged(entry, false)
+        underTest.onHeadsUpStateChanged(FakeAlertModel(entry), false)
 
         // If Pulsing is disabled, roundness should be set to 0
         assertThat(row.topRoundness.toDouble()).isWithin(0.001).of(0.0)
@@ -178,27 +177,15 @@ class HeadsUpAppearanceControllerTest : SysuiTestCase() {
 
     @Test
     fun onHeadsUpStateChanged_true_transitionsNotified() {
-        underTest.onHeadsUpStateChanged(entry, true)
+        underTest.onHeadsUpStateChanged(FakeAlertModel(entry), true)
 
         verify(phoneStatusBarTransitions).onHeadsUpStateChanged(true)
     }
 
     @Test
     fun onHeadsUpStateChanged_false_transitionsNotified() {
-        underTest.onHeadsUpStateChanged(entry, false)
+        underTest.onHeadsUpStateChanged(FakeAlertModel(entry), false)
 
         verify(phoneStatusBarTransitions).onHeadsUpStateChanged(false)
-    }
-
-    private fun setHeadsUpNotifOnManager(entry: NotificationEntry?) {
-        if (entry != null) {
-            whenever(headsUpManager.hasPinnedHeadsUp()).thenReturn(true)
-            whenever(headsUpManager.pinnedHeadsUpStatus()).thenReturn(entry.pinnedStatus)
-            whenever(headsUpManager.getTopEntry()).thenReturn(entry)
-        } else {
-            whenever(headsUpManager.hasPinnedHeadsUp()).thenReturn(false)
-            whenever(headsUpManager.pinnedHeadsUpStatus()).thenReturn(PinnedStatus.NotPinned)
-            whenever(headsUpManager.getTopEntry()).thenReturn(null)
-        }
     }
 }

@@ -25,18 +25,18 @@ import static com.android.server.am.Flags.FLAG_ROLLOUT_PIXEL_FACEAUTH;
 import static org.mockito.Mockito.verify;
 
 import android.content.ContentResolver;
+import android.os.SystemProperties;
 import android.platform.test.annotations.DisableFlags;
 import android.platform.test.annotations.EnableFlags;
 import android.platform.test.flag.junit.SetFlagsRule;
-import android.os.SystemProperties;
 import android.provider.DeviceConfig;
 import android.provider.Settings;
 import android.text.TextUtils;
 import android.util.proto.ProtoOutputStream;
 
-import com.android.dx.mockito.inline.extended.ExtendedMockito;
+import com.android.modules.utils.testing.ExtendedMockitoRule;
+import com.android.modules.utils.testing.TestableSystemProperties;
 
-import org.junit.After;
 import org.junit.Assert;
 import org.junit.Before;
 import org.junit.Rule;
@@ -44,8 +44,6 @@ import org.junit.Test;
 import org.mockito.Answers;
 import org.mockito.Mock;
 import org.mockito.Mockito;
-import org.mockito.MockitoSession;
-import org.mockito.quality.Strictness;
 import org.mockito.stubbing.Answer;
 
 import java.util.Arrays;
@@ -61,50 +59,23 @@ public class SettingsToPropertiesMapperTest {
     private static final String[] TEST_MAPPING =
             new String[] {Settings.Global.SQLITE_COMPATIBILITY_WAL_FLAGS};
 
-    private MockitoSession mSession;
+    @Rule
+    public final ExtendedMockitoRule mockitoRule = new ExtendedMockitoRule.Builder(this)
+            .spyStatic(Settings.Global.class)
+            .spyStatic(SettingsToPropertiesMapper.class)
+            .addStaticMockFixtures(TestableSystemProperties::new)
+            .build();
 
     @Mock(answer = Answers.RETURNS_DEEP_STUBS)
     private ContentResolver mMockContentResolver;
 
     private SettingsToPropertiesMapper mTestMapper;
 
-    private HashMap<String, String> mSystemSettingsMap;
     private HashMap<String, String> mGlobalSettingsMap;
 
     @Before
     public void setUp() throws Exception {
-        mSession =
-                ExtendedMockito.mockitoSession()
-                        .initMocks(this)
-                        .strictness(Strictness.LENIENT)
-                        .spyStatic(SystemProperties.class)
-                        .spyStatic(Settings.Global.class)
-                        .spyStatic(SettingsToPropertiesMapper.class)
-                        .startMocking();
-        mSystemSettingsMap = new HashMap<>();
         mGlobalSettingsMap = new HashMap<>();
-
-        // Mock SystemProperties setter and various getters
-        doAnswer(
-                        (Answer<Void>)
-                                invocationOnMock -> {
-                                    String key = invocationOnMock.getArgument(0);
-                                    String value = invocationOnMock.getArgument(1);
-
-                                    mSystemSettingsMap.put(key, value);
-                                    return null;
-                                })
-                .when(() -> SystemProperties.set(anyString(), anyString()));
-
-        doAnswer(
-                        (Answer<String>)
-                                invocationOnMock -> {
-                                    String key = invocationOnMock.getArgument(0);
-
-                                    String storedValue = mSystemSettingsMap.get(key);
-                                    return storedValue == null ? "" : storedValue;
-                                })
-                .when(() -> SystemProperties.get(anyString()));
 
         // Mock Settings.Global method
         doAnswer(
@@ -118,11 +89,6 @@ public class SettingsToPropertiesMapperTest {
 
         mTestMapper =
                 new SettingsToPropertiesMapper(mMockContentResolver, TEST_MAPPING, new String[] {});
-    }
-
-    @After
-    public void tearDown() throws Exception {
-        mSession.finishMocking();
     }
 
     @Test
@@ -222,19 +188,19 @@ public class SettingsToPropertiesMapperTest {
                 "persist.device_config.global_settings." + "sqlite_compatibility_wal_flags";
 
         mTestMapper.updatePropertiesFromSettings();
-        String propValue = mSystemSettingsMap.get(systemPropertyName);
+        String propValue = SystemProperties.get(systemPropertyName);
         Assert.assertEquals("testValue", propValue);
 
         mGlobalSettingsMap.put(Settings.Global.SQLITE_COMPATIBILITY_WAL_FLAGS, "testValue2");
         mTestMapper.updatePropertyFromSetting(
                 Settings.Global.SQLITE_COMPATIBILITY_WAL_FLAGS, systemPropertyName);
-        propValue = mSystemSettingsMap.get(systemPropertyName);
+        propValue = SystemProperties.get(systemPropertyName);
         Assert.assertEquals("testValue2", propValue);
 
         mGlobalSettingsMap.put(Settings.Global.SQLITE_COMPATIBILITY_WAL_FLAGS, null);
         mTestMapper.updatePropertyFromSetting(
                 Settings.Global.SQLITE_COMPATIBILITY_WAL_FLAGS, systemPropertyName);
-        propValue = mSystemSettingsMap.get(systemPropertyName);
+        propValue = SystemProperties.get(systemPropertyName);
         Assert.assertEquals("", propValue);
     }
 
@@ -269,19 +235,19 @@ public class SettingsToPropertiesMapperTest {
     public void testUpdatePropertiesFromSettings_PropertyAndSettingNotPresent() {
         // Test that empty property will not be set if setting is not set
         mTestMapper.updatePropertiesFromSettings();
-        String propValue = mSystemSettingsMap.get("TestProperty");
-        Assert.assertNull("Property should not be set if setting is null", propValue);
+        String propValue = SystemProperties.get("TestProperty");
+        Assert.assertEquals("", propValue);
     }
 
     @Test
     public void testIsNativeFlagsResetPerformed() {
-        mSystemSettingsMap.put("device_config.reset_performed", "true");
+        TestableSystemProperties.set("device_config.reset_performed", "true");
         Assert.assertTrue(mTestMapper.isNativeFlagsResetPerformed());
 
-        mSystemSettingsMap.put("device_config.reset_performed", "false");
+        TestableSystemProperties.set("device_config.reset_performed", "false");
         Assert.assertFalse(mTestMapper.isNativeFlagsResetPerformed());
 
-        mSystemSettingsMap.put("device_config.reset_performed", "");
+        TestableSystemProperties.set("device_config.reset_performed", "");
         Assert.assertFalse(mTestMapper.isNativeFlagsResetPerformed());
     }
 
@@ -294,10 +260,10 @@ public class SettingsToPropertiesMapperTest {
                             + "persist.device_config.category3.flag2")
                 .when(() -> SettingsToPropertiesMapper.getResetFlagsFileContent());
 
-        mSystemSettingsMap.put("device_config.reset_performed", "");
+        TestableSystemProperties.set("device_config.reset_performed", "");
         Assert.assertEquals(mTestMapper.getResetNativeCategories().length, 0);
 
-        mSystemSettingsMap.put("device_config.reset_performed", "true");
+        TestableSystemProperties.set("device_config.reset_performed", "true");
         List<String> categories = Arrays.asList(mTestMapper.getResetNativeCategories());
         Assert.assertEquals(3, categories.size());
         Assert.assertTrue(categories.contains("category1"));

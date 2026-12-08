@@ -18,14 +18,12 @@ package com.android.systemui.bouncer.ui.composable
 
 import android.app.AlertDialog
 import android.content.DialogInterface
+import androidx.activity.compose.BackHandler
 import androidx.annotation.VisibleForTesting
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -42,10 +40,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -55,14 +53,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccessibilityNew
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonColors
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -75,12 +72,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -117,6 +112,7 @@ import com.android.compose.animation.scene.transitions
 import com.android.compose.modifiers.thenIf
 import com.android.compose.windowsizeclass.LocalWindowSizeClass
 import com.android.systemui.Flags
+import com.android.systemui.Flags.focusAnythingOnBouncer2
 import com.android.systemui.bouncer.ui.viewmodel.BouncerMessageViewModel
 import com.android.systemui.bouncer.ui.viewmodel.BouncerOverlayContentViewModel
 import com.android.systemui.bouncer.ui.viewmodel.MessageViewModel
@@ -126,9 +122,10 @@ import com.android.systemui.bouncer.ui.viewmodel.PinBouncerViewModel
 import com.android.systemui.common.shared.model.Text.Companion.loadText
 import com.android.systemui.common.ui.compose.Icon
 import com.android.systemui.compose.modifiers.sysuiResTag
-import com.android.systemui.fold.ui.composable.foldPosture
-import com.android.systemui.fold.ui.helper.FoldPosture
+import com.android.systemui.fold.ui.viewmodel.FoldPostureViewModel
+import com.android.systemui.lifecycle.rememberViewModel
 import com.android.systemui.res.R
+import com.android.systemui.securelockdevice.ui.composable.SecureLockDeviceContent
 import com.android.systemui.statusbar.phone.SystemUIDialog
 import kotlin.math.abs
 import kotlin.math.max
@@ -155,28 +152,48 @@ fun ContentScope.BouncerContentLayout(
     layout: BouncerOverlayLayout,
     viewModel: BouncerOverlayContentViewModel,
     dialogFactory: SystemUIDialog.Factory,
-    modifier: Modifier,
+    modifier: Modifier = Modifier,
 ) {
-    val scale by viewModel.scale.collectAsStateWithLifecycle()
+    BackHandler(enabled = viewModel.shouldSignOutOnGoBack) { viewModel.onGoBack() }
+
+    if (focusAnythingOnBouncer2()) {
+        DisposableEffect(Unit) { onDispose { viewModel.onBouncerContentFocusChanged(false) } }
+    }
+
     Box(
         modifier =
             modifier
-                .onKeyEvent(viewModel::onKeyEvent)
                 .semantics { customActions = viewModel.accessibilityActions }
-                .scale(scale)
                 .pointerInput(Unit) { detectTapGestures { viewModel.backgroundTap() } }
     ) {
-        when (layout) {
-            BouncerOverlayLayout.STANDARD_BOUNCER -> StandardLayout(viewModel = viewModel)
-            BouncerOverlayLayout.BESIDE_USER_SWITCHER ->
-                BesideUserSwitcherLayout(viewModel = viewModel)
-            BouncerOverlayLayout.BELOW_USER_SWITCHER ->
-                BelowUserSwitcherLayout(viewModel = viewModel)
-            BouncerOverlayLayout.SPLIT_BOUNCER -> SplitLayout(viewModel = viewModel)
+        Box(modifier = Modifier.element(Bouncer.Elements.Content).fillMaxSize()) {
+            when (layout) {
+                BouncerOverlayLayout.STANDARD_BOUNCER -> StandardLayout(viewModel = viewModel)
+                BouncerOverlayLayout.BESIDE_USER_SWITCHER ->
+                    BesideUserSwitcherLayout(viewModel = viewModel)
+
+                BouncerOverlayLayout.BELOW_USER_SWITCHER ->
+                    BelowUserSwitcherLayout(viewModel = viewModel)
+
+                BouncerOverlayLayout.SPLIT_BOUNCER -> SplitLayout(viewModel = viewModel)
+            }
+
+            Dialog(bouncerViewModel = viewModel, dialogFactory = dialogFactory)
         }
 
-        Dialog(bouncerViewModel = viewModel, dialogFactory = dialogFactory)
+        BottomButtons(
+            viewModel,
+            Modifier.element(Bouncer.Elements.BottomButtons).align(Alignment.BottomStart),
+        )
+    }
+}
 
+@Composable
+private fun BottomButtons(
+    viewModel: BouncerOverlayContentViewModel,
+    modifier: Modifier = Modifier,
+) {
+    Box(modifier = modifier.fillMaxWidth()) {
         if (viewModel.showBackButton) {
             TextButton(
                 onClick = viewModel::onGoBack,
@@ -184,22 +201,40 @@ fun ContentScope.BouncerContentLayout(
                 modifier = Modifier.align(Alignment.BottomStart).testTag("BackButton"),
             )
         }
-        if (viewModel.showSignInButton) {
-            FilledTextButton(
-                onClick = viewModel::onSignIn,
-                text = stringResource(R.string.sign_in_button_on_bouncer),
-                modifier = Modifier.align(Alignment.BottomEnd).testTag("SignInButton"),
-                enabled = viewModel.isSignInButtonEnabled,
-            )
-        }
-        if (viewModel.showAccessibilityButton) {
-            IconButton(
-                onClick = viewModel::showAccessibilityDialog,
-                imageVector = Icons.Default.AccessibilityNew,
-                contentDescription =
-                    stringResource(R.string.accessibility_button_on_bouncer_description),
-                modifier = Modifier.align(Alignment.BottomEnd).testTag("AccessibilityButton"),
-            )
+        if (
+            viewModel.showForgetPasswordButton ||
+                viewModel.showSignInButton ||
+                viewModel.showAccessibilityButton
+        ) {
+            Row(
+                modifier = Modifier.align(Alignment.BottomEnd),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (viewModel.showForgetPasswordButton) {
+                    TextButton(
+                        onClick = viewModel::onForgetPasswordClicked,
+                        text = stringResource(R.string.forget_password),
+                        modifier = Modifier.testTag("ForgetPasswordButton"),
+                    )
+                }
+                if (viewModel.showSignInButton) {
+                    FilledTextButton(
+                        onClick = viewModel::onSignIn,
+                        text = stringResource(R.string.sign_in_button_on_bouncer),
+                        modifier = Modifier.testTag("SignInButton"),
+                        enabled = viewModel.isSignInButtonEnabled,
+                    )
+                }
+                if (viewModel.showAccessibilityButton) {
+                    IconButton(
+                        onClick = viewModel::showAccessibilityDialog,
+                        imageVector = Icons.Default.AccessibilityNew,
+                        contentDescription =
+                            stringResource(R.string.accessibility_button_on_bouncer_description),
+                        modifier = Modifier.testTag("AccessibilityButton"),
+                    )
+                }
+            }
         }
     }
 }
@@ -220,7 +255,8 @@ private fun ContentScope.StandardLayout(
 
     FoldAware(
         modifier = modifier,
-        viewModel = viewModel,
+        viewModelFactory = viewModel.foldPostureViewModelFactory,
+        isFoldSplitRequired = viewModel.isFoldSplitRequired,
         aboveFold = {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -241,37 +277,48 @@ private fun ContentScope.StandardLayout(
                         }
                 )
 
-                OutputArea(viewModel = viewModel, modifier = Modifier)
+                if (!viewModel.shouldShowSecureLockDeviceBiometricAuth) {
+                    OutputArea(viewModel = viewModel, modifier = Modifier)
+                }
             }
         },
         belowFold = {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Box(modifier = Modifier.weight(1f)) {
-                    InputArea(
-                        viewModel = viewModel,
-                        pinButtonRowVerticalSpacing = 12.dp,
-                        centerPatternDotsVertically = false,
-                        modifier = Modifier.align(Alignment.BottomCenter),
-                    )
-                }
-
+            if (viewModel.shouldShowSecureLockDeviceBiometricAuth) {
+                SecureLockDeviceContent(
+                    viewModelFactory = viewModel.secureLockDeviceViewModelFactory,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    DynamicSpacer(height = 32.dp)
-                    ActionArea(viewModel = viewModel, modifier = Modifier)
-                    DynamicSpacer(height = 48.dp)
+                    Box(modifier = Modifier.weight(1f)) {
+                        InputArea(
+                            viewModel = viewModel,
+                            pinButtonRowVerticalSpacing = 12.dp,
+                            centerPatternDotsVertically = false,
+                            modifier = Modifier.align(Alignment.BottomCenter),
+                        )
+                    }
+
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        DynamicSpacer(height = 32.dp)
+                        ActionArea(viewModel = viewModel, modifier = Modifier)
+                        DynamicSpacer(height = 48.dp)
+                    }
                 }
             }
         },
         // This makes the aboveFold area participate in the flexible vertical space
         // distribution, ensuring the DynamicSpacer within it can shrink when vertical
         // space is constrained (e.g., by the IME).
-        useWeightedAboveFold = viewModel.authMethodViewModel is PasswordBouncerViewModel,
+        useWeightedAboveFold =
+            viewModel.authMethodViewModel is PasswordBouncerViewModel &&
+                !viewModel.shouldShowSecureLockDeviceBiometricAuth,
     )
 }
 
@@ -306,11 +353,7 @@ private fun ContentScope.SplitLayout(
                         viewModel = viewModel.message,
                         modifier = Modifier.align(Alignment.TopCenter),
                     )
-                    OutputArea(
-                        viewModel = viewModel,
-                        modifier =
-                            Modifier.align(Alignment.Center).sysuiResTag("bouncer_text_entry"),
-                    )
+                    OutputArea(viewModel = viewModel, modifier = Modifier.align(Alignment.Center))
 
                     ActionArea(
                         viewModel = viewModel,
@@ -329,10 +372,12 @@ private fun ContentScope.SplitLayout(
                     )
                 }
                 is PasswordBouncerViewModel -> {
-                    ActionArea(
-                        viewModel = viewModel,
-                        modifier = Modifier.align(Alignment.BottomCenter),
-                    )
+                    if (!viewModel.shouldShowSecureLockDeviceBiometricAuth) {
+                        ActionArea(
+                            viewModel = viewModel,
+                            modifier = Modifier.align(Alignment.BottomCenter),
+                        )
+                    }
                 }
                 else -> Unit
             }
@@ -340,30 +385,38 @@ private fun ContentScope.SplitLayout(
 
         // Right side (in left-to-right locales).
         Box(modifier = Modifier.fillMaxHeight().weight(1f)) {
-            when (viewModel.authMethodViewModel) {
-                is PinBouncerViewModel,
-                is PatternBouncerViewModel -> {
-                    InputArea(
-                        viewModel = viewModel,
-                        pinButtonRowVerticalSpacing = 8.dp,
-                        centerPatternDotsVertically = true,
-                        modifier = Modifier.align(Alignment.Center),
-                    )
-                }
-                is PasswordBouncerViewModel -> {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.fillMaxWidth().align(Alignment.Center),
-                    ) {
-                        StatusMessage(viewModel = viewModel.message)
-                        OutputArea(
+            if (viewModel.shouldShowSecureLockDeviceBiometricAuth) {
+                SecureLockDeviceContent(
+                    viewModelFactory = viewModel.secureLockDeviceViewModelFactory,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                when (viewModel.authMethodViewModel) {
+                    is PinBouncerViewModel,
+                    is PatternBouncerViewModel -> {
+                        InputArea(
                             viewModel = viewModel,
-                            modifier =
-                                Modifier.padding(top = 24.dp).sysuiResTag("bouncer_text_entry"),
+                            pinButtonRowVerticalSpacing = 8.dp,
+                            centerPatternDotsVertically = true,
+                            modifier = Modifier.align(Alignment.Center),
                         )
                     }
+
+                    is PasswordBouncerViewModel -> {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.fillMaxWidth().align(Alignment.Center),
+                        ) {
+                            StatusMessage(viewModel = viewModel.message)
+                            OutputArea(
+                                viewModel = viewModel,
+                                modifier = Modifier.padding(top = 24.dp),
+                            )
+                        }
+                    }
+
+                    else -> Unit
                 }
-                else -> Unit
             }
         }
     }
@@ -390,15 +443,13 @@ private fun ContentScope.BesideUserSwitcherLayout(
         LocalWindowSizeClass.current.isHeightAtLeastBreakpoint(
             WindowSizeClass.HEIGHT_DP_EXPANDED_LOWER_BOUND
         )
-    val isContainerized = calculateContainerLayout() != null
+    val isContainerized = calculateBouncerContainerLayout() != null
     val padding =
         when {
             isContainerized -> PaddingValues(vertical = 96.dp)
             isHeightExpanded -> PaddingValues(vertical = 128.dp)
             else -> PaddingValues(top = 56.dp, bottom = 48.dp)
         }
-
-    var swapAnimationEnd by remember { mutableStateOf(false) }
 
     fun wasEventOnNonInputHalfOfScreen(x: Float, totalWidth: Int): Boolean {
         // Default layout is assumed as user switcher followed by bouncer input area in the
@@ -484,43 +535,52 @@ private fun ContentScope.BesideUserSwitcherLayout(
 
         FoldAware(
             modifier = Modifier.weight(1f).swappable(inverted = true).testTag("FoldAware"),
-            viewModel = viewModel,
+            viewModelFactory = viewModel.foldPostureViewModelFactory,
+            isFoldSplitRequired = viewModel.isFoldSplitRequired,
             aboveFold = {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                     modifier =
                         Modifier.fillMaxWidth().thenIf(
-                            viewModel.authMethodViewModel is PasswordBouncerViewModel
+                            viewModel.authMethodViewModel is PasswordBouncerViewModel &&
+                                !viewModel.shouldShowSecureLockDeviceBiometricAuth
                         ) {
                             Modifier.fillMaxHeight()
                         },
                 ) {
                     StatusMessage(viewModel = viewModel.message)
-                    OutputArea(
-                        viewModel = viewModel,
-                        modifier = Modifier.padding(top = 24.dp).sysuiResTag("bouncer_text_entry"),
-                    )
+                    if (!viewModel.shouldShowSecureLockDeviceBiometricAuth) {
+                        OutputArea(viewModel = viewModel, modifier = Modifier.padding(top = 24.dp))
+                    }
                 }
             },
             belowFold = {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Box(modifier = Modifier.weight(1f)) {
-                        InputArea(
+                if (viewModel.shouldShowSecureLockDeviceBiometricAuth) {
+                    SecureLockDeviceContent(
+                        viewModelFactory = viewModel.secureLockDeviceViewModelFactory,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Box(modifier = Modifier.weight(1f)) {
+                            InputArea(
+                                viewModel = viewModel,
+                                pinButtonRowVerticalSpacing = 12.dp,
+                                centerPatternDotsVertically = true,
+                                modifier =
+                                    Modifier.padding(top = 24.dp).align(Alignment.BottomCenter),
+                            )
+                        }
+
+                        ActionArea(
                             viewModel = viewModel,
-                            pinButtonRowVerticalSpacing = 12.dp,
-                            centerPatternDotsVertically = true,
-                            modifier = Modifier.padding(top = 24.dp).align(Alignment.BottomCenter),
+                            modifier = Modifier.padding(top = 48.dp).testTag("ActionArea"),
                         )
                     }
-
-                    ActionArea(
-                        viewModel = viewModel,
-                        modifier = Modifier.padding(top = 48.dp).testTag("ActionArea"),
-                    )
                 }
             },
             useWeightedAboveFold = false,
@@ -550,35 +610,48 @@ private fun ContentScope.BelowUserSwitcherLayout(
 
         Spacer(Modifier.weight(1f))
 
-        OutputArea(viewModel = viewModel, modifier = Modifier.padding(top = 24.dp))
+        if (viewModel.shouldShowSecureLockDeviceBiometricAuth) {
+            Box(modifier = Modifier.fillMaxWidth().weight(10f)) {
+                SecureLockDeviceContent(
+                    viewModelFactory = viewModel.secureLockDeviceViewModelFactory,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        } else {
+            OutputArea(viewModel = viewModel, modifier = Modifier.padding(top = 24.dp))
 
-        Spacer(Modifier.weight(1f))
+            Spacer(Modifier.weight(1f))
 
-        InputArea(
-            viewModel = viewModel,
-            pinButtonRowVerticalSpacing = 12.dp,
-            centerPatternDotsVertically = true,
-            modifier = Modifier.padding(top = 24.dp),
-        )
+            InputArea(
+                viewModel = viewModel,
+                pinButtonRowVerticalSpacing = 12.dp,
+                centerPatternDotsVertically = true,
+                modifier = Modifier.padding(top = 24.dp),
+            )
 
-        Spacer(Modifier.weight(1f))
+            Spacer(Modifier.weight(1f))
 
-        ActionArea(viewModel = viewModel, modifier = Modifier.padding(top = 48.dp))
+            ActionArea(viewModel = viewModel, modifier = Modifier.padding(top = 48.dp))
 
-        Spacer(Modifier.weight(1f))
+            Spacer(Modifier.weight(1f))
+        }
     }
 }
 
 @Composable
 private fun FoldAware(
-    viewModel: BouncerOverlayContentViewModel,
+    viewModelFactory: FoldPostureViewModel.Factory,
+    isFoldSplitRequired: Boolean,
     aboveFold: @Composable BoxScope.() -> Unit,
     belowFold: @Composable BoxScope.() -> Unit,
     useWeightedAboveFold: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val foldPosture: FoldPosture by foldPosture()
-    val isSplitAroundTheFold = foldPosture == FoldPosture.Tabletop && viewModel.isFoldSplitRequired
+    val context = LocalContext.current
+    val viewModel: FoldPostureViewModel =
+        rememberViewModel("foldViewModel", context) { viewModelFactory.create(context.displayId) }
+    val isSplitAroundTheFold =
+        viewModel.foldPosture == FoldPostureViewModel.FoldPosture.Tabletop && isFoldSplitRequired
     val currentSceneKey =
         if (isSplitAroundTheFold) SceneKeys.SplitSceneKey else SceneKeys.ContiguousSceneKey
 
@@ -654,52 +727,62 @@ private fun StatusMessage(viewModel: BouncerMessageViewModel, modifier: Modifier
         onDispose {}
     }
 
-    Column(modifier = modifier.fillMaxWidth()) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = modifier.fillMaxWidth()) {
         message?.let { msg ->
-            val animationSpec: FiniteAnimationSpec<Float> =
-                if (message?.isUpdateAnimated == true) tween() else snap()
-
-            Crossfade(
-                targetState = msg.text,
-                label = "Bouncer primary message",
-                animationSpec = animationSpec,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(
-                    text = it,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    style = MaterialTheme.typography.titleLargeEmphasized,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                    modifier =
-                        Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
-                )
-            }
-            Spacer(modifier = Modifier.size(10.dp))
-            Crossfade(
-                targetState = msg.secondaryText,
-                label = "Bouncer secondary message",
-                animationSpec = animationSpec,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(
-                    text = it ?: "",
-                    color = MaterialTheme.colorScheme.onSurface,
-                    style = MaterialTheme.typography.titleMediumEmphasized,
-                    overflow = TextOverflow.Ellipsis,
-                    maxLines = 2,
-                    textAlign = TextAlign.Center,
-                    modifier =
-                        Modifier.fillMaxWidth().semantics {
-                            liveRegion = LiveRegionMode.Polite
-                            if (it.isNullOrEmpty()) {
-                                hideFromAccessibility()
-                            }
-                        },
-                )
+            if (msg.isUpdateAnimated) {
+                Crossfade(
+                    targetState = msg.text,
+                    label = "Bouncer primary message",
+                    animationSpec = tween(),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    StatusMessagePrimaryText(it)
+                }
+                Crossfade(
+                    targetState = msg.secondaryText,
+                    label = "Bouncer secondary message",
+                    animationSpec = tween(),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    StatusMessageSecondaryText(it)
+                }
+            } else {
+                StatusMessagePrimaryText(msg.text)
+                StatusMessageSecondaryText(msg.secondaryText)
             }
         }
     }
+}
+
+@Composable
+private fun StatusMessagePrimaryText(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text = text,
+        color = MaterialTheme.colorScheme.onSurface,
+        style = MaterialTheme.typography.titleLargeEmphasized,
+        overflow = TextOverflow.Ellipsis,
+        textAlign = TextAlign.Center,
+        modifier = modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+    )
+}
+
+@Composable
+private fun StatusMessageSecondaryText(text: String?, modifier: Modifier = Modifier) {
+    Text(
+        text = text ?: "",
+        color = MaterialTheme.colorScheme.onSurface,
+        style = MaterialTheme.typography.titleMediumEmphasized,
+        overflow = TextOverflow.Ellipsis,
+        maxLines = 2,
+        textAlign = TextAlign.Center,
+        modifier =
+            modifier.fillMaxWidth().semantics {
+                liveRegion = LiveRegionMode.Polite
+                if (text.isNullOrEmpty()) {
+                    hideFromAccessibility()
+                }
+            },
+    )
 }
 
 /**
@@ -716,13 +799,14 @@ private fun ContentScope.OutputArea(
         is PinBouncerViewModel ->
             PinInputDisplay(
                 viewModel = nonNullViewModel,
-                modifier = modifier.sysuiResTag("bouncer_text_entry"),
+                // The tag is relevant for tests and some a11y tools.
+                modifier = modifier.sysuiResTag("pinEntry"),
             )
+        // Note that while the `PinInputDisplay` above gets a `pinEntry` resource tag,
+        // the corresponding `passwordEntry` resource tag is assigned to a text field within
+        // PasswordBouncer.
         is PasswordBouncerViewModel ->
-            PasswordBouncer(
-                viewModel = nonNullViewModel,
-                modifier = modifier.sysuiResTag("bouncer_text_entry"),
-            )
+            PasswordBouncer(viewModel = nonNullViewModel, modifier = modifier)
         else -> Unit
     }
 }
@@ -768,7 +852,9 @@ private fun ActionArea(viewModel: BouncerOverlayContentViewModel, modifier: Modi
             derivedStateOf { (1 - appearMoveAnimatable.value) * appearAnimationInitialOffset }
         }
 
-    viewModel.actionButton?.let { actionButtonModel ->
+    val actionButtonModel = viewModel.actionButton
+
+    if (actionButtonModel != null) {
         LaunchedEffect(Unit) {
             appearFadeInAnimatable.animateTo(
                 targetValue = 1f,
@@ -901,22 +987,21 @@ private fun UserSwitcher(viewModel: BouncerOverlayContentViewModel, modifier: Mo
 private fun UserNamePill(viewModel: BouncerOverlayContentViewModel, maxWidth: Dp) {
     val selectedUserName by viewModel.selectedUserName.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    selectedUserName.loadText(context)?.let { userName ->
-        Text(
-            text = userName,
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier =
-                Modifier.widthIn(max = maxWidth)
-                    .background(
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                        shape = RoundedCornerShape(percent = 50),
-                    )
-                    .padding(horizontal = 24.dp, vertical = 16.dp),
-        )
-    }
+    val userName = getUsernameWithFallback(selectedUserName?.loadText(context))
+    Text(
+        text = userName,
+        style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.onSurface,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier =
+            Modifier.widthIn(max = maxWidth)
+                .background(
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    shape = RoundedCornerShape(percent = 50),
+                )
+                .padding(horizontal = 24.dp, vertical = 16.dp),
+    )
 }
 
 /**
@@ -928,7 +1013,9 @@ private fun UserSwitcherDropdown(viewModel: BouncerOverlayContentViewModel, widt
     val dropdownItems by viewModel.userSwitcherDropdown.collectAsStateWithLifecycle(emptyList())
     val (isDropdownExpanded, setDropdownExpanded) = remember { mutableStateOf(false) }
 
-    dropdownItems.firstOrNull()?.let { firstDropdownItem ->
+    val currentDropdownItem =
+        dropdownItems.firstOrNull { it.isSelected } ?: dropdownItems.firstOrNull()
+    currentDropdownItem?.let { item ->
         Box {
             PlatformButton(
                 modifier =
@@ -948,8 +1035,9 @@ private fun UserSwitcherDropdown(viewModel: BouncerOverlayContentViewModel, widt
                 },
             ) {
                 val context = LocalContext.current
+                val userName = getUsernameWithFallback(item.text.loadText(context))
                 Text(
-                    text = checkNotNull(firstDropdownItem.text.loadText(context)),
+                    text = userName,
                     style = MaterialTheme.typography.headlineSmall,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -1008,8 +1096,10 @@ private fun UserSwitcherDropdownMenu(
                     )
                 },
                 text = {
+                    val userName =
+                        getUsernameWithFallback(userSwitcherDropdownItem.text.loadText(context))
                     Text(
-                        text = checkNotNull(userSwitcherDropdownItem.text.loadText(context)),
+                        text = userName,
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
@@ -1036,7 +1126,7 @@ private fun ColumnScope.DynamicSpacer(height: Dp) {
 
 @Composable
 private fun TextButton(onClick: () -> Unit, text: String, modifier: Modifier = Modifier) {
-    BouncerOutlinedButton(onClick = onClick, modifier = modifier) {
+    BouncerTonalButton(onClick = onClick, modifier = modifier) {
         Text(text = text, style = MaterialTheme.typography.titleMedium)
     }
 }
@@ -1060,7 +1150,7 @@ private fun IconButton(
     contentDescription: String,
     modifier: Modifier = Modifier,
 ) {
-    BouncerOutlinedButton(onClick = onClick, modifier = modifier) {
+    BouncerTonalButton(onClick = onClick, modifier = modifier) {
         Icon(
             imageVector = imageVector,
             contentDescription = contentDescription,
@@ -1070,18 +1160,15 @@ private fun IconButton(
 }
 
 @Composable
-private fun BouncerOutlinedButton(
+private fun BouncerTonalButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     content: @Composable RowScope.() -> Unit,
 ) {
-    OutlinedButton(
+    FilledTonalButton(
         onClick = onClick,
         modifier = modifier.padding(24.dp),
-        border = BorderStroke(width = 1.dp, color = MaterialTheme.colorScheme.outlineVariant),
         contentPadding = PaddingValues(horizontal = 24.dp, vertical = 16.dp),
-        colors =
-            ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.primary),
         content = content,
     )
 }
@@ -1097,19 +1184,15 @@ private fun BouncerFilledButton(
         onClick = onClick,
         modifier = modifier.padding(24.dp),
         contentPadding = PaddingValues(horizontal = 24.dp, vertical = 16.dp),
-        colors = filledButtonColors(),
         enabled = enabled,
         content = content,
     )
 }
 
 @Composable
-private fun filledButtonColors(): ButtonColors {
-    val colors = MaterialTheme.colorScheme
-    return ButtonDefaults.buttonColors(
-        containerColor = colors.primary,
-        contentColor = colors.onPrimary,
-    )
+private fun getUsernameWithFallback(userName: String?): String {
+    return if (userName.isNullOrEmpty()) stringResource(id = R.string.bouncer_username_fallback)
+    else userName
 }
 
 /**

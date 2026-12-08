@@ -25,6 +25,9 @@ import android.graphics.Insets
 import android.graphics.Outline
 import android.graphics.Rect
 import android.os.Bundle
+import android.platform.test.annotations.DisableFlags
+import android.platform.test.annotations.EnableFlags
+import android.platform.test.flag.junit.SetFlagsRule
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -37,6 +40,8 @@ import androidx.test.filters.SmallTest
 import androidx.test.platform.app.InstrumentationRegistry.getInstrumentation
 import com.android.internal.logging.testing.UiEventLoggerFake
 import com.android.internal.protolog.ProtoLog
+import com.android.wm.shell.Flags
+import com.android.wm.shell.R
 import com.android.wm.shell.bubbles.Bubble
 import com.android.wm.shell.bubbles.BubbleExpandedViewManager
 import com.android.wm.shell.bubbles.BubbleOverflow
@@ -47,6 +52,7 @@ import com.android.wm.shell.bubbles.FakeBubbleTaskViewFactory
 import com.android.wm.shell.bubbles.logging.BubbleLogger
 import com.android.wm.shell.common.TestShellExecutor
 import com.android.wm.shell.shared.bubbles.DeviceConfig
+import com.android.wm.shell.shared.bubbles.FakeBubbleFeatureConfig
 import com.google.common.truth.Truth.assertThat
 import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
@@ -72,6 +78,7 @@ import org.mockito.kotlin.verify
 class BubbleBarAnimationHelperTest {
 
     @get:Rule val animatorTestRule: AnimatorTestRule = AnimatorTestRule(this)
+    @get:Rule val setFlagsRule = SetFlagsRule()
     private lateinit var activityScenario: ActivityScenario<TestActivity>
 
     companion object {
@@ -90,6 +97,7 @@ class BubbleBarAnimationHelperTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
 
     private lateinit var animationHelper: BubbleBarAnimationHelper
+    private val bubbleFeatureConfig = FakeBubbleFeatureConfig()
     private lateinit var bubblePositioner: BubblePositioner
     private lateinit var expandedViewManager: BubbleExpandedViewManager
     private lateinit var bubbleLogger: BubbleLogger
@@ -105,7 +113,7 @@ class BubbleBarAnimationHelperTest {
         activityScenario = ActivityScenario.launch(TestActivity::class.java)
         activityScenario.onActivity { activity -> container = activity.container }
         val windowManager = context.getSystemService(WindowManager::class.java)
-        bubblePositioner = BubblePositioner(context, windowManager)
+        bubblePositioner = BubblePositioner(context, windowManager, bubbleFeatureConfig)
         bubblePositioner.setShowingInBubbleBar(true)
         val deviceConfig =
             DeviceConfig(
@@ -344,8 +352,10 @@ class BubbleBarAnimationHelperTest {
     }
 
     @Test
+    @EnableFlags(Flags.FLAG_ENABLE_BUBBLE_SWIPE_DOWN_TO_COLLAPSE)
     fun animateToRestPosition_triggersTaskViewLayout() {
         val bubble = createBubble("key").initialize(container)
+        val bbev = bubble.bubbleBarExpandedView!!
 
         val semaphore = Semaphore(0)
         val after = Runnable { semaphore.release() }
@@ -353,7 +363,9 @@ class BubbleBarAnimationHelperTest {
         activityScenario.onActivity {
             animationHelper.animateExpansion(bubble, after)
             animatorTestRule.advanceTimeBy(1000)
+            bbev.setSwipeDownClip(100)
         }
+        assertThat(bbev.getSwipeDownClip()).isEqualTo(100)
         getInstrumentation().waitForIdleSync()
         assertThat(semaphore.tryAcquire(5, TimeUnit.SECONDS)).isTrue()
 
@@ -366,7 +378,7 @@ class BubbleBarAnimationHelperTest {
         clearInvocations(taskView)
         getInstrumentation().runOnMainSync { animatorTestRule.advanceTimeBy(900) }
         getInstrumentation().waitForIdleSync()
-
+        assertThat(bbev.getSwipeDownClip()).isEqualTo(0)
         verify(taskView, atLeastOnce()).layout(any<Int>(), any<Int>(), any<Int>(), any<Int>())
     }
 
@@ -387,6 +399,55 @@ class BubbleBarAnimationHelperTest {
 
         assertThat(semaphore.tryAcquire(5, TimeUnit.SECONDS)).isTrue()
         assertThat(bbev.alpha).isEqualTo(1)
+    }
+
+    @Test
+    fun animateExpansion_focusOutlineEnabled() {
+        bubbleFeatureConfig.isFocusOutlineEnabled = true
+        val bubble = createBubble(key = "b1").initialize(container)
+        bubble.bubbleBarExpandedView!!.applyThemeAttrs()
+
+        val semaphore = Semaphore(0)
+        val after = Runnable { semaphore.release() }
+
+        activityScenario.onActivity {
+            bubble.bubbleBarExpandedView!!.onTaskCreated()
+            animationHelper.animateExpansion(bubble, after)
+            animatorTestRule.advanceTimeBy(1000)
+        }
+        getInstrumentation().waitForIdleSync()
+
+        assertThat(semaphore.tryAcquire(5, TimeUnit.SECONDS)).isTrue()
+
+        verifyBubbleIncludesFocusOutline(bubble)
+    }
+
+    @Test
+    fun animateSwitch_focusOutlineEnabled() {
+        bubbleFeatureConfig.isFocusOutlineEnabled = true
+        val fromBubble = createBubble(key = "from").initialize(container)
+        fromBubble.bubbleBarExpandedView!!.applyThemeAttrs()
+        val toBubble = createBubble(key = "to").initialize(container)
+        toBubble.bubbleBarExpandedView!!.applyThemeAttrs()
+
+        val semaphore = Semaphore(0)
+        val after = Runnable { semaphore.release() }
+
+        activityScenario.onActivity {
+            toBubble.bubbleBarExpandedView!!.onTaskCreated()
+            animationHelper.animateSwitch(
+                fromBubble,
+                toBubble,
+                /* shouldApplyAsJumpcut= */ false,
+                after,
+            )
+            animatorTestRule.advanceTimeBy(1000)
+        }
+        getInstrumentation().waitForIdleSync()
+
+        assertThat(semaphore.tryAcquire(5, TimeUnit.SECONDS)).isTrue()
+
+        verifyBubbleIncludesFocusOutline(toBubble)
     }
 
     @Test
@@ -449,6 +510,24 @@ class BubbleBarAnimationHelperTest {
     }
 
     @Test
+    fun animateSwipeDownRestoration() {
+        val bubble = createBubble(key = "b1").initialize(container)
+        val bbev = bubble.bubbleBarExpandedView!!
+
+        activityScenario.onActivity {
+            bbev.translationY = 100f
+            bbev.swipeDownClip = 100
+
+            animationHelper.animateSwipeDownRestoration(bbev, 0f)
+            animatorTestRule.advanceTimeBy(1000)
+        }
+        getInstrumentation().waitForIdleSync()
+
+        assertThat(bbev.translationY).isEqualTo(0f)
+        assertThat(bbev.swipeDownClip).isEqualTo(0)
+    }
+
+    @Test
     fun onImeTopChanged_noOverlap() {
         val bubble = createBubble(key = "b1").initialize(container)
         val bbev = bubble.bubbleBarExpandedView!!
@@ -502,6 +581,83 @@ class BubbleBarAnimationHelperTest {
         assertThat(outline.mRect.bottom).isEqualTo(bbev.height - 10)
     }
 
+    @Test
+    @EnableFlags(Flags.FLAG_ENABLE_BUBBLE_SWIPE_DOWN_TO_COLLAPSE)
+    fun animateStartDrag_flagEnabled_runsDragStartAnimator() {
+        val bubble = createBubble(key = "b1").initialize(container)
+        val bbev = bubble.bubbleBarExpandedView!!
+
+        val semaphore = Semaphore(0)
+        val after = Runnable { semaphore.release() }
+
+        activityScenario.onActivity {
+            bbev.onTaskCreated()
+            animationHelper.animateExpansion(bubble, after)
+            animatorTestRule.advanceTimeBy(1000)
+        }
+        getInstrumentation().waitForIdleSync()
+        assertThat(semaphore.tryAcquire(5, TimeUnit.SECONDS)).isTrue()
+
+        activityScenario.onActivity { animationHelper.animateStartDrag(100f, 200f) }
+        getInstrumentation().waitForIdleSync()
+        getInstrumentation().runOnMainSync { animatorTestRule.advanceTimeBy(1000) }
+        getInstrumentation().waitForIdleSync()
+
+        assertThat(animationHelper.isDragStartAnimating).isFalse()
+        assertThat(bbev.translationX).isEqualTo(100f)
+        assertThat(bbev.translationY).isEqualTo(200f)
+        assertThat(bbev.swipeDownClip).isEqualTo(0)
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ENABLE_BUBBLE_SWIPE_DOWN_TO_COLLAPSE)
+    fun animateStartDrag_updateDragEndPosition_updatesPosition() {
+        val bubble = createBubble(key = "b1").initialize(container)
+        val bbev = bubble.bubbleBarExpandedView!!
+
+        val semaphore = Semaphore(0)
+        val after = Runnable { semaphore.release() }
+
+        activityScenario.onActivity {
+            bbev.onTaskCreated()
+            animationHelper.animateExpansion(bubble, after)
+            animatorTestRule.advanceTimeBy(1000)
+        }
+        getInstrumentation().waitForIdleSync()
+        assertThat(semaphore.tryAcquire(5, TimeUnit.SECONDS)).isTrue()
+
+        activityScenario.onActivity { animationHelper.animateStartDrag(100f, 200f) }
+        getInstrumentation().waitForIdleSync()
+
+        // Call updateDragEndPosition during animation
+        activityScenario.onActivity { animationHelper.updateDragEndPosition(300f, 400f) }
+        getInstrumentation().waitForIdleSync()
+
+        getInstrumentation().runOnMainSync { animatorTestRule.advanceTimeBy(1000) }
+        getInstrumentation().waitForIdleSync()
+
+        assertThat(animationHelper.isDragStartAnimating).isFalse()
+        assertThat(bbev.translationX).isEqualTo(300f)
+        assertThat(bbev.translationY).isEqualTo(400f)
+    }
+
+    @DisableFlags(Flags.FLAG_ENABLE_BUBBLE_SWIPE_DOWN_TO_COLLAPSE)
+    fun animateStartDrag_flagDisabled_usesDefaultLogic() {
+        val bubble = createBubble(key = "b1").initialize(container)
+        val bbev = bubble.bubbleBarExpandedView!!
+
+        activityScenario.onActivity {
+            bbev.onTaskCreated()
+            animationHelper.animateStartDrag(100f, 200f)
+        }
+        getInstrumentation().waitForIdleSync()
+
+        assertThat(animationHelper.isDragStartAnimating).isFalse()
+        // Default logic scales and fades handle, doesn't set translation to dx, dy
+        assertThat(bbev.translationX).isNotEqualTo(100f)
+        assertThat(bbev.translationY).isNotEqualTo(200f)
+    }
+
     private fun createBubble(key: String): Bubble {
         val bubble = FakeBubbleFactory.createChatBubble(context, key)
         val bubbleTaskView = bubble.getOrCreateBubbleTaskView(bubbleTaskViewFactory)
@@ -513,16 +669,15 @@ class BubbleBarAnimationHelperTest {
             expandedViewManager,
             bubble,
             bubbleTaskView,
-            mainExecutor,
-            bgExecutor,
             bubbleLogger,
+            bubbleFeatureConfig,
         )
         return bubble
     }
 
     private fun createOverflow(): BubbleOverflow {
         val overflow = BubbleOverflow(context, bubblePositioner)
-        overflow.initializeForBubbleBar(expandedViewManager, bubblePositioner)
+        overflow.initializeForBubbleBar(expandedViewManager, bubblePositioner, bubbleFeatureConfig)
         return overflow
     }
 
@@ -536,6 +691,34 @@ class BubbleBarAnimationHelperTest {
     private fun BubbleOverflow.initialize(container: ViewGroup): BubbleOverflow {
         activityScenario.onActivity { container.addView(bubbleBarExpandedView) }
         return this
+    }
+
+    private fun verifyBubbleIncludesFocusOutline(toBubble: Bubble) {
+        val borderWidth =
+            context.resources.getDimensionPixelSize(R.dimen.bubble_bar_expanded_view_border_width)
+        val baseWidth = bubblePositioner.getExpandedViewWidthForBubbleBar(false)
+        val baseHeight = bubblePositioner.getExpandedViewHeightForBubbleBar(false)
+
+        val lp = toBubble.bubbleBarExpandedView!!.layoutParams as FrameLayout.LayoutParams
+        assertThat(lp.width).isEqualTo(baseWidth + 2 * borderWidth)
+        assertThat(lp.height).isEqualTo(baseHeight + 2 * borderWidth)
+
+        val expectedBounds = Rect()
+        bubblePositioner.getBubbleBarExpandedViewBounds(
+            bubblePositioner.isBubbleBarOnLeft,
+            false /* isOverflow */,
+            expectedBounds,
+        )
+        assertThat(toBubble.bubbleBarExpandedView!!.isTaskFocused).isTrue()
+        assertThat(toBubble.bubbleBarExpandedView!!.x).isEqualTo(expectedBounds.left.toFloat())
+        assertThat(toBubble.bubbleBarExpandedView!!.y).isEqualTo(expectedBounds.top.toFloat())
+
+        // Verify TaskView is inset to leave room for the focus outline, with the original size.
+        val taskView = toBubble.taskView!!
+        assertThat(taskView.left).isEqualTo(borderWidth)
+        assertThat(taskView.top).isEqualTo(borderWidth)
+        assertThat(taskView.right).isEqualTo(baseWidth + borderWidth)
+        assertThat(taskView.bottom).isEqualTo(baseHeight + borderWidth)
     }
 
     class TestActivity : Activity() {

@@ -27,6 +27,7 @@ import com.android.settingslib.mobile.MobileIconCarrierIdOverridesImpl
 import com.android.settingslib.mobile.TelephonyIcons
 import com.android.systemui.SysuiTestCase
 import com.android.systemui.coroutines.collectLastValue
+import com.android.systemui.kosmos.collectLastValue
 import com.android.systemui.log.table.logcatTableLogBuffer
 import com.android.systemui.statusbar.pipeline.mobile.NewSatelliteIcon
 import com.android.systemui.statusbar.pipeline.mobile.data.model.DataConnectionState
@@ -41,11 +42,17 @@ import com.android.systemui.statusbar.pipeline.mobile.domain.interactor.FakeMobi
 import com.android.systemui.statusbar.pipeline.mobile.domain.model.NetworkTypeIconModel
 import com.android.systemui.statusbar.pipeline.mobile.domain.model.SignalIconModel
 import com.android.systemui.statusbar.pipeline.mobile.util.FakeMobileMappingsProxy
-import com.android.systemui.testKosmos
+import com.android.systemui.statusbar.pipeline.shared.data.repository.connectivityRepository
+import com.android.systemui.statusbar.pipeline.shared.data.repository.fake
+import com.android.systemui.statusbar.pipeline.shared.domain.model.ConnectivityCapabilitiesModel
+import com.android.systemui.statusbar.pipeline.shared.domain.interactor.connectivityInteractor
+import com.android.systemui.kosmos.runTest
+import com.android.systemui.testKosmosNew
 import com.android.systemui.util.mockito.any
 import com.android.systemui.util.mockito.mock
 import com.android.systemui.util.mockito.whenever
 import com.google.common.truth.Truth.assertThat
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.test.TestScope
@@ -75,21 +82,19 @@ class MobileIconInteractorTest : MobileIconInteractorTestBase() {
             connectionRepository,
             context,
             overrides,
+            connectivityInteractor = kosmos.connectivityInteractor,
         )
 }
 
 abstract class MobileIconInteractorTestBase : SysuiTestCase() {
-    protected val kosmos = testKosmos()
+    protected val kosmos = testKosmosNew()
 
     protected lateinit var underTest: MobileIconInteractor
     protected val mobileMappingsProxy = FakeMobileMappingsProxy()
     protected val mobileIconsInteractor = FakeMobileIconsInteractor(mobileMappingsProxy, mock())
 
-    protected val connectionRepository =
-        FakeMobileConnectionRepository(
-            SUB_1_ID,
-            logcatTableLogBuffer(kosmos, "MobileIconInteractorTest"),
-        )
+    protected val tableLogBuffer = logcatTableLogBuffer(kosmos, "MobileIconInteractorTest")
+    protected val connectionRepository = FakeMobileConnectionRepository(SUB_1_ID, tableLogBuffer)
 
     protected val testDispatcher = UnconfinedTestDispatcher()
     protected val testScope = TestScope(testDispatcher)
@@ -489,8 +494,9 @@ abstract class MobileIconInteractorTestBase : SysuiTestCase() {
 
             assertThat(latest).isEqualTo(NetworkNameModel.IntentDerived(testOperatorName))
 
-            // Default network name, operator name is null, uses the default
+            // Default network name, operator name is null, isInService is false, uses the default
             connectionRepository.operatorAlphaShort.value = null
+            connectionRepository.isInService.value = false
 
             assertThat(latest).isEqualTo(DEFAULT_NAME_MODEL)
 
@@ -499,6 +505,27 @@ abstract class MobileIconInteractorTestBase : SysuiTestCase() {
             connectionRepository.operatorAlphaShort.value = testOperatorName
 
             assertThat(latest).isEqualTo(DERIVED_NAME_MODEL)
+
+            job.cancel()
+        }
+
+    @Test
+    fun networkName_usesCarrierNameWhenDefaultAndOperatorAlphaShortNullAndInService() =
+        testScope.runTest {
+            var latest: NetworkNameModel? = null
+            val job = underTest.networkName.onEach { latest = it }.launchIn(this)
+
+            connectionRepository.networkName.value = DEFAULT_NAME_MODEL
+            connectionRepository.operatorAlphaShort.value = null
+            connectionRepository.carrierName.value = SUBSCRIPTION_DERIVED_NAME_MODEL
+            connectionRepository.isInService.value = true
+
+            assertThat(latest).isEqualTo(SUBSCRIPTION_DERIVED_NAME_MODEL)
+
+            // When not in service, falls back to default network name
+            connectionRepository.isInService.value = false
+
+            assertThat(latest).isEqualTo(DEFAULT_NAME_MODEL)
 
             job.cancel()
         }
@@ -829,6 +856,50 @@ abstract class MobileIconInteractorTestBase : SysuiTestCase() {
 
     @Test
     @EnableFlags(NewSatelliteIcon.FLAG_NAME)
+    fun satBasedResource_noExclamationMark_whenRestrictedOrConstrained() {
+        val fakeMobileIconsInteractor = mobileIconsInteractor
+        kosmos.runTest {
+            connectionRepository.isNonTerrestrial.value = true
+            connectionRepository.isInService.value = true
+            fakeMobileIconsInteractor.isDefaultConnectionFailed.value = true
+
+            // When network capabilities lacks NET_CAPABILITY_NOT_RESTRICTED (restricted)
+            val restrictedCaps =
+                ConnectivityCapabilitiesModel(
+                    hasSatelliteTransport = true,
+                    isRestricted = true,
+                    isConstrained = false,
+                )
+            kosmos.connectivityRepository.fake.defaultNetworkCapabilities.value = restrictedCaps
+
+            val latest by collectLastValue(underTest.signalLevelIcon)
+
+            assertThat(
+                    (latest as SignalIconModel.CellularTypeIconModel.SatelliteV2)
+                        .showExclamationMark
+                )
+                .isFalse()
+
+            // When network capabilities lacks NET_CAPABILITY_NOT_BANDWIDTH_CONSTRAINED
+            // (constrained)
+            val constrainedCaps =
+                ConnectivityCapabilitiesModel(
+                    hasSatelliteTransport = true,
+                    isRestricted = false,
+                    isConstrained = true,
+                )
+            kosmos.connectivityRepository.fake.defaultNetworkCapabilities.value = constrainedCaps
+
+            assertThat(
+                    (latest as SignalIconModel.CellularTypeIconModel.SatelliteV2)
+                        .showExclamationMark
+                )
+                .isFalse()
+        }
+    }
+
+    @Test
+    @EnableFlags(NewSatelliteIcon.FLAG_NAME)
     fun satBasedResource_usesSatelliteLevelFromRepo() =
         testScope.runTest {
             connectionRepository.isNonTerrestrial.value = true
@@ -870,6 +941,85 @@ abstract class MobileIconInteractorTestBase : SysuiTestCase() {
             job.cancel()
         }
 
+    @Test
+    @EnableFlags(NewSatelliteIcon.FLAG_NAME)
+    fun satBasedIcon_inflatesSignalStrength_flagOn() =
+        testScope.runTest {
+            val latest by collectLastValue(underTest.signalLevelIcon)
+
+            connectionRepository.isNonTerrestrial.value = true
+            connectionRepository.inflateSignalStrength.value = true
+            connectionRepository.satelliteLevel.value = 4
+            connectionRepository.isInService.value = true
+
+            // when INFLATE_SIGNAL_STRENGTH is true, we add 1 to the reported signal level
+            assertThat(latest!!.level).isEqualTo(5)
+        }
+
+    @Test
+    @EnableFlags(NewSatelliteIcon.FLAG_NAME)
+    fun satBasedIcon_levelNotZero_whenNotInService_withLevel() =
+        testScope.runTest {
+            val latest by collectLastValue(underTest.signalLevelIcon)
+
+            connectionRepository.isNonTerrestrial.value = true
+            connectionRepository.satelliteLevel.value = 4
+            connectionRepository.isInService.value = false
+
+            assertThat(latest!!.level).isEqualTo(4)
+        }
+
+    @Test
+    @EnableFlags(NewSatelliteIcon.FLAG_NAME)
+    fun satBasedResource_noExclamation_whenNotInService_withLevel() =
+        testScope.runTest {
+            connectionRepository.isNonTerrestrial.value = true
+            connectionRepository.isInService.value = false
+            connectionRepository.satelliteLevel.value = 4
+
+            val latest by collectLastValue(underTest.signalLevelIcon)
+
+            assertThat(
+                    (latest as SignalIconModel.CellularTypeIconModel.SatelliteV2)
+                        .showExclamationMark
+                )
+                .isFalse()
+        }
+
+    @Test
+    @EnableFlags(NewSatelliteIcon.FLAG_NAME)
+    fun satBasedIcon_defaultDataDisabled_showExclamationTrue_flagOn() =
+        testScope.runTest {
+            connectionRepository.isNonTerrestrial.value = true
+            connectionRepository.isInService.value = true
+            mobileIconsInteractor.activeDataConnectionHasDataEnabled.value = false
+
+            val latest by collectLastValue(underTest.signalLevelIcon)
+
+            assertThat(
+                    (latest as SignalIconModel.CellularTypeIconModel.SatelliteV2)
+                        .showExclamationMark
+                )
+                .isTrue()
+        }
+
+    @Test
+    @EnableFlags(NewSatelliteIcon.FLAG_NAME)
+    fun satBasedIcon_defaultConnectionFailed_showExclamationTrue_flagOn() =
+        testScope.runTest {
+            connectionRepository.isNonTerrestrial.value = true
+            connectionRepository.isInService.value = true
+            mobileIconsInteractor.isDefaultConnectionFailed.value = true
+
+            val latest by collectLastValue(underTest.signalLevelIcon)
+
+            assertThat(
+                    (latest as SignalIconModel.CellularTypeIconModel.SatelliteV2)
+                        .showExclamationMark
+                )
+                .isTrue()
+        }
+
     abstract fun createInteractor(
         overrides: MobileIconCarrierIdOverrides = MobileIconCarrierIdOverridesImpl()
     ): MobileIconInteractor
@@ -884,5 +1034,7 @@ abstract class MobileIconInteractorTestBase : SysuiTestCase() {
         private val DEFAULT_NAME_MODEL = NetworkNameModel.Default(DEFAULT_NAME)
         private const val DERIVED_NAME = "test derived name"
         private val DERIVED_NAME_MODEL = NetworkNameModel.IntentDerived(DERIVED_NAME)
+        private val SUBSCRIPTION_DERIVED_NAME_MODEL =
+            NetworkNameModel.SubscriptionDerived(DERIVED_NAME)
     }
 }

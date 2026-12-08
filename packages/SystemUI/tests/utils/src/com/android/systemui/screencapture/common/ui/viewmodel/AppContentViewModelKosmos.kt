@@ -20,10 +20,11 @@ import android.content.applicationContext
 import com.android.systemui.kosmos.Kosmos
 import com.android.systemui.screencapture.common.domain.model.ScreenCaptureAppContent
 
-var Kosmos.appContentViewModelFactory: AppContentViewModel.Factory by
-    Kosmos.Fixture {
-        object : AppContentViewModel.Factory {
-            override fun create(model: ScreenCaptureAppContent): AppContentViewModel =
-                AppContentViewModel(model, applicationContext)
-        }
+var Kosmos.appContentViewModelFactory: AppContentViewModel.Factory by Kosmos.Fixture {
+    object : AppContentViewModel.Factory {
+        override fun create(
+            captureItem: ScreenCaptureAppContent,
+            iconSizePx: Int,
+        ): AppContentViewModel = AppContentViewModel(captureItem, iconSizePx, applicationContext)
     }
+}

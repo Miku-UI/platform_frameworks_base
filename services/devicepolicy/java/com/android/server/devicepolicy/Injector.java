@@ -1,18 +1,18 @@
 /*
-* Copyright (C) 2025 The Android Open Source Project
-*
-* Licensed under the Apache License, Version 2.0 (the "License");
-* you may not use this file except in compliance with the License.
-* You may obtain a copy of the License at
-*
-*      http://www.apache.org/licenses/LICENSE-2.0
-*
-* Unless required by applicable law or agreed to in writing, software
-* distributed under the License is distributed on an "AS IS" BASIS,
-* WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-* See the License for the specific language governing permissions and
-* limitations under the License.
-*/
+ * Copyright (C) 2025 The Android Open Source Project
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
 
 package com.android.server.devicepolicy;
 
@@ -34,6 +34,7 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.admin.DevicePolicySafetyChecker;
 import android.app.admin.SecurityLog;
+import android.app.admin.SecurityLog.SecurityEvent;
 import android.app.backup.IBackupManager;
 import android.app.compat.CompatChanges;
 import android.app.role.RoleManager;
@@ -79,6 +80,7 @@ import android.security.KeyChain.KeyChainConnection;
 import android.telephony.TelephonyManager;
 import android.view.IWindowManager;
 import android.view.accessibility.IAccessibilityManager;
+
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.util.FunctionalUtils.ThrowingRunnable;
 import com.android.internal.util.FunctionalUtils.ThrowingSupplier;
@@ -93,8 +95,11 @@ import com.android.server.net.NetworkPolicyManagerInternal;
 import com.android.server.pdb.PersistentDataBlockManagerInternal;
 import com.android.server.pm.PackageManagerLocal;
 import com.android.server.pm.UserManagerInternal;
+import com.android.server.security.keychain.KeyChainManagerInternal;
 import com.android.server.wm.ActivityTaskManagerInternal;
+
 import java.io.IOException;
+import java.util.Collection;
 import java.util.List;
 
 /** Unit test will subclass it to inject mocks. */
@@ -134,6 +139,10 @@ class Injector {
 
     PackageManagerInternal getPackageManagerInternal() {
         return LocalServices.getService(PackageManagerInternal.class);
+    }
+
+    KeyChainManagerInternal getKeyChainManagerInternal() {
+        return LocalServices.getService(KeyChainManagerInternal.class);
     }
 
     IAccessibilityManager getIAccessibilityManager() {
@@ -405,6 +414,16 @@ class Injector {
         return getRoleManager().getRoleHoldersAsUser(role, userHandle);
     }
 
+    void roleManagerAddRoleHolderAsUser(
+            String role,
+            String packageName,
+            int flags,
+            UserHandle user,
+            java.util.concurrent.Executor executor,
+            java.util.function.Consumer<Boolean> callback) {
+        getRoleManager().addRoleHolderAsUser(role, packageName, flags, user, executor, callback);
+    }
+
     @SuppressWarnings("AndroidFrameworkPendingIntentMutability")
     PendingIntent pendingIntentGetActivityAsUser(
             Context context,
@@ -479,6 +498,15 @@ class Injector {
 
     boolean securityLogIsLoggingEnabled() {
         return SecurityLog.isLoggingEnabled();
+    }
+
+    void securityLogReadEvents(Collection<SecurityEvent> output) throws IOException {
+        SecurityLog.readEvents(output);
+    }
+
+    void securityLogReadEventsSince(long timestamp, Collection<SecurityEvent> output)
+            throws IOException {
+        SecurityLog.readEventsSince(timestamp, output);
     }
 
     KeyChainConnection keyChainBind() throws InterruptedException {

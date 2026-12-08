@@ -15,38 +15,76 @@
 
 package {
     default_applicable_licenses: ["frameworks_base_packages_SystemUI_license"],
-    default_visibility: ["//frameworks/base/packages/SystemUI/pods/headline/ui:__subpackages__"],
 }
 
-java_library {
+android_library {
     name: "com.android.systemui.headline.ui_api",
     defaults: ["sysui_api"],
-    static_libs: ["androidx.compose.runtime_runtime"],
+    package_name: "com.android.systemui.headline.ui",
     libs: [
+        // go/keep-sorted start
+        "PlatformAnimationLib",
+        "PlatformComposeSceneTransitionLayout",
+        "SystemUI-res",
+        "androidx.annotation_annotation",
+        "androidx.compose.animation_animation-core",
+        "androidx.compose.ui_ui",
+        "androidx.compose.ui_ui-geometry",
+        "androidx.compose.ui_ui-graphics",
+        "androidx.compose.ui_ui-text",
+        "androidx.compose.ui_ui-unit",
         "com.android.systemui.common.shared.model_api",
+        "com.android.systemui.common.ui.compose.windowinsets_api",
         "com.android.systemui.statusbar.chips.ui_api",
         "com.android.systemui.util.time_api",
-        "PlatformComposeSceneTransitionLayout",
-        "androidx.compose.ui_ui",
+        "com_android_systemui_flags_lib",
+        "kotlinx_coroutines",
+        // go/keep-sorted end
+    ],
+    static_libs: [
+        // go/keep-sorted start
+        "androidx.compose.runtime_runtime",
+        // go/keep-sorted end
     ],
 }
 
-java_library {
+android_library {
     name: "com.android.systemui.headline.ui_main",
     defaults: ["sysui_main"],
+    package_name: "com.android.systemui.headline.ui",
     static_libs: [
+        // go/keep-sorted start
+        "PlatformAnimationLib",
+        "PlatformComposeCore",
+        "PlatformComposeSceneTransitionLayout",
+        "SystemUI-res",
+        "androidx.annotation_annotation",
+        "androidx.compose.animation_animation",
+        "androidx.compose.animation_animation-core",
+        "androidx.compose.foundation_foundation",
+        "androidx.compose.foundation_foundation-layout",
+        "androidx.compose.material3_material3",
+        "androidx.compose.runtime_runtime",
+        "androidx.compose.ui_ui",
+        "androidx.compose.ui_ui-geometry",
+        "androidx.compose.ui_ui-graphics",
+        "androidx.compose.ui_ui-text",
+        "androidx.compose.ui_ui-unit",
+        "androidx.compose.ui_ui-util",
         "com.android.systemui.common.shared.model_api",
+        "com.android.systemui.common.ui.compose.windowinsets_api",
         "com.android.systemui.common.ui.compose_api",
+        "com.android.systemui.compose.modifiers_api",
+        "com.android.systemui.headline.shared_api",
         "com.android.systemui.headline.ui_api",
         "com.android.systemui.lifecycle_api",
         "com.android.systemui.statusbar.chips.ui_api",
+        "com.android.systemui.statusbar.ui.common_api",
         "com.android.systemui.util.time_api",
-        "PlatformComposeCore",
-        "PlatformComposeSceneTransitionLayout",
-        "androidx.compose.material3_material3",
-        "androidx.compose.runtime_runtime",
-        "androidx.compose.foundation_foundation",
-        "androidx.compose.ui_ui-util",
+        "kotlinx_coroutines",
+        "lottie",
+        "lottie_compose",
+        // go/keep-sorted end
     ],
 }
 
@@ -54,7 +92,10 @@ java_library {
     name: "com.android.systemui.headline.ui_dagger",
     defaults: ["sysui_dagger"],
     static_libs: [
+        // go/keep-sorted start
+        "com.android.systemui.headline.ui_api",
         "com.android.systemui.headline.ui_main",
+        // go/keep-sorted end
     ],
 }
 
@@ -64,12 +105,28 @@ android_library {
     defaults: ["sysui_preview"],
     resource_dirs: ["src/resPreview"],
     static_libs: [
-        "com.android.systemui.headline.ui_main",
-        "com.android.systemui.headline.ui_api",
+        "PlatformAnimationLib",
+        "PlatformComposeSceneTransitionLayout",
         "SystemUI-res",
+        "androidx.compose.foundation_foundation",
+        "androidx.compose.foundation_foundation-layout",
         "androidx.compose.material_material-icons-core",
         "androidx.compose.material3_material3",
         "androidx.compose.runtime_runtime",
+        "androidx.compose.ui_ui",
+        "androidx.compose.ui_ui-geometry",
+        "androidx.compose.ui_ui-graphics",
+        "androidx.compose.ui_ui-unit",
+        "androidx.core_core",
+        "com.android.systemui.common.shared.model_api",
+        "com.android.systemui.common.ui.compose.windowinsets_api",
+        "com.android.systemui.headline.ui_api",
+        "com.android.systemui.headline.ui_main",
+        "com.android.systemui.statusbar.chips.ui_api",
+        "com.android.systemui.statusbar.ui.common_api",
+        "com.android.systemui.util.time_api",
+        "kotlinx_coroutines",
+        "mechanics",
     ],
     visibility: [
         // Needed for Gallery
@@ -80,4 +137,33 @@ android_library {
 filegroup {
     name: "com.android.systemui.headline.ui_fixtureFiles",
     defaults: ["sysui_fixtureFiles"],
+}
+
+android_library {
+    name: "com.android.systemui.headline.ui_testlib",
+    defaults: ["sysui_testlib"],
+    package_name: "com.android.systemui.headline.ui",
+    static_libs: [
+        // go/keep-sorted start
+        "PlatformAnimationLib",
+        "PlatformComposeSceneTransitionLayout",
+        "SystemUI-res",
+        "androidx.compose.animation_animation-core",
+        "androidx.compose.foundation_foundation-layout",
+        "androidx.compose.runtime_runtime",
+        "androidx.compose.ui_ui",
+        "androidx.compose.ui_ui-test",
+        "androidx.compose.ui_ui-test-junit4",
+        "androidx.compose.ui_ui-unit",
+        "com.android.systemui.common.shared.model_api",
+        "com.android.systemui.common.ui.compose.windowinsets_api",
+        "com.android.systemui.compose.modifiers_api",
+        "com.android.systemui.headline.shared_api",
+        "com.android.systemui.headline.ui_api",
+        "com.android.systemui.headline.ui_main",
+        "com.android.systemui.statusbar.chips.ui_api",
+        "com.android.systemui.statusbar.ui.common_api",
+        "kotlinx_coroutines",
+        // go/keep-sorted end
+    ],
 }

@@ -44,7 +44,7 @@ constructor(@ShadeDisplayAware private val resources: Resources, private val the
     override fun map(config: QSTileConfig, data: UiModeNightTileModel): QSTileState =
         with(data) {
             QSTileState.build(resources, theme, config.uiConfig) {
-                if (isPowerSave) {
+                if (isPowerSave && isPowerSaveForceNightMode) {
                     secondaryLabel =
                         resources.getString(
                             R.string.quick_settings_dark_mode_secondary_label_battery_saver
@@ -95,7 +95,7 @@ constructor(@ShadeDisplayAware private val resources: Resources, private val the
                 contentDescription =
                     if (TextUtils.isEmpty(secondaryLabel)) label
                     else TextUtils.concat(label, ", ", secondaryLabel)
-                if (isPowerSave) {
+                if (isPowerSave && isPowerSaveForceNightMode) {
                     activationState = QSTileState.ActivationState.UNAVAILABLE
                 } else {
                     activationState =
@@ -103,12 +103,13 @@ constructor(@ShadeDisplayAware private val resources: Resources, private val the
                         else QSTileState.ActivationState.INACTIVE
                 }
 
-                val iconRes =
+                val iconResId =
                     if (activationState == QSTileState.ActivationState.ACTIVE)
                         R.drawable.qs_light_dark_theme_icon_on
                     else R.drawable.qs_light_dark_theme_icon_off
-                icon = Icon.Loaded(resources.getDrawable(iconRes, theme), null, iconRes)
-
+                if (iconResId != config.uiConfig.iconRes) {
+                    icon = Icon.Loaded(resources.getDrawable(iconResId, theme), null, iconResId)
+                }
                 supportedActions =
                     if (activationState == QSTileState.ActivationState.UNAVAILABLE)
                         setOf(QSTileState.UserAction.LONG_CLICK)

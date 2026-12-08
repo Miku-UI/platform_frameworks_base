@@ -66,8 +66,9 @@ class AppToWebEducationController(
     @ShellMainThread private val applicationCoroutineScope: CoroutineScope,
     @ShellBackgroundThread private val backgroundDispatcher: MainCoroutineDispatcher,
     private val desktopState: DesktopState,
+    decorThemeUtilFactory: DecorThemeUtil.Factory,
 ) {
-    private val decorThemeUtil = DecorThemeUtil(context)
+    private val decorThemeUtil = decorThemeUtilFactory.create(context)
 
     init {
         runIfEducationFeatureEnabled {
@@ -129,7 +130,7 @@ class AppToWebEducationController(
         val taskInfo: RunningTaskInfo
         when (captionState) {
             is CaptionState.AppHandle -> {
-                val appHandleBounds = captionState.globalAppHandleBounds
+                val appHandleBounds = captionState.globalAppHandleTouchBounds
                 val educationWidth =
                     loadDimensionPixelSize(R.dimen.desktop_windowing_education_promo_width)
                 educationGlobalCoordinates =

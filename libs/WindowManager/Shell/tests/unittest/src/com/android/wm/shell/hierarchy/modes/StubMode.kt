@@ -19,33 +19,44 @@ import android.window.WindowContainerTransaction
 import com.android.wm.shell.hierarchy.containers.Container
 import com.android.wm.shell.hierarchy.properties.DisplayContainerProperties
 import com.android.wm.shell.hierarchy.updates.HierarchySnapshot
-import com.android.wm.shell.transition.AnimationPlan
 
-/**
- * A test Mode for a container in the ContainerHierarchy.
- */
-open class StubMode(
-    private val name: String=""
-) : Mode {
+/** A test Mode for a container in the ContainerHierarchy. */
+open class StubMode(private val name: String = "") : Mode {
     val enteringContainers = mutableListOf<Container>()
     val leavingContainers = mutableListOf<Container>()
     val removedContainers = mutableListOf<Container>()
     val changedContainers = mutableListOf<Container>()
     val requestedDisplayChanges = mutableListOf<DisplayContainerProperties>()
     var globalStateSnapshot: HierarchySnapshot? = null
+    val displaysAdded = mutableListOf<Container>()
+    val displaysRemoved = mutableListOf<Container>()
+    val defaultPresentationState = StubPresentationState(name)
+    var lastUpdateModeParams: Mode.UpdateModeParams? = null
+    var lastGlobalStateChanged: Boolean = false
 
     override fun getId(): String {
         return "TestMode_$name"
     }
 
+    override fun onDisplayAdded(updateModeParams: Mode.UpdateModeParams, display: Container) {
+        lastUpdateModeParams = updateModeParams
+        displaysAdded.add(display)
+    }
+
+    override fun onDisplayRemoved(updateModeParams: Mode.UpdateModeParams, display: Container) {
+        lastUpdateModeParams = updateModeParams
+        displaysRemoved.add(display)
+    }
+
     override fun containersChanged(
-        updateContext: Mode.UpdateContext,
+        updateModeParams: Mode.UpdateModeParams,
         enteringContainers: List<Container>,
         changedContainers: List<Container>,
         globalStateChanged: Boolean,
         snapshot: HierarchySnapshot,
-        animationPlan: AnimationPlan?
     ) {
+        lastUpdateModeParams = updateModeParams
+        lastGlobalStateChanged = globalStateChanged
         this.enteringContainers.addAll(enteringContainers)
         this.changedContainers.addAll(changedContainers)
         if (globalStateChanged) {
@@ -54,12 +65,12 @@ open class StubMode(
     }
 
     override fun containersRemoved(
-        updateContext: Mode.UpdateContext,
+        updateModeParams: Mode.UpdateModeParams,
         leavingContainers: List<Container>,
         removedContainers: List<Container>,
         snapshot: HierarchySnapshot,
-        animationPlan: AnimationPlan?
     ) {
+        lastUpdateModeParams = updateModeParams
         this.leavingContainers.addAll(leavingContainers)
         this.removedContainers.addAll(removedContainers)
     }
@@ -68,8 +79,26 @@ open class StubMode(
         directlyAssignedContainer: Container,
         curProps: DisplayContainerProperties,
         newProps: DisplayContainerProperties,
-        wct: WindowContainerTransaction
+        wct: WindowContainerTransaction,
     ) {
         requestedDisplayChanges.add(newProps)
+    }
+
+    override fun getDefaultState(): PresentationState {
+        return defaultPresentationState
+    }
+
+    fun clear() {
+        enteringContainers.clear()
+        leavingContainers.clear()
+        removedContainers.clear()
+        changedContainers.clear()
+        requestedDisplayChanges.clear()
+        globalStateSnapshot = null
+        displaysAdded.clear()
+        displaysRemoved.clear()
+        defaultPresentationState.clear()
+        lastUpdateModeParams = null
+        lastGlobalStateChanged = false
     }
 }

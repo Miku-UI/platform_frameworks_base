@@ -19,6 +19,7 @@ package android.timezone;
 import static android.annotation.SystemApi.Client.MODULE_LIBRARIES;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.SystemApi;
@@ -32,8 +33,6 @@ import java.util.Set;
 
 /**
  * Represents information about the countries associated with a mobile network.
- *
- * @hide
  */
 @FlaggedApi(Flags.FLAG_EXPOSE_TIME_ZONE_SYSTEM_API)
 @SystemApi(client = MODULE_LIBRARIES)
@@ -54,9 +53,8 @@ public final class MobileCountries {
 
     /**
      * Create a {@link MobileCountries} entity for tests (i.e. unit tests).
-     *
-     * @hide
      */
+    @Hide
     @VisibleForTesting
     @NonNull
     public static MobileCountries createForTest(

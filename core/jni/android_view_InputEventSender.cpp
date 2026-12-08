@@ -27,6 +27,7 @@
 #include <nativehelper/ScopedLocalRef.h>
 #include <utils/Looper.h>
 
+#include <expected>
 #include <optional>
 #include <unordered_map>
 
@@ -154,7 +155,7 @@ status_t NativeInputEventSender::sendMotionEvent(uint32_t seq, const MotionEvent
                                                    event->getDeviceId(), event->getSource(),
                                                    event->getDisplayId(), event->getHmac(),
                                                    event->getAction(), event->getActionButton(),
-                                                   event->getFlags().get(), event->getMetaState(),
+                                                   event->getFlags(), event->getMetaState(),
                                                    event->getButtonState(),
                                                    event->getClassification(),
                                                    event->getTransform(), event->getXPrecision(),
@@ -226,9 +227,10 @@ status_t NativeInputEventSender::processConsumerResponse(JNIEnv* env) {
     }
     bool skipCallbacks = false; // stop calling Java functions after an exception occurs
     for (;;) {
-        Result<InputPublisher::ConsumerResponse> result = mInputPublisher.receiveConsumerResponse();
-        if (!result.ok()) {
-            const status_t status = result.error().code();
+        std::expected<InputPublisher::ConsumerResponse, status_t> result =
+                mInputPublisher.receiveConsumerResponse();
+        if (!result.has_value()) {
+            const status_t status = result.error();
             if (status == WOULD_BLOCK) {
                 return OK;
             }

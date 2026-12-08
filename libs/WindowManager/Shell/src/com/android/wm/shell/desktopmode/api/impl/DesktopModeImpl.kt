@@ -26,6 +26,7 @@ import com.android.wm.shell.desktopmode.data.DesktopRepository.DeskChangeListene
 import com.android.wm.shell.desktopmode.data.DesktopRepository.VisibleTasksListener
 import com.android.wm.shell.desktopmode.desktopfirst.DesktopFirstListenerManager
 import com.android.wm.shell.desktopmode.homescreenpeeking.DesktopHomeScreenPeekController
+import com.android.wm.shell.desktopmode.homescreenpeeking.DesktopHomeScreenPeekState
 import com.android.wm.shell.protolog.ShellProtoLogGroup.WM_SHELL_DESKTOP_MODE
 import com.android.wm.shell.shared.annotations.ExternalThread
 import com.android.wm.shell.shared.annotations.ShellMainThread
@@ -43,6 +44,7 @@ class DesktopModeImpl(
     private val desktopTasksController: Optional<DesktopTasksController>,
     private val desktopFirstListenerManager: Optional<DesktopFirstListenerManager>,
     private val desktopHomeScreenPeekController: DesktopHomeScreenPeekController,
+    private val desktopHomeScreenPeekState: DesktopHomeScreenPeekState,
     @ShellMainThread private val mainExecutor: ShellExecutor,
 ) : DesktopMode {
     override fun addVisibleTasksListener(
@@ -100,7 +102,7 @@ class DesktopModeImpl(
         displayId: Int,
         transitionSource: DesktopModeTransitionSource,
     ) {
-        ProtoLog.v(WM_SHELL_DESKTOP_MODE, "$TAG: moveFocusedTaskToDesktop")
+        ProtoLog.v(WM_SHELL_DESKTOP_MODE, "moveFocusedTaskToDesktop")
         mainExecutor.execute {
             desktopTasksController
                 .getOrNull()
@@ -115,7 +117,7 @@ class DesktopModeImpl(
         displayId: Int,
         transitionSource: DesktopModeTransitionSource,
     ) {
-        ProtoLog.v(WM_SHELL_DESKTOP_MODE, "$TAG: moveFocusedTaskToFullscreen")
+        ProtoLog.v(WM_SHELL_DESKTOP_MODE, "moveFocusedTaskToFullscreen")
         mainExecutor.execute {
             desktopTasksController
                 .getOrNull()
@@ -124,7 +126,7 @@ class DesktopModeImpl(
     }
 
     override fun moveFocusedTaskToStageSplit(displayId: Int, leftOrTop: Boolean) {
-        ProtoLog.v(WM_SHELL_DESKTOP_MODE, "$TAG: moveFocusedTaskToStageSplit")
+        ProtoLog.v(WM_SHELL_DESKTOP_MODE, "moveFocusedTaskToStageSplit")
         mainExecutor.execute {
             desktopTasksController
                 .getOrNull()
@@ -136,7 +138,7 @@ class DesktopModeImpl(
         displayId: Int,
         transitionSource: DesktopModeTransitionSource,
     ) {
-        ProtoLog.v(WM_SHELL_DESKTOP_MODE, "$TAG: toggleFocusedTaskFullscreenState")
+        ProtoLog.v(WM_SHELL_DESKTOP_MODE, "toggleFocusedTaskFullscreenState")
         mainExecutor.execute {
             desktopTasksController
                 .getOrNull()
@@ -148,7 +150,7 @@ class DesktopModeImpl(
     }
 
     override fun registerDesktopFirstListener(listener: DesktopFirstListener) {
-        ProtoLog.v(WM_SHELL_DESKTOP_MODE, "$TAG: registerDesktopFirstListener")
+        ProtoLog.v(WM_SHELL_DESKTOP_MODE, "registerDesktopFirstListener")
         if (desktopFirstListenerManager.isEmpty) {
             throw UnsupportedOperationException(
                 "DesktopFirstListenerManager is not available on this device"
@@ -158,7 +160,7 @@ class DesktopModeImpl(
     }
 
     override fun unregisterDesktopFirstListener(listener: DesktopFirstListener) {
-        ProtoLog.v(WM_SHELL_DESKTOP_MODE, "$TAG: unregisterDesktopFirstListener")
+        ProtoLog.v(WM_SHELL_DESKTOP_MODE, "unregisterDesktopFirstListener")
         if (desktopFirstListenerManager.isEmpty) {
             throw UnsupportedOperationException(
                 "DesktopFirstListenerManager is not available on this device"
@@ -177,18 +179,24 @@ class DesktopModeImpl(
         if (displayId != DEFAULT_DISPLAY) {
             ProtoLog.w(
                 WM_SHELL_DESKTOP_MODE,
-                "$TAG: togglePeek currently only supported on default display",
+                "togglePeek currently only supported on default display",
             )
             return
         }
-        ProtoLog.v(WM_SHELL_DESKTOP_MODE, "$TAG: togglePeek")
+        ProtoLog.v(WM_SHELL_DESKTOP_MODE, "togglePeek")
         mainExecutor.execute {
-            if (desktopHomeScreenPeekController.isPeeking) {
-                desktopHomeScreenPeekController.unpeek()
+            if (desktopHomeScreenPeekController.isPeeking(displayId)) {
+                desktopHomeScreenPeekController.unpeek(displayId)
             } else {
-                desktopHomeScreenPeekController.peek()
+                desktopHomeScreenPeekController.peek(displayId)
             }
         }
+    }
+
+    override fun addPeekStateListener(
+        listener: DesktopHomeScreenPeekState.OnPeekStateChangeListener
+    ) {
+        mainExecutor.execute { desktopHomeScreenPeekState.addListener(listener) }
     }
 
     companion object {

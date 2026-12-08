@@ -1,12 +1,51 @@
 package: "com.android.systemui"
 container: "system"
-
 # go/keep-sorted start block=yes newline_separated=yes by_regex=name:\s*"([^"]+)"
 flag {
-    name: "extend_huns_pinned_by_user"
+    name: "aod_monochrome_icon_refactor"
     namespace: "notifications"
-    description: "When a promoted notification is opened from the chip, even silent updates from the app will extend the heads up timeout, instead of shortening it."
-    bug: "448865271"
+    description: "Refactor AOD notification icon processing to use robust monochrome shape detection."
+    bug: "515778541"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "centralized_image_loader"
+    namespace: "notifications"
+    description: "Enables the centralized notification image loader and bitmap cache in SystemUI."
+    bug: "531749610"
+}
+
+flag {
+    name: "dual_shade_nssl_expansion_fix"
+    namespace: "notifications"
+    description: "Enables 1:1 NSSL height expansion for Dual Shade layout"
+    bug: "502821876"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "enable_short_content_overscroll_unconditionally"
+    namespace: "notifications"
+    description: "Ensures the overscroll effect is also visible when overscrolling short content."
+    bug: "519869803"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "fix_dual_shade_nssl_alpha_overlap"
+    namespace: "notifications"
+    description: "Fix notifications overlapping the Quick Settings shade on Dual Shade by using a combine block for alpha calculations."
+    bug: "529854052"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
 }
 
 flag {
@@ -20,17 +59,27 @@ flag {
 }
 
 flag {
+    name: "notif_briefs"
+    namespace: "notifications"
+    description: "New mimimal UI for alerting notifications in the status bar."
+    bug: "492209301"
+}
+
+flag {
+    name: "notif_focusable_with_qs_open"
+    namespace: "notifications"
+    description: "Fix notifications being focusable when Quick Settings is open"
+    bug: "446819850"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
     name: "notification_animated_action_style_2026"
     namespace: "notifications"
     description: "Whether to use the new 2026 style for notification animated actions."
     bug: "487036918"
-}
-
-flag {
-    name: "notification_chip_from_compact_content"
-    namespace: "notifications"
-    description: "Use resolveCompactContent() as the source of truth for promoted notification chips."
-    bug: "444195986"
 }
 
 flag {
@@ -48,10 +97,50 @@ flag {
 }
 
 flag {
-    name: "notification_expand_bundle_header_size"
+    name: "notification_empty_shade_in_compose"
     namespace: "notifications"
-    description: "Fixes expansion of notification bundle headers."
-    bug: "467266483"
+    description: "Rewrites the EmptyShadeView in Compose, and places it in the Flexiglass shade."
+    bug: "503306206"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "notification_mark_hun_seen"
+    namespace: "notifications"
+    description: "Wire in NSSL's markHeadsUpSeen logic which affects the background selection of HUNs in the scrollable shade."
+    bug: "543186732"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "notification_panel_animate_size"
+    namespace: "notifications"
+    description: "Enables smooth size transitions for the notification panel."
+    bug: "521774711"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "notification_row_hardware_uri_decoding"
+    namespace: "notifications"
+    description: "Decode URI-backed icons in notification layouts directly into hardware bitmaps."
+    bug: "488984571"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "notification_show_bad_removal_for_non_primary"
+    namespace: "notifications"
+    description: "Warn users of unsafe removal of non primary storage volumes"
+    bug: "522075975"
 }
 
 flag {
@@ -66,6 +155,70 @@ flag {
     namespace: "notifications"
     description: "Animation support for notification summarization icon."
     bug: "486942439"
+}
+
+flag {
+    name: "notification_swipe_block_mouse_trackpad"
+    namespace: "notifications"
+    description: "Block swipe to dismiss/snooze notifications via mouse or trackpad."
+    bug: "483830529"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "nssl_unclipped_single_pass_rendering"
+    namespace: "notifications"
+    description: "Reimplements HUN and Dual Shade clipping bypasses cleanly in a single pass at the drawChild level instead of dispatchDraw"
+    bug: "533371880"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "preload_dedupe_notification_icons"
+    namespace: "notifications"
+    description: "Preload and deduplicate notification icons to avoid redundant loads and allocations."
+    bug: "513624778"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "prevent_clipping_smart_action_buttons"
+    namespace: "notifications"
+    description: "Avoid clipping GI effects in smart action button by setting clipChildren and clipToPadding to false on their parent/container views."
+    bug: "512999751"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "suppress_reordering_allowed_during_interaction"
+    namespace: "notifications"
+    description: "Suppress reordering allowed updates to the visual stability provider during user interaction."
+    bug: "525766990"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
+}
+
+flag {
+    name: "sync_hun_height"
+    namespace: "notifications"
+    description: "Sync HUN height logic between ExpandableNotificationRow and NotificationStackSizeCalculator."
+    bug: "494083370"
+}
+
+flag {
+    name: "umo_heads_up"
+    namespace: "notifications"
+    description: "Shows UMO in the heads-up space when the headline media chip is tapped."
+    bug: "449675584"
 }
 
 # go/keep-sorted end

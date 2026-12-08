@@ -24,6 +24,7 @@ import android.accessibilityservice.AccessibilityServiceInfo;
 import android.accessibilityservice.AccessibilityTrace;
 import android.accessibilityservice.IAccessibilityServiceClient;
 import android.annotation.NonNull;
+import android.annotation.UserIdInt;
 import android.companion.virtual.VirtualDeviceManager;
 import android.content.ComponentName;
 import android.content.Context;
@@ -32,20 +33,25 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.RemoteCallbackList;
 import android.os.RemoteException;
+import android.os.UserHandle;
 import android.util.ArraySet;
 import android.util.IntArray;
+import android.util.LongSparseArray;
 import android.util.Slog;
 import android.util.SparseArray;
+import android.util.SparseBooleanArray;
 import android.util.SparseIntArray;
 import android.view.Display;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityManager;
 import android.view.accessibility.IAccessibilityManagerClient;
 
+import com.android.internal.annotations.GuardedBy;
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.util.IntPair;
 import com.android.server.LocalServices;
 import com.android.server.companion.virtual.VirtualDeviceManagerInternal;
+import com.android.server.pm.UserManagerInternal;
 import com.android.server.wm.WindowManagerInternal;
 
 import java.io.FileDescriptor;
@@ -79,11 +85,11 @@ public class ProxyManager {
     private final Context mContext;
     private final Handler mMainHandler;
 
-    private final UiAutomationManager mUiAutomationManager;
 
-    // Device Id -> state. Used to determine if we should notify AccessibilityManager clients of
-    // updates.
-    private final SparseIntArray mLastStates = new SparseIntArray();
+
+    // (Device Id, User Id) -> state. Used to determine if we should notify AccessibilityManager
+    // clients of updates.
+    private final LongSparseArray<Integer> mLastStates = new LongSparseArray<>();
 
     // Each display id entry in a SparseArray represents a proxy a11y user.
     private final SparseArray<ProxyAccessibilityServiceConnection> mProxyA11yServiceConnections =
@@ -109,11 +115,13 @@ public class ProxyManager {
         /**
          * Removes the device id from tracking.
          */
+        @GuardedBy("mLock")
         void removeDeviceIdLocked(int deviceId);
 
         /**
          * Updates the windows tracking for the current user.
          */
+        @GuardedBy("mLock")
         void updateWindowsForAccessibilityCallbackLocked();
 
         /**
@@ -132,16 +140,35 @@ public class ProxyManager {
          */
         @NonNull
         RemoteCallbackList<IAccessibilityManagerClient> getCurrentUserClientsLocked();
+
+        /**
+         * Gets the current user ID.
+         */
+        int getCurrentUserIdLocked();
+
+        /**
+         * Returns true if UiAutomation can introspect for the given user.
+         */
+        boolean canUiAutomationIntrospectLocked(@UserIdInt int userId);
+
+        /**
+         * Returns the relevant event types for UiAutomation for the given user.
+         */
+        int getUiAutomationRelevantEventTypesLocked(@UserIdInt int userId);
+
+        /**
+         * Returns the AccessibilityServiceInfo for UiAutomation for the given user.
+         */
+        AccessibilityServiceInfo getUiAutomationServiceInfoLocked(@UserIdInt int userId);
     }
 
     public ProxyManager(Object lock, AccessibilityWindowManager awm,
-            Context context, Handler mainHandler, UiAutomationManager uiAutomationManager,
+            Context context, Handler mainHandler,
             SystemSupport systemSupport) {
         mLock = lock;
         mA11yWindowManager = awm;
         mContext = context;
         mMainHandler = mainHandler;
-        mUiAutomationManager = uiAutomationManager;
         mSystemSupport = systemSupport;
         mLocalVdm = LocalServices.getService(VirtualDeviceManagerInternal.class);
     }
@@ -151,18 +178,18 @@ public class ProxyManager {
      */
     public void registerProxy(IAccessibilityServiceClient client, int displayId,
             int id, AccessibilitySecurityPolicy securityPolicy,
-            AbstractAccessibilityServiceConnection.SystemSupport systemSupport,
+            AccessibilitySystemSupport systemSupport,
             AccessibilityTrace trace,
             WindowManagerInternal windowManagerInternal) throws RemoteException {
         if (DEBUG) {
             Slog.v(LOG_TAG, "Register proxy for display id: " + displayId);
         }
 
-        VirtualDeviceManager vdm = mContext.getSystemService(VirtualDeviceManager.class);
-        if (vdm == null) {
+        final VirtualDeviceManagerInternal localVdm = getLocalVdm();
+        if (localVdm == null) {
             return;
         }
-        final int deviceId = vdm.getDeviceIdForDisplayId(displayId);
+        final int deviceId = localVdm.getDeviceIdForDisplayId(displayId);
 
         // Set a default AccessibilityServiceInfo that is used before the proxy's info is
         // populated. A proxy has the touch exploration and window capabilities.
@@ -172,20 +199,19 @@ public class ProxyManager {
         final String componentClassDisplayName = PROXY_COMPONENT_CLASS_NAME + displayId;
         info.setComponentName(new ComponentName(PROXY_COMPONENT_PACKAGE_NAME,
                 componentClassDisplayName));
+        UserManagerInternal umi = LocalServices.getService(UserManagerInternal.class);
+        int userId = umi.getUserAssignedToDisplay(displayId);
         ProxyAccessibilityServiceConnection connection =
                 new ProxyAccessibilityServiceConnection(mContext, info.getComponentName(), info,
                         id, mMainHandler, mLock, securityPolicy, systemSupport, trace,
                         windowManagerInternal,
-                        mA11yWindowManager, displayId, deviceId);
+                        mA11yWindowManager, displayId, deviceId, userId);
 
         synchronized (mLock) {
             mProxyA11yServiceConnections.put(displayId, connection);
             if (mAppsOnVirtualDeviceListener == null) {
                 mAppsOnVirtualDeviceListener = this::notifyProxyOfRunningAppsChange;
-                final VirtualDeviceManagerInternal localVdm = getLocalVdm();
-                if (localVdm != null) {
-                    localVdm.registerAppsOnVirtualDeviceListener(mAppsOnVirtualDeviceListener);
-                }
+                localVdm.registerAppsOnVirtualDeviceListener(mAppsOnVirtualDeviceListener);
             }
             if (mProxyA11yServiceConnections.size() == 1) {
                 registerVirtualDeviceListener();
@@ -356,6 +382,19 @@ public class ProxyManager {
     }
 
     /**
+     * Returns the user ID assigned to the proxy for the specified display ID.
+     */
+    public int getDisplayProxyUserId(int displayId) {
+        synchronized (mLock) {
+            ProxyAccessibilityServiceConnection proxy = mProxyA11yServiceConnections.get(displayId);
+            if (proxy != null) {
+                return proxy.getAssignedUserId();
+            }
+        }
+        return UserHandle.USER_NULL;
+    }
+
+    /**
      * Returns {@code true} if {@code deviceId} is being proxy-ed.
      */
     public boolean isProxyedDeviceId(int deviceId) {
@@ -410,9 +449,11 @@ public class ProxyManager {
     /**
      * If there is at least one proxy, accessibility is enabled.
      */
-    public int getStateLocked(int deviceId) {
+    @GuardedBy("mLock")
+    public int getStateLocked(int deviceId, @UserIdInt int userId) {
         int clientState = 0;
-        final boolean uiAutomationCanIntrospect = mUiAutomationManager.canIntrospect();
+        final boolean uiAutomationCanIntrospect =
+                mSystemSupport.canUiAutomationIntrospectLocked(userId);
         if (uiAutomationCanIntrospect) {
             clientState |= AccessibilityManager.STATE_FLAG_ACCESSIBILITY_ENABLED;
         }
@@ -458,17 +499,17 @@ public class ProxyManager {
     }
 
     /**
-     * Gets the last state for a device.
+     * Gets the last state for a device and user.
      */
-    private int getLastSentStateLocked(int deviceId) {
-        return mLastStates.get(deviceId, 0);
+    private int getLastSentStateLocked(int deviceId, @UserIdInt int userId) {
+        return mLastStates.get(IntPair.of(deviceId, userId), 0);
     }
 
     /**
-     * Sets the last state for a device.
+     * Sets the last state for a device and user.
      */
-    private void setLastStateLocked(int deviceId, int proxyState) {
-        mLastStates.put(deviceId, proxyState);
+    private void setLastStateLocked(int deviceId, @UserIdInt int userId, int proxyState) {
+        mLastStates.put(IntPair.of(deviceId, userId), proxyState);
     }
 
     /**
@@ -503,6 +544,7 @@ public class ProxyManager {
     /**
      * Returns the relevant event types for a Client.
      */
+    @GuardedBy("mLock")
     public int computeRelevantEventTypesLocked(AccessibilityManagerService.Client client) {
         int relevantEventTypes = 0;
         for (int i = 0; i < mProxyA11yServiceConnections.size(); i++) {
@@ -510,9 +552,10 @@ public class ProxyManager {
                     mProxyA11yServiceConnections.valueAt(i);
             if (proxy != null && proxy.getDeviceId() == client.mDeviceId) {
                 relevantEventTypes |= proxy.getRelevantEventTypes();
+                int userId = client.mUserId;
                 relevantEventTypes |= AccessibilityManagerService.isClientInPackageAllowlist(
-                        mUiAutomationManager.getServiceInfo(), client)
-                        ? mUiAutomationManager.getRelevantEventTypes()
+                        mSystemSupport.getUiAutomationServiceInfoLocked(userId), client)
+                        ? mSystemSupport.getUiAutomationRelevantEventTypesLocked(userId)
                         : 0;
             }
         }
@@ -636,26 +679,74 @@ public class ProxyManager {
     /**
      * Updates the states of the app AccessibilityManagers.
      */
+    @SuppressWarnings("GuardedBy")
+    @GuardedBy("mLock")
     private void scheduleUpdateProxyClientsIfNeededLocked(int deviceId, boolean forceUpdate) {
-        final int proxyState = getStateLocked(deviceId);
-        if (DEBUG) {
-            Slog.v(LOG_TAG, "State for device id " + deviceId + " is " + proxyState);
-            Slog.v(LOG_TAG, "Last state for device id " + deviceId + " is "
-                    + getLastSentStateLocked(deviceId));
-            Slog.v(LOG_TAG, "force update: " + forceUpdate);
+        if (!Flags.enableConcurrentUiAutomation()) {
+            int currentUserId = mSystemSupport.getCurrentUserIdLocked();
+            final int proxyState = getStateLocked(deviceId, currentUserId);
+            if (DEBUG) {
+                Slog.v(LOG_TAG, "State for device id " + deviceId + " is " + proxyState);
+                Slog.v(LOG_TAG, "Last state for device id " + deviceId + " is "
+                        + getLastSentStateLocked(deviceId, UserHandle.USER_ALL));
+                Slog.v(LOG_TAG, "force update: " + forceUpdate);
+            }
+            if ((getLastSentStateLocked(deviceId, UserHandle.USER_ALL)) != proxyState
+                    || forceUpdate) {
+                setLastStateLocked(deviceId, UserHandle.USER_ALL, proxyState);
+                mMainHandler.post(() -> {
+                    synchronized (mLock) {
+                        broadcastToClientsLocked(ignoreRemoteException(client -> {
+                            if (client.mDeviceId == deviceId) {
+                                client.mCallback.setState(proxyState);
+                            }
+                        }));
+                    }
+                });
+            }
+            return;
         }
-        if ((getLastSentStateLocked(deviceId)) != proxyState || forceUpdate) {
-            setLastStateLocked(deviceId, proxyState);
-            mMainHandler.post(() -> {
-                synchronized (mLock) {
-                    broadcastToClientsLocked(ignoreRemoteException(client -> {
-                        if (client.mDeviceId == deviceId) {
+
+        mMainHandler.post(() -> {
+            synchronized (mLock) {
+                // Map from userId to new proxyState
+                SparseIntArray userToState = new SparseIntArray();
+                // Map from userId to whether it changed
+                SparseBooleanArray userChanged = new SparseBooleanArray();
+
+                broadcastToClientsLocked(ignoreRemoteException(client -> {
+                    if (client.mDeviceId == deviceId) {
+                        int userId = client.mUserId;
+                        int proxyState;
+                        boolean changed;
+                        int index = userToState.indexOfKey(userId);
+                        if (index >= 0) {
+                            proxyState = userToState.valueAt(index);
+                            changed = userChanged.get(userId);
+                        } else {
+                            proxyState = getStateLocked(deviceId, userId);
+                            userToState.put(userId, proxyState);
+                            final int lastState = getLastSentStateLocked(deviceId, userId);
+                            changed = (lastState != proxyState);
+                            userChanged.put(userId, changed);
+                            if (DEBUG) {
+                                Slog.v(LOG_TAG, "State for deviceId=" + deviceId
+                                        + " userId=" + userId
+                                        + " is " + proxyState + " (last=" + lastState
+                                        + ", forceUpdate=" + forceUpdate + ")");
+                            }
+                            if (changed) {
+                                setLastStateLocked(deviceId, userId, proxyState);
+                            }
+                        }
+
+                        if (changed || forceUpdate) {
                             client.mCallback.setState(proxyState);
                         }
-                    }));
-                }
-            });
-        }
+                    }
+                }));
+            }
+        });
     }
 
     /**
@@ -913,11 +1004,6 @@ public class ProxyManager {
             mLocalVdm = LocalServices.getService(VirtualDeviceManagerInternal.class);
         }
         return mLocalVdm;
-    }
-
-    @VisibleForTesting
-    void setLocalVirtualDeviceManager(VirtualDeviceManagerInternal localVdm) {
-        mLocalVdm = localVdm;
     }
 
     /**

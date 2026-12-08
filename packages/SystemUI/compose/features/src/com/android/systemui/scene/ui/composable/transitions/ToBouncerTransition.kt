@@ -19,7 +19,7 @@ package com.android.systemui.scene.ui.composable.transitions
 import android.os.Build
 import android.util.Log
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.AnimationVector
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.TwoWayConverter
 import androidx.compose.animation.core.VectorConverter
@@ -27,6 +27,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.ui.geometry.Offset
 import com.android.compose.animation.scene.ContentKey
 import com.android.compose.animation.scene.ElementKey
+import com.android.compose.animation.scene.ElementMatcher
 import com.android.compose.animation.scene.TransitionBuilder
 import com.android.compose.animation.scene.UserActionDistance
 import com.android.compose.animation.scene.content.state.TransitionState
@@ -37,9 +38,7 @@ import com.android.compose.animation.scene.transformation.Transformation
 import com.android.systemui.bouncer.ui.composable.Bouncer
 import com.android.systemui.scene.ui.viewmodel.ToBouncerTransitionViewModel
 import kotlin.math.min
-import kotlin.time.Duration
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 fun TransitionBuilder.toBouncerTransition(viewModel: ToBouncerTransitionViewModel) {
@@ -50,80 +49,119 @@ fun TransitionBuilder.toBouncerTransition(viewModel: ToBouncerTransitionViewMode
         fromContentSize.height * TO_BOUNCER_SWIPE_DISTANCE_FRACTION
     }
 
+    fade(Bouncer.Elements.FaceAuthRetryButton)
     fade(Bouncer.Elements.Background)
-    val delayFractionOfTransition =
-        viewModel.delayForPassiveAuth.inWholeMilliseconds.toFloat() /
-            (BOUNCER_CONTENTS_ALPHA_IN_ANIMATION_DURATION +
-                viewModel.delayForPassiveAuth.inWholeMilliseconds)
-    if (viewModel.shouldDelayBouncerContent()) {
-        transformation(
-            Bouncer.Elements.Content,
-            PassiveAuthDelayPropertyTransformationFactory(
-                viewModel.delayForPassiveAuth,
-                PropertyTransformation.Property.Alpha,
-                initialValue = { 0f },
-                targetValue = { 1f },
-                twoWayConverter = Float.VectorConverter,
-                transitionProgressToValue = { it.normalize(delayFractionOfTransition, 1f) },
-            ),
-        )
+    fade(Bouncer.Elements.FullscreenScrim)
 
-        transformation(
-            Bouncer.Elements.Content,
-            PassiveAuthDelayPropertyTransformationFactory(
-                viewModel.delayForPassiveAuth,
-                PropertyTransformation.Property.Offset,
-                initialValue = { Offset(0f, y = BOUNCER_INITIAL_TRANSLATION.toPx()) },
-                targetValue = { Offset(x = 0f, y = 0f) },
-                YOffsetVectorConverter,
-                transitionProgressToValue = {
-                    Offset(
-                        x = 0f,
-                        y =
-                            (1 -
-                                FastOutSlowInEasing.transform(
-                                    it.normalize(delayFractionOfTransition, 1f)
-                                )) * BOUNCER_INITIAL_TRANSLATION.toPx(),
-                    )
-                },
-            ),
-        )
+    if (viewModel.shouldDelayBouncerContent()) {
+        val awaitDelay = viewModel::awaitShowBouncerContents
+        val delayFractionOfTransition =
+            viewModel.delayForPassiveAuth.inWholeMilliseconds.toFloat() /
+                (BOUNCER_CONTENTS_ALPHA_IN_ANIMATION_DURATION +
+                    viewModel.delayForPassiveAuth.inWholeMilliseconds)
+
+        if (viewModel.shouldDelayBouncerContainerWithContent()) {
+            fadeInDelayed(
+                Bouncer.Elements.ContainerBackground,
+                awaitDelay,
+                delayFractionOfTransition,
+            )
+        } else {
+            fade(Bouncer.Elements.ContainerBackground)
+        }
+        translateUpDelayed(Bouncer.Elements.Content, awaitDelay, delayFractionOfTransition)
+        fadeInDelayed(Bouncer.Elements.Content, awaitDelay, delayFractionOfTransition)
+        fadeInDelayed(Bouncer.Elements.BottomButtons, awaitDelay, delayFractionOfTransition)
     } else {
+        fade(Bouncer.Elements.ContainerBackground)
         translate(Bouncer.Elements.Content, y = BOUNCER_INITIAL_TRANSLATION)
         fade(Bouncer.Elements.Content)
+        fade(Bouncer.Elements.BottomButtons)
     }
+}
+
+private fun TransitionBuilder.translateUpDelayed(
+    matcher: ElementMatcher,
+    awaitDelay: suspend () -> Unit,
+    delayFractionOfTransition: Float,
+) {
+    transformation(
+        matcher,
+        DelayedPropertyTransformationFactory(
+            awaitDelay,
+            PropertyTransformation.Property.Offset,
+            initialValue = { element, content ->
+                val targetOffset = element.targetOffset(content) ?: Offset.Zero
+                Offset(targetOffset.x, y = targetOffset.y + BOUNCER_INITIAL_TRANSLATION.toPx())
+            },
+            targetValue = { element, content -> element.targetOffset(content) ?: Offset.Zero },
+            converter = Offset.VectorConverter,
+            transitionProgressToValue = { targetValue, progress ->
+                Offset(
+                    x = targetValue.x,
+                    y =
+                        targetValue.y +
+                            (1 -
+                                FastOutSlowInEasing.transform(
+                                    progress.normalize(delayFractionOfTransition, 1f)
+                                )) * BOUNCER_INITIAL_TRANSLATION.toPx(),
+                )
+            },
+            selectLessProgressed = { u, v -> if (u.y > v.y) u else v },
+        ),
+    )
+}
+
+private fun TransitionBuilder.fadeInDelayed(
+    matcher: ElementMatcher,
+    awaitDelay: suspend () -> Unit,
+    delayFractionOfTransition: Float,
+) {
+    transformation(
+        matcher,
+        DelayedPropertyTransformationFactory(
+            awaitDelay,
+            PropertyTransformation.Property.Alpha,
+            initialValue = { _, _ -> 0f },
+            targetValue = { _, _ -> 1f },
+            converter = Float.VectorConverter,
+            transitionProgressToValue = { _, progress ->
+                progress.normalize(delayFractionOfTransition, 1f)
+            },
+            selectLessProgressed = ::minOf,
+        ),
+    )
 }
 
 const val TO_BOUNCER_FADE_FRACTION = 0.5f
 const val TO_BOUNCER_SWIPE_DISTANCE_FRACTION = 0.5f
 private const val BOUNCER_CONTENTS_ALPHA_IN_ANIMATION_DURATION = 250
 private const val TAG = "ToBouncerTransition"
-private val YOffsetVectorConverter: TwoWayConverter<Offset, AnimationVector1D> =
-    TwoWayConverter(
-        convertToVector = { AnimationVector1D(it.y) },
-        convertFromVector = { Offset(0f, it.value) },
-    )
 
 /**
  * Creates a [CustomPropertyTransformation] that animates [transformedProperty] from [initialValue]
- * to [targetValue] after a delay of [ToBouncerTransitionViewModel.delayForPassiveAuth].
+ * to [targetValue] after the [awaitDelay] suspend fun finishes.
  *
- * When the transition is initiated by a swipe, the swipe could still be ongoing when the delay
- * finishes, in that case the property transformation will rely on the
- * [TransitionState.Transition.progress] with [transitionProgressToValue] and use the minimum of
- * this or the animated value.
+ * When the transition is initiated by a swipe, the swipe could still be ongoing when the signal
+ * emits, in that case the property transformation will rely on the
+ * [TransitionState.Transition.progress] with [transitionProgressToValue] and use
+ * [selectLessProgressed] to pick either the animated value or the value based on the transition
+ * progress.
  */
-private class PassiveAuthDelayPropertyTransformationFactory<T>(
-    private val delay: Duration,
+private class DelayedPropertyTransformationFactory<T, V : AnimationVector>(
+    private val awaitDelay: suspend () -> Unit,
     private val transformedProperty: PropertyTransformation.Property<T>,
-    private val initialValue: PropertyTransformationScope.() -> T,
-    private val targetValue: PropertyTransformationScope.() -> T,
-    private val twoWayConverter: TwoWayConverter<T, AnimationVector1D>,
-    private val transitionProgressToValue: PropertyTransformationScope.(Float) -> T,
+    private val initialValue: PropertyTransformationScope.(ElementKey, ContentKey) -> T,
+    private val targetValue: PropertyTransformationScope.(ElementKey, ContentKey) -> T,
+    private val converter: TwoWayConverter<T, V>,
+    private val transitionProgressToValue:
+        PropertyTransformationScope.(targetValue: T, progress: Float) -> T,
+    private val selectLessProgressed: (T, T) -> T,
 ) : Transformation.Factory {
     override fun create(): Transformation {
         return object : CustomPropertyTransformation<T> {
-            var propertyAnimatable: Animatable<T, AnimationVector1D>? = null
+            var propertyAnimatable: Animatable<T, V>? = null
+            var propertyTargetValue: T? = null
 
             override fun PropertyTransformationScope.transform(
                 content: ContentKey,
@@ -131,36 +169,33 @@ private class PassiveAuthDelayPropertyTransformationFactory<T>(
                 transition: TransitionState.Transition,
                 transitionScope: CoroutineScope,
             ): T {
+                val targetValue =
+                    propertyTargetValue
+                        ?: targetValue(element, content).also { propertyTargetValue = it }
                 var animatable = propertyAnimatable
                 if (animatable == null) {
-                    animatable = Animatable(initialValue(), twoWayConverter)
+                    animatable = Animatable(initialValue(element, content), converter)
                     propertyAnimatable = animatable
                     transitionScope.launch {
-                        d { "starting passive auth delay for $property" }
-                        delay(delay)
-                        d { "passive auth delay ended, animating in $property bouncer contents" }
+                        d { "waiting for delay for $property" }
+                        awaitDelay()
+                        d { "delay ended, animating in $property bouncer contents" }
                         animatable.animateTo(
-                            targetValue(),
+                            targetValue,
                             tween(durationMillis = BOUNCER_CONTENTS_ALPHA_IN_ANIMATION_DURATION),
                         )
                     }
                 }
-                val basedOnTransitionProgress = transitionProgressToValue(transition.progress)
+                val basedOnTransitionProgress =
+                    transitionProgressToValue(targetValue, transition.progress)
                 val animatedValue = animatable.value
-                val computedValue =
-                    if (transition.isInitiatedByUserInput) {
-                        min(
-                            // rely on progress as well to handle slow swipes where the animatable
-                            // ends and swipe is still happening
-                            twoWayConverter.convertToVector(basedOnTransitionProgress).value,
-                            twoWayConverter.convertToVector(animatedValue).value,
-                        )
-                    } else {
-                        twoWayConverter.convertToVector(animatedValue).value
-                    }
                 val outputValue =
-                    twoWayConverter.convertFromVector(AnimationVector1D(computedValue))
-                d { "computedValue for $property = $computedValue, $outputValue" }
+                    if (transition.isInitiatedByUserInput) {
+                        selectLessProgressed(basedOnTransitionProgress, animatedValue)
+                    } else {
+                        animatedValue
+                    }
+                d { "computedValue for $property = $outputValue" }
                 return outputValue
             }
 

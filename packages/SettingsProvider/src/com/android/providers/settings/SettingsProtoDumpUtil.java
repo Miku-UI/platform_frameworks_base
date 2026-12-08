@@ -1887,6 +1887,12 @@ class SettingsProtoDumpUtil {
                 SecureSettingsProto.Accessibility
                         .ACCESSIBILITY_FORCE_INVERT_COLOR_ENABLED);
         dumpSetting(s, p,
+                Settings.Secure.ACCESSIBILITY_COLOR_FILTER_ENABLED,
+                SecureSettingsProto.Accessibility.ACCESSIBILITY_COLOR_FILTER_ENABLED);
+        dumpSetting(s, p,
+                Settings.Secure.ACCESSIBILITY_COLOR_FILTER,
+                SecureSettingsProto.Accessibility.ACCESSIBILITY_COLOR_FILTER);
+        dumpSetting(s, p,
                 Settings.Secure.ACCESSIBILITY_MAGNIFICATION_JOYSTICK_ENABLED,
                 SecureSettingsProto.Accessibility
                         .ACCESSIBILITY_MAGNIFICATION_JOYSTICK_ENABLED);
@@ -1898,6 +1904,10 @@ class SettingsProtoDumpUtil {
                 Settings.Secure.ACCESSIBILITY_MAGNIFICATION_MAGNIFY_NAV_AND_IME,
                 SecureSettingsProto.Accessibility
                         .ACCESSIBILITY_MAGNIFICATION_MAGNIFY_NAV_AND_IME);
+        dumpSetting(s, p,
+                Settings.Secure.ACCESSIBILITY_MAGNIFICATION_PANEL_BUTTON_ENABLED,
+                SecureSettingsProto.Accessibility
+                        .ACCESSIBILITY_MAGNIFICATION_PANEL_BUTTON_ENABLED);
         dumpSetting(s, p,
                 Settings.Secure.ACCESSIBILITY_PINCH_TO_ZOOM_ANYWHERE_ENABLED,
                 SecureSettingsProto.Accessibility
@@ -2466,6 +2476,9 @@ class SettingsProtoDumpUtil {
         dumpSetting(s, p,
                 Settings.Secure.IN_CALL_NOTIFICATION_ENABLED,
                 SecureSettingsProto.Notification.IN_CALL_NOTIFICATION_ENABLED);
+        dumpSetting(s, p,
+                Settings.Secure.NOTIFICATION_ICONS_STATUS,
+                SecureSettingsProto.Notification.NOTIFICATION_ICONS_STATUS);
         p.end(notificationToken);
 
         final long oneHandedToken = p.start(SecureSettingsProto.ONEHANDED);
@@ -2678,6 +2691,15 @@ class SettingsProtoDumpUtil {
                 SecureSettingsProto.Sounds.CHARGING_VIBRATION_ENABLED);
         p.end(soundsToken);
 
+        final long statusBarToken = p.start(SecureSettingsProto.STATUS_BAR);
+        dumpSetting(s, p,
+                Settings.Secure.STATUS_BAR_AGENT_ICON_ENABLED,
+                SecureSettingsProto.StatusBar.AGENT_ICON_ENABLED);
+        dumpSetting(s, p,
+                Settings.Secure.STATUS_BAR_SHOW_MUTE_ICON,
+                SecureSettingsProto.StatusBar.SHOW_MUTE_ICON);
+        p.end(statusBarToken);
+
         dumpSetting(s, p,
                 Settings.Secure.STYLUS_POINTER_ICON_ENABLED,
                 SecureSettingsProto.STYLUS_POINTER_ICON_ENABLED);
@@ -2795,6 +2817,10 @@ class SettingsProtoDumpUtil {
                 Settings.Secure.CHARGE_OPTIMIZATION_MODE,
                 SecureSettingsProto.CHARGE_OPTIMIZATION_MODE);
         p.end(zenToken);
+
+        dumpSetting(s, p,
+                Settings.Secure.EXTERNAL_DISPLAY_NAVBAR_MODE,
+                SecureSettingsProto.EXTERNAL_DISPLAY_NAVBAR_MODE);
 
         // Please insert new settings using the same order as in SecureSettingsProto.
         p.end(token);

@@ -21,6 +21,7 @@ import android.content.res.Configuration
 import android.graphics.Rect
 import com.android.internal.protolog.ProtoLog
 import com.android.wm.shell.protolog.ShellProtoLogGroup.WM_SHELL_DESKTOP_MODE
+import com.android.wm.shell.windowdecor.tiling.OnAnimationStartListener
 import com.android.wm.shell.windowdecor.tiling.SnapEventHandler
 
 /** Encapsulate the logic related to [SnapEventHandler]. */
@@ -37,10 +38,19 @@ class SnapController() : SnapEventHandler {
         taskInfo: ActivityManager.RunningTaskInfo,
         currentDragBounds: Rect,
         position: DesktopTasksController.SnapPosition,
-    ): Boolean =
-        delegateIfRunning {
-            snapEventHandler.snapToHalfScreen(taskInfo, currentDragBounds, position)
+        destinationDisplayId: Int,
+        onAnimationStart: OnAnimationStartListener?,
+    ): Boolean {
+        return delegateIfRunning {
+            snapEventHandler.snapToHalfScreen(
+                taskInfo,
+                currentDragBounds,
+                position,
+                destinationDisplayId,
+                onAnimationStart,
+            )
         } ?: false
+    }
 
     override fun snapPersistedTaskToHalfScreen(
         taskInfo: ActivityManager.RunningTaskInfo,
@@ -131,7 +141,7 @@ class SnapController() : SnapEventHandler {
         } else {
             ProtoLog.w(
                 WM_SHELL_DESKTOP_MODE,
-                "$TAG: SnapController is not running! SnapEventHandler missing!",
+                "SnapController is not running! SnapEventHandler missing!",
             )
             null
         }

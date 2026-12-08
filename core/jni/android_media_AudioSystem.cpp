@@ -201,6 +201,7 @@ static struct {
     jfieldID    mCriteria;
     jfieldID    mAllowPrivilegedPlaybackCapture;
     jfieldID    mVoiceCommunicationCaptureAllowed;
+    jfieldID    mIsBatchCapture;
     // other fields unused by JNI
 } gAudioMixingRuleFields;
 
@@ -312,12 +313,12 @@ public:
     JNIAudioPortCallback(JNIEnv* env, jobject thiz, jobject weak_thiz);
     ~JNIAudioPortCallback();
 
-    virtual void onAudioPortListUpdate();
+    virtual void onAudioPortListUpdate(audio_port_type_t type);
     virtual void onAudioPatchListUpdate();
     virtual void onServiceDied();
 
 private:
-    void sendEvent(int event);
+    void sendEvent(int event, int arg1 = 0);
 
     jclass      mClass;     // Reference to AudioPortEventHandler class
     jobject     mObject;    // Weak ref to AudioPortEventHandler Java object to call on
@@ -351,23 +352,23 @@ JNIAudioPortCallback::~JNIAudioPortCallback()
     env->DeleteGlobalRef(mClass);
 }
 
-void JNIAudioPortCallback::sendEvent(int event)
+void JNIAudioPortCallback::sendEvent(int event, int arg1)
 {
     JNIEnv *env = AndroidRuntime::getJNIEnv();
     if (env == NULL) {
         return;
     }
     env->CallStaticVoidMethod(mClass, gAudioPortEventHandlerMethods.postEventFromNative, mObject,
-                              event, 0, 0, NULL);
+                              event, arg1, 0, NULL);
     if (env->ExceptionCheck()) {
         ALOGW("An exception occurred while notifying an event.");
         env->ExceptionClear();
     }
 }
 
-void JNIAudioPortCallback::onAudioPortListUpdate()
+void JNIAudioPortCallback::onAudioPortListUpdate(audio_port_type_t type)
 {
-    sendEvent(AUDIOPORT_EVENT_PORT_LIST_UPDATED);
+    sendEvent(AUDIOPORT_EVENT_PORT_LIST_UPDATED, static_cast<int> (type));
 }
 
 void JNIAudioPortCallback::onAudioPatchListUpdate()
@@ -1588,7 +1589,7 @@ static bool setGeneration(JNIEnv *env, jintArray jGeneration, unsigned int gener
 
 static jint
 android_media_AudioSystem_listAudioPorts(JNIEnv *env, jobject clazz,
-                                         jobject jPorts, jintArray jGeneration)
+                                         jobject jPorts, jintArray jGeneration, jint type)
 {
     ALOGV("listAudioPorts");
 
@@ -1607,8 +1608,9 @@ android_media_AudioSystem_listAudioPorts(JNIEnv *env, jobject clazz,
 
     unsigned int generation;
     std::vector<audio_port_v7> nPorts;
-    status_t status = AudioSystem::listAudioPorts(AUDIO_PORT_ROLE_NONE, AUDIO_PORT_TYPE_NONE,
-                                         nPorts, &generation);
+    status_t status = AudioSystem::listAudioPorts(AUDIO_PORT_ROLE_NONE,
+                                                  static_cast<audio_port_type_t>(type),
+                                                  nPorts, &generation);
 
     jint jStatus = nativeToJavaStatus(status);
     if (jStatus == AUDIO_JAVA_SUCCESS) {
@@ -1959,16 +1961,17 @@ android_media_AudioSystem_stopAudioSource(JNIEnv *env, jobject clazz, jint handl
     return nativeToJavaStatus(status);
 }
 
-static void
-android_media_AudioSystem_eventHandlerSetup(JNIEnv *env, jobject thiz, jobject weak_this)
-{
+static jint android_media_AudioSystem_eventHandlerSetup(JNIEnv* env, jobject thiz,
+                                                        jobject weak_this) {
     ALOGV("eventHandlerSetup");
 
     sp<JNIAudioPortCallback> callback = new JNIAudioPortCallback(env, thiz, weak_this);
 
-    if (AudioSystem::addAudioPortCallback(callback) == NO_ERROR) {
+    status_t status = AudioSystem::addAudioPortCallback(callback);
+    if (status == NO_ERROR) {
         setJniCallback(env, thiz, callback);
     }
+    return nativeToJavaStatus(status);
 }
 
 static void
@@ -2247,7 +2250,8 @@ static jint nativeAudioMixToJavaAudioMixingRule(JNIEnv *env, const AudioMix &nAu
     *jAudioMixingRule = env->NewObject(gAudioMixingRuleClass, gAudioMixingRuleCstor,
                                        nAudioMix.mMixType, jAudioMixMatchCriterionList,
                                        nAudioMix.mAllowPrivilegedMediaPlaybackCapture,
-                                       nAudioMix.mVoiceCommunicationCaptureAllowed);
+                                       nAudioMix.mVoiceCommunicationCaptureAllowed,
+                                       nAudioMix.mIsBatchCapture);
     return AUDIO_JAVA_SUCCESS;
 }
 
@@ -2299,6 +2303,8 @@ static jint convertAudioMixToNative(JNIEnv *env, AudioMix *nAudioMix, const jobj
             env->GetBooleanField(jRule, gAudioMixingRuleFields.mAllowPrivilegedPlaybackCapture);
     nAudioMix->mVoiceCommunicationCaptureAllowed =
             env->GetBooleanField(jRule, gAudioMixingRuleFields.mVoiceCommunicationCaptureAllowed);
+    nAudioMix->mIsBatchCapture =
+            env->GetBooleanField(jRule, gAudioMixingRuleFields.mIsBatchCapture);
 
     jobject jToken = env->GetObjectField(jAudioMix, gAudioMixFields.mToken);
 
@@ -2756,7 +2762,15 @@ static jint android_media_AudioSystem_setSupportedSystemUsages(JNIEnv *env, jobj
 
 static jint
 android_media_AudioSystem_setAllowedCapturePolicy(JNIEnv *env, jobject thiz, jint uid, jint flags) {
-    return AudioSystem::setAllowedCapturePolicy(uid, static_cast<audio_flags_mask_t>(flags));
+    status_t status =
+            AudioSystem::setAllowedCapturePolicy(uid, static_cast<audio_flags_mask_t>(flags));
+    if (status == NO_ERROR) {
+        return kAudioStatusOk;
+    } else if (status == NO_INIT) {
+        return kAudioStatusMediaServerDied;
+    } else {
+        return kAudioStatusError;
+    }
 }
 
 static jint
@@ -3490,7 +3504,7 @@ static const JNINativeMethod gMethods[] = {
         MAKE_AUDIO_SYSTEM_METHOD(checkAudioFlinger),
         MAKE_JNI_NATIVE_METHOD("setAudioFlingerBinder", "(Landroid/os/IBinder;)V",
                                android_media_AudioSystem_setAudioFlingerBinder),
-        MAKE_JNI_NATIVE_METHOD("listAudioPorts", "(Ljava/util/ArrayList;[I)I",
+        MAKE_JNI_NATIVE_METHOD("listAudioPorts", "(Ljava/util/ArrayList;[II)I",
                                android_media_AudioSystem_listAudioPorts),
         MAKE_JNI_NATIVE_METHOD("getSupportedDeviceTypes", "(ILandroid/util/IntArray;)I",
                                android_media_AudioSystem_getSupportedDeviceTypes),
@@ -3628,7 +3642,7 @@ static const JNINativeMethod gMethods[] = {
 };
 
 static const JNINativeMethod gEventHandlerMethods[] =
-        {MAKE_JNI_NATIVE_METHOD("native_setup", "(Ljava/lang/Object;)V",
+        {MAKE_JNI_NATIVE_METHOD("native_setup", "(Ljava/lang/Object;)I",
                                 android_media_AudioSystem_eventHandlerSetup),
          MAKE_JNI_NATIVE_METHOD_AUTOSIG("native_finalize",
                                         android_media_AudioSystem_eventHandlerFinalize)};
@@ -3824,7 +3838,7 @@ int register_android_media_AudioSystem(JNIEnv *env)
     jclass audioMixingRuleClass = FindClassOrDie(env, "android/media/audiopolicy/AudioMixingRule");
     gAudioMixingRuleClass = MakeGlobalRefOrDie(env, audioMixingRuleClass);
     gAudioMixingRuleCstor = GetMethodIDOrDie(env, audioMixingRuleClass, "<init>",
-                                                 "(ILjava/util/Collection;ZZ)V");
+                                                 "(ILjava/util/Collection;ZZZ)V");
     gAudioMixingRuleFields.mCriteria = GetFieldIDOrDie(env, audioMixingRuleClass, "mCriteria",
                                                        "Ljava/util/ArrayList;");
     gAudioMixingRuleFields.mAllowPrivilegedPlaybackCapture =
@@ -3832,6 +3846,8 @@ int register_android_media_AudioSystem(JNIEnv *env)
 
     gAudioMixingRuleFields.mVoiceCommunicationCaptureAllowed =
             GetFieldIDOrDie(env, audioMixingRuleClass, "mVoiceCommunicationCaptureAllowed", "Z");
+    gAudioMixingRuleFields.mIsBatchCapture =
+            GetFieldIDOrDie(env, audioMixingRuleClass, "mIsBatchCapture", "Z");
 
     jclass audioAttributesClass = FindClassOrDie(env, "android/media/AudioAttributes");
     gAudioAttributesClass = MakeGlobalRefOrDie(env, audioAttributesClass);

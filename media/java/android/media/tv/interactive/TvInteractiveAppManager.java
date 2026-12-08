@@ -17,11 +17,13 @@
 package android.media.tv.interactive;
 
 import android.annotation.CallbackExecutor;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.SystemService;
 import android.content.Context;
+import android.graphics.Bitmap;
 import android.graphics.Rect;
 import android.media.PlaybackParams;
 import android.media.tv.AdBuffer;
@@ -41,6 +43,7 @@ import android.os.IBinder;
 import android.os.Looper;
 import android.os.Message;
 import android.os.RemoteException;
+import android.text.TextUtils;
 import android.util.Log;
 import android.util.Pools;
 import android.util.SparseArray;
@@ -50,6 +53,7 @@ import android.view.InputEventSender;
 import android.view.Surface;
 import android.view.View;
 
+import com.android.internal.annotations.GuardedBy;
 import com.android.internal.util.Preconditions;
 
 import java.lang.annotation.Retention;
@@ -68,7 +72,7 @@ public final class TvInteractiveAppManager {
     // TODO: cleanup and unhide public APIs
     private static final String TAG = "TvInteractiveAppManager";
 
-    /** @hide */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(flag = false, prefix = "SERVICE_STATE_", value = {
             SERVICE_STATE_UNREALIZED,
@@ -99,7 +103,7 @@ public final class TvInteractiveAppManager {
     public static final int SERVICE_STATE_ERROR = 4;
 
 
-    /** @hide */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(flag = false, prefix = "INTERACTIVE_APP_STATE_", value = {
             INTERACTIVE_APP_STATE_STOPPED,
@@ -121,7 +125,7 @@ public final class TvInteractiveAppManager {
      */
     public static final int INTERACTIVE_APP_STATE_ERROR = 3;
 
-    /** @hide */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(flag = false, prefix = "ERROR_", value = {
             ERROR_NONE,
@@ -132,6 +136,11 @@ public final class TvInteractiveAppManager {
             ERROR_BLOCKED,
             ERROR_ENCRYPTED,
             ERROR_UNKNOWN_CHANNEL,
+            ERROR_INTERACTIVE_APP_NOT_FOUND,
+            ERROR_FORBIDDEN_BY_TERMINAL,
+            ERROR_FORBIDDEN_BY_USER,
+            ERROR_INTERNAL_SERVER_ERROR,
+            ERROR_SERVICE_UNAVAILABLE,
     })
     public @interface ErrorCode {}
 
@@ -139,6 +148,34 @@ public final class TvInteractiveAppManager {
      * No error.
      */
     public static final int ERROR_NONE = 0;
+
+    @Hide
+    @Retention(RetentionPolicy.SOURCE)
+    @IntDef(flag = false, prefix = "PIN_VERIFICATION_RESULT_", value = {
+            PIN_VERIFICATION_RESULT_CORRECT,
+            PIN_VERIFICATION_RESULT_INCORRECT,
+            PIN_VERIFICATION_RESULT_LOCKED,
+    })
+    public @interface PinVerificationResult {}
+
+    /**
+     * Correct PIN.
+     */
+    @Hide
+    public static final int PIN_VERIFICATION_RESULT_CORRECT = 0;
+
+    /**
+     * Incorrect PIN.
+     */
+    @Hide
+    public static final int PIN_VERIFICATION_RESULT_INCORRECT = 1;
+
+    /**
+     * PIN entry is locked because an invalid PIN has been entered too many times.
+     */
+    @Hide
+    public static final int PIN_VERIFICATION_RESULT_LOCKED = 2;
+
     /**
      * Unknown error code.
      */
@@ -168,7 +205,37 @@ public final class TvInteractiveAppManager {
      */
     public static final int ERROR_UNKNOWN_CHANNEL = 7;
 
-    /** @hide */
+    /**
+     * Error code when the interactive app is not found.
+     */
+    @Hide
+    public static final int ERROR_INTERACTIVE_APP_NOT_FOUND = 8;
+
+    /**
+     * Error code when the operation is rejected by the terminal.
+     */
+    @Hide
+    public static final int ERROR_FORBIDDEN_BY_TERMINAL = 9;
+
+    /**
+     * Error code when operation is forbidden by a user action or setting.
+     */
+    @Hide
+    public static final int ERROR_FORBIDDEN_BY_USER = 10;
+
+    /**
+     * Error code when an internal server error occurs.
+     */
+    @Hide
+    public static final int ERROR_INTERNAL_SERVER_ERROR = 11;
+
+    /**
+     * Error code when service is unavailable.
+     */
+    @Hide
+    public static final int ERROR_SERVICE_UNAVAILABLE = 12;
+
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(flag = false, prefix = "TELETEXT_APP_STATE_", value = {
             TELETEXT_APP_STATE_SHOW,
@@ -188,6 +255,46 @@ public final class TvInteractiveAppManager {
      * State of Teletext app: error
      */
     public static final int TELETEXT_APP_STATE_ERROR = 3;
+
+    @Hide
+    @Retention(RetentionPolicy.SOURCE)
+    @IntDef(flag = false, prefix = "STREAMING_PLAYBACK_STATUS_", value = {
+            STREAMING_PLAYBACK_STATUS_PLAYING,
+            STREAMING_PLAYBACK_STATUS_PAUSED,
+            STREAMING_PLAYBACK_STATUS_STOPPED,
+            STREAMING_PLAYBACK_STATUS_ERROR,
+            STREAMING_PLAYBACK_STATUS_READY})
+    public @interface StreamingPlaybackStatus {}
+
+    /**
+     * Streaming playback status: playing
+     */
+    @Hide
+    public static final int STREAMING_PLAYBACK_STATUS_PLAYING = 1;
+
+    /**
+     * Streaming playback status: paused
+     */
+    @Hide
+    public static final int STREAMING_PLAYBACK_STATUS_PAUSED = 2;
+
+    /**
+     * Streaming playback status: stopped
+     */
+    @Hide
+    public static final int STREAMING_PLAYBACK_STATUS_STOPPED = 3;
+
+    /**
+     * Streaming playback status: error
+     */
+    @Hide
+    public static final int STREAMING_PLAYBACK_STATUS_ERROR = 4;
+
+    /**
+     * Streaming playback status: ready
+     */
+    @Hide
+    public static final int STREAMING_PLAYBACK_STATUS_READY = 5;
 
     /**
      * Key for package name in app link.
@@ -316,7 +423,7 @@ public final class TvInteractiveAppManager {
 
     private final ITvInteractiveAppClient mClient;
 
-    /** @hide */
+    @Hide
     public TvInteractiveAppManager(ITvInteractiveAppManager service, int userId) {
         mService = service;
         mUserId = userId;
@@ -422,6 +529,67 @@ public final class TvInteractiveAppManager {
             }
 
             @Override
+            public void onRequestParentalControlApproval(
+                    int requestId, boolean challengeUser, Bundle keyValues, int seq) {
+                synchronized (mSessionCallbackRecordMap) {
+                    SessionCallbackRecord record = mSessionCallbackRecordMap.get(seq);
+                    if (record == null) {
+                        Log.e(TAG, "Callback not found for seq " + seq);
+                        return;
+                    }
+                    record.postRequestParentalControlApproval(requestId, challengeUser, keyValues);
+                }
+            }
+
+            @Override
+            public void onCancelParentalControlApproval(int seq) {
+                synchronized (mSessionCallbackRecordMap) {
+                    SessionCallbackRecord record = mSessionCallbackRecordMap.get(seq);
+                    if (record == null) {
+                        Log.e(TAG, "Callback not found for seq " + seq);
+                        return;
+                    }
+                    record.postCancelParentalControlApproval();
+                }
+            }
+
+            @Override
+            public void onRequestVerifyParentalControlPin(int requestId, String pcPin, int seq) {
+                synchronized (mSessionCallbackRecordMap) {
+                    SessionCallbackRecord record = mSessionCallbackRecordMap.get(seq);
+                    if (record == null) {
+                        Log.e(TAG, "Callback not found for seq " + seq);
+                        return;
+                    }
+                    record.postVerifyParentalControlPinRequest(requestId, pcPin);
+                }
+            }
+
+            @Override
+            public void onRequestParentalControlPinLength(int seq) {
+                synchronized (mSessionCallbackRecordMap) {
+                    SessionCallbackRecord record = mSessionCallbackRecordMap.get(seq);
+                    if (record == null) {
+                        Log.e(TAG, "Callback not found for seq " + seq);
+                        return;
+                    }
+                    record.postParentalControlPinLengthRequest();
+                }
+            }
+
+            @Override
+            public void onSetParentalControlPin(String oldPcPin, String newPcPin, int seq) {
+                synchronized (mSessionCallbackRecordMap) {
+                    SessionCallbackRecord record = mSessionCallbackRecordMap.get(seq);
+                    if (record == null) {
+                        Log.e(TAG, "Callback not found for seq " + seq);
+                        return;
+                    }
+                    record.postSetParentalControlPin(oldPcPin, newPcPin);
+                }
+            }
+
+            @Override
             public void onSetVideoBounds(Rect rect, int seq) {
                 synchronized (mSessionCallbackRecordMap) {
                     SessionCallbackRecord record = mSessionCallbackRecordMap.get(seq);
@@ -434,6 +602,19 @@ public final class TvInteractiveAppManager {
             }
 
             @Override
+            public void onSetVideoBoundsSourceDisplay(
+                    Rect sourceBound, Rect displayBound, int seq) {
+                synchronized (mSessionCallbackRecordMap) {
+                    SessionCallbackRecord record = mSessionCallbackRecordMap.get(seq);
+                    if (record == null) {
+                        Log.e(TAG, "Callback not found for seq " + seq);
+                        return;
+                    }
+                    record.postSetVideoBounds(sourceBound, displayBound);
+                }
+            }
+
+            @Override
             public void onAdRequest(AdRequest request, int seq) {
                 synchronized (mSessionCallbackRecordMap) {
                     SessionCallbackRecord record = mSessionCallbackRecordMap.get(seq);
@@ -442,6 +623,18 @@ public final class TvInteractiveAppManager {
                         return;
                     }
                     record.postAdRequest(request);
+                }
+            }
+
+            @Override
+            public void onRequestCurrentVideoBoundsWithTarget(int target, int seq) {
+                synchronized (mSessionCallbackRecordMap) {
+                    SessionCallbackRecord record = mSessionCallbackRecordMap.get(seq);
+                    if (record == null) {
+                        Log.e(TAG, "Callback not found for seq " + seq);
+                        return;
+                    }
+                    record.postRequestCurrentVideoBounds(target);
                 }
             }
 
@@ -750,6 +943,122 @@ public final class TvInteractiveAppManager {
                     }
                 }
             }
+
+            @Override
+            public void onInteractiveAppStreamingTracksChanged(List<TvTrackInfo> tracks, int seq) {
+                synchronized (mSessionCallbackRecordMap) {
+                    SessionCallbackRecord record = mSessionCallbackRecordMap.get(seq);
+                    if (record == null) {
+                        Log.e(TAG, "Callback not found for seq " + seq);
+                        return;
+                    }
+                    if (record.mSession.updateInteractiveAppStreamingTracks(tracks)) {
+                        record.postInteractiveAppStreamingTracksChanged(tracks);
+                    }
+                }
+            }
+
+            @Override
+            public void onKeySetChanged(int value, int[] otherKeys, int seq) {
+                synchronized (mSessionCallbackRecordMap) {
+                    SessionCallbackRecord record = mSessionCallbackRecordMap.get(seq);
+                    if (record == null) {
+                        Log.e(TAG, "Callback not found for seq " + seq);
+                        return;
+                    }
+                    record.postKeySetChanged(value, otherKeys);
+                }
+            }
+
+            @Override
+            public void onReplaceUiElements(int[] elements, int seq) {
+                synchronized (mSessionCallbackRecordMap) {
+                    SessionCallbackRecord record = mSessionCallbackRecordMap.get(seq);
+                    if (record == null) {
+                        Log.e(TAG, "Callback not found for seq " + seq);
+                        return;
+                    }
+                    record.postReplaceUiElements(elements);
+                }
+            }
+
+            @Override
+            public void onOperatorAppSupportedStatus(boolean supported, int seq) {
+                synchronized (mSessionCallbackRecordMap) {
+                    SessionCallbackRecord record = mSessionCallbackRecordMap.get(seq);
+                    if (record == null) {
+                        Log.e(TAG, "Callback not found for seq " + seq);
+                        return;
+                    }
+                    record.postOperatorAppSupportedStatus(supported);
+                }
+            }
+
+            @Override
+            public void onOperatorAppUpdateRequest(OperatorAppServiceInfo opAppInfo,
+                    boolean immediate, int seq) {
+                synchronized (mSessionCallbackRecordMap) {
+                    SessionCallbackRecord record = mSessionCallbackRecordMap.get(seq);
+                    if (record == null) {
+                        Log.e(TAG, "Callback not found for seq " + seq);
+                        return;
+                    }
+                    record.postOperatorAppUpdateRequest(opAppInfo, immediate);
+                }
+            }
+
+            @Override
+            public void onOperatorAppStatusChanged(OperatorAppServiceInfo opAppInfo, int status,
+                    Bundle extra, int seq) {
+                synchronized (mSessionCallbackRecordMap) {
+                    SessionCallbackRecord record = mSessionCallbackRecordMap.get(seq);
+                    if (record == null) {
+                        Log.e(TAG, "Callback not found for seq " + seq);
+                        return;
+                    }
+                    record.postOperatorAppStatusChanged(opAppInfo, status, extra);
+                }
+            }
+
+            @Override
+            public void onOperatorAppStateChanged(OperatorAppServiceInfo opAppInfo, int state,
+                    int seq) {
+                synchronized (mSessionCallbackRecordMap) {
+                    SessionCallbackRecord record = mSessionCallbackRecordMap.get(seq);
+                    if (record == null) {
+                        Log.e(TAG, "Callback not found for seq " + seq);
+                        return;
+                    }
+                    record.postOperatorAppStateChanged(opAppInfo, state);
+                }
+            }
+
+            @Override
+            public void onInteractiveAppStreamingTrackSelected(int type, String trackId, int seq) {
+                synchronized (mSessionCallbackRecordMap) {
+                    SessionCallbackRecord record = mSessionCallbackRecordMap.get(seq);
+                    if (record == null) {
+                        Log.e(TAG, "Callback not found for seq " + seq);
+                        return;
+                    }
+                    if (record.mSession.updateInteractiveAppStreamingTrackSelection(
+                            type, trackId)) {
+                        record.postInteractiveAppStreamingTrackSelected(type, trackId);
+                    }
+                }
+            }
+
+            @Override
+            public void onStreamingPlaybackStatusChanged(int status, int seq) {
+                synchronized (mSessionCallbackRecordMap) {
+                    SessionCallbackRecord record = mSessionCallbackRecordMap.get(seq);
+                    if (record == null) {
+                        Log.e(TAG, "Callback not found for seq " + seq);
+                        return;
+                    }
+                    record.postStreamingPlaybackStatusChanged(status);
+                }
+            }
         };
         ITvInteractiveAppManagerCallback managerCallback =
                 new ITvInteractiveAppManagerCallback.Stub() {
@@ -795,6 +1104,27 @@ public final class TvInteractiveAppManager {
                 synchronized (mLock) {
                     for (TvInteractiveAppCallbackRecord record : mCallbackRecords) {
                         record.postStateChanged(iAppServiceId, type, state, err);
+                    }
+                }
+            }
+
+            @Override
+            public void onNotifyOperatorAppPackageStatus(String iAppServiceId,
+                    OperatorAppServiceInfo opAppInfo, int status, Bundle extra) {
+                synchronized (mLock) {
+                    for (TvInteractiveAppCallbackRecord record : mCallbackRecords) {
+                        record.postNotifyOperatorAppPackageStatus(iAppServiceId, opAppInfo,
+                                status, extra);
+                    }
+                }
+            }
+
+            @Override
+            public void onSendOperatorAppIcon(String iAppServiceId,
+                    OperatorAppServiceInfo opAppInfo, Bitmap icon) {
+                synchronized (mLock) {
+                    for (TvInteractiveAppCallbackRecord record : mCallbackRecords) {
+                        record.postSendOperatorAppIcon(iAppServiceId, opAppInfo, icon);
                     }
                 }
             }
@@ -856,8 +1186,8 @@ public final class TvInteractiveAppManager {
          *
          * @param iAppInfo The <code>TvInteractiveAppServiceInfo</code> object that contains new
          *                 information.
-         * @hide
          */
+        @Hide
         public void onTvInteractiveAppServiceInfoUpdated(
                 @NonNull TvInteractiveAppServiceInfo iAppInfo) {
         }
@@ -876,6 +1206,40 @@ public final class TvInteractiveAppManager {
                 @TvInteractiveAppServiceInfo.InteractiveAppType int type,
                 @ServiceState int state,
                 @ErrorCode int err) {
+        }
+    }
+
+    /**
+     * Callback used to monitor status of the Operator App.
+     */
+    @Hide
+    public abstract static class OperatorAppCallback extends TvInteractiveAppCallback {
+
+        /**
+         * Called when Operator App package status is changed.
+         *
+         * @param iAppServiceId The ID of the TV Interactive App service.
+         * @param opAppInfo     The information of the Operator App service.
+         * @param status        The package status.
+         * @param extra         The extra information.
+         */
+        @Hide
+        public void onNotifyOperatorAppPackageStatus(@NonNull String iAppServiceId,
+                @NonNull OperatorAppServiceInfo opAppInfo,
+                @OperatorAppServiceInfo.OperatorAppPackageStatus int status,
+                @Nullable Bundle extra) {
+        }
+
+        /**
+         * Called when Operator App icon is sent.
+         *
+         * @param iAppServiceId The ID of the TV Interactive App service.
+         * @param opAppInfo     The information of the Operator App service.
+         * @param icon          The icon bitmap.
+         */
+        @Hide
+        public void onSendOperatorAppIcon(@NonNull String iAppServiceId,
+                @NonNull OperatorAppServiceInfo opAppInfo, @NonNull Bitmap icon) {
         }
     }
 
@@ -938,27 +1302,58 @@ public final class TvInteractiveAppManager {
                 }
             });
         }
+
+        public void postNotifyOperatorAppPackageStatus(String iAppServiceId,
+                OperatorAppServiceInfo opAppInfo, int status, Bundle extra) {
+            mExecutor.execute(new Runnable() {
+                @Override
+                public void run() {
+                    if (mCallback instanceof OperatorAppCallback) {
+                        ((OperatorAppCallback) mCallback).onNotifyOperatorAppPackageStatus(
+                                iAppServiceId, opAppInfo, status, extra);
+                    } else {
+                        Log.e(TAG, "mCallback is not instance of OperatorAppCallback");
+                    }
+                }
+            });
+        }
+
+        public void postSendOperatorAppIcon(String iAppServiceId,
+                OperatorAppServiceInfo opAppInfo, Bitmap icon) {
+            mExecutor.execute(new Runnable() {
+                @Override
+                public void run() {
+                    if (mCallback instanceof OperatorAppCallback) {
+                        ((OperatorAppCallback) mCallback).onSendOperatorAppIcon(
+                                iAppServiceId, opAppInfo, icon);
+                    } else {
+                        Log.e(TAG, "mCallback is not instance of OperatorAppCallback");
+                    }
+                }
+            });
+        }
     }
 
     /**
-     * Creates a {@link Session} for a given TV interactive application.
+     * Creates a {@link Session} for a given TV interactive application with a designated subtype.
      *
      * <p>The number of sessions that can be created at the same time is limited by the capability
      * of the given interactive application.
      *
      * @param iAppServiceId The ID of the interactive application.
      * @param type the type of the interactive application.
+     * @param subtype the subtype of the interactive application.
      * @param callback A callback used to receive the created session.
      * @param handler A {@link Handler} that the session creation will be delivered to.
-     * @hide
      */
-    public void createSession(@NonNull String iAppServiceId, int type,
+    @Hide
+    public void createSession(@NonNull String iAppServiceId, int type, int subtype,
             @NonNull final SessionCallback callback, @NonNull Handler handler) {
-        createSessionInternal(iAppServiceId, type, callback, handler);
+        createSessionInternal(iAppServiceId, type, subtype, callback, handler);
     }
 
-    private void createSessionInternal(String iAppServiceId, int type, SessionCallback callback,
-            Handler handler) {
+    private void createSessionInternal(String iAppServiceId, int type, int subtype,
+            SessionCallback callback, Handler handler) {
         Preconditions.checkNotNull(iAppServiceId);
         Preconditions.checkNotNull(callback);
         Preconditions.checkNotNull(handler);
@@ -967,7 +1362,7 @@ public final class TvInteractiveAppManager {
             int seq = mNextSeq++;
             mSessionCallbackRecordMap.put(seq, record);
             try {
-                mService.createSession(mClient, iAppServiceId, type, seq, mUserId);
+                mService.createSession(mClient, iAppServiceId, type, subtype, seq, mUserId);
             } catch (RemoteException e) {
                 throw e.rethrowFromSystemServer();
             }
@@ -1056,6 +1451,133 @@ public final class TvInteractiveAppManager {
     }
 
     /**
+     * Searches for Operator App.
+     *
+     * @param iAppServiceId The ID of the TV interactive app service.
+     * @param opAppInfo     The information of the Operator App service.
+     * @param method        The search method.
+     * @param extra         The extra information.
+     */
+    @Hide
+    public void searchOperatorApp(@NonNull String iAppServiceId,
+            @NonNull OperatorAppServiceInfo opAppInfo,
+            @OperatorAppServiceInfo.OperatorAppSearchMethod int method,
+            @Nullable Bundle extra) {
+        try {
+            mService.searchOperatorApp(iAppServiceId, opAppInfo, method, extra, mUserId);
+        } catch (RemoteException e) {
+            throw e.rethrowFromSystemServer();
+        }
+    }
+
+    /**
+     * Installs Operator App.
+     *
+     * @param iAppServiceId The ID of the TV interactive app service.
+     * @param opAppInfo     The information of the Operator App service.
+     */
+    @Hide
+    public void installOperatorApp(@NonNull String iAppServiceId,
+            @NonNull OperatorAppServiceInfo opAppInfo) {
+        try {
+            mService.installOperatorApp(iAppServiceId, opAppInfo, mUserId);
+        } catch (RemoteException e) {
+            throw e.rethrowFromSystemServer();
+        }
+    }
+
+    /**
+     * Uninstalls Operator App.
+     *
+     * @param iAppServiceId  The ID of the TV interactive app service.
+     * @param opAppInfo      The information of the Operator App service.
+     * @param method         The uninstall method.
+     * @param launchLocation The launch location.
+     */
+    @Hide
+    public void uninstallOperatorApp(@NonNull String iAppServiceId,
+            @NonNull OperatorAppServiceInfo opAppInfo,
+            @OperatorAppServiceInfo.OperatorAppUninstallMethod int method,
+            @NonNull String launchLocation) {
+        try {
+            mService.uninstallOperatorApp(iAppServiceId, opAppInfo, method, launchLocation,
+                    mUserId);
+        } catch (RemoteException e) {
+            throw e.rethrowFromSystemServer();
+        }
+    }
+
+    /**
+     * Cancels an ongoing Operator App package operation.
+     * supported operations: search/install/update
+     *
+     * @param iAppServiceId The ID of the TV interactive app service.
+     * @param opAppInfo     The information of the Operator App service.
+     */
+    @Hide
+    public void cancelOngoingOperatorAppPackageOperation(@NonNull String iAppServiceId,
+            @NonNull OperatorAppServiceInfo opAppInfo) {
+        try {
+            mService.cancelOngoingOperatorAppPackageOperation(iAppServiceId, opAppInfo, mUserId);
+        } catch (RemoteException e) {
+            throw e.rethrowFromSystemServer();
+        }
+    }
+
+    /**
+     * Updates Operator App.
+     *
+     * @param iAppServiceId The ID of the TV interactive app service.
+     * @param opAppInfo     The information of the Operator App service.
+     * @param method        The search method.
+     * @param extra         The extra information.
+     */
+    @Hide
+    public void updateOperatorApp(@NonNull String iAppServiceId,
+            @NonNull OperatorAppServiceInfo opAppInfo,
+            @OperatorAppServiceInfo.OperatorAppSearchMethod int method,
+            @Nullable Bundle extra) {
+        try {
+            mService.updateOperatorApp(iAppServiceId, opAppInfo, method, extra, mUserId);
+        } catch (RemoteException e) {
+            throw e.rethrowFromSystemServer();
+        }
+    }
+
+    /**
+     * Requests Operator App package status.
+     *
+     * @param iAppServiceId The ID of the TV interactive app service.
+     * @param opAppInfo     The information of the Operator App service.
+     */
+    @Hide
+    public void requestOperatorAppPackageStatus(@NonNull String iAppServiceId,
+            @NonNull OperatorAppServiceInfo opAppInfo) {
+        try {
+            mService.requestOperatorAppPackageStatus(iAppServiceId, opAppInfo, mUserId);
+        } catch (RemoteException e) {
+            throw e.rethrowFromSystemServer();
+        }
+    }
+
+    /**
+     * Requests Operator App icon.
+     *
+     * @param iAppServiceId The ID of the TV interactive app service.
+     * @param opAppInfo     The information of the Operator App service.
+     * @param extra         The extra bundle.
+     */
+    @Hide
+    public void requestOperatorAppIcon(@NonNull String iAppServiceId,
+            @NonNull OperatorAppServiceInfo opAppInfo, @Nullable Bundle extra) {
+        try {
+            mService.requestOperatorAppIcon(iAppServiceId, opAppInfo, extra, mUserId);
+        } catch (RemoteException e) {
+            throw e.rethrowFromSystemServer();
+        }
+    }
+
+    /**
      * Registers a {@link TvInteractiveAppCallback}.
      *
      * @param callback A callback used to monitor status of the TV Interactive App services.
@@ -1092,8 +1614,8 @@ public final class TvInteractiveAppManager {
 
     /**
      * The Session provides the per-session functionality of interactive app.
-     * @hide
      */
+    @Hide
     public static final class Session {
         static final int DISPATCH_IN_PROGRESS = -1;
         static final int DISPATCH_NOT_HANDLED = 0;
@@ -1118,6 +1640,20 @@ public final class TvInteractiveAppManager {
         private TvInputEventSender mSender;
         private InputChannel mInputChannel;
 
+        private final Object mMetadataLock = new Object();
+        // @GuardedBy("mMetadataLock")
+        private final List<TvTrackInfo> mInteractiveAppStreamingAudioTracks = new ArrayList<>();
+        // @GuardedBy("mMetadataLock")
+        private final List<TvTrackInfo> mInteractiveAppStreamingVideoTracks = new ArrayList<>();
+        // @GuardedBy("mMetadataLock")
+        private final List<TvTrackInfo> mInteractiveAppStreamingSubtitleTracks = new ArrayList<>();
+        // @GuardedBy("mMetadataLock")
+        private String mSelectedInteractiveAppStreamingAudioTrackId = null;
+        // @GuardedBy("mMetadataLock")
+        private String mSelectedInteractiveAppStreamingVideoTrackId = null;
+        // @GuardedBy("mMetadataLock")
+        private String mSelectedInteractiveAppStreamingSubtitleTrackId = null;
+
         private Session(IBinder token, InputChannel channel, ITvInteractiveAppManager service,
                 int userId, int seq, SparseArray<SessionCallbackRecord> sessionCallbackRecordMap) {
             mToken = token;
@@ -1134,6 +1670,150 @@ public final class TvInteractiveAppManager {
 
         public void setInputSession(TvInputManager.Session inputSession) {
             mInputSession = inputSession;
+        }
+
+        /**
+         * Returns the list of interactive app streaming tracks for a given type. Returns
+         * {@code null} if the information is not available.
+         *
+         * @param type The type of the tracks. The type can be {@link TvTrackInfo#TYPE_AUDIO},
+         *            {@link TvTrackInfo#TYPE_VIDEO} or {@link TvTrackInfo#TYPE_SUBTITLE}.
+         * @return the list of tracks for the given type.
+         */
+        @Hide
+        @NonNull
+        public List<TvTrackInfo> getInteractiveAppStreamingTracks(int type) {
+            synchronized (mMetadataLock) {
+                if (type == TvTrackInfo.TYPE_AUDIO) {
+                    return new ArrayList<>(mInteractiveAppStreamingAudioTracks);
+                } else if (type == TvTrackInfo.TYPE_VIDEO) {
+                    return new ArrayList<>(mInteractiveAppStreamingVideoTracks);
+                } else if (type == TvTrackInfo.TYPE_SUBTITLE) {
+                    return new ArrayList<>(mInteractiveAppStreamingSubtitleTracks);
+                }
+            }
+            throw new IllegalArgumentException("invalid type: " + type);
+        }
+
+        /**
+         * Returns the selected interactive app streaming track for a given type. Returns
+         * {@code null} if the information is not available or any of the tracks for the given type
+         * is not selected.
+         *
+         * @return The ID of the selected track.
+         */
+        @Hide
+        @Nullable
+        public String getSelectedInteractiveAppStreamingTrack(int type) {
+            synchronized (mMetadataLock) {
+                if (type == TvTrackInfo.TYPE_AUDIO) {
+                    return mSelectedInteractiveAppStreamingAudioTrackId;
+                } else if (type == TvTrackInfo.TYPE_VIDEO) {
+                    return mSelectedInteractiveAppStreamingVideoTrackId;
+                } else if (type == TvTrackInfo.TYPE_SUBTITLE) {
+                    return mSelectedInteractiveAppStreamingSubtitleTrackId;
+                }
+            }
+            throw new IllegalArgumentException("invalid type: " + type);
+        }
+
+        /**
+         * Selects an interactive app streaming track.
+         *
+         * @param type The type of the track to select. The type can be
+         *            {@link TvTrackInfo#TYPE_AUDIO}, {@link TvTrackInfo#TYPE_VIDEO} or
+         *            {@link TvTrackInfo#TYPE_SUBTITLE}.
+         * @param trackId The ID of the track to select. {@code null} means to unselect the current
+         *                track for a given type.
+         * @see #getInteractiveAppStreamingTracks(int)
+         */
+        public void selectInteractiveAppStreamingTrack(int type, @Nullable String trackId) {
+            if (mToken == null) {
+                Log.w(TAG, "The session has been already released");
+                return;
+            }
+            synchronized (mMetadataLock) {
+                if (type == TvTrackInfo.TYPE_AUDIO) {
+                    if (trackId != null && !containsTrack(mInteractiveAppStreamingAudioTracks,
+                            trackId)) {
+                        Log.w(TAG, "Invalid audio trackId: " + trackId);
+                        return;
+                    }
+                } else if (type == TvTrackInfo.TYPE_VIDEO) {
+                    if (trackId != null && !containsTrack(mInteractiveAppStreamingVideoTracks,
+                            trackId)) {
+                        Log.w(TAG, "Invalid video trackId: " + trackId);
+                        return;
+                    }
+                } else if (type == TvTrackInfo.TYPE_SUBTITLE) {
+                    if (trackId != null && !containsTrack(mInteractiveAppStreamingSubtitleTracks,
+                            trackId)) {
+                        Log.w(TAG, "Invalid subtitle trackId: " + trackId);
+                        return;
+                    }
+                } else {
+                    throw new IllegalArgumentException("invalid type: " + type);
+                }
+            }
+            try {
+                mService.selectInteractiveAppStreamingTrack(mToken, type, trackId, mUserId);
+            } catch (RemoteException e) {
+                throw e.rethrowFromSystemServer();
+            }
+        }
+
+        /**
+         * Responds to onInteractiveAppStreamingTracksChanged() and updates the internal track
+         * information.
+         * @return true if the list of tracks after update is not empty.
+         */
+        boolean updateInteractiveAppStreamingTracks(List<TvTrackInfo> tracks) {
+            synchronized (mMetadataLock) {
+                mInteractiveAppStreamingAudioTracks.clear();
+                mInteractiveAppStreamingVideoTracks.clear();
+                mInteractiveAppStreamingSubtitleTracks.clear();
+                if (tracks != null) {
+                    for (TvTrackInfo track : tracks) {
+                        if (track.getType() == TvTrackInfo.TYPE_AUDIO) {
+                            mInteractiveAppStreamingAudioTracks.add(track);
+                        } else if (track.getType() == TvTrackInfo.TYPE_VIDEO) {
+                            mInteractiveAppStreamingVideoTracks.add(track);
+                        } else if (track.getType() == TvTrackInfo.TYPE_SUBTITLE) {
+                            mInteractiveAppStreamingSubtitleTracks.add(track);
+                        }
+                    }
+                }
+                return !mInteractiveAppStreamingAudioTracks.isEmpty()
+                        || !mInteractiveAppStreamingVideoTracks.isEmpty()
+                        || !mInteractiveAppStreamingSubtitleTracks.isEmpty();
+            }
+        }
+
+        /**
+         * Responds to onInteractiveAppStreamingTrackSelected() and updates the internal track
+         * selection information.
+         * @return true if there is an update.
+         */
+        boolean updateInteractiveAppStreamingTrackSelection(int type, String trackId) {
+            synchronized (mMetadataLock) {
+                if (type == TvTrackInfo.TYPE_AUDIO
+                        && !TextUtils.equals(trackId,
+                                mSelectedInteractiveAppStreamingAudioTrackId)) {
+                    mSelectedInteractiveAppStreamingAudioTrackId = trackId;
+                    return true;
+                } else if (type == TvTrackInfo.TYPE_VIDEO
+                        && !TextUtils.equals(trackId,
+                                mSelectedInteractiveAppStreamingVideoTrackId)) {
+                    mSelectedInteractiveAppStreamingVideoTrackId = trackId;
+                    return true;
+                } else if (type == TvTrackInfo.TYPE_SUBTITLE
+                        && !TextUtils.equals(trackId,
+                                mSelectedInteractiveAppStreamingSubtitleTrackId)) {
+                    mSelectedInteractiveAppStreamingSubtitleTrackId = trackId;
+                    return true;
+                }
+            }
+            return false;
         }
 
         void startInteractiveApp() {
@@ -1179,6 +1859,18 @@ public final class TvInteractiveAppManager {
             }
             try {
                 mService.startInteractiveAppWithHandle(mToken, mUserId, handle);
+            } catch (RemoteException e) {
+                throw e.rethrowFromSystemServer();
+            }
+        }
+
+        void stopInteractiveApp(int handle) {
+            if (mToken == null) {
+                Log.w(TAG, "The session has been already released");
+                return;
+            }
+            try {
+                mService.stopInteractiveAppWithHandle(mToken, mUserId, handle);
             } catch (RemoteException e) {
                 throw e.rethrowFromSystemServer();
             }
@@ -1287,6 +1979,55 @@ public final class TvInteractiveAppManager {
             }
             try {
                 mService.sendSelectedTrackInfo(mToken, tracks, mUserId);
+            } catch (RemoteException e) {
+                throw e.rethrowFromSystemServer();
+            }
+        }
+
+        void sendParentalControlApprovalResult(int requestId, boolean granted) {
+            if (mToken == null) {
+                Log.w(TAG, "The session has been already released");
+                return;
+            }
+            try {
+                mService.sendParentalControlApprovalResult(mToken, requestId, granted, mUserId);
+            } catch (RemoteException e) {
+                throw e.rethrowFromSystemServer();
+            }
+        }
+
+        void sendVerifyParentalControlPinResult(int requestId,
+                @PinVerificationResult int result) {
+            if (mToken == null) {
+                Log.w(TAG, "The session has been already released");
+                return;
+            }
+            try {
+                mService.sendVerifyParentalControlPinResult(mToken, requestId, result, mUserId);
+            } catch (RemoteException e) {
+                throw e.rethrowFromSystemServer();
+            }
+        }
+
+        void sendParentalControlPinLength(int length) {
+            if (mToken == null) {
+                Log.w(TAG, "The session has been already released");
+                return;
+            }
+            try {
+                mService.sendParentalControlPinLength(mToken, length, mUserId);
+            } catch (RemoteException e) {
+                throw e.rethrowFromSystemServer();
+            }
+        }
+
+        void sendSetParentalControlPinResult(@PinVerificationResult int result) {
+            if (mToken == null) {
+                Log.w(TAG, "The session has been already released");
+                return;
+            }
+            try {
+                mService.sendSetParentalControlPinResult(mToken, result, mUserId);
             } catch (RemoteException e) {
                 throw e.rethrowFromSystemServer();
             }
@@ -1633,8 +2374,8 @@ public final class TvInteractiveAppManager {
          *         {@link #DISPATCH_NOT_HANDLED} if the event was not handled. Returns
          *         {@link #DISPATCH_IN_PROGRESS} if the event is in progress and the callback will
          *         be invoked later.
-         * @hide
          */
+        @Hide
         public int dispatchInputEvent(@NonNull InputEvent event, Object token,
                 @NonNull FinishedInputEventCallback callback, @NonNull Handler handler) {
             Preconditions.checkNotNull(event);
@@ -1736,11 +2477,34 @@ public final class TvInteractiveAppManager {
                 Log.w(TAG, "The session has been already released");
                 return;
             }
+            synchronized (mMetadataLock) {
+                clearMetadataLocked();
+            }
             try {
                 mService.notifyTuned(mToken, channelUri, mUserId);
             } catch (RemoteException e) {
                 throw e.rethrowFromSystemServer();
             }
+        }
+
+        @GuardedBy("mMetadataLock")
+        private void clearMetadataLocked() {
+            mInteractiveAppStreamingAudioTracks.clear();
+            mInteractiveAppStreamingVideoTracks.clear();
+            mInteractiveAppStreamingSubtitleTracks.clear();
+            mSelectedInteractiveAppStreamingAudioTrackId = null;
+            mSelectedInteractiveAppStreamingVideoTrackId = null;
+            mSelectedInteractiveAppStreamingSubtitleTrackId = null;
+        }
+
+        @GuardedBy("mMetadataLock")
+        private boolean containsTrack(List<TvTrackInfo> tracks, String trackId) {
+            for (TvTrackInfo track : tracks) {
+                if (track.getId().equals(trackId)) {
+                    return true;
+                }
+            }
+            return false;
         }
 
         /**
@@ -1879,6 +2643,22 @@ public final class TvInteractiveAppManager {
             }
         }
 
+        /**
+         * Notifies Interactive APP session when focus is changed.
+         */
+        @Hide
+        public void notifyInteractiveAppFocusChanged(boolean focusLost) {
+            if (mToken == null) {
+                Log.w(TAG, "The session has been already released");
+                return;
+            }
+            try {
+                mService.notifyInteractiveAppFocusChanged(mToken, focusLost, mUserId);
+            } catch (RemoteException e) {
+                throw e.rethrowFromSystemServer();
+            }
+        }
+
         private void flushPendingEventsLocked() {
             mHandler.removeMessages(InputEventHandler.MSG_FLUSH_INPUT_EVENT);
 
@@ -1894,6 +2674,9 @@ public final class TvInteractiveAppManager {
 
         private void releaseInternal() {
             mToken = null;
+            synchronized (mMetadataLock) {
+                clearMetadataLocked();
+            }
             synchronized (mHandler) {
                 if (mInputChannel != null) {
                     if (mSender != null) {
@@ -2038,11 +2821,85 @@ public final class TvInteractiveAppManager {
         }
 
         /**
+         * Requests the supported status of Operator App.
+         */
+        @Hide
+        public void requestOperatorAppSupportedStatus() {
+            if (mToken == null) {
+                Log.w(TAG, "The session has been already released");
+                return;
+            }
+            try {
+                mService.requestOperatorAppSupportedStatus(mToken, mUserId);
+            } catch (RemoteException e) {
+                throw e.rethrowFromSystemServer();
+            }
+        }
+
+        /**
+         * Starts Operator App.
+         *
+         * @param opAppInfo       The information of the Operator App service.
+         * @param startupLocation The startup location.
+         * @param launchLocation  The launch location.
+         * @param extra           The extra information.
+         */
+        public void startOperatorApp(@NonNull OperatorAppServiceInfo opAppInfo,
+                @NonNull String startupLocation, @NonNull String launchLocation,
+                @Nullable Bundle extra) {
+            if (mToken == null) {
+                Log.w(TAG, "The session has been already released");
+                return;
+            }
+            try {
+                mService.startOperatorApp(mToken, opAppInfo, startupLocation, launchLocation, extra,
+                        mUserId);
+            } catch (RemoteException e) {
+                throw e.rethrowFromSystemServer();
+            }
+        }
+
+        /**
+         * Stops Operator App.
+         *
+         * @param opAppInfo The information of the Operator App service.
+         */
+        public void stopOperatorApp(@NonNull OperatorAppServiceInfo opAppInfo) {
+            if (mToken == null) {
+                Log.w(TAG, "The session has been already released");
+                return;
+            }
+            try {
+                mService.stopOperatorApp(mToken, opAppInfo, mUserId);
+            } catch (RemoteException e) {
+                throw e.rethrowFromSystemServer();
+            }
+        }
+
+        /**
+         * Switches Operator App state.
+         *
+         * @param opAppInfo The information of the Operator App service.
+         * @param state     The app state.
+         */
+        public void switchOperatorAppState(@NonNull OperatorAppServiceInfo opAppInfo,
+                @OperatorAppServiceInfo.OperatorAppState int state) {
+            if (mToken == null) {
+                Log.w(TAG, "The session has been already released");
+                return;
+            }
+            try {
+                mService.switchOperatorAppState(mToken, opAppInfo, state, mUserId);
+            } catch (RemoteException e) {
+                throw e.rethrowFromSystemServer();
+            }
+        }
+
+        /**
          * Callback that is invoked when an input event that was dispatched to this session has been
          * finished.
-         *
-         * @hide
          */
+        @Hide
         public interface FinishedInputEventCallback {
             /**
              * Called when the dispatched input event is finished.
@@ -2202,11 +3059,76 @@ public final class TvInteractiveAppManager {
             });
         }
 
+        void postRequestParentalControlApproval(final int requestId, final boolean challengeUser,
+                final Bundle keyValues) {
+            mHandler.post(new Runnable() {
+                @Override
+                public void run() {
+                    mSessionCallback.onRequestParentalControlApproval(
+                            mSession, requestId, challengeUser, keyValues);
+                }
+            });
+        }
+
+        void postCancelParentalControlApproval() {
+            mHandler.post(new Runnable() {
+                @Override
+                public void run() {
+                    mSessionCallback.onCancelParentalControlApproval(mSession);
+                }
+            });
+        }
+
+        void postVerifyParentalControlPinRequest(final int requestId, final String pcPin) {
+            mHandler.post(new Runnable() {
+                @Override
+                public void run() {
+                    mSessionCallback.onVerifyParentalControlPinRequest(mSession, requestId, pcPin);
+                }
+            });
+        }
+
+        void postParentalControlPinLengthRequest() {
+            mHandler.post(new Runnable() {
+                @Override
+                public void run() {
+                    mSessionCallback.onParentalControlPinLengthRequest(mSession);
+                }
+            });
+        }
+
+        void postSetParentalControlPin(final String oldPcPin, final String newPcPin) {
+            mHandler.post(new Runnable() {
+                @Override
+                public void run() {
+                    mSessionCallback.onSetParentalControlPin(mSession, oldPcPin, newPcPin);
+                }
+            });
+        }
+
         void postSetVideoBounds(Rect rect) {
             mHandler.post(new Runnable() {
                 @Override
                 public void run() {
                     mSessionCallback.onSetVideoBounds(mSession, rect);
+                }
+            });
+        }
+
+        void postSetVideoBounds(Rect sourceBound, Rect displayBound) {
+            mHandler.post(new Runnable() {
+                @Override
+                public void run() {
+                    mSessionCallback.onSetVideoBounds(mSession, sourceBound, displayBound);
+                }
+            });
+        }
+
+        void postRequestCurrentVideoBounds(int target) {
+            mHandler.post(new Runnable() {
+                @Override
+                public void run() {
+                    mSessionCallback.onRequestCurrentVideoBounds(mSession, target);
                 }
             });
         }
@@ -2454,12 +3376,96 @@ public final class TvInteractiveAppManager {
                 }
             });
         }
+
+        void postInteractiveAppStreamingTracksChanged(final List<TvTrackInfo> tracks) {
+            mHandler.post(new Runnable() {
+                @Override
+                public void run() {
+                    mSessionCallback.onInteractiveAppStreamingTracksChanged(mSession, tracks);
+                }
+            });
+        }
+
+        void postKeySetChanged(final int value, final int[] otherKeys) {
+            mHandler.post(new Runnable() {
+                @Override
+                public void run() {
+                    mSessionCallback.onKeySetChanged(mSession, value, otherKeys);
+                }
+            });
+        }
+
+        void postReplaceUiElements(final int[] elements) {
+            mHandler.post(new Runnable() {
+                @Override
+                public void run() {
+                    mSessionCallback.onReplaceUiElements(mSession, elements);
+                }
+            });
+        }
+
+        void postOperatorAppSupportedStatus(final boolean supported) {
+            mHandler.post(new Runnable() {
+                @Override
+                public void run() {
+                    mSessionCallback.onOperatorAppSupportedStatus(mSession, supported);
+                }
+            });
+        }
+
+        void postOperatorAppUpdateRequest(final OperatorAppServiceInfo opAppInfo,
+                final boolean immediate) {
+            mHandler.post(new Runnable() {
+                @Override
+                public void run() {
+                    mSessionCallback.onOperatorAppUpdateRequest(mSession, opAppInfo, immediate);
+                }
+            });
+        }
+
+        void postOperatorAppStatusChanged(final OperatorAppServiceInfo opAppInfo, final int status,
+                final Bundle extra) {
+            mHandler.post(new Runnable() {
+                @Override
+                public void run() {
+                    mSessionCallback.onOperatorAppStatusChanged(mSession, opAppInfo, status, extra);
+                }
+            });
+        }
+
+        void postOperatorAppStateChanged(final OperatorAppServiceInfo opAppInfo, final int state) {
+            mHandler.post(new Runnable() {
+                @Override
+                public void run() {
+                    mSessionCallback.onOperatorAppStateChanged(mSession, opAppInfo, state);
+                }
+            });
+        }
+
+        void postInteractiveAppStreamingTrackSelected(final int type, final String trackId) {
+            mHandler.post(new Runnable() {
+                @Override
+                public void run() {
+                    mSessionCallback.onInteractiveAppStreamingTrackSelected(
+                            mSession, type, trackId);
+                }
+            });
+        }
+
+        void postStreamingPlaybackStatusChanged(final int status) {
+            mHandler.post(new Runnable() {
+                @Override
+                public void run() {
+                    mSessionCallback.onStreamingPlaybackStatusChanged(mSession, status);
+                }
+            });
+        }
     }
 
     /**
      * Interface used to receive the created session.
-     * @hide
      */
+    @Hide
     public abstract static class SessionCallback {
         /**
          * This is called after {@link TvInteractiveAppManager#createSession} has been processed.
@@ -2520,11 +3526,102 @@ public final class TvInteractiveAppManager {
         }
 
         /**
-         * This is called when {@link TvInteractiveAppService.Session#setVideoBounds} is called.
+         * This is called when
+         * {@link TvInteractiveAppService.Session#requestParentalControlApproval} is called.
+         *
+         * @param session A {@link TvInteractiveAppManager.Session} associated with this callback.
+         * @param requestId The ID to identify the request.
+         * @param challengeUser {@code true} if the user should be challenged for parental control
+         *                      approval.
+         * @param keyValues The key-value pairs of the parental control approval.
+         */
+        public void onRequestParentalControlApproval(
+                Session session, int requestId, boolean challengeUser, Bundle keyValues) {
+        }
+
+        /**
+         * This is called when {@link TvInteractiveAppService.Session#cancelParentalControlApproval}
+         * is called.
          *
          * @param session A {@link TvInteractiveAppManager.Session} associated with this callback.
          */
-        public void onSetVideoBounds(Session session, Rect rect) {
+        @Hide
+        public void onCancelParentalControlApproval(@NonNull Session session) {
+        }
+
+        /**
+         * This is called when
+         * {@link TvInteractiveAppService.Session#requestVerifyParentalControlPin} is called.
+         *
+         * @param session A {@link TvInteractiveAppManager.Session} associated with this callback.
+         * @param requestId The ID to identify the request.
+         * @param pcPin The parental control PIN.
+         */
+        @Hide
+        public void onVerifyParentalControlPinRequest(@NonNull Session session, int requestId,
+                @NonNull String pcPin) {
+        }
+
+        /**
+         * This is called when
+         * {@link TvInteractiveAppService.Session#requestParentalControlPinLength} is called.
+         *
+         * @param session A {@link TvInteractiveAppManager.Session} associated with this callback.
+         */
+        @Hide
+        public void onParentalControlPinLengthRequest(@NonNull Session session) {
+        }
+
+        /**
+         * This is called when {@link TvInteractiveAppService.Session#setParentalControlPin}
+         * is called.
+         *
+         * @param session A {@link TvInteractiveAppManager.Session} associated with this callback.
+         * @param oldPcPin The old parental control PIN.
+         * @param newPcPin The new parental control PIN.
+         */
+        @Hide
+        public void onSetParentalControlPin(@NonNull Session session, @NonNull String oldPcPin,
+                @NonNull String newPcPin) {
+        }
+
+        /**
+         * This is called when
+         * {@link TvInteractiveAppService.Session#setVideoBounds(Rect)} is
+         * called.
+         *
+         * @param session A {@link TvInteractiveAppManager.Session} associated with this
+         *                callback.
+         * @param rect    the video bounds.
+         */
+        public void onSetVideoBounds(@NonNull Session session, @NonNull Rect rect) {
+        }
+
+        /**
+         * This is called when
+         * {@link TvInteractiveAppService.Session#setVideoBounds(Rect, Rect)} is
+         * called.
+         *
+         * @param session A {@link TvInteractiveAppManager.Session} associated with this
+         *                callback.
+         * @param sourceBound the source bound of the video.
+         * @param displayBound the display bound of the video.
+         */
+        @Hide
+        public void onSetVideoBounds(@NonNull Session session, @NonNull Rect sourceBound,
+                @NonNull Rect displayBound) {
+        }
+
+        /**
+         * This is called when
+         * {@link TvInteractiveAppService.Session#requestCurrentVideoBounds(int)} is called.
+         *
+         * @param session A {@link TvInteractiveAppManager.Session} associated with this callback.
+         * @param target the target video bounds.
+         */
+        @Hide
+        public void onRequestCurrentVideoBounds(
+                @NonNull Session session, @TvInteractiveAppService.VideoBoundTarget int target) {
         }
 
         /**
@@ -2630,16 +3727,20 @@ public final class TvInteractiveAppManager {
 
         /**
          * This is called when
-         * {@link TvInteractiveAppService.Session#requestScheduleRecording(String, String, Uri, Uri, Bundle)}
+         * {@link TvInteractiveAppService.Session#requestScheduleRecording(String, String,
+         * Uri, Uri, Bundle)}
          * is called.
          *
-         * @param session A {@link TvInteractiveAppService.Session} associated with this callback.
-         * @param inputId The ID of the TV input for the given channel.
+         * @param session    A {@link TvInteractiveAppService.Session} associated with
+         *                   this callback.
+         * @param inputId    The ID of the TV input for the given channel.
          * @param channelUri The URI of a channel to be recorded.
          * @param programUri The URI of the TV program to be recorded.
-         * @param params Domain-specific data for this tune request. Keys <em>must</em> be a scoped
-         *            name, i.e. prefixed with a package name you own, so that different developers
-         *            will not create conflicting keys.
+         * @param params     Domain-specific data for this tune request. Keys
+         *                   <em>must</em> be a scoped
+         *                   name, i.e. prefixed with a package name you own, so that
+         *                   different developers
+         *                   will not create conflicting keys.
          * @see android.media.tv.TvRecordingClient#tune(String, Uri, Bundle)
          * @see android.media.tv.TvRecordingClient#startRecording(Uri)
          */
@@ -2650,18 +3751,23 @@ public final class TvInteractiveAppManager {
 
         /**
          * This is called when
-         * {@link TvInteractiveAppService.Session#requestScheduleRecording(String, String, Uri, long, long, int, Bundle)}
+         * {@link TvInteractiveAppService.Session#requestScheduleRecording(String, String,
+         * Uri, long, long, int, Bundle)}
          * is called.
          *
-         * @param session A {@link TvInteractiveAppService.Session} associated with this callback.
-         * @param inputId The ID of the TV input for the given channel.
+         * @param session    A {@link TvInteractiveAppService.Session} associated with
+         *                   this callback.
+         * @param inputId    The ID of the TV input for the given channel.
          * @param channelUri The URI of a channel to be recorded.
-         * @param startTime The start time of the recording in milliseconds since epoch.
-         * @param duration The duration of the recording in milliseconds.
+         * @param startTime  The start time of the recording in milliseconds since
+         *                   epoch.
+         * @param duration   The duration of the recording in milliseconds.
          * @param repeatDays The repeated days. 0 if not repeated.
-         * @param params Domain-specific data for this tune request. Keys <em>must</em> be a scoped
-         *            name, i.e. prefixed with a package name you own, so that different developers
-         *            will not create conflicting keys.
+         * @param params     Domain-specific data for this tune request. Keys
+         *                   <em>must</em> be a scoped
+         *                   name, i.e. prefixed with a package name you own, so that
+         *                   different developers
+         *                   will not create conflicting keys.
          * @see android.media.tv.TvRecordingClient#tune(String, Uri, Bundle)
          * @see android.media.tv.TvRecordingClient#startRecording(Uri)
          */
@@ -2722,16 +3828,19 @@ public final class TvInteractiveAppManager {
 
         /**
          * This is called when
-         * {@link TvInteractiveAppService.Session#requestSigning(String, String, String, int, byte[])}
+         * {@link TvInteractiveAppService.Session#requestSigning(String, String, String,
+         * int, byte[])}
          * is called.
          *
-         * @param session A {@link TvInteractiveAppService.Session} associated with this callback.
+         * @param session   A {@link TvInteractiveAppService.Session} associated with
+         *                  this callback.
          * @param signingId the ID to identify the request.
-         * @param algorithm the standard name of the signature algorithm requested, such as
+         * @param algorithm the standard name of the signature algorithm requested, such
+         *                  as
          *                  MD5withRSA, SHA256withDSA, etc.
-         * @param host The host of the SSL CLient Authentication Server
-         * @param port The port of the SSL Client Authentication Server
-         * @param data the original bytes to be signed.
+         * @param host      The host of the SSL CLient Authentication Server
+         * @param port      The port of the SSL Client Authentication Server
+         * @param data      the original bytes to be signed.
          */
         public void onRequestSigning(
                 Session session, String signingId, String algorithm, String host,
@@ -2798,9 +3907,138 @@ public final class TvInteractiveAppManager {
         /**
          * Called when the web service client list is sent.
          * @param clients web service client list.
-         * @hide
          */
+        @Hide
         public void onSendWebServiceClientList(Session session, List<WebServiceClientInfo> clients){
+        }
+
+        /**
+         * This is called when
+         * {@link TvInteractiveAppService.Session#notifyInteractiveAppStreamingTracksChanged}
+         * is called.
+         *
+         * @param session A {@link TvInteractiveAppManager.Session} associated with this callback.
+         * @param tracks the current streaming tracks.
+         */
+        @Hide
+        public void onInteractiveAppStreamingTracksChanged(@NonNull Session session,
+                @NonNull List<TvTrackInfo> tracks) {
+        }
+
+        /**
+         * This is called when {@link TvInteractiveAppService.Session#notifyKeySetChanged} is
+         * called.
+         *
+         * @param session A {@link TvInteractiveAppManager.Session} associated with this callback.
+         * @param value The key set value.
+         * @param otherKeys The other keys.
+         */
+        @Hide
+        public void onKeySetChanged(@NonNull Session session, int value,
+                @NonNull int[] otherKeys) {
+        }
+
+        /**
+         * This is called when
+         * {@link TvInteractiveAppService.Session#notifyReplaceUiElements} is
+         * called.
+         *
+         * @param session  A {@link TvInteractiveAppManager.Session} associated with
+         *                 this callback.
+         * @param elements The UI elements to be replaced.
+         */
+        @Hide
+        public void onReplaceUiElements(@NonNull Session session, @NonNull int[] elements) {
+        }
+
+        /**
+         * This is called when
+         * {@link TvInteractiveAppService.Session#notifyInteractiveAppStreamingTrackSelected}
+         * is called.
+         *
+         * @param session A {@link TvInteractiveAppManager.Session} associated with this
+         *                callback.
+         * @param type    The type of the selected streaming track.
+         * @param trackId The ID of the selected streaming track.
+         */
+        @Hide
+        public void onInteractiveAppStreamingTrackSelected(@NonNull Session session, int type,
+                @Nullable String trackId) {
+        }
+
+        /**
+         * This is called when
+         * {@link TvInteractiveAppService.Session#sendInteractiveAppStreamingPlaybackStatus}
+         * is called.
+         *
+         * @param session A {@link TvInteractiveAppManager.Session} associated with this
+         *                callback.
+         * @param status  the current streaming playback status.
+         */
+        @Hide
+        public void onStreamingPlaybackStatusChanged(@NonNull Session session,
+                @StreamingPlaybackStatus int status) {
+        }
+
+        /**
+         * This is called when
+         * {@link TvInteractiveAppService.Session#notifyOperatorAppSupportedStatus}
+         * is called.
+         *
+         * @param session   A {@link TvInteractiveAppManager.Session} associated with
+         *                  this callback.
+         * @param supported {@code true} if Operator App is supported.
+         */
+        @Hide
+        public void onOperatorAppSupportedStatus(@NonNull Session session, boolean supported) {
+        }
+
+        /**
+         * This is called when
+         * {@link TvInteractiveAppService.Session#notifyOperatorAppUpdateRequest}
+         * is called.
+         *
+         * @param session   A {@link TvInteractiveAppManager.Session} associated with
+         *                  this callback.
+         * @param opAppInfo The information of the Operator App service.
+         * @param immediate {@code true} if the update is immediate.
+         */
+        @Hide
+        public void onOperatorAppUpdateRequest(@NonNull Session session,
+                @NonNull OperatorAppServiceInfo opAppInfo, boolean immediate) {
+        }
+
+        /**
+         * This is called when
+         * {@link TvInteractiveAppService.Session#notifyOperatorAppStatusChanged}
+         * is called.
+         *
+         * @param session   A {@link TvInteractiveAppManager.Session} associated with
+         *                  this callback.
+         * @param opAppInfo The information of the Operator App service.
+         * @param status    The app status.
+         * @param extra     The extra information.
+         */
+        @Hide
+        public void onOperatorAppStatusChanged(@NonNull Session session,
+                @NonNull OperatorAppServiceInfo opAppInfo,
+                @OperatorAppServiceInfo.OperatorAppStatus int status, @Nullable Bundle extra) {
+        }
+
+        /**
+         * This is called when
+         * {@link TvInteractiveAppService.Session#notifyOperatorAppStateChanged}
+         * is called.
+         *
+         * @param session   A {@link TvInteractiveAppManager.Session} associated with
+         *                  this callback.
+         * @param opAppInfo The information of the Operator App service.
+         * @param state     The app state.
+         */
+        @Hide
+        public void onOperatorAppStateChanged(@NonNull Session session,
+                @NonNull OperatorAppServiceInfo opAppInfo,
+                @OperatorAppServiceInfo.OperatorAppState int state) {
         }
     }
 }

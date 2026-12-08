@@ -35,6 +35,7 @@ import android.view.WindowManager;
 
 import androidx.annotation.Nullable;
 
+import com.android.server.display.feature.flags.Flags;
 import com.android.systemui.dagger.SysUISingleton;
 import com.android.systemui.dagger.qualifiers.Application;
 import com.android.systemui.dagger.qualifiers.Main;
@@ -42,6 +43,7 @@ import com.android.systemui.dagger.qualifiers.UiBackground;
 import com.android.systemui.display.data.repository.DisplayRepository;
 import com.android.systemui.navigationbar.NavigationBarController;
 import com.android.systemui.navigationbar.views.NavigationBarView;
+import com.android.systemui.res.R;
 import com.android.systemui.settings.DisplayTracker;
 import com.android.systemui.shade.ShadeDisplayAware;
 import com.android.systemui.shade.data.repository.ShadeDisplaysRepository;
@@ -60,8 +62,7 @@ import javax.inject.Provider;
 /**
  * Manages Keyguard Presentations for non-primary display(s).
  *
- * Note that after [Flag.enableConnectedDisplaysWallpaperPresentations] is enabled, the presentation
- * is set from [WallpaperPresentationManager].
+ * Note that the presentation is set from [WallpaperPresentationManager].
  */
 @SysUISingleton
 public class KeyguardDisplayManager {
@@ -156,6 +157,15 @@ public class KeyguardDisplayManager {
             Log.i(TAG, "Cannot show Keyguard on null display");
             return false;
         }
+
+        display.getDisplayInfo(mTmpDisplayInfo);
+        if (!mTmpDisplayInfo.canHostTasks
+                && mContext.getResources().getBoolean(
+                        R.bool.config_disableKeyguardPresentationOnMirrorDisplays)) {
+            Log.i(TAG, "Do not show KeyguardPresentation on a mirror display");
+            return false;
+        }
+
         if (display.getDisplayId() == shadeDisplayId) {
             Log.i(
                 TAG,
@@ -165,10 +175,18 @@ public class KeyguardDisplayManager {
 
             return false;
         }
-        display.getDisplayInfo(mTmpDisplayInfo);
         if ((mTmpDisplayInfo.flags & Display.FLAG_PRIVATE) != 0) {
-            Log.i(TAG, "Do not show KeyguardPresentation on a private display");
-            return false;
+            if (Flags.showLockScreenOnPrivateMirrorDisplays()) {
+                if ((mTmpDisplayInfo.flags & Display.FLAG_AUTO_MIRROR) == 0) {
+                    Log.i(TAG,
+                            "Do not show KeyguardPresentation on a private display that does not "
+                                    + "mirror another display");
+                    return false;
+                }
+            } else {
+                Log.i(TAG, "Do not show KeyguardPresentation on a private display");
+                return false;
+            }
         }
         if ((mTmpDisplayInfo.flags & Display.FLAG_ALWAYS_UNLOCKED) != 0) {
             Log.i(TAG, "Do not show KeyguardPresentation on an unlocked display");

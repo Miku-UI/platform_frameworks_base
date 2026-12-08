@@ -17,23 +17,25 @@
 package android.view;
 
 import static android.graphics.GraphicsProtos.dumpPointProto;
-import static android.internal.perfetto.protos.RemoteAnimationTarget.RemoteAnimationTargetProto.CLIP_RECT;
-import static android.internal.perfetto.protos.RemoteAnimationTarget.RemoteAnimationTargetProto.CONTENT_INSETS;
-import static android.internal.perfetto.protos.RemoteAnimationTarget.RemoteAnimationTargetProto.IS_TRANSLUCENT;
-import static android.internal.perfetto.protos.RemoteAnimationTarget.RemoteAnimationTargetProto.LEASH;
-import static android.internal.perfetto.protos.RemoteAnimationTarget.RemoteAnimationTargetProto.LOCAL_BOUNDS;
-import static android.internal.perfetto.protos.RemoteAnimationTarget.RemoteAnimationTargetProto.MODE;
-import static android.internal.perfetto.protos.RemoteAnimationTarget.RemoteAnimationTargetProto.POSITION;
-import static android.internal.perfetto.protos.RemoteAnimationTarget.RemoteAnimationTargetProto.PREFIX_ORDER_INDEX;
-import static android.internal.perfetto.protos.RemoteAnimationTarget.RemoteAnimationTargetProto.SCREEN_SPACE_BOUNDS;
-import static android.internal.perfetto.protos.RemoteAnimationTarget.RemoteAnimationTargetProto.SOURCE_CONTAINER_BOUNDS;
-import static android.internal.perfetto.protos.RemoteAnimationTarget.RemoteAnimationTargetProto.START_BOUNDS;
-import static android.internal.perfetto.protos.RemoteAnimationTarget.RemoteAnimationTargetProto.START_LEASH;
-import static android.internal.perfetto.protos.RemoteAnimationTarget.RemoteAnimationTargetProto.TASK_ID;
-import static android.internal.perfetto.protos.RemoteAnimationTarget.RemoteAnimationTargetProto.WINDOW_CONFIGURATION;
 import static android.view.WindowManager.LayoutParams.INVALID_WINDOW_TYPE;
 
+import static com.android.internal.tracing.winscope.protos.RemoteAnimationTarget.RemoteAnimationTargetProto.CLIP_RECT;
+import static com.android.internal.tracing.winscope.protos.RemoteAnimationTarget.RemoteAnimationTargetProto.CONTENT_INSETS;
+import static com.android.internal.tracing.winscope.protos.RemoteAnimationTarget.RemoteAnimationTargetProto.IS_TRANSLUCENT;
+import static com.android.internal.tracing.winscope.protos.RemoteAnimationTarget.RemoteAnimationTargetProto.LEASH;
+import static com.android.internal.tracing.winscope.protos.RemoteAnimationTarget.RemoteAnimationTargetProto.LOCAL_BOUNDS;
+import static com.android.internal.tracing.winscope.protos.RemoteAnimationTarget.RemoteAnimationTargetProto.MODE;
+import static com.android.internal.tracing.winscope.protos.RemoteAnimationTarget.RemoteAnimationTargetProto.POSITION;
+import static com.android.internal.tracing.winscope.protos.RemoteAnimationTarget.RemoteAnimationTargetProto.PREFIX_ORDER_INDEX;
+import static com.android.internal.tracing.winscope.protos.RemoteAnimationTarget.RemoteAnimationTargetProto.SCREEN_SPACE_BOUNDS;
+import static com.android.internal.tracing.winscope.protos.RemoteAnimationTarget.RemoteAnimationTargetProto.SOURCE_CONTAINER_BOUNDS;
+import static com.android.internal.tracing.winscope.protos.RemoteAnimationTarget.RemoteAnimationTargetProto.START_BOUNDS;
+import static com.android.internal.tracing.winscope.protos.RemoteAnimationTarget.RemoteAnimationTargetProto.START_LEASH;
+import static com.android.internal.tracing.winscope.protos.RemoteAnimationTarget.RemoteAnimationTargetProto.TASK_ID;
+import static com.android.internal.tracing.winscope.protos.RemoteAnimationTarget.RemoteAnimationTargetProto.WINDOW_CONFIGURATION;
+
 import android.annotation.ColorInt;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.Nullable;
 import android.app.ActivityManager;
@@ -54,9 +56,8 @@ import java.lang.annotation.RetentionPolicy;
 
 /**
  * Describes an activity to be animated as part of a remote animation.
- *
- * @hide
  */
+@Hide
 public class RemoteAnimationTarget implements Parcelable {
 
     /**
@@ -250,6 +251,11 @@ public class RemoteAnimationTarget implements Parcelable {
 
     public int rotationChange;
 
+    /**
+     * The corner radius of this target when it is visible to users as an app.
+     */
+    public float cornerRadius;
+
     public RemoteAnimationTarget(int taskId, int mode, SurfaceControl leash, boolean isTranslucent,
             Rect clipRect, Rect contentInsets, int prefixOrderIndex, Point position,
             Rect localBounds, Rect screenSpaceBounds,
@@ -322,12 +328,13 @@ public class RemoteAnimationTarget implements Parcelable {
         showBackdrop = in.readBoolean();
         willShowImeOnTarget = in.readBoolean();
         rotationChange = in.readInt();
+        cornerRadius = in.readFloat();
     }
 
     /**
      * Releases any resources held by this animation target.
-     * @hide
      */
+    @Hide
     public void release() {
         if (leash != null) {
             leash.release();
@@ -384,6 +391,7 @@ public class RemoteAnimationTarget implements Parcelable {
         dest.writeBoolean(showBackdrop);
         dest.writeBoolean(willShowImeOnTarget);
         dest.writeInt(rotationChange);
+        dest.writeFloat(cornerRadius);
     }
 
     public void dump(PrintWriter pw, String prefix) {
@@ -407,6 +415,7 @@ public class RemoteAnimationTarget implements Parcelable {
         pw.print(prefix); pw.print("backgroundColor="); pw.println(backgroundColor);
         pw.print(prefix); pw.print("showBackdrop="); pw.println(showBackdrop);
         pw.print(prefix); pw.print("willShowImeOnTarget="); pw.println(willShowImeOnTarget);
+        pw.print(prefix); pw.print("cornerRadius="); pw.println(cornerRadius);
     }
 
     public void dumpDebug(ProtoOutputStream proto, long fieldId) {

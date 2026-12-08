@@ -40,6 +40,7 @@ import android.os.BatteryManager;
 import android.os.SystemProperties;
 import android.os.UserHandle;
 import android.os.UserManager;
+import android.platform.test.annotations.DisableFlags;
 import android.platform.test.annotations.EnableFlags;
 import android.platform.test.flag.junit.SetFlagsRule;
 import android.provider.Settings;
@@ -47,6 +48,9 @@ import android.telephony.AccessNetworkConstants;
 import android.telephony.NetworkRegistrationInfo;
 import android.telephony.ServiceState;
 import android.text.TextUtils;
+
+import com.android.launcher3.util.UserIconInfo;
+import com.android.users.UserType;
 
 import org.junit.After;
 import org.junit.Before;
@@ -103,7 +107,9 @@ public class UtilsTest {
     @After
     public void reset() {
         Settings.Secure.putInt(
-                mContext.getContentResolver(), Utils.INCOMPATIBLE_CHARGER_WARNING_DISABLED, 0);
+                mContext.getContentResolver(),
+                Settings.Secure.INCOMPATIBLE_CHARGER_WARNING_DISABLED,
+                0);
     }
 
     @Test
@@ -542,7 +548,9 @@ public class UtilsTest {
     public void containsIncompatibleChargers_disableWarning_returnFalse() {
         setupIncompatibleCharging();
         Settings.Secure.putInt(
-                mContext.getContentResolver(), Utils.INCOMPATIBLE_CHARGER_WARNING_DISABLED, 1);
+                mContext.getContentResolver(),
+                Settings.Secure.INCOMPATIBLE_CHARGER_WARNING_DISABLED,
+                1);
 
         assertThat(Utils.containsIncompatibleChargers(mContext, TAG)).isFalse();
     }
@@ -595,5 +603,33 @@ public class UtilsTest {
 
         assertThat(Shadows.shadowOf(icon).getCreatedFromResId()).isEqualTo(
                 com.android.internal.R.drawable.ic_hsu_badge);
+    }
+
+    @Test
+    @EnableFlags(android.multiuser.Flags.FLAG_HSU_APP_MANAGEMENT)
+    public void fetchUserIconInfo_hsuMode_userSystem_returnsSystemHeadless() {
+        // Verifies that the Headless System User is correctly mapped to SYSTEM_HEADLESS type
+        setupHsum();
+        ShadowUserManager shadowUserManager =
+                Shadows.shadowOf(mContext.getSystemService(UserManager.class));
+        shadowUserManager.addUser(UserHandle.USER_SYSTEM, "System User", 0);
+
+        UserIconInfo userIconInfo = Utils.fetchUserIconInfo(mContext, UserHandle.SYSTEM);
+
+        assertThat(userIconInfo.type).isEqualTo(UserType.SYSTEM_HEADLESS);
+    }
+
+    @Test
+    @DisableFlags(android.multiuser.Flags.FLAG_HSU_APP_MANAGEMENT)
+    public void fetchUserIconInfo_hsuModeDisabled_userSystem_returnsMain() {
+        // Verifies fallback to MAIN type when the HSU app management flag is disabled
+        setupHsum();
+        ShadowUserManager shadowUserManager =
+                Shadows.shadowOf(mContext.getSystemService(UserManager.class));
+        shadowUserManager.addUser(UserHandle.USER_SYSTEM, "System User", 0);
+
+        UserIconInfo userIconInfo = Utils.fetchUserIconInfo(mContext, UserHandle.SYSTEM);
+
+        assertThat(userIconInfo.type).isEqualTo(UserType.MAIN);
     }
 }

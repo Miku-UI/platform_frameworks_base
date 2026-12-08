@@ -31,9 +31,6 @@ import android.platform.test.annotations.EnableFlags
 import android.platform.test.flag.junit.FlagsParameterization
 import androidx.test.filters.SmallTest
 import com.android.systemui.Flags
-import com.android.systemui.Flags.FLAG_COMMUNAL_RESPONSIVE_GRID
-import com.android.systemui.Flags.FLAG_COMMUNAL_WIDGET_RESIZING
-import com.android.systemui.Flags.communalResponsiveGrid
 import com.android.systemui.SysuiTestCase
 import com.android.systemui.common.data.repository.fakePackageChangeRepository
 import com.android.systemui.common.shared.model.PackageInstallSession
@@ -43,10 +40,7 @@ import com.android.systemui.communal.data.db.CommunalWidgetDao
 import com.android.systemui.communal.data.db.CommunalWidgetItem
 import com.android.systemui.communal.data.db.defaultWidgetPopulation
 import com.android.systemui.communal.data.model.CommunalWidgetId
-import com.android.systemui.communal.data.model.FEATURE_ENABLED
 import com.android.systemui.communal.data.model.SuppressionReason
-import com.android.systemui.communal.data.repository.CommunalSettingsRepository
-import com.android.systemui.communal.data.repository.communalSettingsRepository
 import com.android.systemui.communal.nano.CommunalHubState
 import com.android.systemui.communal.proto.toByteArray
 import com.android.systemui.communal.shared.model.CommunalWidgetContentModel
@@ -67,7 +61,6 @@ import com.android.systemui.res.R
 import com.android.systemui.testKosmos
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.flowOf
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -154,7 +147,7 @@ class CommunalWidgetRepositoryLocalImplTest(flags: FlagsParameterization) : Sysu
     fun setUp() {
         kosmos.userManager = mock<UserManager> { on { mainUser } doReturn mainUser }
         kosmos.communalSettingsRepository.setSuppressionReasons(
-            listOf(SuppressionReason.ReasonUnknown(FEATURE_ENABLED))
+            listOf(SuppressionReason.ReasonUnknown)
         )
         setAppWidgetIds(emptyList())
         overrideResource(R.array.config_communalWidgetAllowlist, fakeAllowlist.toTypedArray())
@@ -303,12 +296,7 @@ class CommunalWidgetRepositoryLocalImplTest(flags: FlagsParameterization) : Sysu
                         appWidgetId = communalWidgetItemEntry.widgetId.value,
                         providerInfo = providerInfoA,
                         rank = communalItemRankEntry.rank,
-                        spanY =
-                            if (communalResponsiveGrid()) {
-                                communalWidgetItemEntry.spanYNew
-                            } else {
-                                communalWidgetItemEntry.spanY
-                            },
+                        spanY = communalWidgetItemEntry.spanYNew,
                     )
                 )
 
@@ -373,13 +361,13 @@ class CommunalWidgetRepositoryLocalImplTest(flags: FlagsParameterization) : Sysu
                         appWidgetId = 1,
                         providerInfo = providerInfoA,
                         rank = 1,
-                        spanY = if (communalResponsiveGrid()) 1 else 3,
+                        spanY = 1,
                     ),
                     CommunalWidgetContentModel.Available(
                         appWidgetId = 2,
                         providerInfo = providerInfoB,
                         rank = 2,
-                        spanY = if (communalResponsiveGrid()) 1 else 3,
+                        spanY = 1,
                     ),
                 )
         }
@@ -422,13 +410,13 @@ class CommunalWidgetRepositoryLocalImplTest(flags: FlagsParameterization) : Sysu
                         appWidgetId = 1,
                         providerInfo = providerInfoA,
                         rank = 1,
-                        spanY = if (communalResponsiveGrid()) 1 else 3,
+                        spanY = 1,
                     ),
                     CommunalWidgetContentModel.Available(
                         appWidgetId = 2,
                         providerInfo = providerInfoB,
                         rank = 2,
-                        spanY = if (communalResponsiveGrid()) 2 else 6,
+                        spanY = 2,
                     ),
                 )
 
@@ -443,13 +431,13 @@ class CommunalWidgetRepositoryLocalImplTest(flags: FlagsParameterization) : Sysu
                         // Verify that provider info updated
                         providerInfo = providerInfoC,
                         rank = 1,
-                        spanY = if (communalResponsiveGrid()) 1 else 3,
+                        spanY = 1,
                     ),
                     CommunalWidgetContentModel.Available(
                         appWidgetId = 2,
                         providerInfo = providerInfoB,
                         rank = 2,
-                        spanY = if (communalResponsiveGrid()) 2 else 6,
+                        spanY = 2,
                     ),
                 )
         }
@@ -807,6 +795,29 @@ class CommunalWidgetRepositoryLocalImplTest(flags: FlagsParameterization) : Sysu
         }
 
     @Test
+    fun restoreWidgets_mainUserSerialNumberZero_restoredAsMainEvenIfBackupManagerReturnsNull() =
+        kosmos.runTest {
+            backupUtils.writeBytesToDisk(fakeState.toByteArray())
+            setAppWidgetIds(listOf(11, 12))
+            whenever(kosmos.backupManager.getUserForAncestralSerialNumber(0)).thenReturn(null)
+            underTest.restoreWidgets(mapOf(Pair(1, 11), Pair(2, 12)))
+            runCurrent()
+
+            // Verify widget 1 and 2 are restored with the main user.
+            verify(communalWidgetDao).restoreCommunalHubState(communalHubStateCaptor.capture())
+            val restoredWidgets = communalHubStateCaptor.firstValue.widgets.toList()
+            assertThat(restoredWidgets).hasSize(2)
+
+            val restoredWidget1 = restoredWidgets[0]
+            assertThat(restoredWidget1.widgetId).isEqualTo(11)
+            assertThat(restoredWidget1.userSerialNumber).isEqualTo(testUserSerialNumber(mainUser))
+
+            val restoredWidget2 = restoredWidgets[1]
+            assertThat(restoredWidget2.widgetId).isEqualTo(12)
+            assertThat(restoredWidget2.userSerialNumber).isEqualTo(testUserSerialNumber(mainUser))
+        }
+
+    @Test
     fun restoreWidgets_workProfileNotRestored_widgetSkipped() =
         kosmos.runTest {
             // Write fake state to file
@@ -930,7 +941,7 @@ class CommunalWidgetRepositoryLocalImplTest(flags: FlagsParameterization) : Sysu
                         appWidgetId = 1,
                         providerInfo = providerInfoA,
                         rank = 1,
-                        spanY = if (communalResponsiveGrid()) 1 else 3,
+                        spanY = 1,
                     ),
                     CommunalWidgetContentModel.Pending(
                         appWidgetId = 2,
@@ -938,7 +949,7 @@ class CommunalWidgetRepositoryLocalImplTest(flags: FlagsParameterization) : Sysu
                         componentName = ComponentName("pk_2", "cls_2"),
                         icon = fakeIcon,
                         user = mainUser,
-                        spanY = if (communalResponsiveGrid()) 1 else 3,
+                        spanY = 1,
                     ),
                 )
         }
@@ -982,7 +993,7 @@ class CommunalWidgetRepositoryLocalImplTest(flags: FlagsParameterization) : Sysu
                         componentName = ComponentName("pk_1", "cls_1"),
                         icon = fakeIcon,
                         user = mainUser,
-                        spanY = if (communalResponsiveGrid()) 1 else 3,
+                        spanY = 1,
                     )
                 )
 
@@ -1000,31 +1011,13 @@ class CommunalWidgetRepositoryLocalImplTest(flags: FlagsParameterization) : Sysu
                         appWidgetId = 1,
                         providerInfo = providerInfoA,
                         rank = 1,
-                        spanY = if (communalResponsiveGrid()) 1 else 3,
+                        spanY = 1,
                     )
                 )
         }
 
     @Test
-    @EnableFlags(FLAG_COMMUNAL_WIDGET_RESIZING)
-    @DisableFlags(FLAG_COMMUNAL_RESPONSIVE_GRID)
-    fun updateWidgetSpanY_updatesWidgetInDaoAndRequestsBackup_fixed() =
-        kosmos.runTest {
-            val widgetId = 1
-            val newSpanY = 6
-            val widgetIdToRankMap = emptyMap<Int, Int>()
-
-            underTest.resizeWidget(widgetId, newSpanY, widgetIdToRankMap)
-            runCurrent()
-
-            verify(communalWidgetDao)
-                .resizeWidget(widgetId, SpanValue.Fixed(newSpanY), widgetIdToRankMap)
-            verify(backupManager).dataChanged()
-        }
-
-    @Test
-    @EnableFlags(FLAG_COMMUNAL_WIDGET_RESIZING, FLAG_COMMUNAL_RESPONSIVE_GRID)
-    fun updateWidgetSpanY_updatesWidgetInDaoAndRequestsBackup_responsive() =
+    fun updateWidgetSpanY_updatesWidgetInDaoAndRequestsBackup() =
         kosmos.runTest {
             val widgetId = 1
             val newSpanY = 6
@@ -1060,7 +1053,7 @@ class CommunalWidgetRepositoryLocalImplTest(flags: FlagsParameterization) : Sysu
         @JvmStatic
         @Parameters(name = "{0}")
         fun getParams(): List<FlagsParameterization> {
-            return FlagsParameterization.allCombinationsOf(FLAG_COMMUNAL_RESPONSIVE_GRID)
+            return FlagsParameterization.allCombinationsOf()
         }
 
         val PROVIDER_INFO_REQUIRES_CONFIGURATION =

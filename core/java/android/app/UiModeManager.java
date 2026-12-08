@@ -17,8 +17,8 @@
 package android.app;
 
 import android.annotation.CallbackExecutor;
-import android.annotation.FlaggedApi;
 import android.annotation.FloatRange;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.IntRange;
 import android.annotation.NonNull;
@@ -89,8 +89,6 @@ public class UiModeManager {
     /**
      * A listener with a single method that is invoked whenever the packages projecting using the
      * {@link ProjectionType}s for which it is registered change.
-     *
-     * @hide
      */
     @SystemApi
     public interface OnProjectionStateChangedListener {
@@ -124,17 +122,16 @@ public class UiModeManager {
      * Listener for the force invert state. To listen for changes to
      * the force invert state on the device, implement this interface and
      * register it with the system by calling {@link #addForceInvertStateChangeListener}.
-     *
-     * @hide
      */
+    @Hide
     public interface ForceInvertStateChangeListener {
 
         /**
          * Called when the force invert state changes.
          *
          * @param forceInvertState The force invert state in {@link #getForceInvertState}
-         * @hide
          */
+        @Hide
         void onForceInvertStateChanged(@ForceInvertType int forceInvertState);
     }
 
@@ -172,7 +169,6 @@ public class UiModeManager {
      * This is primarily intended to be received by other components of the Android OS.
      * <p>
      * Receiver requires permission: {@link android.Manifest.permission#HANDLE_CAR_MODE_CHANGES}
-     * @hide
      */
     @SystemApi
     public static final String ACTION_ENTER_CAR_MODE_PRIORITIZED =
@@ -209,7 +205,6 @@ public class UiModeManager {
      * This is primarily intended to be received by other components of the Android OS.
      * <p>
      * Receiver requires permission: {@link android.Manifest.permission#HANDLE_CAR_MODE_CHANGES}
-     * @hide
      */
     @SystemApi
     public static final String ACTION_EXIT_CAR_MODE_PRIORITIZED =
@@ -240,7 +235,6 @@ public class UiModeManager {
      * String extra used with {@link #ACTION_ENTER_CAR_MODE_PRIORITIZED} and
      * {@link #ACTION_EXIT_CAR_MODE_PRIORITIZED} to indicate the package name of the app which
      * requested to enter or exit car mode.
-     * @hide
      */
     @SystemApi
     public static final String EXTRA_CALLING_PACKAGE = "android.app.extra.CALLING_PACKAGE";
@@ -249,12 +243,11 @@ public class UiModeManager {
      * Integer extra used with {@link #ACTION_ENTER_CAR_MODE_PRIORITIZED} and
      * {@link #ACTION_EXIT_CAR_MODE_PRIORITIZED} to indicate the priority level at which car mode
      * is being disabled.
-     * @hide
      */
     @SystemApi
     public static final String EXTRA_PRIORITY = "android.app.extra.PRIORITY";
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = { "MODE_" }, value = {
             MODE_NIGHT_AUTO,
             MODE_NIGHT_CUSTOM,
@@ -288,7 +281,7 @@ public class UiModeManager {
      */
     public static final int MODE_NIGHT_YES = 2;
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = { "MODE_ATTENTION_THEME_OVERLAY_" }, value = {
             MODE_ATTENTION_THEME_OVERLAY_OFF,
             MODE_ATTENTION_THEME_OVERLAY_NIGHT,
@@ -297,7 +290,7 @@ public class UiModeManager {
     @Retention(RetentionPolicy.SOURCE)
     public @interface AttentionModeThemeOverlayType {}
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = { "MODE_ATTENTION_THEME_OVERLAY_" }, value = {
             MODE_ATTENTION_THEME_OVERLAY_OFF,
             MODE_ATTENTION_THEME_OVERLAY_NIGHT,
@@ -310,7 +303,6 @@ public class UiModeManager {
     /**
      * Constant for {@link #setAttentionModeThemeOverlay(int)} (int)} and {@link
      * #getAttentionModeThemeOverlay()}: Keeps night mode as set by {@link #setNightMode(int)}.
-     * @hide
      */
     @TestApi
     public static final int MODE_ATTENTION_THEME_OVERLAY_OFF = 1000;
@@ -318,7 +310,6 @@ public class UiModeManager {
     /**
      * Constant for {@link #setAttentionModeThemeOverlay(int)} (int)} and {@link
      * #getAttentionModeThemeOverlay()}: Maintains night mode always on.
-     * @hide
      */
     @TestApi
     public static final int MODE_ATTENTION_THEME_OVERLAY_NIGHT = 1001;
@@ -326,22 +317,20 @@ public class UiModeManager {
     /**
      * Constant for {@link #setAttentionModeThemeOverlay(int)} (int)} and {@link
      * #getAttentionModeThemeOverlay()}: Maintains night mode always off (Light).
-     * @hide
      */
     @TestApi
     public static final int MODE_ATTENTION_THEME_OVERLAY_DAY = 1002;
 
     /**
      * Constant for {@link #getAttentionModeThemeOverlay()}: Error communication with server.
-     * @hide
      */
     @TestApi
     public static final int MODE_ATTENTION_THEME_OVERLAY_UNKNOWN = -1;
 
     /**
      * Granular types for {@link #setNightModeCustomType(int)}
-     * @hide
      */
+    @Hide
     @IntDef(prefix = { "MODE_NIGHT_CUSTOM_TYPE_" }, value = {
             MODE_NIGHT_CUSTOM_TYPE_SCHEDULE,
             MODE_NIGHT_CUSTOM_TYPE_BEDTIME,
@@ -351,8 +340,8 @@ public class UiModeManager {
 
     /**
      * Granular types for {@link #getNightModeCustomType()}
-     * @hide
      */
+    @Hide
     @IntDef(prefix = { "MODE_NIGHT_CUSTOM_TYPE_" }, value = {
             MODE_NIGHT_CUSTOM_TYPE_UNKNOWN,
             MODE_NIGHT_CUSTOM_TYPE_SCHEDULE,
@@ -366,7 +355,6 @@ public class UiModeManager {
      * <p>
      * This is the default value when the night mode is set to value other than
      * {@link #MODE_NIGHT_CUSTOM}.
-     * @hide
      */
     @SystemApi
     public static final int MODE_NIGHT_CUSTOM_TYPE_UNKNOWN = -1;
@@ -376,19 +364,17 @@ public class UiModeManager {
      * <p>
      * This is the default value when night mode is set to {@link #MODE_NIGHT_CUSTOM} unless the
      * the night mode custom type is specified by calling {@link #setNightModeCustomType(int)}.
-     * @hide
      */
     @SystemApi
     public static final int MODE_NIGHT_CUSTOM_TYPE_SCHEDULE = 0;
 
     /**
      * A granular type for {@link #MODE_NIGHT_CUSTOM} which is based on the bedtime schedule.
-     * @hide
      */
     @SystemApi
     public static final int MODE_NIGHT_CUSTOM_TYPE_BEDTIME = 1;
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = {"Force_Invert_Type_"}, value = {
             FORCE_INVERT_TYPE_OFF,
             FORCE_INVERT_TYPE_DARK,
@@ -399,28 +385,23 @@ public class UiModeManager {
 
     /**
      * Constant for {@link #getForceInvertState()}: Do not force invert.
-     *
-     * @hide
      */
+    @Hide
     public static final int FORCE_INVERT_TYPE_OFF = 0;
 
     /**
      * Constant for {@link #getForceInvertState()}: Force apps to be dark.
-     *
-     * @hide
      */
-    @FlaggedApi(android.view.accessibility.Flags.FLAG_FORCE_INVERT_COLOR)
     @TestApi
     public static final int FORCE_INVERT_TYPE_DARK = 1;
 
     /**
      * Constant for {@link #getForceInvertState()}: Force apps to be light.
-     *
-     * @hide
      */
+    @Hide
     public static final int FORCE_INVERT_TYPE_LIGHT = 2;
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = {"FORCE_INVERT_PACKAGE_"}, value = {
             FORCE_INVERT_PACKAGE_ALLOWED,
             FORCE_INVERT_PACKAGE_ALWAYS_ENABLE,
@@ -432,27 +413,24 @@ public class UiModeManager {
     /**
      * Constant for {@link #getForceInvertOverrideState()}: Force invert is allowed
      * for the package, and will be applied if the global setting is on.
-     *
-     * @hide
      */
+    @Hide
     public static final int FORCE_INVERT_PACKAGE_ALLOWED = 0;
 
     /**
      * Constant for {@link #getForceInvertOverrideState()}: Force invert is always
      * enabled for the package, regardless of other overrides or criteria (as long as the {@link
      * #getForceInvertState()} global setting is on.
-     *
-     * @hide
      */
+    @Hide
     public static final int FORCE_INVERT_PACKAGE_ALWAYS_ENABLE = 1;
 
     /**
      * Constant for {@link #getForceInvertOverrideState()}: Force invert is always
      * disabled for the package, regardless of other overrides or criteria (as long as the {@link
      * #getForceInvertState()} global setting is on.
-     *
-     * @hide
      */
+    @Hide
     public static final int FORCE_INVERT_PACKAGE_ALWAYS_DISABLE = 2;
 
     private static Globals sGlobals;
@@ -735,9 +713,8 @@ public class UiModeManager {
      *     <li>{@link #CONTRAST_LEVEL_HIGH}, corresponding to the maximum contrast value 1f</li>
      * </ul>
      * </p>
-     *
-     * @hide
      */
+    @Hide
     public static class ContrastUtils {
 
         private static final float CONTRAST_MIN_VALUE = -1f;
@@ -817,7 +794,7 @@ public class UiModeManager {
      */
     public static final int ENABLE_CAR_MODE_ALLOW_SLEEP = 0x0002;
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = {"ENABLE_CAR_MODE_"}, value = {
             ENABLE_CAR_MODE_GO_CAR_HOME,
             ENABLE_CAR_MODE_ALLOW_SLEEP
@@ -878,7 +855,6 @@ public class UiModeManager {
      *                 The priorities apps declare when entering car mode is determined by the
      *                 device manufacturer based on the desired car mode experience.
      * @param flags Car mode flags.
-     * @hide
      */
     @SystemApi
     @RequiresPermission(android.Manifest.permission.ENTER_CAR_MODE_PRIORITIZED)
@@ -906,11 +882,11 @@ public class UiModeManager {
      * Flag for use with {@link #disableCarMode(int)}: Disables car mode at ALL priority levels.
      * Primarily intended for use from {@link com.android.internal.app.DisableCarModeActivity} to
      * provide the user with a means to exit car mode at all priority levels.
-     * @hide
      */
+    @Hide
     public static final int DISABLE_CAR_MODE_ALL_PRIORITIES = 0x0002;
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = { "DISABLE_CAR_MODE_" }, value = {
             DISABLE_CAR_MODE_GO_HOME
     })
@@ -925,7 +901,6 @@ public class UiModeManager {
      * <p>
      * System apps can specify a priority other than the default priority when using
      * {@link #enableCarMode(int, int)} to enable car mode.
-     * @hide
      */
     @SystemApi
     public static final int DEFAULT_PRIORITY = 0;
@@ -982,9 +957,8 @@ public class UiModeManager {
 
     /**
      * Invalidate the current mode type cache.
-     *
-     * @hide
      */
+    @Hide
     public static void invalidateCurrentModeTypeCache() {
         IpcDataCache.invalidateCache(IpcDataCache.MODULE_SYSTEM,
                 CURRENT_MODE_TYPE_API);
@@ -1058,7 +1032,6 @@ public class UiModeManager {
      * @param nightModeCustomType
      * @throws IllegalArgumentException if passed an unsupported type to
      *         {@code nightModeCustomType}.
-     * @hide
      */
     @SystemApi
     @RequiresPermission(android.Manifest.permission.MODIFY_DAY_NIGHT_MODE)
@@ -1077,7 +1050,6 @@ public class UiModeManager {
      * <p>
      * If the current night mode is not {@link #MODE_NIGHT_CUSTOM}, returns
      * {@link #MODE_NIGHT_CUSTOM_TYPE_UNKNOWN}.
-     * @hide
      */
     @SystemApi
     @RequiresPermission(android.Manifest.permission.MODIFY_DAY_NIGHT_MODE)
@@ -1098,8 +1070,8 @@ public class UiModeManager {
      *
      * @throws IllegalArgumentException if passed an unsupported type to
      *                                  {@code AttentionModeThemeOverlayType}.
-     * @hide
      */
+    @Hide
     @RequiresPermission(android.Manifest.permission.MODIFY_DAY_NIGHT_MODE)
     public void setAttentionModeThemeOverlay(
             @AttentionModeThemeOverlayType int attentionModeThemeOverlayType) {
@@ -1123,8 +1095,6 @@ public class UiModeManager {
      *     <li>{@link #MODE_ATTENTION_THEME_OVERLAY_UNKNOWN}</li>
      *   </ul>
      * </p>
-     *
-     * @hide
      */
     @TestApi
     @RequiresPermission(android.Manifest.permission.MODIFY_DAY_NIGHT_MODE)
@@ -1213,9 +1183,8 @@ public class UiModeManager {
 
     /**
      * Invalidate the night mode cache.
-     *
-     * @hide
      */
+    @Hide
     public static void invalidateNightModeCache() {
         IpcDataCache.invalidateCache(IpcDataCache.MODULE_SYSTEM,
                 NIGHT_MODE_API);
@@ -1243,7 +1212,6 @@ public class UiModeManager {
     /**
      * @return If UI mode is locked or not. When UI mode is locked, calls to change UI mode
      *         like {@link #enableCarMode(int)} will silently fail.
-     * @hide
      */
     @TestApi
     public boolean isUiModeLocked() {
@@ -1265,7 +1233,6 @@ public class UiModeManager {
      * mode will fail silently.
      *
      * @return {@code true} if night mode is locked or {@code false} otherwise
-     * @hide
      */
     @TestApi
     public boolean isNightModeLocked() {
@@ -1287,7 +1254,6 @@ public class UiModeManager {
      * @param active {@code true} to activate night mode. Otherwise, deactivate night mode
      * @return {@code true} if night mode has successfully activated for the requested
      *         {@code nightModeCustomType}.
-     * @hide
      */
     @SystemApi
     @RequiresPermission(android.Manifest.permission.MODIFY_DAY_NIGHT_MODE)
@@ -1308,8 +1274,8 @@ public class UiModeManager {
      * Activating night mode for the current user
      *
      * @return {@code true} if the change is successful
-     * @hide
      */
+    @Hide
     @RequiresPermission(android.Manifest.permission.MODIFY_DAY_NIGHT_MODE)
     public boolean setNightModeActivated(boolean active) {
         if (sGlobals != null) {
@@ -1395,34 +1361,27 @@ public class UiModeManager {
     /**
      * Indicates no projection type. Can be used to compare with the {@link ProjectionType} in
      * {@link OnProjectionStateChangedListener#onProjectionStateChanged(int, Set)}.
-     *
-     * @hide
      */
     @SystemApi
-    @TestApi
     public static final int PROJECTION_TYPE_NONE = 0x0000;
+
     /**
      * Automotive projection prevents degradation of GPS to save battery, routes incoming calls to
      * the automotive role holder, etc. For use with {@link #requestProjection(int)} and
      * {@link #clearProjectionState(int)}.
-     *
-     * @hide
      */
     @SystemApi
-    @TestApi
     public static final int PROJECTION_TYPE_AUTOMOTIVE = 0x0001;
+
     /**
      * Indicates all projection types. For use with
      * {@link #addOnProjectionStateChangedListener(int, Executor, OnProjectionStateChangedListener)}
      * and {@link #getProjectingPackages(int)}.
-     *
-     * @hide
      */
     @SystemApi
-    @TestApi
     public static final int PROJECTION_TYPE_ALL = -1;  // All bits on
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = {"PROJECTION_TYPE_"}, value = {
             PROJECTION_TYPE_NONE,
             PROJECTION_TYPE_AUTOMOTIVE,
@@ -1442,11 +1401,8 @@ public class UiModeManager {
      * @return true if the projection was successfully set
      * @throws IllegalArgumentException if passed {@link #PROJECTION_TYPE_NONE},
      * {@link #PROJECTION_TYPE_ALL}, or any combination of more than one {@link ProjectionType}.
-     *
-     * @hide
      */
     @SystemApi
-    @TestApi
     @RequiresPermission(value = android.Manifest.permission.TOGGLE_AUTOMOTIVE_PROJECTION,
             conditional = true)
     public boolean requestProjection(@ProjectionType int projectionType) {
@@ -1471,11 +1427,8 @@ public class UiModeManager {
      * @return true if the package had set projection and it was successfully released
      * @throws IllegalArgumentException if passed {@link #PROJECTION_TYPE_NONE},
      * {@link #PROJECTION_TYPE_ALL}, or any combination of more than one {@link ProjectionType}.
-     *
-     * @hide
      */
     @SystemApi
-    @TestApi
     @RequiresPermission(value = android.Manifest.permission.TOGGLE_AUTOMOTIVE_PROJECTION,
             conditional = true)
     public boolean releaseProjection(@ProjectionType int projectionType) {
@@ -1496,8 +1449,6 @@ public class UiModeManager {
      * @param projectionType the {@link ProjectionType}s to consider when computing which packages
      *                       are projecting. Use {@link #PROJECTION_TYPE_ALL} to get all projecting
      *                       packages.
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(android.Manifest.permission.READ_PROJECTION_STATE)
@@ -1515,8 +1466,6 @@ public class UiModeManager {
 
     /**
      * Gets the {@link ProjectionType}s that are currently active.
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(android.Manifest.permission.READ_PROJECTION_STATE)
@@ -1538,8 +1487,6 @@ public class UiModeManager {
      * @param projectionType one or more {@link ProjectionType}s to listen for changes regarding
      * @param executor an {@link Executor} on which to invoke the callbacks
      * @param listener the {@link OnProjectionStateChangedListener} to add
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(android.Manifest.permission.READ_PROJECTION_STATE)
@@ -1570,8 +1517,6 @@ public class UiModeManager {
      * Removes the listener so it stops receiving updates for all {@link ProjectionType}s.
      *
      * @param listener the {@link OnProjectionStateChangedListener} to remove
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(android.Manifest.permission.READ_PROJECTION_STATE)
@@ -1706,11 +1651,8 @@ public class UiModeManager {
 
     /**
      * Returns the force invert state for the user.
-     *
-     * @hide
      */
     @TestApi
-    @FlaggedApi(android.view.accessibility.Flags.FLAG_FORCE_INVERT_COLOR)
     @ForceInvertType
     public int getForceInvertState() {
         return sGlobals.getForceInvertState(getUserId());
@@ -1721,9 +1663,8 @@ public class UiModeManager {
      *
      * @param executor The executor on which the listener should be called back.
      * @param listener The listener.
-     *
-     * @hide
      */
+    @Hide
     public void addForceInvertStateChangeListener(
             @NonNull @CallbackExecutor Executor executor,
             @NonNull ForceInvertStateChangeListener listener) {
@@ -1737,9 +1678,8 @@ public class UiModeManager {
      * If the listener was not registered, does nothing and returns.
      *
      * @param listener The listener to unregister.
-     *
-     * @hide
      */
+    @Hide
     public void removeForceInvertStateChangeListener(
             @NonNull ForceInvertStateChangeListener listener) {
         Objects.requireNonNull(listener);
@@ -1748,9 +1688,8 @@ public class UiModeManager {
 
     /**
      * Returns the force invert override state for the current package.
-     *
-     * @hide
      */
+    @Hide
     @ForceInvertPackageOverrideState
     public int getForceInvertOverrideState() {
         if (mContext == null) {
@@ -1763,18 +1702,16 @@ public class UiModeManager {
 
     /**
      * Returns the list of force invert always disable apps.
-     *
-     * @hide
      */
+    @Hide
     public List<String> getAllForceInvertAlwaysDisableApps(@UserIdInt int userId) {
         return sGlobals.getAllForceInvertAlwaysDisableApps(userId);
     }
 
     /**
      * Sets the ForceInvertOverrideState for a specific package..
-     *
-     * @hide
      */
+    @Hide
     @RequiresPermission(android.Manifest.permission.WRITE_SETTINGS)
     public boolean setForceInvertOverrideStateForApp(
             String packageName,

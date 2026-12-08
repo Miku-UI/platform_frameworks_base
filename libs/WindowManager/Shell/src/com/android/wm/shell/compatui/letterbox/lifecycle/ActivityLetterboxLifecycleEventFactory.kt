@@ -16,12 +16,17 @@
 
 package com.android.wm.shell.compatui.letterbox.lifecycle
 
+import android.graphics.Point
 import android.graphics.Rect
+import android.os.IBinder
+import android.view.SurfaceControl
 import android.window.TransitionInfo.Change
 import com.android.internal.protolog.ProtoLog
+import com.android.window.flags.Flags
 import com.android.wm.shell.compatui.letterbox.config.LetterboxDependenciesHelper
 import com.android.wm.shell.compatui.letterbox.state.LetterboxTaskInfoRepository
 import com.android.wm.shell.protolog.ShellProtoLogGroup.WM_SHELL_APP_COMPAT
+import com.android.wm.shell.shared.TransitionUtil.isClosingType
 
 /**
  * [LetterboxLifecycleEventFactory] implementation which creates a [LetterboxLifecycleEvent] from a
@@ -43,10 +48,17 @@ class ActivityLetterboxLifecycleEventFactory(
         val activityTransitionInfo = change.activityTransitionInfo
         val taskBoundsAbs = change.endAbsBounds
 
-        val letterboxBoundsTmp = activityTransitionInfo?.appCompatTransitionInfo?.letterboxBounds
+        val useActivityLeash = Flags.appCompatRefactoringUseActivityLeashForLetterboxing()
+        val isClosingWithActivityLeash = useActivityLeash && isClosingType(change.mode)
+        val letterboxBoundsTmp =
+            if (isClosingWithActivityLeash) null
+            else activityTransitionInfo?.appCompatTransitionInfo?.letterboxBounds
         val taskId = activityTransitionInfo?.taskId ?: -1
         taskRepository.find(taskId)?.let { taskItem ->
-            val isLetterboxed = letterboxBoundsTmp != taskBoundsAbs
+            val isLetterboxed =
+                !isClosingWithActivityLeash &&
+                    letterboxBoundsTmp != null &&
+                    letterboxBoundsTmp != taskBoundsAbs
             // Letterbox bounds are null when the activity is not letterboxed.
             val letterboxBoundsAbs = if (isLetterboxed) letterboxBoundsTmp else null
 
@@ -57,19 +69,30 @@ class ActivityLetterboxLifecycleEventFactory(
                     Rect(absBounds).apply { offset(-taskBoundsAbs.left, -taskBoundsAbs.top) }
                 }
 
+            var activityLeash: SurfaceControl? = null
+            var activityToken: IBinder? = null
+            if (Flags.appCompatRefactoringUseActivityLeashForLetterboxing()) {
+                activityLeash = change.leash
+                activityToken = change.container?.asBinder()
+            }
+
             return LetterboxLifecycleEvent(
                 type = change.asLetterboxLifecycleEventType(),
                 taskId = taskId,
+                displayId = change.endDisplayId,
                 taskBounds = taskBounds,
                 letterboxBounds = letterboxBounds,
                 taskLeash = taskItem.containerLeash,
                 containerToken = taskItem.containerToken,
+                activityToken = activityToken,
+                activityOffset = Point(change.endRelOffset),
+                activityLeash = activityLeash,
                 isTranslucent = change.isTranslucent(),
                 supportsInput = letterboxDependenciesHelper.shouldSupportInputSurface(change),
                 mainWindowHasRoundedCorners = change.mainWindowHasRoundedCorners(),
             )
         }
-        ProtoLog.w(WM_SHELL_APP_COMPAT, "$TAG: Task not found for taskId: %d", taskId)
+        ProtoLog.w(WM_SHELL_APP_COMPAT, "Task not found for taskId: %d", taskId)
         return null
     }
 }

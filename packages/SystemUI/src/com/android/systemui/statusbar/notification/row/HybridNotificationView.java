@@ -33,9 +33,10 @@ import com.android.keyguard.AlphaOptimizedLinearLayout;
 import com.android.systemui.res.R;
 import com.android.systemui.statusbar.CrossFadeHelper;
 import com.android.systemui.statusbar.TransformableView;
-import com.android.systemui.statusbar.ViewTransformationHelper;
 import com.android.systemui.statusbar.notification.NotificationFadeAware;
 import com.android.systemui.statusbar.notification.TransformState;
+import com.android.systemui.statusbar.notification.ViewTransformationHelper;
+import com.android.systemui.statusbar.notification.collection.coordinator.shared.NotificationSummarizationAllowAnimation;
 import com.android.systemui.statusbar.notification.row.ui.viewmodel.SingleLineViewPayload;
 
 /**
@@ -81,11 +82,11 @@ public class HybridNotificationView extends AlphaOptimizedLinearLayout
     public static int getLayoutResource(SingleLineViewPayload payload) {
         return switch (payload) {
             case SingleLineViewPayload.ConversationData ignored ->
-                    R.layout.notification_2025_hybrid_conversation;
+                    R.layout.notification_hybrid_conversation;
             case SingleLineViewPayload.MetricPayload ignored ->
-                    R.layout.notification_2025_hybrid_metric;
+                    R.layout.notification_hybrid_metric;
             case SingleLineViewPayload.StandardPayload ignored ->
-                    R.layout.notification_2025_hybrid;
+                    R.layout.notification_hybrid;
             case null, default -> throw new IllegalArgumentException("Unknown payload type");
         };
     }
@@ -206,6 +207,15 @@ public class HybridNotificationView extends AlphaOptimizedLinearLayout
                 otherState.recycle();
             }
             return true;
+        }
+    }
+
+    /**
+     * Binds animation callbacks for drawables in ImageSpans in the text view.
+     */
+    public void bindAnimationCallbacks() {
+        if (mTextView != null && NotificationSummarizationAllowAnimation.isEnabled()) {
+            ImageSpanHandlingDrawable.bindSpansForTextView(mTextView);
         }
     }
 }

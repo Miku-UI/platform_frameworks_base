@@ -17,12 +17,21 @@
 package android.os;
 
 import android.os.BatteryProperty;
+import android.os.BatteryState;
+import android.os.IBatteryStateListener;
 
 /**
  * @hide
  */
-
 interface IBatteryPropertiesRegistrar {
     int getProperty(in int id, out BatteryProperty prop);
     oneway void scheduleUpdate();
+    boolean registerBatteryStateChangedListener(
+        in int propertiesFilter,
+        IBatteryStateListener listener);
+    boolean unregisterBatteryStateChangedListener(
+        IBatteryStateListener listener);
+    @JavaPassthrough(annotation="@android.annotation.RequiresPermission(value = "
+            + "android.Manifest.permission.BATTERY_STATS, conditional = true)")
+    @nullable BatteryState getBatteryState();
 }

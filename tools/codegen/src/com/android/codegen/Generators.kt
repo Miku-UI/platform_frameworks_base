@@ -45,9 +45,27 @@ fun ClassPrinter.generateConstDef(consts: List<Pair<VariableDeclarator, FieldDec
             .filterNot { it.isBlank() }
             .map { it.lowercase().capitalize() }
             .joinToString("")
-    val annotatedConst = consts.find { it.second.annotations.isNonEmpty }
+    val ignoredAnnotations = setOf(
+        "SuppressLint",
+        "FlaggedApi",
+        "SuppressWarnings",
+        "Deprecated",
+        "UnsupportedAppUsage",
+        "NonNull",
+        "Nullable",
+        "Hide",
+        "SystemApi",
+        "TestApi"
+    )
+    val annotatedConst = consts.find { pair ->
+        pair.second.annotations.any { ann ->
+            ann.nameAsString.substringAfterLast(".") !in ignoredAnnotations
+        }
+    }
     if (annotatedConst != null) {
-        AnnotationName = annotatedConst.second.annotations.first().nameAsString
+        AnnotationName = annotatedConst.second.annotations
+                .map { it.nameAsString }
+                .first { it.substringAfterLast(".") !in ignoredAnnotations }
     }
     val type = consts[0].first.type.asString()
     val flag = type == "int" && consts.all { it.first.initializer.get().toString().startsWith("0x") }
@@ -70,10 +88,10 @@ fun ClassPrinter.generateConstDef(consts: List<Pair<VariableDeclarator, FieldDec
 
     val Retention = classRef("java.lang.annotation.Retention")
     val RetentionPolicySource = memberRef("java.lang.annotation.RetentionPolicy.SOURCE")
-    val ConstDef = classRef("android.annotation.${type.capitalize()}Def")
+    val ConstDef = classRef("android.annotation.${type.uppercaseFirst()}Def")
 
     if (FeatureFlag.CONST_DEFS.hidden) {
-        +"/** @hide */"
+        +"@$Hide"
     }
     "@$ConstDef(${if_(flag, "flag = true, ")}prefix = \"${prefix}_\", value = {" {
         names.forEachLastAware { name, isLast ->
@@ -86,11 +104,13 @@ fun ClassPrinter.generateConstDef(consts: List<Pair<VariableDeclarator, FieldDec
     +""
 
     if (type == "int") {
-        if (FeatureFlag.CONST_DEFS.hidden) {
-            +"/** @hide */"
+        val hideToStringHelper = dataClassAnnotationFeatures["genHiddenToStringHelper"]
+                ?: FeatureFlag.CONST_DEFS.hidden
+        if (hideToStringHelper) {
+            +"@$Hide"
         }
         +GENERATED_MEMBER_HEADER
-        val methodDefLine = "$visibility static String ${AnnotationName.decapitalize()}ToString(" +
+        val methodDefLine = "$visibility static @$NonNull String ${AnnotationName.lowercaseFirst()}ToString(" +
                 "@$AnnotationName int value)"
         if (flag) {
             val flg2str = memberRef("com.android.internal.util.BitUtils.flagsToString")
@@ -137,8 +157,9 @@ fun ClassPrinter.generateWithers() {
     fields.forEachApply {
         val metodName = "with$NameUpperCamel"
         if (!isMethodGenerationSuppressed(metodName, Type)) {
-            generateFieldJavadoc(forceHide = FeatureFlag.WITHERS.hidden)
-            """@$NonNull
+            generateFieldJavadoc()
+            val hideAnn = if (isHidden() || FeatureFlag.WITHERS.hidden) "\n@$Hide" else ""
+            """@$NonNull$hideAnn
                         $GENERATED_MEMBER_HEADER
                         public $ClassType $metodName($annotatedTypeForSetterParam value)""" {
                 val changedFieldName = name
@@ -163,10 +184,8 @@ fun ClassPrinter.generateCopyConstructor() {
 
     +"/**"
     +" * Copy constructor"
-    if (FeatureFlag.COPY_CONSTRUCTOR.hidden) {
-        +" * @hide"
-    }
     +" */"
+    if (FeatureFlag.COPY_CONSTRUCTOR.hidden) +"@$Hide"
     +GENERATED_MEMBER_HEADER
     "public $ClassName(@$NonNull $ClassName orig)" {
         fields.forEachApply {
@@ -185,10 +204,8 @@ fun ClassPrinter.generateBuildUpon() {
 
     +"/**"
     +" * Provides an instance of {@link $BuilderClass} with state corresponding to this instance."
-    if (FeatureFlag.BUILD_UPON.hidden) {
-        +" * @hide"
-    }
     +" */"
+    if (FeatureFlag.BUILD_UPON.hidden) +"@$Hide"
     +GENERATED_MEMBER_HEADER
     "public $BuilderType buildUpon()" {
         "return new $BuilderType()" {
@@ -219,8 +236,8 @@ fun ClassPrinter.generateBuilder() {
 
     +"/**"
     +" * A builder for {@link $ClassName}"
-    if (FeatureFlag.BUILDER.hidden) +" * @hide"
     +" */"
+    if (FeatureFlag.BUILDER.hidden) +"@$Hide"
     +"@SuppressWarnings(\"WeakerAccess\")"
     +GENERATED_MEMBER_HEADER
     !"public static ${maybeFinal}class $BuilderClass$genericArgs"
@@ -276,6 +293,7 @@ private fun ClassPrinter.generateBuilderMethod(
         paramAnnotations: String? = null,
         paramTypes: List<String>,
         paramNames: List<String> = listOf("value"),
+        hidden: Boolean = false,
         genJavadoc: ClassPrinter.() -> Unit,
         genBody: ClassPrinter.() -> Unit) {
 
@@ -292,6 +310,7 @@ private fun ClassPrinter.generateBuilderMethod(
         val Annotations = providedMethod?.annotations?.joinToString("\n")
 
         genJavadoc()
+        if (hidden) +"@$Hide"
         +GENERATED_MEMBER_HEADER
         if (providedMethod?.isAbstract == true) +"@Override"
         if (!Annotations.isNullOrEmpty()) +Annotations
@@ -320,6 +339,7 @@ private fun ClassPrinter.generateBuilderSetters(visibility: String) {
                 defVisibility = visibility,
                 paramAnnotations = annotationsForSetterParam,
                 paramTypes = listOf(SetterParamType),
+                hidden = isHidden() || FeatureFlag.SETTERS.hidden,
                 genJavadoc = { generateFieldJavadoc() }) {
             +"checkNotUsed();"
             +"mBuilderFieldsSet |= $fieldBit;"
@@ -327,8 +347,7 @@ private fun ClassPrinter.generateBuilderSetters(visibility: String) {
             +"return$maybeCast this;"
         }
 
-        val javadocSeeSetter =
-                if (isHidden()) "/** @see #$setterName @hide */" else "/** @see #$setterName */"
+        val javadocSeeSetter = "/** @see #$setterName */"
         val adderName = "add$SingularName"
 
         val singularNameCustomizationHint = if (SingularNameOrNull == null) {
@@ -343,6 +362,7 @@ private fun ClassPrinter.generateBuilderSetters(visibility: String) {
                     defVisibility = visibility,
                     paramAnnotations = "@$NonNull",
                     paramTypes = listOf(FieldInnerType),
+                    hidden = isHidden() || FeatureFlag.SETTERS.hidden,
                     genJavadoc = { +javadocSeeSetter }) {
 
                 !singularNameCustomizationHint
@@ -359,6 +379,7 @@ private fun ClassPrinter.generateBuilderSetters(visibility: String) {
                     paramAnnotations = "@$NonNull",
                     paramTypes = fieldTypeGenegicArgs,
                     paramNames = listOf("key", "value"),
+                    hidden = isHidden() || FeatureFlag.SETTERS.hidden,
                     genJavadoc = { +javadocSeeSetter }) {
                 !singularNameCustomizationHint
                 +"if ($name == null) $setterName(new ${if (FieldClass == "Map") LinkedHashMap else FieldClass}());"
@@ -398,29 +419,22 @@ fun ClassPrinter.generateParcelable() {
     val nonBooleanFields = fields - booleanFields
 
 
+    // Note: We skip "short" (16-bit) because:
+    // 1. Parcel does not have writeShort/readShort APIs.
+    // 2. Parcel aligns everything to 4 bytes anyway (no size savings).
+    // 3. Java promotes short to int for bitwise operations, adding cast overhead.
     val flagStorageType = when (fields.size) {
         in 0..7 -> "byte"
-        in 8..15 -> "int"
-        in 16..31 -> "long"
-        else -> throw NotImplementedError("32+ field classes not yet supported")
+        in 8..31 -> "int"
+        in 32..63 -> "long"
+        else -> throw NotImplementedError("64+ field classes not yet supported")
     }
     val FlagStorageType = flagStorageType.capitalize()
 
     fields.forEachApply {
         if (sParcelling != null) {
             +GENERATED_MEMBER_HEADER
-            "static $Parcelling<$Type> $sParcelling =" {
-                "$Parcelling.Cache.get(" {
-                    +"$customParcellingClass.class"
-                } + ";"
-            }
-            "static {" {
-                "if ($sParcelling == null)" {
-                    "$sParcelling = $Parcelling.Cache.put(" {
-                        +"new $customParcellingClass()"
-                    } + ";"
-                }
-            }
+            +"static $Parcelling<$Type> $sParcelling = new $customParcellingClass();"
             +""
         }
     }
@@ -482,7 +496,7 @@ fun ClassPrinter.generateParcelable() {
     if (!hasMethod(ClassName, Parcel)) {
         val visibility = if (classAst.isFinal) "/* package-private */" else "protected"
 
-        +"/** @hide */"
+        +"@$Hide"
         +"@SuppressWarnings({\"unchecked\", \"RedundantCast\"})"
         +GENERATED_MEMBER_HEADER
         "$visibility $ClassName(@$NonNull $Parcel in) {" {
@@ -554,20 +568,30 @@ fun ClassPrinter.generateParcelable() {
 
                     // Determine method args
                     when {
-                        ParcelMethodsSuffix == "Parcelable" ->
+                        ParcelMethodsSuffix == "Parcelable" -> {
                             methodArgs += "$FieldClass.class.getClassLoader()"
-                        ParcelMethodsSuffix == "SparseArray" ->
+                            methodArgs += "$FieldClass.class"
+                        }
+                        ParcelMethodsSuffix == "ArraySet" -> {
                             methodArgs += "$FieldInnerClass.class.getClassLoader()"
+                        }
+                        ParcelMethodsSuffix == "SparseArray" -> {
+                            methodArgs += "$FieldInnerClass.class.getClassLoader()"
+                            methodArgs += "$FieldInnerClass.class"
+                        }
                         ParcelMethodsSuffix == "TypedObject" ->
                             methodArgs += "$FieldClass.CREATOR"
                         ParcelMethodsSuffix == "TypedArray" ->
                             methodArgs += "$FieldInnerClass.CREATOR"
-                        ParcelMethodsSuffix == "Map" ->
+                        ParcelMethodsSuffix == "Map" -> {
                             methodArgs += "${fieldTypeGenegicArgs[1].substringBefore("<")}.class.getClassLoader()"
-                        ParcelMethodsSuffix.startsWith("Parcelable")
-                                || (isList || isArray)
-                                && FieldInnerType !in PRIMITIVE_TYPES + "String" ->
+                            methodArgs += "${fieldTypeGenegicArgs[0].substringBefore("<")}.class"
+                            methodArgs += "${fieldTypeGenegicArgs[1].substringBefore("<")}.class"
+                        }
+                        ParcelMethodsSuffix.startsWith("Parcelable") -> {
                             methodArgs += "$FieldInnerClass.class.getClassLoader()"
+                            methodArgs += "$FieldInnerClass.class"
+                        }
                     }
 
                     // ...in.readFieldType(args...);
@@ -632,7 +656,7 @@ fun ClassPrinter.generateEqualsHashcode() {
             +"// boolean fieldNameEquals(FieldType otherValue) { ... }"
             +""
             """if (this == o) return true;
-                        if (o == null || getClass() != o.getClass()) return false;
+                        if (!(o instanceof $ClassName)) return false;
                         @SuppressWarnings("unchecked")
                         $ClassType that = ($ClassType) o;
                         //noinspection PointlessBooleanExpression
@@ -666,7 +690,11 @@ fun ClassPrinter.generateEqualsHashcode() {
                     Type == "int" || Type == "byte" -> +"$internalGetter;"
                     Type in PRIMITIVE_TYPES -> +"${Type.capitalize()}.hashCode($internalGetter);"
                     isArray -> +"${memberRef("java.util.Arrays.hashCode")}($internalGetter);"
-                    else -> +"${memberRef("java.util.Objects.hashCode")}($internalGetter);"
+                    else -> if (!mayBeNull) {
+                        +"$internalGetter.hashCode();"
+                    } else {
+                        +"${memberRef("java.util.Objects.hashCode")}($internalGetter);"
+                    }
                 }
             }
             +"return _hash;"
@@ -674,7 +702,7 @@ fun ClassPrinter.generateEqualsHashcode() {
     }
 }
 
-//TODO support IntDef flags?
+// TODO support IntDef flags?
 fun ClassPrinter.generateToString() {
     if (!isMethodGenerationSuppressed("toString")) {
         +"@Override"
@@ -690,7 +718,7 @@ fun ClassPrinter.generateToString() {
                         hasMethod(customToString) -> "$customToString()"
                         isArray -> "${memberRef("java.util.Arrays.toString")}($internalGetter)"
                         intOrStringDef?.type?.isInt == true ->
-                            "${intOrStringDef!!.AnnotationName.decapitalize()}ToString($name)"
+                            "${intOrStringDef!!.AnnotationName.lowercaseFirst()}ToString($name)"
                         else -> internalGetter
                     }
                     +"\"$nameLowerCamel = \" + $expr${if_(!isLast, " + \", \"")} +"
@@ -707,7 +735,8 @@ fun ClassPrinter.generateSetters() {
                 && !fieldAst.isPublic
                 && !isFinal) {
 
-            generateFieldJavadoc(forceHide = FeatureFlag.SETTERS.hidden)
+            generateFieldJavadoc()
+            if (isHidden() || FeatureFlag.SETTERS.hidden) +"@$Hide"
             +GENERATED_MEMBER_HEADER
             "public @$NonNull $ClassType set$NameUpperCamel($annotatedTypeForSetterParam value)" {
                 generateSetFrom("value")
@@ -719,12 +748,22 @@ fun ClassPrinter.generateSetters() {
 
 fun ClassPrinter.generateGetters() {
     (fields + lazyTransientFields).forEachApply {
-        val methodPrefix = if (Type == "boolean") "is" else "get"
-        val methodName = methodPrefix + NameUpperCamel
+        val methodName = if (Type == "boolean") {
+            if (NameUpperCamel.startsWith("Should") && NameUpperCamel.length > 6 && NameUpperCamel[6].isUpperCase()) {
+                NameUpperCamel.lowercaseFirst()
+            } else if (NameUpperCamel.startsWith("Can") && NameUpperCamel.length > 3 && NameUpperCamel[3].isUpperCase()) {
+                NameUpperCamel.lowercaseFirst()
+            } else {
+                "is$NameUpperCamel"
+            }
+        } else {
+            "get$NameUpperCamel"
+        }
 
         if (!isMethodGenerationSuppressed(methodName) && !fieldAst.isPublic) {
 
-            generateFieldJavadoc(forceHide = FeatureFlag.GETTERS.hidden)
+            generateFieldJavadoc()
+            if (isHidden() || FeatureFlag.GETTERS.hidden) +"@$Hide"
             +GENERATED_MEMBER_HEADER
             "public $annotationsAndType $methodName()" {
                 if (lazyInitializer == null) {
@@ -752,24 +791,42 @@ fun ClassPrinter.generateGetters() {
 }
 
 fun FieldInfo.isHidden(): Boolean {
+    if (hasAnnotation("@Hide") || hasAnnotation("@android.annotation.Hide")) {
+        return true
+    }
     if (javadocFull != null) {
         (javadocFull ?: "/**\n */").lines().forEach {
-            if (it.contains("@hide")) return true
+            if (it.contains("@hide") || it.contains("@Hide")) return true
         }
     }
     return false
 }
 
-fun FieldInfo.generateFieldJavadoc(forceHide: Boolean = false) = classPrinter {
-    if (javadocFull != null || forceHide) {
-        var hidden = false
-        (javadocFull ?: "/**\n */").lines().forEach {
-            if (it.contains("@hide")) hidden = true
-            if (it.contains("*/") && forceHide && !hidden) {
-                if (javadocFull != null) +" *"
-                +" * @hide"
-            }
-            +it
+/**
+ * Generates the Javadoc block for a generated member (e.g. getters, setters).
+ *
+ * This function copies the Javadoc from the original field, but filters out
+ * any Javadoc `@hide` tags (since they are now replaced by the `@Hide` Java
+ * annotation on the generated members).
+ *
+ * If the resulting Javadoc block contains no actual descriptive content
+ * (i.e. it only contains Javadoc symbols/empty comments), then no Javadoc
+ * is output to avoid empty/redundant Javadoc blocks in the generated code.
+ */
+fun FieldInfo.generateFieldJavadoc() = classPrinter {
+    if (javadocFull != null) {
+        // Strip @hide and @Hide Javadoc tags from generated output
+        val lines = (javadocFull ?: "/**\n */").lines()
+            .filterNot { it.contains("@hide") }
+
+        // Check if there is any actual descriptive text left in the Javadoc
+        val hasContent = lines.any {
+            val trimmed = it.trim()
+            trimmed != "/**" && trimmed != "*/" && trimmed != "*" && trimmed.isNotBlank()
+        }
+        // Only print the Javadoc if there is meaningful content to display
+        if (hasContent) {
+            lines.forEach { +it }
         }
     }
 }
@@ -783,6 +840,7 @@ fun ClassPrinter.generateConstructor(visibility: String = "public") {
     if (visibility == "public") {
         generateConstructorJavadoc()
     }
+    if (FeatureFlag.CONSTRUCTOR.hidden) +"@$Hide"
     +GENERATED_MEMBER_HEADER
     "$visibility $ClassName(" {
         fields.forEachApply {
@@ -815,7 +873,6 @@ private fun ClassPrinter.generateConstructorJavadoc(
             }
         }
     }
-    if (FeatureFlag.CONSTRUCTOR.hidden) +" * @hide"
     +" */"
 }
 
@@ -834,6 +891,12 @@ private fun ClassPrinter.appendLinesWithContinuationIndent(text: String) {
 }
 
 private fun ClassPrinter.generateFieldValidation(field: FieldInfo) = field.run {
+    if (!isPrimitive) {
+        val nonNullAnn = fieldAst.annotations.find { it.matches("NonNull") }
+        if (nonNullAnn != null) {
+            appendValidateCall(nonNullAnn, name)
+        }
+    }
     if (isNonEmpty) {
         "if ($isEmptyExpr)" {
             +"throw new IllegalArgumentException(\"$nameLowerCamel cannot be empty\");"
@@ -871,6 +934,8 @@ private fun ClassPrinter.generateFieldValidation(field: FieldInfo) = field.run {
     val perElementValidations = if (eachLine == null) emptyList() else fieldAst.annotations.filter {
         it.nameAsString != Each &&
                 it.range.orElse(null)?.begin?.line?.let { it >= eachLine } ?: false
+    }.filter { annotation ->
+        isValidatableAnnotation(annotation.nameAsString)
     }
 
     val Size = classRef("android.annotation.Size")
@@ -879,6 +944,9 @@ private fun ClassPrinter.generateFieldValidation(field: FieldInfo) = field.run {
                 || it.nameAsString in knownNonValidationAnnotations
                 || it in perElementValidations
                 || it.args.any { (_, value) -> value is ArrayInitializerExpr }
+                || it.matches("NonNull")
+    }.filter { annotation ->
+        isValidatableAnnotation(annotation.nameAsString)
     }.forEach { annotation ->
         appendValidateCall(annotation,
                 valueToValidate = if (annotation.nameAsString == Size) sizeExpr else name)
@@ -896,6 +964,11 @@ private fun ClassPrinter.generateFieldValidation(field: FieldInfo) = field.run {
 }
 
 fun ClassPrinter.appendValidateCall(annotation: AnnotationExpr, valueToValidate: String) {
+    if (annotation.matches("NonNull")) {
+        val requireNonNull = memberRef("java.util.Objects.requireNonNull")
+        +"$requireNonNull($valueToValidate);"
+        return
+    }
     val validate = memberRef("com.android.internal.util.AnnotationValidations.validate")
     "$validate(" {
         !"${annotation.nameAsString}.class, null, $valueToValidate"
@@ -927,7 +1000,8 @@ fun ClassPrinter.generateForEachField() {
     "void forEachField(" {
         usedSpecializationsSet.toList().forEachLastAware { specType, isLast ->
             val SpecType = specType.capitalize()
-            val ActionClass = classRef("com.android.internal.util.DataClass.Per${SpecType}FieldAction")
+            val ActionClass =
+                classRef("com.android.internal.util.DataClass.Per${SpecType}FieldAction")
             +"@$NonNull $ActionClass<$ClassType> action$SpecType${if_(!isLast, ",")}"
         }
     }; " {" {
@@ -952,13 +1026,41 @@ fun ClassPrinter.generateForEachField() {
 }
 
 fun ClassPrinter.generateMetadata(file: File) {
+    val buildTop = System.getenv("ANDROID_BUILD_TOP")
+    val sourceFilePath =
+        if (buildTop != null) {
+            runCatching { file.relativeTo(File(buildTop)).path }.getOrElse { file.path }
+        } else {
+            file.path
+        }
     "@$DataClassGenerated(" {
         +"time = ${System.currentTimeMillis()}L,"
         +"codegenVersion = \"$CODEGEN_VERSION\","
-        +"sourceFile = \"${file.relativeTo(File(System.getenv("ANDROID_BUILD_TOP")))}\","
+        +"sourceFile = \"$sourceFilePath\","
         +"inputSignatures = \"${getInputSignatures().joinToString("\\n")}\""
     }
     +""
     +"@Deprecated"
     +"private void __metadata() {}\n"
 }
+
+private val VALIDATABLE_ANNOTATIONS = setOf(
+    "UserIdInt", "android.annotation.UserIdInt",
+    "AppIdInt", "android.annotation.AppIdInt",
+    "IntRange", "android.annotation.IntRange",
+    "FloatRange", "android.annotation.FloatRange",
+    "Size", "android.annotation.Size",
+    "PermissionResult", "android.content.pm.PackageManager.PermissionResult",
+    "PackageInfoFlagsBits", "android.content.pm.PackageManager.PackageInfoFlagsBits",
+    "Intent.Flags", "android.content.Intent.Flags",
+    "ColorInt", "android.annotation.ColorInt"
+)
+
+private fun isValidatableAnnotation(name: String): Boolean {
+    if (name == "NonNull" || name == "android.annotation.NonNull") return true
+    if (name in VALIDATABLE_ANNOTATIONS) return true
+    val simpleName = name.substringAfterLast('.')
+    if (simpleName.endsWith("Res") || simpleName.endsWith("Long")) return true
+    return false
+}
+

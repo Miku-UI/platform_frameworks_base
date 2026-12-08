@@ -20,13 +20,17 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
+import android.app.UiAutomation;
 import android.content.Context;
 import android.content.res.AssetManager;
 import android.content.res.Resources;
 import android.graphics.fonts.FontFamily;
 import android.graphics.fonts.SystemFonts;
+import android.os.ParcelFileDescriptor;
 import android.os.SharedMemory;
 import android.platform.test.annotations.DisabledOnRavenwood;
+import android.platform.test.annotations.RequiresFlagsDisabled;
+import android.platform.test.annotations.RequiresFlagsEnabled;
 import android.platform.test.flag.junit.CheckFlagsRule;
 import android.platform.test.flag.junit.DeviceFlagsValueProvider;
 import android.text.FontConfig;
@@ -44,8 +48,13 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
+import java.io.BufferedReader;
+import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.nio.ByteOrder;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Random;
 
@@ -268,5 +277,112 @@ public class TypefaceTest {
         assertEquals(defaultTypeface.getNativeInstance(), pendingNonExistent.getNativeInstance());
         // Verify the map was updated.
         assertEquals(pendingNonExistent, systemFontMapWithFallback.get("non-existent-family"));
+    }
+
+    @SmallTest
+    @Test
+    @DisabledOnRavenwood(blockedBy = SharedMemory.class)
+    public void testSerialize_withGenericFamilyMap() throws Exception {
+        FontConfig fontConfig = SystemFonts.getSystemPreinstalledFontConfig();
+        Map<String, FontFamily[]> fallbackMap = SystemFonts.buildSystemFallback(fontConfig);
+        Map<String, Typeface> systemFontMap = SystemFonts.buildSystemTypefaces(fontConfig,
+                fallbackMap);
+
+        // Create a generic family map with a dummy configuration.
+        // During serialization, this list should be written to the shared memory.
+        java.util.List<String> genericFamilyMap = new java.util.ArrayList<>();
+        genericFamilyMap.add("roboto");
+
+        SharedMemory sharedMemory = Typeface.serializeFontMap(systemFontMap, genericFamilyMap);
+        Map<String, Typeface> copiedFontMap = new ArrayMap<>();
+        java.util.List<String> copiedGenericFamilyMap = new java.util.ArrayList<>();
+        try {
+            // Deserialize and check if the generic family map is correctly restored.
+            Typeface.deserializeFontMap(
+                    sharedMemory.mapReadOnly().order(ByteOrder.BIG_ENDIAN),
+                    copiedFontMap,
+                    copiedGenericFamilyMap);
+
+            assertEquals(systemFontMap.size(), copiedFontMap.size());
+            assertEquals(genericFamilyMap.size(), copiedGenericFamilyMap.size());
+            assertEquals(genericFamilyMap.get(0), copiedGenericFamilyMap.get(0));
+        } finally {
+            for (Typeface typeface : copiedFontMap.values()) {
+                typeface.releaseNativeObjectForTest();
+            }
+        }
+    }
+
+    @Test
+    @SmallTest
+    @RequiresFlagsDisabled(com.android.text.flags.Flags.FLAG_DEFAULT_FONT_CUSTOMIZATION)
+    public void testOverrideDefaultFont_FlagDisabled() {
+        Typeface.overrideDefaultFontForApp("serif");
+
+        // Since the flag is disabled, "sans-serif" should resolve to SANS_SERIF, not "serif"
+        Typeface resolved = Typeface.create("sans-serif", Typeface.NORMAL);
+        assertEquals(Typeface.SANS_SERIF.getNativeInstance(), resolved.getNativeInstance());
+    }
+
+    @Test
+    @SmallTest
+    @RequiresFlagsEnabled(com.android.text.flags.Flags.FLAG_DEFAULT_FONT_CUSTOMIZATION)
+    public void testOverrideDefaultFont_InvalidInputs() {
+        // Case 1: Passing "sans-serif" (no-op)
+        Typeface.overrideDefaultFontForApp("sans-serif");
+        assertEquals(Typeface.SANS_SERIF.getNativeInstance(),
+                Typeface.create("sans-serif", Typeface.NORMAL).getNativeInstance());
+
+        // Case 2: Passing empty string (no-op)
+        Typeface.overrideDefaultFontForApp("");
+        assertEquals(Typeface.SANS_SERIF.getNativeInstance(),
+                Typeface.create("sans-serif", Typeface.NORMAL).getNativeInstance());
+
+        // Case 3: Passing null (no-op)
+        Typeface.overrideDefaultFontForApp(null);
+        assertEquals(Typeface.SANS_SERIF.getNativeInstance(),
+                Typeface.create("sans-serif", Typeface.NORMAL).getNativeInstance());
+
+        // Case 4: Passing non-existent font family (no-op)
+        Typeface.overrideDefaultFontForApp("non-existent-font-family");
+        assertEquals(Typeface.SANS_SERIF.getNativeInstance(),
+                Typeface.create("sans-serif", Typeface.NORMAL).getNativeInstance());
+    }
+
+    private List<String> readAll(InputStream is) throws Exception {
+        BufferedReader reader = new BufferedReader(new InputStreamReader(is));
+        ArrayList<String> out = new ArrayList<>();
+        String line = "";
+        while ((line = reader.readLine()) != null) {
+            String trimmed = line.trim();
+            if (!android.text.TextUtils.isEmpty(trimmed)) {
+                out.add(trimmed);
+            }
+        }
+        return out;
+    }
+
+    @Test
+    @DisabledOnRavenwood(blockedBy = UiAutomation.class)
+    public void testShellCommandDump() throws Exception {
+        UiAutomation ui = InstrumentationRegistry.getInstrumentation().getUiAutomation();
+        ParcelFileDescriptor pfd = ui.executeShellCommand("cmd font dump");
+        assertNotNull(pfd);
+
+        List<String> output;
+        try (InputStream is = new ParcelFileDescriptor.AutoCloseInputStream(pfd)) {
+            output = readAll(is);
+        }
+
+        assertTrue(!output.isEmpty());
+
+        boolean hasPreloadAlways = false;
+        for (String line : output) {
+            if (line.contains("preload=always")) {
+                hasPreloadAlways = true;
+                break;
+            }
+        }
+        assertTrue(hasPreloadAlways);
     }
 }

@@ -27,6 +27,7 @@
 
 #include "Debug.h"
 #include "HWUIProperties.sysprop.h"
+#include "renderthread/VulkanManager.h"
 #include "src/core/SkTraceEventCommon.h"
 
 namespace hwui_flags = com::android::graphics::hwui::flags;
@@ -85,8 +86,6 @@ bool Properties::isForceInvertEnabled = false;
 
 float Properties::maxHdrHeadroomOn8bit = 5.f;  // TODO: Refine this number
 
-bool Properties::clipSurfaceViews = false;
-bool Properties::hdr10bitPlus = false;
 bool Properties::skipTelemetry = false;
 
 int Properties::timeoutMultiplier = 1;
@@ -162,10 +161,6 @@ bool Properties::load() {
     // call isDrawingEnabled to force loading of the property
     isDrawingEnabled();
 
-    clipSurfaceViews =
-            base::GetBoolProperty("debug.hwui.clip_surfaceviews", hwui_flags::clip_surfaceviews());
-    hdr10bitPlus = hwui_flags::hdr_10bit_plus();
-
     timeoutMultiplier = android::base::GetIntProperty("ro.hw_timeout_multiplier", 1);
     skipTelemetry = base::GetBoolProperty(PROPERTY_SKIP_EGLMANAGER_TELEMETRY,
                                           hwui_flags::skip_eglmanager_telemetry());
@@ -218,12 +213,48 @@ RenderPipelineType Properties::peekRenderPipelineType() {
     if (sRenderPipelineType != RenderPipelineType::NotInitialized) {
         return sRenderPipelineType;
     }
-    bool useVulkan = use_vulkan().value_or(false);
-    std::string rendererProperty = base::GetProperty(PROPERTY_RENDERER, useVulkan ? "skiavk" : "skiagl");
-    if (rendererProperty == "skiavk") {
-        return RenderPipelineType::SkiaVulkan;
+
+#ifdef __ANDROID__
+    if (hwui_flags::vulkan_default_and_fallback()) {
+        std::optional<bool> useVulkanSysprop = use_vulkan();
+        std::string debugRenderer = base::GetProperty(PROPERTY_RENDERER, "");
+
+        bool useVulkan = useVulkanSysprop.value_or(true);
+        if (!debugRenderer.empty()) {
+            useVulkan = (debugRenderer == "skiavk");
+        }
+
+        bool explicitlyRequested = (useVulkanSysprop.has_value() && useVulkanSysprop.value()) ||
+                                   (debugRenderer == "skiavk");
+
+        if (useVulkan) {
+            if (renderthread::VulkanManager::getInstance()->initialize()) {
+                return RenderPipelineType::SkiaVulkan;
+            } else {
+                if (explicitlyRequested) {
+                    LOG_ALWAYS_FATAL("Vulkan explicitly requested but initialization failed: %s",
+                                     renderthread::VulkanManager::getInitFailedReason().c_str());
+                } else {
+                    ALOGW("Vulkan enabled by default but initialization failed, falling back to GL."
+                          " Reason: %s",
+                          renderthread::VulkanManager::getInitFailedReason().c_str());
+                    return RenderPipelineType::SkiaGL;
+                }
+            }
+        }
+        return RenderPipelineType::SkiaGL;
+    } else {
+        bool useVulkan = use_vulkan().value_or(false);
+        std::string rendererProperty =
+                base::GetProperty(PROPERTY_RENDERER, useVulkan ? "skiavk" : "skiagl");
+        if (rendererProperty == "skiavk") {
+            return RenderPipelineType::SkiaVulkan;
+        }
+        return RenderPipelineType::SkiaGL;
     }
-    return RenderPipelineType::SkiaGL;
+#else
+    return RenderPipelineType::SkiaCpu;
+#endif
 }
 
 RenderPipelineType Properties::getRenderPipelineType() {
@@ -259,12 +290,6 @@ bool Properties::isDrawingEnabled() {
 
 bool Properties::initializeGlAlways() {
     return base::GetBoolProperty(PROPERTY_INITIALIZE_GL_ALWAYS, hwui_flags::initialize_gl_always());
-}
-
-bool Properties::resampleGainmapRegions() {
-    static bool sResampleGainmapRegions = base::GetBoolProperty(
-            "debug.hwui.resample_gainmap_regions", hwui_flags::resample_gainmap_regions());
-    return sResampleGainmapRegions;
 }
 
 }  // namespace uirenderer

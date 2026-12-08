@@ -19,6 +19,7 @@
     xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
     <string name="title_unknown_source_blocked" msgid="50770689337399043">"Behörighet krävs"</string>
     <string name="title_install_blocked" msgid="8292546042865448054">"Installationen blockerades"</string>
+    <string name="title_three_button_unknown_source" msgid="958180097614673619">"Vill du tillåta att &lt;b&gt;<xliff:g id="SOURCE_NAME">%1$s</xliff:g>&lt;/b&gt; installerar appar?"</string>
     <string name="title_install_staging" msgid="6207460764383813714">"Appen förbereds …"</string>
     <string name="title_install" msgid="6806728682404990326">"Vill du installera appen?"</string>
     <string name="title_installing" msgid="3738380766257176010">"Installerar …"</string>
@@ -55,6 +56,19 @@
     <string name="title_restore_error_installer_disabled" msgid="6955341343521073762">"<xliff:g id="INSTALLER_NAME">%1$s</xliff:g> är inaktiverad"</string>
     <string name="title_restore_error_installer_absent" msgid="4650702260526161948">"<xliff:g id="INSTALLER_NAME">%1$s</xliff:g> har inte installerats"</string>
     <string name="title_restore_error_generic" msgid="3675732737839176301">"Något gick fel"</string>
+    <string name="title_registered_app_store_confirmation" msgid="504903973530142795">"Vill du installera den här appbutiken?"</string>
+    <string name="title_registered_app_store_update_confirmation" msgid="7271222209682821565">"Vill du uppdatera den här appbutiken?"</string>
+    <string name="registered_app_store_registered" msgid="8421438933011653044">"Den här appbutiken är registrerad hos Android"</string>
+    <string name="registered_app_store_perm_install_manage" msgid="1873319984220304793">"Om du installerar den här butiken kan den installera och hantera appar på enheten"</string>
+    <string name="registered_app_store_perm_install_manage_update" msgid="8336580917488544568">"Den här butiken kan installera och hantera appar på enheten"</string>
+    <string name="registered_app_store_reviews_managed" msgid="3857180408850168093">"Alla apprecensioner, nedladdningar och uppdateringar hanteras av utvecklaren <xliff:g id="DEVELOPER_NAME">%1$s</xliff:g>"</string>
+    <string name="registered_app_store_reviews_managed_no_dev_name" msgid="4001549741780811645">"Alla apprecensioner, nedladdningar och uppdateringar hanteras av butikutvecklaren"</string>
+    <string name="see_store_terms_policies_support" msgid="887353135466976802">"Se villkor, policyer och support för butiken"</string>
+    <string name="registered_app_store_about_registered_stores" msgid="7586805527851175987"><annotation id="link">"Läs mer"</annotation>" om registrerade appbutiker"</string>
+    <string name="title_store_installed" msgid="381818133713397157">"Butiken har installerats"</string>
+    <string name="title_store_updated" msgid="5988721477410113270">"Butiken har uppdaterats"</string>
+    <string name="title_store_failed_not_installed" msgid="7138285309393543632">"Butiken har inte installerats"</string>
+    <string name="title_store_failed_not_updated" msgid="7028276721710630968">"Butiken har inte uppdaterats"</string>
     <string name="message_update_owner_change" product="tablet" msgid="721928859405955082">"Den här appen får vanligtvis uppdateringar från &lt;b&gt;<xliff:g id="EXISTING_UPDATE_OWNER">%1$s</xliff:g>&lt;/b&gt;. Om du uppdaterar genom att använda en annan källa kanske du får framtida uppdateringar från olika källor på surfplattan. Appfunktioner kan förändras."</string>
     <string name="message_update_owner_change" product="tv" msgid="7398850682198100493">"Den här appen får vanligtvis uppdateringar från &lt;b&gt;<xliff:g id="EXISTING_UPDATE_OWNER">%1$s</xliff:g>&lt;/b&gt;. Om du uppdaterar genom att använda en annan källa kanske du får framtida uppdateringar från olika källor på tv:n. Appfunktioner kan förändras."</string>
     <string name="message_update_owner_change" product="default" msgid="8415571223941666411">"Den här appen får vanligtvis uppdateringar från &lt;b&gt;<xliff:g id="EXISTING_UPDATE_OWNER">%1$s</xliff:g>&lt;/b&gt;. Om du uppdaterar genom att använda en annan källa kanske du får framtida uppdateringar från olika källor på telefonen. Appfunktioner kan förändras."</string>
@@ -62,6 +76,10 @@
     <string name="message_external_source_blocked" product="tv" msgid="1394622045008552842">"Av säkerhetsskäl får okända appar från den här källan inte installeras på tv:n. Du kan ändra detta i inställningarna."</string>
     <string name="message_external_source_blocked" product="watch" msgid="1532513823566863443">"Av säkerhetsskäl får okända appar från den här källan inte installeras på klockan. Du kan ändra detta i inställningarna."</string>
     <string name="message_external_source_blocked" product="default" msgid="2781541659935183726">"Av säkerhetsskäl får okända appar från den här källan inte installeras på telefonen. Du kan ändra detta i inställningarna."</string>
+    <string name="message_three_button_unknown_source" product="default" msgid="5022996913479592411">"Enheten är för närvarande inte konfigurerad för att installera appar från den här källan. Om du tillåter att den här källan installerar appar kan det utgöra en risk för din enhet och data. Du kan ändra den här behörigheten i <xliff:g id="SETTINGS_LINK">%1$s</xliff:g>."</string>
+    <string name="message_three_button_unknown_source" product="tv" msgid="2585622159874000595">"Tv:n är för närvarande inte konfigurerad för att installera appar från den här källan. Om du tillåter att den här källan installerar appar kan det utgöra en risk för din enhet och data. Du kan ändra den här behörigheten i <xliff:g id="SETTINGS_LINK">%1$s</xliff:g>."</string>
+    <string name="message_three_button_unknown_source" product="watch" msgid="2978261904238081367">"Klockan är för närvarande inte konfigurerad för att installera appar från den här källan. Om du tillåter att den här källan installerar appar kan det utgöra en risk för din enhet och data. Du kan ändra den här behörigheten i <xliff:g id="SETTINGS_LINK">%1$s</xliff:g>."</string>
+    <string name="message_three_button_unknown_source" product="tablet" msgid="3724113402647536783">"Surfplattan är för närvarande inte konfigurerad för att installera appar från den här källan. Om du tillåter att den här källan installerar appar kan det utgöra en risk för din enhet och data. Du kan ändra den här behörigheten i <xliff:g id="SETTINGS_LINK">%1$s</xliff:g>."</string>
     <string name="message_anonymous_source_warning" product="default" msgid="4012873091955414109">"Din telefon och privata data är mer sårbara för attacker från okända appar. Genom att installera denna app bekräftar du att du är ansvarig för eventuella skador på telefonen och för dataförlust som kan uppstå vid användning av denna app."</string>
     <string name="message_anonymous_source_warning" product="tablet" msgid="5167072167473447125">"Din surfplatta och privata data är mer sårbara för attacker från okända appar. Genom att installera denna app bekräftar du att du är ansvarig för eventuella skador på surfplattan och för dataförlust som kan uppstå vid användning av denna app."</string>
     <string name="message_anonymous_source_warning" product="tv" msgid="6827454085562760175">"Din tv och privata data är mer sårbar för attacker från okända appar. Genom att installera denna app bekräftar du att du är ansvarig för eventuella skador på tv:n och för dataförlust som kan uppstå vid användning av denna app."</string>
@@ -127,6 +145,10 @@
     <string name="button_restore" msgid="4388317532933866637">"Återställ"</string>
     <string name="button_uninstall_updates_system_app" msgid="5510230756003755497">"Avinstallera uppdateringar"</string>
     <string name="button_settings" msgid="3837571366246132287">"Inställningar"</string>
+    <string name="button_settings_inline" msgid="9012788593689803568">"inställningar"</string>
     <string name="button_retry" msgid="6736082260813816198">"Försök igen"</string>
+    <string name="button_always_allow" msgid="3401056283520589832">"Tillåt alltid"</string>
+    <string name="button_allow_once" msgid="3024677838600258707">"Bara den här gången"</string>
+    <string name="button_dont_allow" msgid="1666555952354189008">"Tillåt inte"</string>
     <string name="string_cloned_app_label" msgid="3596634458716024562">"Klon av <xliff:g id="PACKAGE_LABEL">%1$s</xliff:g>"</string>
 </resources>

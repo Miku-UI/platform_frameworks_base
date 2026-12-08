@@ -17,6 +17,7 @@
 package android.os.allowlist;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.Nullable;
 import android.annotation.SystemApi;
 import android.app.Service;
@@ -50,8 +51,6 @@ import java.util.List;
  *              </intent-filter>
  *       </service>}
  * </pre>
- *
- * @hide
  */
 @SystemApi
 @FlaggedApi(Flags.FLAG_ENABLE_APP_FUNCTION_PERMISSION_V2)
@@ -98,9 +97,8 @@ public abstract class AllowlistProviderService extends Service {
 
     /**
      * A method used to manually notify a change listener event. Used only in tests.
-     *
-     * @hide
      */
+    @Hide
     public void onNotifyAllowlistChangedListenersForTestProvider(
             @NonNull List<AllowlistRequest> requests) {
         // No op by default

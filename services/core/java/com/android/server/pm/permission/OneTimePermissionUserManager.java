@@ -35,11 +35,11 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.os.Handler;
+import android.os.Process;
 import android.os.RemoteException;
 import android.os.SystemClock;
 import android.permission.PermissionControllerManager;
 import android.permission.PermissionManager;
-import android.permission.flags.Flags;
 import android.provider.DeviceConfig;
 import android.util.ArraySet;
 import android.util.Log;
@@ -175,11 +175,9 @@ public class OneTimePermissionUserManager {
      * @param listener listener for which the one time session is finished/expired.
      */
     private void logOneTimeSessionEvent(@NonNull PackageInactivityListener listener) {
-        if (Flags.permissionOneTimeSessionLoggingEnabled()) {
-            long durationMillis = SystemClock.elapsedRealtime() - listener.mSessionStartMillis;
-            FrameworkStatsLog.write(FrameworkStatsLog.PERMISSION_ONE_TIME_SESSION_EVENT_REPORTED,
-                    listener.mUid, listener.mPermissions.toArray(new String[0]), durationMillis);
-        }
+        long durationMillis = SystemClock.elapsedRealtime() - listener.mSessionStartMillis;
+        FrameworkStatsLog.write(FrameworkStatsLog.PERMISSION_ONE_TIME_SESSION_EVENT_REPORTED,
+                listener.mUid, listener.mPermissions.toArray(new String[0]), durationMillis);
     }
 
     /**
@@ -237,9 +235,9 @@ public class OneTimePermissionUserManager {
                             + " killedDelay=" + revokeAfterkilledDelay);
 
             mUid = uid;
-            mPccUid = android.app.privatecompute.flags.Flags.enablePccFrameworkSupport()
-                    ? android.os.Process.getPrivateComputeCoreUidForAppUid(uid)
-                    : android.os.Process.INVALID_UID;
+            mPccUid = Process.isApplicationUid(uid)
+                    ? Process.getPrivateComputeCoreUidForAppUid(uid)
+                    : Process.INVALID_UID;
             mPackageName = packageName;
             mDeviceId = deviceId;
             mTimeout = timeout;
@@ -249,9 +247,7 @@ public class OneTimePermissionUserManager {
                             DEFAULT_KILLED_DELAY_MILLIS)
                     : revokeAfterkilledDelay;
 
-            if (Flags.permissionOneTimeSessionLoggingEnabled()) {
-                mPermissions.addAll(getOneTimePermissions(packageName, deviceId));
-            }
+            mPermissions.addAll(getOneTimePermissions(packageName, deviceId));
 
             try {
                 mIActivityManager.registerUidObserver(mObserver,
@@ -317,14 +313,12 @@ public class OneTimePermissionUserManager {
                                 + " killedDelay=" + mRevokeAfterKilledDelay);
                 updateUidState();
             }
-            if (Flags.permissionOneTimeSessionLoggingEnabled()) {
-                mPermissions.addAll(getOneTimePermissions(mPackageName, mDeviceId));
-            }
+            mPermissions.addAll(getOneTimePermissions(mPackageName, mDeviceId));
         }
 
         private int getCurrentState() {
             int state = getStateFromProcState(mActivityManagerInternal.getUidProcessState(mUid));
-            if (mPccUid != android.os.Process.INVALID_UID) {
+            if (mPccUid != Process.INVALID_UID) {
                 int pccState = getStateFromProcState(
                         mActivityManagerInternal.getUidProcessState(mPccUid));
                 state = Math.max(state, pccState);

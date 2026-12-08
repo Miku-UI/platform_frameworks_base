@@ -25,6 +25,7 @@ import com.android.systemui.customization.clocks.TimeKeeper
 import com.android.systemui.customization.clocks.TimeKeeperImpl
 import com.android.systemui.customization.clocks.TypefaceCache
 import com.android.systemui.plugins.keyguard.ui.clocks.AxisPresetConfig
+import com.android.systemui.plugins.keyguard.ui.clocks.ClockAssets
 import com.android.systemui.plugins.keyguard.ui.clocks.ClockAxisStyle
 import com.android.systemui.plugins.keyguard.ui.clocks.ClockController
 import com.android.systemui.plugins.keyguard.ui.clocks.ClockFontAxis.Companion.merge
@@ -32,10 +33,12 @@ import com.android.systemui.plugins.keyguard.ui.clocks.ClockMessageBuffers
 import com.android.systemui.plugins.keyguard.ui.clocks.ClockMetadata
 import com.android.systemui.plugins.keyguard.ui.clocks.ClockPickerConfig
 import com.android.systemui.plugins.keyguard.ui.clocks.ClockProvider
+import com.android.systemui.plugins.keyguard.ui.clocks.ClockProviderEventListener
 import com.android.systemui.plugins.keyguard.ui.clocks.ClockSettings
 import com.android.systemui.shared.clocks.controller.FlexClockController
 import com.android.systemui.shared.clocks.controller.FlexClockController.Companion.buildPresetGroup
 import com.android.systemui.shared.clocks.controller.FlexClockController.Companion.getDefaultAxes
+import java.util.concurrent.Executor
 
 private val TAG = DefaultClockProvider::class.simpleName
 const val DEFAULT_CLOCK_ID = "DEFAULT"
@@ -51,9 +54,15 @@ constructor(
     private val timeKeeperFactory: () -> TimeKeeper = { TimeKeeperImpl() },
 ) : ClockProvider {
     private var messageBuffers: ClockMessageBuffers? = null
+    private lateinit var bgExecutor: Executor
 
-    override fun initialize(buffers: ClockMessageBuffers?) {
+    override fun initialize(
+        bgExecutor: Executor,
+        buffers: ClockMessageBuffers?,
+        eventListener: ClockProviderEventListener,
+    ) {
         messageBuffers = buffers
+        this.bgExecutor = bgExecutor
     }
 
     override fun getClocks(): List<ClockMetadata> {
@@ -63,7 +72,11 @@ constructor(
         )
     }
 
-    override fun createClock(ctx: Context, settings: ClockSettings): ClockController {
+    override fun createClock(
+        ctx: Context,
+        settings: ClockSettings,
+        assets: ClockAssets?,
+    ): ClockController {
         if (getClocks().all { it.clockId != settings.clockId }) {
             throw IllegalArgumentException("${settings.clockId} is unsupported by $TAG")
         }
@@ -85,6 +98,8 @@ constructor(
                     buffers.infraMessageBuffer,
                     vibrator,
                     timeKeeperFactory(),
+                    ctx.mainExecutor,
+                    bgExecutor,
                     isAnimationEnabled = true,
                 ),
             ),

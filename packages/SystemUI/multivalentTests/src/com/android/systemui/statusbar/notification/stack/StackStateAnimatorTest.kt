@@ -16,17 +16,15 @@
 
 package com.android.systemui.statusbar.notification.stack
 
-import android.platform.test.annotations.DisableFlags
-import android.platform.test.annotations.EnableFlags
 import android.platform.test.flag.junit.SetFlagsRule
 import android.testing.TestableLooper.RunWithLooper
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
-import com.android.systemui.Flags
 import com.android.systemui.SysuiTestCase
 import com.android.systemui.animation.AnimatorTestRule
 import com.android.systemui.res.R
 import com.android.systemui.statusbar.notification.headsup.HeadsUpAnimator
+import com.android.systemui.statusbar.notification.row.ExpandableNotificationRow
 import com.android.systemui.statusbar.notification.row.ExpandableView
 import com.android.systemui.statusbar.notification.stack.NotificationStackScrollLayout.AnimationEvent
 import com.android.systemui.statusbar.notification.stack.StackStateAnimator.ANIMATION_DURATION_HEADS_UP_APPEAR
@@ -35,7 +33,6 @@ import com.android.systemui.statusbar.ui.fakeSystemBarUtilsProxy
 import com.android.systemui.testKosmos
 import com.android.systemui.util.mockito.argumentCaptor
 import com.android.systemui.util.mockito.mock
-import com.android.systemui.util.mockito.whenever
 import com.google.common.truth.Truth.assertThat
 import org.junit.Before
 import org.junit.Rule
@@ -47,6 +44,8 @@ import org.mockito.Mockito.clearInvocations
 import org.mockito.Mockito.description
 import org.mockito.Mockito.eq
 import org.mockito.Mockito.verify
+import org.mockito.kotlin.doReturn
+import org.mockito.kotlin.whenever
 
 private const val VIEW_HEIGHT = 100
 private const val FULL_SHADE_APPEAR_TRANSLATION = 300
@@ -102,6 +101,36 @@ class StackStateAnimatorTest : SysuiTestCase() {
         verify(view).setFinalActualHeight(VIEW_HEIGHT)
         verify(view, description("should animate from the top")).translationY = expectedStartY
         verify(view)
+            .performAddAnimation(
+                /* delay= */ 0L,
+                /* duration= */ ANIMATION_DURATION_HEADS_UP_APPEAR.toLong(),
+                /* isHeadsUpAppear= */ true,
+                /* isHeadsUpCycling= */ false,
+                /* onEndRunnable= */ null,
+            )
+    }
+
+    @Test
+    fun startAnimationForEvents_headsUpFromTop_bypassSpringIfAnimatedBackground() {
+        val rowState =
+            ExpandableViewState().apply {
+                height = VIEW_HEIGHT
+                setYTranslation(100f, "test")
+            }
+        val row: ExpandableNotificationRow =
+            org.mockito.kotlin.mock {
+                on { viewState } doReturn rowState
+                on { usingAnimatedBackground() } doReturn true
+            }
+
+        val event = AnimationEvent(row, AnimationEvent.ANIMATION_TYPE_HEADS_UP_APPEAR)
+
+        stackStateAnimator.startAnimationForEvents(arrayListOf(event), 0)
+
+        verify(row).setFinalActualHeight(VIEW_HEIGHT)
+        verify(row, description("should set translationY to final value immediately"))
+            .translationY = 100f
+        verify(row)
             .performAddAnimation(
                 /* delay= */ 0L,
                 /* duration= */ ANIMATION_DURATION_HEADS_UP_APPEAR.toLong(),
@@ -190,38 +219,7 @@ class StackStateAnimatorTest : SysuiTestCase() {
     }
 
     @Test
-    @DisableFlags(Flags.FLAG_PHYSICAL_NOTIFICATION_MOVEMENT)
     fun startAnimationForEvents_startsHeadsUpDisappearAnim() {
-        val disappearDuration = ANIMATION_DURATION_HEADS_UP_DISAPPEAR.toLong()
-        val event = AnimationEvent(view, AnimationEvent.ANIMATION_TYPE_HEADS_UP_DISAPPEAR)
-        clearInvocations(view)
-        stackStateAnimator.startAnimationForEvents(arrayListOf(event), 0)
-
-        verify(view)
-            .performRemoveAnimation(
-                /* duration= */ eq(disappearDuration),
-                /* delay= */ eq(0L),
-                /* translationDirection= */ eq(0f),
-                /* isHeadsUpAnimation= */ eq(true),
-                /* isHeadsUpCycling= */ eq(false),
-                /* onStartedRunnable= */ any(),
-                /* onFinishedRunnable= */ runnableCaptor.capture(),
-                /* animationListener= */ any(),
-                /* clipSide= */ eq(ExpandableView.ClipSide.BOTTOM),
-            )
-
-        animatorTestRule.advanceTimeBy(disappearDuration) // move to the end of SSA animations
-        runnableCaptor.value.run() // execute the end runnable
-
-        verify(view, description("should be translated to the heads up appear start"))
-            .translationY = -stackStateAnimator.mHeadsUpAppearStartAboveScreen
-        verify(view, description("should be called at the end of the disappear animation"))
-            .removeFromTransientContainer()
-    }
-
-    @EnableFlags(Flags.FLAG_PHYSICAL_NOTIFICATION_MOVEMENT)
-    @Test
-    fun startAnimationForEvents_startsHeadsUpDisappearAnim_physical() {
         val disappearDuration = ANIMATION_DURATION_HEADS_UP_DISAPPEAR.toLong()
         val event = AnimationEvent(view, AnimationEvent.ANIMATION_TYPE_HEADS_UP_DISAPPEAR)
         clearInvocations(view)

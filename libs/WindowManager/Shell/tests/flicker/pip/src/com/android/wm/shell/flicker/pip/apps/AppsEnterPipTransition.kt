@@ -37,7 +37,7 @@ abstract class AppsEnterPipTransition(flicker: FlickerTest) : EnterPipTransition
             for (permission in permissions) {
                 instrumentation.uiAutomation.grantRuntimePermission(pipApp.packageName, permission)
             }
-            setup { flicker.scenario.setIsTablet(tapl.isTablet) }
+            setup { flicker.scenario.setIsTablet(tapl.launcherProcessInfo.isLargeScreen) }
             transition()
         }
     }
@@ -124,7 +124,7 @@ abstract class AppsEnterPipTransition(flicker: FlickerTest) : EnterPipTransition
     @Postsubmit
     @Test
     override fun focusChanges() {
-        flicker.assertEventLog { this.focusChanges(pipApp.packageName, "NexusLauncherActivity") }
+        flicker.assertFocus { this.focusChanges(pipApp.packageName, "NexusLauncherActivity") }
     }
 
     @Postsubmit

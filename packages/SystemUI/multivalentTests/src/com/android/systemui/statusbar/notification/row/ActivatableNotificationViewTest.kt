@@ -34,11 +34,13 @@ import com.android.systemui.Flags
 import com.android.systemui.SysuiTestCase
 import com.android.systemui.common.shared.colors.SurfaceEffectColors
 import com.android.systemui.res.R
+import com.android.systemui.runOnMainThreadAndWaitForIdleSync
 import com.android.systemui.statusbar.notification.FakeShadowView
 import com.android.systemui.statusbar.notification.NotificationUtils
 import com.android.systemui.statusbar.notification.SourceType
 import com.android.systemui.util.mockito.mock
 import com.google.common.truth.Truth.assertThat
+import org.junit.After
 import org.junit.Before
 import org.junit.Ignore
 import org.junit.Test
@@ -104,39 +106,16 @@ class ActivatableNotificationViewTest : SysuiTestCase() {
         mSurfaceEffectColor = SurfaceEffectColors.surfaceEffect1(mContext)
     }
 
-    @Test
-    @DisableFlags(
-        Flags.FLAG_NOTIFICATION_ROW_TRANSPARENCY,
-        Flags.FLAG_LOCKSCREEN_BLUR_FOR_NOTIFICATIONS
-    )
-    fun testBackgroundBehaviors() {
-        mView = TestActivatableNotificationView(mContext, useRealNotificationBackgroundView = true)
-
-        // Color starts with the normal color
-        mView.updateBackgroundColors()
-        assertThat(mView.currentBackgroundTint).isEqualTo(mNormalColor)
-
-        // Setting a tint changes the background to that color specifically
-        mView.setTintColor(Color.BLUE)
-        assertThat(mView.currentBackgroundTint).isEqualTo(Color.BLUE)
-
-        // Setting an override tint blends with the previous tint
-        mView.setOverrideTintColor(Color.RED, 0.5f)
-        assertThat(mView.currentBackgroundTint)
-            .isEqualTo(NotificationUtils.interpolateColors(Color.BLUE, Color.RED, 0.5f))
-
-        // Updating the background colors resets tints, as those won't match the latest theme
-        mView.updateBackgroundColors()
-        assertThat(mView.currentBackgroundTint).isEqualTo(mNormalColor)
-
-        // Verify that the blur background is not present.
-        mView.setIsBlurSupported(true)
-        mView.setOnKeyguard(true)
-        assertThat(mView.hasBlur()).isFalse()
+    @After
+    fun tearDown() {
+        runOnMainThreadAndWaitForIdleSync {
+            if (::mView.isInitialized && mView.mContentView.isAttachedToWindow) {
+                ViewUtils.detachView(mView.mContentView)
+            }
+        }
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_NOTIFICATION_ROW_TRANSPARENCY)
     @DisableFlags(Flags.FLAG_LOCKSCREEN_BLUR_FOR_NOTIFICATIONS)
     fun testBackgroundBehaviorsWithTransparency() {
         mView = TestActivatableNotificationView(mContext, useRealNotificationBackgroundView = true)
@@ -170,10 +149,7 @@ class ActivatableNotificationViewTest : SysuiTestCase() {
 
     @Test
     @Ignore("TODO(b/469142819) - Determine how to get robolectric looper work with this")
-    @EnableFlags(
-        Flags.FLAG_NOTIFICATION_ROW_TRANSPARENCY,
-        Flags.FLAG_LOCKSCREEN_BLUR_FOR_NOTIFICATIONS
-    )
+    @EnableFlags(Flags.FLAG_LOCKSCREEN_BLUR_FOR_NOTIFICATIONS)
     fun testBackgroundBehaviorsWithBlur() {
         mView = TestActivatableNotificationView(context, useRealNotificationBackgroundView = true)
 

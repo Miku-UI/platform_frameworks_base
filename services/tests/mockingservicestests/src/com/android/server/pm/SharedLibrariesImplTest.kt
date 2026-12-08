@@ -21,7 +21,6 @@ import android.content.pm.PackageManager
 import android.content.pm.SharedLibraryInfo
 import android.content.pm.VersionedPackage
 import android.os.Build
-import android.os.Process
 import android.os.UserHandle
 import android.os.storage.StorageManager
 import android.util.ArrayMap
@@ -106,10 +105,7 @@ class SharedLibrariesImplTest {
         stageScanExistingPackages()
 
         val sdkVersion = Build.VERSION_CODES.CUR_DEVELOPMENT
-        val sdkVersionFull = if (android.sdk.Flags.majorMinorVersioningScheme())
-            Build.parseFullVersion(sdkVersion.toString())
-        else
-            0
+        val sdkVersionFull = Build.parseFullVersion(sdkVersion.toString())
         mPms = spy(PackageManagerService(mMockSystem.mocks().injector,
             false /*factoryTest*/,
             MockSystem.DEFAULT_VERSION_INFO.fingerprint,
@@ -347,7 +343,8 @@ class SharedLibrariesImplTest {
         }
 
         mSharedLibrariesImpl.updateAllSharedLibrariesLPw(
-                null /* updatedPkg */, null /* updatedPkgSetting */, mExistingPackages)
+                null /* updatedPkg */, null /* updatedPkgSetting */, mExistingPackages,
+                ArrayList())
 
         var testPackageSetting = mSettings.getPackageLPr(DYNAMIC_LIB_PACKAGE_NAME)
         assertThat(testPackageSetting.usesLibraryFiles).hasSize(1)

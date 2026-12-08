@@ -22,12 +22,12 @@ import static android.tools.traces.Utils.busyWaitTracingSessionExists;
 import static android.tracing.perfetto.TestUtils.createTempWriter;
 
 import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assume.assumeFalse;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
 import static org.junit.Assume.assumeTrue;
@@ -48,6 +48,8 @@ import android.tools.traces.protolog.ProtoLogMessage;
 import android.tools.traces.protolog.ProtoLogTrace;
 import android.tracing.perfetto.DataSource;
 import android.tracing.perfetto.DataSourceParams;
+import android.tracing.perfetto.InitArguments;
+import android.tracing.perfetto.Producer;
 
 import androidx.annotation.NonNull;
 import androidx.test.platform.app.InstrumentationRegistry;
@@ -56,20 +58,26 @@ import com.android.internal.protolog.ProtoLogConfigurationServiceImpl.ViewerConf
 import com.android.internal.protolog.common.IProtoLogGroup;
 import com.android.internal.protolog.common.LogDataType;
 import com.android.internal.protolog.common.LogLevel;
+import com.android.internal.tracing.winscope.protos.lite.FrameworksNativeWinscope;
+import com.android.internal.tracing.winscope.protos.lite.FrameworksNativeWinscope.FrameworksNativeWinscopeTracePacket;
+import com.android.internal.tracing.winscope.protos.lite.Protolog;
+import com.android.internal.tracing.winscope.protos.lite.Protolog.ProtoLogLevel;
 
 import com.google.common.truth.Truth;
+import com.google.protobuf.ExtensionRegistryLite;
+import com.google.protobuf.InvalidProtocolBufferException;
 
 import org.junit.After;
+import org.junit.AfterClass;
 import org.junit.Before;
 import org.junit.BeforeClass;
+import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.JUnit4;
 import org.mockito.Mockito;
 import org.mockito.stubbing.Answer;
 
-import perfetto.protos.Protolog;
-import perfetto.protos.ProtologCommon;
 import perfetto.protos.TraceOuterClass.Trace;
 
 import java.io.File;
@@ -90,8 +98,14 @@ import java.util.stream.Collectors;
 @Presubmit
 @RunWith(JUnit4.class)
 public class ProcessedPerfettoProtoLogImplTest {
+    @Rule
+    public final ProtoLogTestRule mProtoLogTestRule = new ProtoLogTestRule();
+
     private static final String TEST_PROTOLOG_DATASOURCE_NAME = getTestDsName();
-    private static final String MOCK_VIEWER_CONFIG_FILE = "my/mock/viewer/config/file.pb";
+    private static final String MOCK_VIEWER_CONFIG_FILE = "my/mock/viewer/config/file.protolog.pb";
+    private static final List<String> TRUSTED_PATHS = List.of(
+            new File("my/mock/viewer/config").getAbsolutePath() + "/"
+    );
     private final File mTracingDirectory = InstrumentationRegistry.getInstrumentation()
             .getTargetContext().getFilesDir();
 
@@ -106,15 +120,15 @@ public class ProcessedPerfettoProtoLogImplTest {
     private static int sOriginalMaxInternedStringsSize;
 
     private static String getTestDsName() {
-        if (android.tracing.Flags.javaNativeProtolog()) {
-            return "android.protolog";
-        } else {
-            return "test.android.protolog";
-        }
+        return "test.android.protolog";
     }
 
     @BeforeClass
     public static void setUp() throws Exception {
+        if (android.tracing.Flags.javaNativeProtolog()) {
+            ProtoLogNative.init(ProtoLogNative.PERFETTO_BACKEND_IN_PROCESS
+                    | ProtoLogNative.PERFETTO_BACKEND_SYSTEM);
+        }
         sViewerConfigBuilder = Protolog.ProtoLogViewerConfig.newBuilder()
                 .addGroups(
                         Protolog.ProtoLogViewerConfig.Group.newBuilder()
@@ -125,42 +139,42 @@ public class ProcessedPerfettoProtoLogImplTest {
                         Protolog.ProtoLogViewerConfig.MessageData.newBuilder()
                                 .setMessageId(1231)
                                 .setMessage("My Test Debug Log Message %b")
-                                .setLevel(ProtologCommon.ProtoLogLevel.PROTOLOG_LEVEL_DEBUG)
+                                .setLevel(ProtoLogLevel.PROTOLOG_LEVEL_DEBUG)
                                 .setGroupId(TestProtoLogGroup.TEST_GROUP.getId())
                                 .setLocation("com/test/MyTestClass.java:123")
                 ).addMessages(
                         Protolog.ProtoLogViewerConfig.MessageData.newBuilder()
                                 .setMessageId(1232)
                                 .setMessage("My Test Verbose Log Message %b")
-                                .setLevel(ProtologCommon.ProtoLogLevel.PROTOLOG_LEVEL_VERBOSE)
+                                .setLevel(ProtoLogLevel.PROTOLOG_LEVEL_VERBOSE)
                                 .setGroupId(TestProtoLogGroup.TEST_GROUP.getId())
                                 .setLocation("com/test/MyTestClass.java:342")
                 ).addMessages(
                         Protolog.ProtoLogViewerConfig.MessageData.newBuilder()
                                 .setMessageId(1233)
                                 .setMessage("My Test Warn Log Message %b")
-                                .setLevel(ProtologCommon.ProtoLogLevel.PROTOLOG_LEVEL_WARN)
+                                .setLevel(ProtoLogLevel.PROTOLOG_LEVEL_WARN)
                                 .setGroupId(TestProtoLogGroup.TEST_GROUP.getId())
                                 .setLocation("com/test/MyTestClass.java:563")
                 ).addMessages(
                         Protolog.ProtoLogViewerConfig.MessageData.newBuilder()
                                 .setMessageId(1234)
                                 .setMessage("My Test Error Log Message %b")
-                                .setLevel(ProtologCommon.ProtoLogLevel.PROTOLOG_LEVEL_ERROR)
+                                .setLevel(ProtoLogLevel.PROTOLOG_LEVEL_ERROR)
                                 .setGroupId(TestProtoLogGroup.TEST_GROUP.getId())
                                 .setLocation("com/test/MyTestClass.java:156")
                 ).addMessages(
                         Protolog.ProtoLogViewerConfig.MessageData.newBuilder()
                                 .setMessageId(1235)
                                 .setMessage("My Test WTF Log Message %b")
-                                .setLevel(ProtologCommon.ProtoLogLevel.PROTOLOG_LEVEL_WTF)
+                                .setLevel(ProtoLogLevel.PROTOLOG_LEVEL_WTF)
                                 .setGroupId(TestProtoLogGroup.TEST_GROUP.getId())
                                 .setLocation("com/test/MyTestClass.java:192")
                 ).addMessages(
                         Protolog.ProtoLogViewerConfig.MessageData.newBuilder()
                                 .setMessageId(1236)
                                 .setMessage("My Test String Arg Message %s")
-                                .setLevel(ProtologCommon.ProtoLogLevel.PROTOLOG_LEVEL_DEBUG)
+                                .setLevel(ProtoLogLevel.PROTOLOG_LEVEL_DEBUG)
                                 .setGroupId(TestProtoLogGroup.TEST_GROUP.getId())
                                 .setLocation("com/test/MyTestClass.java:193")
                 );
@@ -184,13 +198,16 @@ public class ProcessedPerfettoProtoLogImplTest {
             });
         };
         sProtoLogConfigurationService =
-                new ProtoLogConfigurationServiceImpl(sTestDataSource, tracer);
+                new ProtoLogConfigurationServiceImpl(
+                        InstrumentationRegistry.getInstrumentation().getTargetContext(),
+                        sTestDataSource, tracer, TRUSTED_PATHS);
         DataSourceParams params =
                 new DataSourceParams.Builder()
                         .setBufferExhaustedPolicy(
                                 DataSourceParams
                                         .PERFETTO_DS_BUFFER_EXHAUSTED_POLICY_DROP)
                         .build();
+        Producer.init(InitArguments.DEFAULTS);
         sTestDataSource.register(params);
 
         sProtoLog = new ProcessedPerfettoProtoLogImpl(sTestDataSource,
@@ -216,6 +233,13 @@ public class ProcessedPerfettoProtoLogImplTest {
         ProtoLogImpl.setSingleInstance(null);
         PerfettoProtoLogImpl.MAX_INTERNED_STRINGS_SIZE_BYTES_BEFORE_RESET =
                 sOriginalMaxInternedStringsSize;
+    }
+
+    @AfterClass
+    public static void tearDownClass() {
+        if (sProtoLog != null) {
+            sProtoLog.disable();
+        }
     }
 
     @Test
@@ -410,7 +434,32 @@ public class ProcessedPerfettoProtoLogImplTest {
                 LogLevel.INFO, TestProtoLogGroup.TEST_GROUP, 1234, 4321,
                 new Object[]{true, 10000, 30000, "test", 0.000003});
 
-        verify(implSpy).passToLogcat(eq(TestProtoLogGroup.TEST_GROUP.getTag()), eq(
+        verify(implSpy).passToLogcat(isNull(), eq(TestProtoLogGroup.TEST_GROUP.getTag()), eq(
+                        LogLevel.INFO),
+                eq("test true 10000 % 0x7530 test 3.0E-6"));
+        verify(sReader).getViewerString(eq(1234L));
+    }
+
+    @Test
+    public void log_logcatEnabledWithThrowable() {
+        when(sReader.getViewerString(anyLong())).thenReturn("test %b %d %% 0x%x %s %f");
+        PerfettoProtoLogImpl implSpy = Mockito.spy(sProtoLog);
+        TestProtoLogGroup.TEST_GROUP.setLogToLogcat(true);
+
+        Throwable tr = new IllegalArgumentException("Invalid display ID: 5");
+        tr.setStackTrace(new StackTraceElement[]{
+            new StackTraceElement("android.view.SurfaceControlRegistry", "logCallStack",
+                    "SurfaceControlRegistry.java", 378),
+            new StackTraceElement("android.view.SurfaceControlRegistry", "checkCallStackDebugging",
+                    "SurfaceControlRegistry.java", 374),
+            new StackTraceElement("android.view.SurfaceControl", "setVisibility",
+                    "SurfaceControl.java", 999)
+        });
+
+        implSpy.log(tr, LogLevel.INFO, TestProtoLogGroup.TEST_GROUP, 1234, 4321,
+                new Object[]{true, 10000, 30000, "test", 0.000003});
+
+        verify(implSpy).passToLogcat(eq(tr), eq(TestProtoLogGroup.TEST_GROUP.getTag()), eq(
                         LogLevel.INFO),
                 eq("test true 10000 % 0x7530 test 3.0E-6"));
         verify(sReader).getViewerString(eq(1234L));
@@ -426,7 +475,7 @@ public class ProcessedPerfettoProtoLogImplTest {
                 LogLevel.INFO, TestProtoLogGroup.TEST_GROUP, 1234, 4321,
                 new Object[]{true, 10000, 0.0001, 0.00002, "test"});
 
-        verify(implSpy).passToLogcat(eq(TestProtoLogGroup.TEST_GROUP.getTag()), eq(
+        verify(implSpy).passToLogcat(isNull(), eq(TestProtoLogGroup.TEST_GROUP.getTag()), eq(
                         LogLevel.INFO),
                 eq("FORMAT_ERROR \"test %b %d %% %x %s %f\", "
                         + "args=(true, 10000, 1.0E-4, 2.0E-5, test)"));
@@ -434,16 +483,17 @@ public class ProcessedPerfettoProtoLogImplTest {
     }
 
     @Test
-    public void log_logcatEnabledNoMessageThrows() {
+    public void log_logcatEnabledNoMessageFallsBack() {
         when(sReader.getViewerString(anyLong())).thenReturn(null);
         PerfettoProtoLogImpl implSpy = Mockito.spy(sProtoLog);
         TestProtoLogGroup.TEST_GROUP.setLogToLogcat(true);
 
-        var assertion = assertThrows(RuntimeException.class, () ->
-                implSpy.log(LogLevel.INFO, TestProtoLogGroup.TEST_GROUP, 1234, 4321,
-                        new Object[]{5}));
-        Truth.assertThat(assertion).hasMessageThat()
-                .contains("Failed to decode message for logcat");
+        implSpy.log(LogLevel.INFO, TestProtoLogGroup.TEST_GROUP, 1234, 4321,
+                new Object[]{5});
+
+        verify(implSpy).passToLogcat(isNull(), eq(TestProtoLogGroup.TEST_GROUP.getTag()),
+                eq(LogLevel.INFO),
+                org.mockito.ArgumentMatchers.contains("UNKNOWN PROTOLOG MESSAGE (hash: 1234)"));
     }
 
     @Test
@@ -456,14 +506,14 @@ public class ProcessedPerfettoProtoLogImplTest {
                 LogLevel.INFO, TestProtoLogGroup.TEST_GROUP, 1234, 4321,
                 new Object[]{5});
 
-        verify(implSpy, never()).passToLogcat(any(), any(), any());
+        verify(implSpy, never()).passToLogcat(any(), any(), any(), any());
         verify(sReader, never()).getViewerString(anyLong());
     }
 
     @Test
     public void log_protoEnabled() throws Exception {
         final long messageHash = addMessageToConfig(
-                ProtologCommon.ProtoLogLevel.PROTOLOG_LEVEL_INFO,
+                ProtoLogLevel.PROTOLOG_LEVEL_INFO,
                 "My test message :: %s, %d, %o, %x, %f, %e, %g, %b");
 
         PerfettoTraceMonitor traceMonitor = PerfettoTraceMonitor.newBuilder()
@@ -493,9 +543,9 @@ public class ProcessedPerfettoProtoLogImplTest {
 
         final var messages = getTestMessages(protolog);
         Truth.assertThat(messages).hasSize(1);
-        Truth.assertThat(messages.getFirst().getTimestamp().getElapsedNanos())
+        Truth.assertThat(messages.getFirst().getTimestamp().getBootTimeNanos())
                 .isAtLeast(before);
-        Truth.assertThat(messages.getFirst().getTimestamp().getElapsedNanos())
+        Truth.assertThat(messages.getFirst().getTimestamp().getBootTimeNanos())
                 .isAtMost(after);
         Truth.assertThat(messages.getFirst().getMessage())
                 .isEqualTo(
@@ -530,9 +580,9 @@ public class ProcessedPerfettoProtoLogImplTest {
 
         final var messages = getTestMessages(protolog);
         Truth.assertThat(messages).hasSize(1);
-        Truth.assertThat(messages.getFirst().getTimestamp().getElapsedNanos())
+        Truth.assertThat(messages.getFirst().getTimestamp().getBootTimeNanos())
                 .isAtLeast(before);
-        Truth.assertThat(messages.getFirst().getTimestamp().getElapsedNanos())
+        Truth.assertThat(messages.getFirst().getTimestamp().getBootTimeNanos())
                 .isAtMost(after);
         Truth.assertThat(messages.getFirst().getMessage())
                         .isEqualTo("My test message :: test, 1, 0.400000, true");
@@ -562,7 +612,7 @@ public class ProcessedPerfettoProtoLogImplTest {
                 .isEqualTo("com/test/MyTestClass.java:123");
     }
 
-    private long addMessageToConfig(ProtologCommon.ProtoLogLevel logLevel, String message) {
+    private long addMessageToConfig(ProtoLogLevel logLevel, String message) {
         final long messageId = new Random().nextLong();
         sViewerConfigBuilder.addMessages(Protolog.ProtoLogViewerConfig.MessageData.newBuilder()
                 .setMessageId(messageId)
@@ -577,7 +627,7 @@ public class ProcessedPerfettoProtoLogImplTest {
     @Test
     public void log_invalidParamsMask() {
         final long messageHash = addMessageToConfig(
-                ProtologCommon.ProtoLogLevel.PROTOLOG_LEVEL_INFO,
+                ProtoLogLevel.PROTOLOG_LEVEL_INFO,
                 "My test message :: %s, %d, %f, %b");
         PerfettoTraceMonitor traceMonitor = PerfettoTraceMonitor.newBuilder()
                 .enableProtoLog(TEST_PROTOLOG_DATASOURCE_NAME)
@@ -839,8 +889,9 @@ public class ProcessedPerfettoProtoLogImplTest {
         final ResultReader reader = new ResultReader(writer.write());
         final ProtoLogTrace protolog = reader.readProtoLogTrace();
 
-        Truth.assertThat(protolog.messages).hasSize(1);
-        Truth.assertThat(protolog.messages.getFirst().getMessage())
+        final var messages = getTestMessages(protolog);
+        Truth.assertThat(messages).hasSize(1);
+        Truth.assertThat(messages.getFirst().getMessage())
                         .isEqualTo("My null args: 0, 0.000000, false, null");
     }
 
@@ -1062,6 +1113,8 @@ public class ProcessedPerfettoProtoLogImplTest {
 
     @Test
     public void messagesLoggedDuringAsyncInitAreTraced() throws Exception {
+        assumeFalse(android.tracing.Flags.javaNativeProtolog());
+
         final String dataSourceName;
         if (android.tracing.Flags.javaNativeProtolog()) {
             dataSourceName = TEST_PROTOLOG_DATASOURCE_NAME;
@@ -1159,7 +1212,9 @@ public class ProcessedPerfettoProtoLogImplTest {
                 return new AutoClosableProtoInputStream(sViewerConfigBuilder.build().toByteArray());
             });
         };
-        return new ProtoLogConfigurationServiceImpl(dataSource, tracer);
+        return new ProtoLogConfigurationServiceImpl(
+                InstrumentationRegistry.getInstrumentation().getTargetContext(),
+                dataSource, tracer, TRUSTED_PATHS);
     }
 
     @Test
@@ -1425,10 +1480,11 @@ public class ProcessedPerfettoProtoLogImplTest {
 
         final ResultReader reader = new ResultReader(writer.write());
         final var traceBytes = reader.readBytes(TraceType.PERFETTO, Tag.ALL);
-        final var trace = Trace.parseFrom(traceBytes);
+        final var trace = parseTrace(traceBytes);
         final var protoLogMessagePackets = trace.getPacketList().stream()
-                .filter(it -> it.hasProtologMessage()
-                        && it.getProtologMessage().getMessageId() == 1231)
+                .filter(it -> it.hasExtension(FrameworksNativeWinscopeTracePacket.protologMessage)
+                        && it.getExtension(FrameworksNativeWinscopeTracePacket.protologMessage)
+                                .getMessageId() == 1231)
                 .toList();
 
         Truth.assertThat(protoLogMessagePackets).hasSize(1);
@@ -1458,10 +1514,11 @@ public class ProcessedPerfettoProtoLogImplTest {
 
         final ResultReader reader = new ResultReader(writer.write());
         final var traceBytes = reader.readBytes(TraceType.PERFETTO, Tag.ALL);
-        final var trace = Trace.parseFrom(traceBytes);
+        final var trace = parseTrace(traceBytes);
         final var protoLogMessagePackets = trace.getPacketList().stream()
-                .filter(it -> it.hasProtologMessage()
-                        && it.getProtologMessage().getMessageId() == 6)
+                .filter(it -> it.hasExtension(FrameworksNativeWinscopeTracePacket.protologMessage)
+                        && it.getExtension(FrameworksNativeWinscopeTracePacket.protologMessage)
+                                .getMessageId() == 6)
                 .toList();
 
         Truth.assertThat(protoLogMessagePackets).hasSize(1);
@@ -1501,14 +1558,20 @@ public class ProcessedPerfettoProtoLogImplTest {
 
         final ResultReader reader = new ResultReader(writer.write());
         final var traceBytes = reader.readBytes(TraceType.PERFETTO, Tag.ALL);
-        final var trace = Trace.parseFrom(traceBytes);
+        final var trace = parseTrace(traceBytes);
 
         final var clearPackets = trace.getPacketList().stream()
                 .filter(it -> (it.getSequenceFlags()
                         & SEQ_INCREMENTAL_STATE_CLEARED.getNumber()) != 0
-                        && !it.getPreviousPacketDropped())
+                        && !it.getFirstPacketOnSequence())
                 .toList();
         Truth.assertThat(clearPackets).hasSize(1);
+    }
+
+    private Trace parseTrace(byte[] traceBytes) throws InvalidProtocolBufferException {
+        ExtensionRegistryLite registry = ExtensionRegistryLite.newInstance();
+        FrameworksNativeWinscope.registerAllExtensions(registry);
+        return Trace.parseFrom(traceBytes, registry);
     }
 
     private List<ProtoLogMessage> getTestMessages(ProtoLogTrace protolog) {

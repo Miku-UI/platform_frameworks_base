@@ -16,6 +16,8 @@
 
 package com.android.server.content;
 
+import static com.google.common.truth.Truth.assertThat;
+
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -41,7 +43,6 @@ import android.util.ArraySet;
 import androidx.test.runner.AndroidJUnit4;
 
 import com.android.server.LocalServices;
-import com.android.server.content.ContentService.ObserverCollector;
 import com.android.server.content.ContentService.ObserverNode;
 
 import org.junit.Test;
@@ -88,7 +89,7 @@ public class ObserverNodeTest {
         }
 
         for (int i = nums.length - 1; i >=0; --i) {
-            final ObserverCollector collector = mock(ObserverCollector.class);
+            final ContentObserverCollector collector = mock(ContentObserverCollector.class);
             root.collectObserversLocked(uris[i], 0, null, false, 0, myUserHandle, collector);
             verify(collector, times(nums[i])).collect(
                     any(), anyInt(), anyBoolean(), any(), anyInt(), anyInt());
@@ -118,7 +119,7 @@ public class ObserverNodeTest {
         }
 
         for (int i = uris.length - 1; i >=0; --i) {
-            final ObserverCollector collector = mock(ObserverCollector.class);
+            final ContentObserverCollector collector = mock(ContentObserverCollector.class);
             root.collectObserversLocked(uris[i], 0, null, false, 0, myUserHandle, collector);
             verify(collector, times(nums[i])).collect(
                     any(), anyInt(), anyBoolean(), any(), anyInt(), anyInt());
@@ -143,7 +144,7 @@ public class ObserverNodeTest {
         root.addObserverLocked(Uri.parse("content://authority/"), observer,
                 true, root, 0, 1000, myUserHandle);
 
-        final ObserverCollector collector = new ObserverCollector();
+        final ContentObserverCollector collector = new ContentObserverCollector();
         root.collectObserversLocked(Uri.parse("content://authority/1"), 0, null, false,
                 0, myUserHandle, collector);
         root.collectObserversLocked(Uri.parse("content://authority/1"), 0, null, false,
@@ -179,5 +180,24 @@ public class ObserverNodeTest {
             final ArraySet<Uri> test = new ArraySet<>(Arrays.asList(uris));
             return this.uris.equals(test);
         }
+    }
+
+    @Test
+    public void testRemoveObserver_multipleRegistrations() throws Exception {
+        final int myUserHandle = UserHandle.myUserId();
+        final IContentObserver observer = mock(IContentObserver.class);
+        when(observer.asBinder()).thenReturn(new Binder());
+
+        final ObserverNode root = new ObserverNode("");
+        final Object lock = new Object();
+
+        // Add the same observer twice
+        root.addObserverLocked(Uri.parse("content://authority/"), observer,
+                false, lock, 0, 0, myUserHandle);
+        root.addObserverLocked(Uri.parse("content://authority/"), observer,
+                false, lock, 0, 0, myUserHandle);
+
+        // Remove the observer and verify it is now empty
+        assertThat(root.removeObserverLocked(observer)).isTrue();
     }
 }

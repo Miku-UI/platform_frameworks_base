@@ -74,7 +74,9 @@ import android.os.IBinder;
 import android.os.Looper;
 import android.os.Message;
 import android.os.UserHandle;
+import android.platform.test.annotations.EnableFlags;
 import android.platform.test.annotations.Presubmit;
+import android.platform.test.flag.junit.SetFlagsRule;
 import android.provider.Settings;
 import android.telecom.TelecomManager;
 import android.testing.DexmakerShareClassLoaderRule;
@@ -86,6 +88,7 @@ import com.android.internal.statusbar.IStatusBarService;
 import com.android.internal.telephony.CellBroadcastUtils;
 import com.android.internal.widget.LockPatternUtils;
 import com.android.server.LocalServices;
+import com.android.server.pm.UserManagerInternal;
 import com.android.server.statusbar.StatusBarManagerInternal;
 
 import org.junit.After;
@@ -115,6 +118,9 @@ public class LockTaskControllerTest {
     public final DexmakerShareClassLoaderRule mDexmakerShareClassLoaderRule =
             new DexmakerShareClassLoaderRule();
 
+    @Rule
+    public final SetFlagsRule mSetFlagsRule = new SetFlagsRule();
+
     @Mock private ActivityTaskSupervisor mSupervisor;
     @Mock private RootWindowContainer mRootWindowContainer;
     @Mock private IDevicePolicyManager mDevicePolicyManager;
@@ -125,6 +131,7 @@ public class LockTaskControllerTest {
     @Mock private TelecomManager mTelecomManager;
     @Mock private RecentTasks mRecentTasks;
     @Mock private TaskChangeNotificationController mTaskChangeNotificationController;
+    @Mock private UserManagerInternal mUserManagerInternal;
 
     private LockTaskController mLockTaskController;
     private Context mContext;
@@ -154,6 +161,10 @@ public class LockTaskControllerTest {
         mLockTaskController.mDevicePolicyManager = mDevicePolicyManager;
         mLockTaskController.mTelecomManager = mTelecomManager;
         mLockTaskController.mLockPatternUtils = mLockPatternUtils;
+        mLockTaskController.mUserManagerInternal = mUserManagerInternal;
+
+        when(mUserManagerInternal.getProfileParentId(anyInt()))
+                .thenAnswer(invocation -> invocation.getArgument(0));
 
         LocalServices.removeServiceForTest(StatusBarManagerInternal.class);
         LocalServices.addService(StatusBarManagerInternal.class, mStatusBarManagerInternal);
@@ -248,6 +259,43 @@ public class LockTaskControllerTest {
     }
 
     @Test
+    public void testStartLockTaskMode_pinnedBySystem_workProfile() throws Exception {
+        final int profileUserId = 10;
+        final int parentUserId = 0;
+        when(mUserManagerInternal.getProfileParentId(profileUserId)).thenReturn(parentUserId);
+
+        // GIVEN a task record with pinned auth belonging to a work profile
+        Task tr = getTask(LOCK_TASK_AUTH_PINNABLE);
+        tr.mUserId = profileUserId;
+
+        // WHEN the system calls startLockTaskMode on the work profile task
+        mLockTaskController.startLockTaskMode(tr, true, SYSTEM_UID);
+
+        // THEN the lock task mode state should be PINNED
+        assertEquals(LOCK_TASK_MODE_PINNED, mLockTaskController.getLockTaskModeState());
+        // THEN the task should be locked
+        assertTrue(mLockTaskController.isTaskLocked(tr));
+
+        // THEN the status bar should have been disabled for the profile's parent user
+        verify(mStatusBarService).disableForUser(eq(STATUS_BAR_MASK_PINNED), any(IBinder.class),
+                eq(mPackageName), eq(parentUserId));
+        verify(mStatusBarService).disable2ForUser(eq(DISABLE2_NONE), any(IBinder.class),
+                eq(mPackageName), eq(parentUserId));
+
+        // reset invocation counter
+        reset(mStatusBarService);
+
+        // WHEN stopping lock task mode
+        mLockTaskController.stopLockTaskMode(null, true, SYSTEM_UID);
+
+        // THEN the status bar should have been re-enabled for the profile's parent user
+        verify(mStatusBarService).disableForUser(eq(StatusBarManager.DISABLE_NONE),
+                any(IBinder.class), eq(mPackageName), eq(parentUserId));
+        verify(mStatusBarService).disable2ForUser(eq(StatusBarManager.DISABLE2_NONE),
+                any(IBinder.class), eq(mPackageName), eq(parentUserId));
+    }
+
+    @Test
     public void testLockTaskViolation() {
         // GIVEN one task record with allowlisted auth that is in lock task mode
         Task tr = getTask(LOCK_TASK_AUTH_ALLOWLISTED);
@@ -317,6 +365,36 @@ public class LockTaskControllerTest {
 
         // THEN the cellbroadcast task should all be allowed
         assertFalse(mLockTaskController.isLockTaskModeViolation(cellbroadcastreceiver));
+    }
+
+    @Test
+    @EnableFlags(com.android.window.flags.Flags.FLAG_LOCK_TASK_BLOCK_FINISH_EMBEDDED)
+    public void testActivityBlockedFromFinish_embeddedCompanion() throws Exception {
+        // GIVEN a task in lock task mode
+        Task task = getTask(LOCK_TASK_AUTH_ALLOWLISTED);
+        mLockTaskController.startLockTaskMode(task, true, TEST_UID);
+
+        ActivityRecord activity = mock(ActivityRecord.class);
+        ActivityRecord taskRoot = mock(ActivityRecord.class);
+        TaskFragment taskFragment = mock(TaskFragment.class);
+        TaskFragment bottomTaskFragment = mock(TaskFragment.class);
+        when(activity.getTask()).thenReturn(task);
+        when(activity.getTaskFragment()).thenReturn(taskFragment);
+        when(task.getRootActivity()).thenReturn(taskRoot);
+        when(task.getTopNonFinishingActivity()).thenReturn(activity);
+
+        // Ensure reference equality check activity != taskRoot is true
+        // by letting them be different mock instances.
+        // Setup TaskFragments
+        when(taskRoot.getTaskFragment()).thenReturn(bottomTaskFragment);
+        when(taskFragment.getCompanionTaskFragment()).thenReturn(bottomTaskFragment);
+        when(bottomTaskFragment.shouldBeFinishedWithCompanionTaskFragment()).thenReturn(true);
+        // Ensure no other activities in the same TaskFragment
+        when(taskFragment.getActivity(any())).thenReturn(null);
+        // WHEN checking if activity is blocked from finish
+        boolean blocked = mLockTaskController.activityBlockedFromFinish(activity);
+        // THEN it should be blocked
+        assertTrue("Should be blocked from finish because it would empty the task", blocked);
     }
 
     @Test

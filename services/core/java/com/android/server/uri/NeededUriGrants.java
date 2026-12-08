@@ -22,6 +22,7 @@ import android.util.proto.ProtoOutputStream;
 
 import com.android.server.am.NeededUriGrantsProto;
 
+import java.util.Collections;
 import java.util.Objects;
 
 /** List of {@link GrantUri} a process needs. */
@@ -38,17 +39,34 @@ public class NeededUriGrants {
         this.uris = new ArraySet<>();
     }
 
-    public void merge(NeededUriGrants other) {
-        if (other == null) return;
-        if (!Objects.equals(this.targetPkg, other.targetPkg)
-                || this.targetUid != other.targetUid || this.flags != other.flags) {
-            Slog.wtf("NeededUriGrants",
-                    "The other NeededUriGrants does not share the same targetUid, targetPkg or "
-                            + "flags. It cannot be merged into this NeededUriGrants. This "
-                            + "NeededUriGrants: " + this.toStringWithoutUri()
-                            + ". Other NeededUriGrants: " + other.toStringWithoutUri());
-        } else {
-            this.uris.addAll(other.uris);
+    /**
+     * Retain only the URIs that are also contained in the other grants.
+     * Returns true if this NeededUriGrants changed as a result of the call.
+     */
+    public boolean retainAll(NeededUriGrants other) {
+        if (other == null) {
+            return uris.retainAll(Collections.emptySet());
+        }
+        return uris.retainAll(other.uris);
+    }
+
+    /** Return true if this grant contains no URIs. */
+    public boolean isEmpty() {
+        return uris.isEmpty();
+    }
+
+    /**
+     * Log a WTF when URI grants are stripped.
+     * TODO(b/527036444): Remove this logging once we are confident in the enforcement.
+     */
+    public static void logStrippedUriGrants(String targetPkg, int targetUid,
+            int creatorUid, String creatorPkg, int senderUid, String senderPkg) {
+        if (android.os.Build.IS_DEBUGGABLE) {
+            Slog.wtf("NeededUriGrants", "Stripped URI grants for target "
+                    + targetPkg + "/" + targetUid
+                    + " because they were not authorized by the creator. "
+                    + "Creator: " + creatorPkg + "/" + creatorUid
+                    + ", Sender: " + senderPkg + "/" + senderUid);
         }
     }
 

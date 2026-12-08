@@ -23,13 +23,13 @@ import android.graphics.PorterDuffColorFilter
 import android.util.Log
 import android.view.LayoutInflater
 import android.view.View
+import android.view.ViewPropertyAnimator
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import androidx.core.view.AccessibilityDelegateCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.repeatOnLifecycle
 import com.airbnb.lottie.LottieAnimationView
 import com.airbnb.lottie.LottieComposition
 import com.airbnb.lottie.LottieProperty
@@ -50,10 +50,14 @@ import com.android.systemui.keyguard.ui.viewmodel.SideFpsProgressBarViewModel
 import com.android.systemui.lifecycle.repeatWhenAttached
 import com.android.systemui.power.domain.interactor.PowerInteractor
 import com.android.systemui.res.R
+import com.android.systemui.utils.lifecycle.repeatOnLifecycle
 import dagger.Lazy
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.DisposableHandle
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 /** Binds the side fingerprint sensor indicator view to [SideFpsOverlayViewModel]. */
 @SysUISingleton
@@ -125,10 +129,14 @@ constructor(
             }
         }
 
+    private var overlayView: View? = null
+    private var disposableHandle: DisposableHandle? = null
+
     override fun start() {
         applicationScope.launch {
-            sfpsSensorInteractor.get().isAvailable.collect { isSfpsAvailable ->
-                if (isSfpsAvailable) {
+            sfpsSensorInteractor.get().isAvailable.collectLatest { isSfpsAvailable ->
+                if (!isSfpsAvailable) return@collectLatest
+                try {
                     combine(
                             biometricStatusInteractor.get().sfpsAuthenticationReason,
                             deviceEntrySideFpsOverlayInteractor.get().showIndicatorForDeviceEntry,
@@ -141,61 +149,34 @@ constructor(
                             progressBarIsVisible,
                             isInRearDisplayMode,
                             isAsleep ->
-                            Log.d(
-                                TAG,
-                                "systemServerAuthReason = $systemServerAuthReason, " +
-                                    "showIndicatorForDeviceEntry = " +
-                                    "$showIndicatorForDeviceEntry, " +
-                                    "progressBarIsVisible = $progressBarIsVisible, " +
-                                    "isInRearDisplayMode = $isInRearDisplayMode " +
-                                    "isAsleep = $isAsleep",
-                            )
-                            if (isInRearDisplayMode || progressBarIsVisible) {
-                                hide()
-                            } else if (systemServerAuthReason != NotRunning) {
-                                if (isAsleep) {
-                                    Log.e(
-                                        TAG,
-                                        "requesting SideFpsIndicator for " +
-                                            "$systemServerAuthReason while asleep.",
-                                    )
-                                    hide()
-                                } else {
-                                    show()
-                                }
-                            } else if (showIndicatorForDeviceEntry) {
-                                if (isAsleep) {
-                                    Log.e(
-                                        TAG,
-                                        "requesting SideFpsIndicator for " +
-                                            "DeviceEntry while asleep.",
-                                    )
-                                    hide()
-                                } else {
-                                    show()
-                                }
-                            } else {
-                                hide()
+                            if (Log.isLoggable(TAG, Log.DEBUG)) {
+                                Log.d(
+                                    TAG,
+                                    "systemServerAuthReason = $systemServerAuthReason, " +
+                                        "showIndicatorForDeviceEntry = " +
+                                        "$showIndicatorForDeviceEntry, " +
+                                        "progressBarIsVisible = $progressBarIsVisible, " +
+                                        "isInRearDisplayMode = $isInRearDisplayMode " +
+                                        "isAsleep = $isAsleep",
+                                )
                             }
+                            !isInRearDisplayMode &&
+                                !progressBarIsVisible &&
+                                !isAsleep &&
+                                (systemServerAuthReason != NotRunning ||
+                                    showIndicatorForDeviceEntry)
                         }
-                        .collect {}
+                        .distinctUntilChanged()
+                        .collect { shouldShow -> if (shouldShow) show() else hide() }
+                } finally {
+                    hide()
                 }
             }
         }
     }
 
-    private var overlayView: View? = null
-
     /** Show the side fingerprint sensor indicator */
     private fun show() {
-        if (overlayView?.isAttachedToWindow == true) {
-            Log.d(
-                TAG,
-                "show(): overlayView $overlayView isAttachedToWindow already, ignoring show request",
-            )
-            return
-        }
-
         overlayView = layoutInflater.get().inflate(R.layout.sidefps_view, null, false)
 
         val overlayViewModel =
@@ -205,26 +186,30 @@ constructor(
                 displayStateInteractor.get(),
                 sfpsSensorInteractor.get(),
             )
-        bind(overlayView!!, overlayViewModel, windowManager.get())
+        disposableHandle = bind(overlayView!!, overlayViewModel, windowManager.get())
         overlayView!!.visibility = View.INVISIBLE
         overlayView!!.setOnClickListener { v ->
             v.requireViewById<LottieAnimationView>(R.id.sidefps_animation).toggleAnimation()
         }
         ViewCompat.setAccessibilityDelegate(overlayView!!, pauseDelegate)
-        Log.d(TAG, "show(): adding overlayView $overlayView")
+        if (Log.isLoggable(TAG, Log.DEBUG)) {
+            Log.d(TAG, "show(): adding overlayView $overlayView")
+        }
         windowManager.get().addView(overlayView, overlayViewModel.defaultOverlayViewParams)
     }
 
     /** Hide the side fingerprint sensor indicator */
     private fun hide() {
-        if (overlayView != null) {
-            val lottie = overlayView!!.requireViewById<LottieAnimationView>(R.id.sidefps_animation)
-            lottie.removeAllLottieOnCompositionLoadedListener()
-            lottie.pauseAnimation()
-            Log.d(TAG, "hide(): removing overlayView $overlayView, setting to null")
-            windowManager.get().removeView(overlayView)
-            overlayView = null
+        val view = overlayView ?: return
+        overlayView = null
+
+        disposableHandle?.dispose()
+        disposableHandle = null
+
+        if (Log.isLoggable(TAG, Log.DEBUG)) {
+            Log.d(TAG, "hide(): removing overlayView $view, setting to null")
         }
+        windowManager.get().removeView(view)
     }
 
     companion object {
@@ -235,44 +220,50 @@ constructor(
             overlayView: View,
             viewModel: SideFpsOverlayViewModel,
             windowManager: WindowManager,
-        ) {
-            overlayView.repeatWhenAttached {
+        ): DisposableHandle {
+            return overlayView.repeatWhenAttached {
                 val lottie = it.requireViewById<LottieAnimationView>(R.id.sidefps_animation)
-                lottie.addLottieOnCompositionLoadedListener { composition: LottieComposition ->
-                    if (overlayView.visibility != View.VISIBLE) {
-                        viewModel.setLottieBounds(composition.bounds)
-                    }
-                }
-                it.alpha = 0f
-                val overlayShowAnimator =
-                    it.animate()
-                        .alpha(1f)
-                        .setDuration(KeyguardPINView.ANIMATION_DURATION)
-                        .setInterpolator(Interpolators.ALPHA_IN)
-
-                overlayShowAnimator.start()
-
-                repeatOnLifecycle(Lifecycle.State.CREATED) {
-                    launch {
-                        viewModel.lottieCallbacks.collect { callbacks ->
-                            lottie.addOverlayDynamicColor(callbacks)
+                var overlayShowAnimator: ViewPropertyAnimator? = null
+                try {
+                    lottie.addLottieOnCompositionLoadedListener { composition: LottieComposition ->
+                        if (overlayView.visibility != View.VISIBLE) {
+                            viewModel.setLottieBounds(composition.bounds)
                         }
                     }
+                    it.alpha = 0f
+                    overlayShowAnimator =
+                        it.animate()
+                            .alpha(1f)
+                            .setDuration(KeyguardPINView.ANIMATION_DURATION)
+                            .setInterpolator(Interpolators.ALPHA_IN)
+                            .apply { start() }
 
-                    launch {
-                        viewModel.overlayViewParams.collect { params ->
-                            windowManager.updateViewLayout(it, params)
-                            lottie.resumeAnimation()
-                            overlayView.visibility = View.VISIBLE
+                    repeatOnLifecycle(Lifecycle.State.CREATED) {
+                        launch {
+                            viewModel.lottieCallbacks.collect { callbacks ->
+                                lottie.addOverlayDynamicColor(callbacks)
+                            }
+                        }
+
+                        launch {
+                            viewModel.overlayViewParams.collect { params ->
+                                windowManager.updateViewLayout(it, params)
+                                lottie.resumeAnimation()
+                                overlayView.visibility = View.VISIBLE
+                            }
+                        }
+
+                        launch {
+                            viewModel.overlayViewProperties.collect { properties ->
+                                it.rotation = properties.overlayViewRotation
+                                lottie.setAnimation(properties.indicatorAsset)
+                            }
                         }
                     }
-
-                    launch {
-                        viewModel.overlayViewProperties.collect { properties ->
-                            it.rotation = properties.overlayViewRotation
-                            lottie.setAnimation(properties.indicatorAsset)
-                        }
-                    }
+                } finally {
+                    overlayShowAnimator?.cancel()
+                    lottie.removeAllLottieOnCompositionLoadedListener()
+                    lottie.cancelAnimation()
                 }
             }
         }
@@ -296,6 +287,5 @@ private fun LottieAnimationView.addOverlayDynamicColor(colorCallbacks: List<Lott
                 PorterDuffColorFilter(callback.color, PorterDuff.Mode.SRC_ATOP)
             }
         }
-        resumeAnimation()
     }
 }

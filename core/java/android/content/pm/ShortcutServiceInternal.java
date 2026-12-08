@@ -16,6 +16,7 @@
 
 package android.content.pm;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.UserIdInt;
@@ -29,8 +30,7 @@ import android.content.pm.LauncherApps.ShortcutQuery;
 import android.os.Bundle;
 import android.os.ParcelFileDescriptor;
 
-import com.android.internal.infra.AndroidFuture;
-
+import java.util.Collection;
 import java.util.List;
 
 /**
@@ -38,19 +38,41 @@ import java.util.List;
  *
  * <p>No permission / argument checks will be performed inside.
  * Callers must check the calling app permission and the calling package name.
- * @hide
  */
+@Hide
 public abstract class ShortcutServiceInternal {
     public interface ShortcutChangeListener {
         void onShortcutChanged(@NonNull String packageName, @UserIdInt int userId);
     }
 
+    /**
+     * Get shortcuts for a launcher.
+     *
+     * @param launcherUserId User ID of the launcher.
+     * @param callingPackage Package name of the launcher.
+     * @param changedSince If non-zero, returns only shortcuts that have been added or updated
+     *                     since the given timestamp.
+     * @param packageName If non-null, returns only shortcuts from the specified package.
+     * @param shortcutIds If non-null, returns only shortcuts with the specified IDs.
+     * @param locusIds If non-null, returns only shortcuts with the specified Locus IDs.
+     * @param componentName If non-null, returns only shortcuts associated with the specified
+     *                      activity.
+     * @param prefix If non-null, returns only shortcuts whose short or long label matches
+     *               the query string. Matching is case-insensitive and is performed
+     *               on word boundaries.
+     *               @see LauncherApps.ShortcutQuery#setPrefix(String)
+     * @param flags Query flags, such as {@link ShortcutQuery#FLAG_MATCH_DYNAMIC}.
+     * @param userId User ID of the shortcuts being queried.
+     * @param callingPid Process ID of the caller.
+     * @param callingUid User ID of the caller.
+     */
     public abstract List<ShortcutInfo>
             getShortcuts(int launcherUserId,
             @NonNull String callingPackage, long changedSince,
             @Nullable String packageName, @Nullable List<String> shortcutIds,
             @Nullable List<LocusId> locusIds, @Nullable ComponentName componentName,
-            @ShortcutQuery.QueryFlags int flags, int userId, int callingPid, int callingUid);
+            @Nullable String prefix, @ShortcutQuery.QueryFlags int flags,
+            int userId, int callingPid, int callingUid);
 
     public abstract boolean
             isPinnedByCaller(int launcherUserId, @NonNull String callingPackage,
@@ -131,4 +153,14 @@ public abstract class ShortcutServiceInternal {
     public abstract boolean isSharingShortcut(int callingUserId, @NonNull String callingPackage,
             @NonNull String packageName, @NonNull String shortcutId, int userId,
             @NonNull IntentFilter filter);
+
+    /** @hide */
+    public abstract void systemRestoreStarting(
+            @NonNull Collection<String> packages, @UserIdInt int userId);
+
+    /** @hide */
+    public abstract void systemRestoreFinished(@UserIdInt int userId);
+
+    /** @hide */
+    public abstract void packageRestoreFinished(@NonNull String packageName, @UserIdInt int userId);
 }

@@ -17,13 +17,16 @@
 package android.security.advancedprotection;
 
 import static android.os.UserManager.DISALLOW_CELLULAR_2G;
+import static android.os.UserManager.DISALLOW_DEBUGGING_FEATURES;
 import static android.os.UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES_GLOBALLY;
 import static android.security.advancedprotection.AdvancedProtectionManager.ACTION_SHOW_ADVANCED_PROTECTION_SUPPORT_DIALOG;
 import static android.security.advancedprotection.AdvancedProtectionManager.EXTRA_SUPPORT_DIALOG_FEATURE;
 import static android.security.advancedprotection.AdvancedProtectionManager.EXTRA_SUPPORT_DIALOG_TYPE;
 import static android.security.advancedprotection.AdvancedProtectionManager.FEATURE_ID_DISALLOW_CELLULAR_2G;
+import static android.security.advancedprotection.AdvancedProtectionManager.FEATURE_ID_DISALLOW_DEBUGGING_FEATURES;
 import static android.security.advancedprotection.AdvancedProtectionManager.FEATURE_ID_DISALLOW_INSECURE_WIFI_AUTOJOIN;
 import static android.security.advancedprotection.AdvancedProtectionManager.FEATURE_ID_DISALLOW_INSTALL_UNKNOWN_SOURCES;
+import static android.security.advancedprotection.AdvancedProtectionManager.FEATURE_ID_DISALLOW_STATE_CHANGE_VIA_ADB;
 import static android.security.advancedprotection.AdvancedProtectionManager.FEATURE_ID_DISALLOW_USB;
 import static android.security.advancedprotection.AdvancedProtectionManager.FEATURE_ID_DISALLOW_WEP;
 import static android.security.advancedprotection.AdvancedProtectionManager.FEATURE_ID_ENABLE_MTE;
@@ -36,16 +39,13 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertThrows;
 
 import android.content.Intent;
-import android.platform.test.annotations.DisableFlags;
-import android.platform.test.annotations.EnableFlags;
-import android.platform.test.flag.junit.SetFlagsRule;
-import android.security.Flags;
 
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.JUnit4;
 
+@android.platform.test.annotations.DisabledOnRavenwood
 @RunWith(JUnit4.class)
 public class AdvancedProtectionManagerTest {
     private static final int FEATURE_ID_INVALID = -1;
@@ -53,8 +53,6 @@ public class AdvancedProtectionManagerTest {
     //TODO(b/378931989): Switch to android.app.admin.DevicePolicyIdentifiers.MEMORY_TAGGING_POLICY
     //when the appropriate flag is launched.
     private static final String MEMORY_TAGGING_POLICY = "memoryTagging";
-
-    @Rule public final SetFlagsRule mSetFlagsRule = new SetFlagsRule();
 
     @Test
     public void testCreateSupportIntent_validFeature_validTypeUnknown_createsIntent() {
@@ -140,6 +138,32 @@ public class AdvancedProtectionManagerTest {
     }
 
     @Test
+    public void testCreateSupportIntentForPolicy_typeUnknown_createsIntentForDisabledSetting() {
+        Intent intent = AdvancedProtectionManager
+                .createSupportIntentForPolicyIdentifierOrRestriction(
+                        DISALLOW_DEBUGGING_FEATURES, SUPPORT_DIALOG_TYPE_UNKNOWN);
+
+        assertEquals(ACTION_SHOW_ADVANCED_PROTECTION_SUPPORT_DIALOG, intent.getAction());
+        assertEquals(FEATURE_ID_DISALLOW_DEBUGGING_FEATURES, intent.getIntExtra(
+                EXTRA_SUPPORT_DIALOG_FEATURE, FEATURE_ID_INVALID));
+        assertEquals(SUPPORT_DIALOG_TYPE_DISABLED_SETTING, intent.getIntExtra(
+                EXTRA_SUPPORT_DIALOG_TYPE, SUPPORT_DIALOG_TYPE_INVALID));
+    }
+
+    @Test
+    public void testCreateSupportIntentForPolicy_debug_typeBlockedInteraction_createsIntent() {
+        Intent intent = AdvancedProtectionManager
+                .createSupportIntentForPolicyIdentifierOrRestriction(
+                        DISALLOW_DEBUGGING_FEATURES, SUPPORT_DIALOG_TYPE_BLOCKED_INTERACTION);
+
+        assertEquals(ACTION_SHOW_ADVANCED_PROTECTION_SUPPORT_DIALOG, intent.getAction());
+        assertEquals(FEATURE_ID_DISALLOW_DEBUGGING_FEATURES, intent.getIntExtra(
+                EXTRA_SUPPORT_DIALOG_FEATURE, FEATURE_ID_INVALID));
+        assertEquals(SUPPORT_DIALOG_TYPE_BLOCKED_INTERACTION, intent.getIntExtra(
+                EXTRA_SUPPORT_DIALOG_TYPE, SUPPORT_DIALOG_TYPE_INVALID));
+    }
+
+    @Test
     public void
             testCreateSupportIntentForPolicy_unknownSources_typeUnknown_createsIntentForUnknown() {
         Intent intent = AdvancedProtectionManager
@@ -154,8 +178,7 @@ public class AdvancedProtectionManagerTest {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_AAPM_FEATURE_DISABLE_INSECURE_WIFI_AUTOJOIN)
-    public void testCreateSupportIntent_insecureWifiAutojoinFlagEnabled_createsIntent() {
+    public void testCreateSupportIntent_insecureWifiAutojoin_createsIntent() {
         Intent intent = AdvancedProtectionManager.createSupportIntent(
                 FEATURE_ID_DISALLOW_INSECURE_WIFI_AUTOJOIN, SUPPORT_DIALOG_TYPE_UNKNOWN);
 
@@ -164,14 +187,6 @@ public class AdvancedProtectionManagerTest {
                 EXTRA_SUPPORT_DIALOG_FEATURE, FEATURE_ID_INVALID));
         assertEquals(SUPPORT_DIALOG_TYPE_UNKNOWN, intent.getIntExtra(EXTRA_SUPPORT_DIALOG_TYPE,
                 SUPPORT_DIALOG_TYPE_INVALID));
-    }
-
-    @Test
-    @DisableFlags(Flags.FLAG_AAPM_FEATURE_DISABLE_INSECURE_WIFI_AUTOJOIN)
-    public void testCreateSupportIntent_insecureWifiAutojoinFlagDisabled_throwsIllegalArgument() {
-        assertThrows(IllegalArgumentException.class, () ->
-                AdvancedProtectionManager.createSupportIntent(
-                        FEATURE_ID_DISALLOW_INSECURE_WIFI_AUTOJOIN, SUPPORT_DIALOG_TYPE_UNKNOWN));
     }
 
     @Test
@@ -190,39 +205,18 @@ public class AdvancedProtectionManagerTest {
         assertEquals("DISALLOW_NON_TOOL_ACCESSIBILITY_SERVICES",
                 AdvancedProtectionManager.featureIdToString(
                         FEATURE_ID_RESTRICT_NON_TOOL_A11Y_SERVICES));
-    }
-
-    @Test
-    @EnableFlags(Flags.FLAG_AAPM_FEATURE_DISABLE_INSECURE_WIFI_AUTOJOIN)
-    public void featureIdToString_insecureWifiAutojoinFlagEnabled_returnsCorrectString() {
-        assertEquals("DISALLOW_INSECURE_WIFI_AUTOJOIN",
+        assertEquals(
+                "DISALLOW_INSECURE_WIFI_AUTOJOIN",
                 AdvancedProtectionManager.featureIdToString(
                         FEATURE_ID_DISALLOW_INSECURE_WIFI_AUTOJOIN));
-    }
-
-
-    @Test
-    @DisableFlags(Flags.FLAG_AAPM_FEATURE_DISABLE_INSECURE_WIFI_AUTOJOIN)
-    public void featureIdToString_insecureWifiAutojoinFlagDisabled_throwsIllegalArgument() {
-        assertThrows(IllegalArgumentException.class,
-                () -> AdvancedProtectionManager.featureIdToString(
-                        FEATURE_ID_DISALLOW_INSECURE_WIFI_AUTOJOIN));
-    }
-
-    @Test
-    @EnableFlags(Flags.FLAG_EXTEND_AAPM_TO_A11Y_SERVICES)
-    public void featureIdToString_extendAAPMToA11yServicesFlagEnabled_returnsCorrectString() {
-        assertEquals("DISALLOW_NON_TOOL_ACCESSIBILITY_SERVICES",
+        assertEquals(
+                "DISALLOW_DEBUGGING_FEATURES",
                 AdvancedProtectionManager.featureIdToString(
-                        FEATURE_ID_RESTRICT_NON_TOOL_A11Y_SERVICES));
-    }
-
-    @Test
-    @DisableFlags(Flags.FLAG_EXTEND_AAPM_TO_A11Y_SERVICES)
-    public void featureIdToString_extendAAPMToA11yServicesFlagDisabled_throwsIllegalArgument() {
-        assertThrows(IllegalArgumentException.class,
-                () -> AdvancedProtectionManager.featureIdToString(
-                        FEATURE_ID_RESTRICT_NON_TOOL_A11Y_SERVICES));
+                        FEATURE_ID_DISALLOW_DEBUGGING_FEATURES));
+        assertEquals(
+                "DISALLOW_STATE_CHANGE_VIA_ADB",
+                AdvancedProtectionManager.featureIdToString(
+                        FEATURE_ID_DISALLOW_STATE_CHANGE_VIA_ADB));
     }
 
     @Test
@@ -246,21 +240,15 @@ public class AdvancedProtectionManagerTest {
         assertEquals(FEATURE_ID_RESTRICT_NON_TOOL_A11Y_SERVICES,
                 AdvancedProtectionManager.featureStringToId(
                         "DISALLOW_NON_TOOL_ACCESSIBILITY_SERVICES"));
-    }
-
-    @Test
-    @EnableFlags(Flags.FLAG_AAPM_FEATURE_DISABLE_INSECURE_WIFI_AUTOJOIN)
-    public void featureStringToId_insecureWifiAutojoinFlagEnabled_returnsCorrectId() {
-        assertEquals(FEATURE_ID_DISALLOW_INSECURE_WIFI_AUTOJOIN,
+        assertEquals(
+                FEATURE_ID_DISALLOW_INSECURE_WIFI_AUTOJOIN,
                 AdvancedProtectionManager.featureStringToId("DISALLOW_INSECURE_WIFI_AUTOJOIN"));
-    }
-
-    @Test
-    @DisableFlags(Flags.FLAG_AAPM_FEATURE_DISABLE_INSECURE_WIFI_AUTOJOIN)
-    public void featureStringToId_insecureWifiAutojoinFlagDisabled_throwsIllegalArgument() {
-        assertThrows(IllegalArgumentException.class,
-                () -> AdvancedProtectionManager.featureStringToId(
-                        "DISALLOW_INSECURE_WIFI_AUTOJOIN"));
+        assertEquals(
+                FEATURE_ID_DISALLOW_DEBUGGING_FEATURES,
+                AdvancedProtectionManager.featureStringToId("DISALLOW_DEBUGGING_FEATURES"));
+        assertEquals(
+                FEATURE_ID_DISALLOW_STATE_CHANGE_VIA_ADB,
+                AdvancedProtectionManager.featureStringToId("DISALLOW_STATE_CHANGE_VIA_ADB"));
     }
 
     @Test
@@ -276,7 +264,6 @@ public class AdvancedProtectionManagerTest {
     }
 
     @Test
-    @EnableFlags(Flags.FLAG_EXTEND_AAPM_TO_A11Y_SERVICES)
     public void testCreateSupportIntent_restrictNonToolA11yServices_createsIntent() {
         Intent intent = AdvancedProtectionManager.createSupportIntent(
                 FEATURE_ID_RESTRICT_NON_TOOL_A11Y_SERVICES, SUPPORT_DIALOG_TYPE_UNKNOWN);
@@ -286,21 +273,5 @@ public class AdvancedProtectionManagerTest {
                 EXTRA_SUPPORT_DIALOG_FEATURE, FEATURE_ID_INVALID));
         assertEquals(SUPPORT_DIALOG_TYPE_UNKNOWN, intent.getIntExtra(EXTRA_SUPPORT_DIALOG_TYPE,
                 SUPPORT_DIALOG_TYPE_INVALID));
-    }
-
-    @Test
-    @DisableFlags(Flags.FLAG_EXTEND_AAPM_TO_A11Y_SERVICES)
-    public void testCreateSupportIntent_restrictA11yServicesFlagDisabled_throwsIllegalArgument() {
-        assertThrows(IllegalArgumentException.class,
-                () -> AdvancedProtectionManager.createSupportIntent(
-                        FEATURE_ID_RESTRICT_NON_TOOL_A11Y_SERVICES, SUPPORT_DIALOG_TYPE_INVALID));
-    }
-
-    @Test
-    @EnableFlags(Flags.FLAG_EXTEND_AAPM_TO_A11Y_SERVICES)
-    public void featureIdToString_restrictA11yServicesFlagEnabled_returnsCorrectString() {
-        assertEquals("DISALLOW_NON_TOOL_ACCESSIBILITY_SERVICES",
-                AdvancedProtectionManager.featureIdToString(
-                        FEATURE_ID_RESTRICT_NON_TOOL_A11Y_SERVICES));
     }
 }

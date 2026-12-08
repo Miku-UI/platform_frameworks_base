@@ -18,6 +18,7 @@ package android.app;
 
 import static android.app.ActivityManager.StopUserOnSwitch;
 
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -28,9 +29,12 @@ import android.annotation.SpecialUsers.CanBeCURRENT;
 import android.annotation.SpecialUsers.CanBeCURRENT_OR_SELF;
 import android.annotation.UserIdInt;
 import android.app.ActivityManager.ProcessCapability;
+import android.app.ActivityManager.ProcessObserverFlags;
 import android.app.ActivityManager.ProcessState;
 import android.app.ActivityManager.RestrictionLevel;
 import android.app.AnrTypes.AnrType;
+import android.app.ApplicationExitInfo.Reason;
+import android.app.ApplicationExitInfo.SubReason;
 import android.app.assist.ActivityId;
 import android.content.ComponentName;
 import android.content.IIntentReceiver;
@@ -54,8 +58,8 @@ import android.os.instrumentation.MethodDescriptor;
 import android.util.ArraySet;
 import android.util.Pair;
 
-import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.os.TimeoutRecord;
+import com.android.internal.os.TimeoutRecordTracker;
 
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
@@ -68,9 +72,8 @@ import java.util.function.BiFunction;
 
 /**
  * Activity manager local system service interface.
- *
- * @hide Only for use within the system server.
  */
+@Hide
 public abstract class ActivityManagerInternal {
 
     public enum ServiceNotificationPolicy {
@@ -94,33 +97,45 @@ public abstract class ActivityManagerInternal {
     // Access modes for handleIncomingUser.
     /**
      * Allows access to a caller with {@link android.Manifest.permission#INTERACT_ACROSS_USERS}.
+     *
+     * @deprecated Use {@link com.android.server.pm.UserManagerInternal#ACCESS_MODE_IAU_STANDARD}
+     *             instead.
      */
+    @Deprecated
     public static final int ALLOW_NON_FULL = 0;
+
     /**
      * Allows access to a caller with {@link android.Manifest.permission#INTERACT_ACROSS_USERS}
      * if in the same profile group.
      * Otherwise, {@link android.Manifest.permission#INTERACT_ACROSS_USERS_FULL} is required.
+     *
+     * @deprecated Use {@link com.android.server.pm.UserManagerInternal#ACCESS_MODE_IAU_IN_PROFILE}
+     *             instead.
      */
+    @Deprecated
     public static final int ALLOW_NON_FULL_IN_PROFILE = 1;
+
     /**
      * Allows access to a caller only if it has the full
      * {@link android.Manifest.permission#INTERACT_ACROSS_USERS_FULL}.
+     *
+     * @deprecated Use {@link com.android.server.pm.UserManagerInternal#ACCESS_MODE_IAU_FULL_ONLY}
+     *             instead.
      */
+    @Deprecated
     public static final int ALLOW_FULL_ONLY = 2;
+
     /**
      * Allows access to a caller with {@link android.Manifest.permission#INTERACT_ACROSS_PROFILES}
      * if in the same profile group.
      * Otherwise, {@link android.Manifest.permission#INTERACT_ACROSS_USERS} is required and suffices
      * as in {@link #ALLOW_NON_FULL}.
+     *
+     * @deprecated Use {@link com.android.server.pm.UserManagerInternal#ACCESS_MODE_IAP_OR_IAU}
+     *             instead.
      */
+    @Deprecated
     public static final int ALLOW_PROFILES_OR_NON_FULL = 3;
-
-    /**
-     * Special object to denote toast as the reason for importance set via
-     * {@link #setIsToastActive(int, boolean)}.
-     */
-    @VisibleForTesting(visibility = VisibleForTesting.Visibility.PROTECTED)
-    public static final String TOAST_TOKEN = "SimpleImportanceToken { toast }";
 
     /**
      * Returns profile information in free form string in two separate strings.
@@ -182,8 +197,8 @@ public abstract class ActivityManagerInternal {
      * long enough that it is considered dispensable).
      *
      * Automatically stopping background users is not currently enabled for devices supporting
-     * {@link android.os.UserManager#isVisibleBackgroundUsersEnabled() visible background users};
-     * on such devices, the user will still be started but not stopped.
+     * {@link android.os.UserManager#isVisibleBackgroundFullUsersEnabled() visible background
+     * users}; on such devices, the user will still be started but not stopped.
      *
      * @param userId ID of the user to start
      * @param durSecs in how many seconds we should attempt to stop the user, typically something on
@@ -346,7 +361,12 @@ public abstract class ActivityManagerInternal {
     /**
      * Checks to see if the calling pid is allowed to handle the user. Returns adjusted user id as
      * needed.
+     *
+     * @deprecated Cross-user validation has been consolidated in {@code UserManagerInternal}. Use
+     *             {@code UserManagerInternal#resolveIncomingUser} or
+     *             {@code UserManagerInternal#enforceCrossUserCallPermission} instead.
      */
+    @Deprecated
     public abstract @CanBeALL @UserIdInt int handleIncomingUser(int callingPid, int callingUid,
             @CanBeALL @CanBeCURRENT @CanBeCURRENT_OR_SELF @UserIdInt int userId,
             boolean allowAll, int allowMode, String name, String callerPackage);
@@ -374,10 +394,20 @@ public abstract class ActivityManagerInternal {
     public abstract void trimApplications();
 
     /** Kill the processes in the list due to their tasks been removed. */
-    public abstract void killProcessesForRemovedTask(ArrayList<Object> procsToKill);
+    public abstract void killProcessesForRemovedTask(ArrayList<Object> procsToKill,
+            int reasonCode, int subReason, String description);
 
-    /** Kill the process immediately. */
-    public abstract void killProcess(String processName, int uid, String reason);
+    /**
+     * Kill the process immediately.
+     *
+     * @param subReason The sub-reason for the kill to be reported in
+     *                  {@link ApplicationExitInfo#getSubReason}.
+     */
+    public abstract void killProcess(String processName, int uid, String reason,
+            @SubReason int subReason);
+
+    /** Kill the process immediately, by pid, with the specified exit reasons. */
+    public abstract void killProcess(int pid, int reason, int subReason, @NonNull String reasonStr);
 
     /**
      * Returns {@code true} if {@code uid} is running an activity from {@code packageName}.
@@ -385,106 +415,107 @@ public abstract class ActivityManagerInternal {
     public abstract boolean hasRunningActivity(int uid, @Nullable String packageName);
 
     // TODO: b/425766486 - Define the OOM_ADJ_* value by AppProtoEnums.
+
     /**
      * Oom Adj Reason: none - internal use only, do not use it.
-     * @hide
      */
+    @Hide
     public static final int OOM_ADJ_REASON_NONE = 0;
 
     /**
      * Oom Adj Reason: activity changes.
-     * @hide
      */
+    @Hide
     public static final int OOM_ADJ_REASON_ACTIVITY = 1;
 
     /**
      * Oom Adj Reason: finishing a broadcast receiver.
-     * @hide
      */
+    @Hide
     public static final int OOM_ADJ_REASON_FINISH_RECEIVER = 2;
 
     /**
      * Oom Adj Reason: starting a broadcast receiver.
-     * @hide
      */
+    @Hide
     public static final int OOM_ADJ_REASON_START_RECEIVER = 3;
 
     /**
      * Oom Adj Reason: binding to a service.
-     * @hide
      */
+    @Hide
     public static final int OOM_ADJ_REASON_BIND_SERVICE = 4;
 
     /**
      * Oom Adj Reason: unbinding from a service.
-     * @hide
      */
+    @Hide
     public static final int OOM_ADJ_REASON_UNBIND_SERVICE = 5;
 
     /**
      * Oom Adj Reason: starting a service.
-     * @hide
      */
+    @Hide
     public static final int OOM_ADJ_REASON_START_SERVICE = 6;
 
     /**
      * Oom Adj Reason: connecting to a content provider.
-     * @hide
      */
+    @Hide
     public static final int OOM_ADJ_REASON_GET_PROVIDER = 7;
 
     /**
      * Oom Adj Reason: disconnecting from a content provider.
-     * @hide
      */
+    @Hide
     public static final int OOM_ADJ_REASON_REMOVE_PROVIDER = 8;
 
     /**
      * Oom Adj Reason: UI visibility changes.
-     * @hide
      */
+    @Hide
     public static final int OOM_ADJ_REASON_UI_VISIBILITY = 9;
 
     /**
      * Oom Adj Reason: device power allowlist changes.
-     * @hide
      */
+    @Hide
     public static final int OOM_ADJ_REASON_ALLOWLIST = 10;
 
     /**
      * Oom Adj Reason: starting a process.
-     * @hide
      */
+    @Hide
     public static final int OOM_ADJ_REASON_PROCESS_BEGIN = 11;
 
     /**
      * Oom Adj Reason: ending a process.
-     * @hide
      */
+    @Hide
     public static final int OOM_ADJ_REASON_PROCESS_END = 12;
 
     /**
      * Oom Adj Reason: short FGS timeout.
-     * @hide
      */
+    @Hide
     public static final int OOM_ADJ_REASON_SHORT_FGS_TIMEOUT = 13;
 
     /**
      * Oom Adj Reason: system initialization.
-     * @hide
      */
+    @Hide
     public static final int OOM_ADJ_REASON_SYSTEM_INIT = 14;
 
     /**
      * Oom Adj Reason: backup/restore.
-     * @hide
      */
+    @Hide
     public static final int OOM_ADJ_REASON_BACKUP = 15;
 
     /**
      * Oom Adj Reason: instrumented by the SHELL.
-     * @hide
      */
+    @Hide
     public static final int OOM_ADJ_REASON_SHELL = 16;
 
     /**
@@ -538,9 +569,15 @@ public abstract class ActivityManagerInternal {
     public static final int OOM_ADJ_REASON_BATCH_UPDATE_REQUEST = 26;
 
     /**
+     * Oom Adj Reason: Prewarming request.
+     */
+    @Hide
+    public static final int OOM_ADJ_REASON_PREWARMING = 27;
+
+    /**
      * Number of Oom Adj Reasons
      */
-    public static final int OOM_ADJ_REASON_COUNT = 27;
+    public static final int OOM_ADJ_REASON_COUNT = 28;
 
     @IntDef(prefix = {"OOM_ADJ_REASON_"}, value = {
         OOM_ADJ_REASON_NONE,
@@ -570,6 +607,7 @@ public abstract class ActivityManagerInternal {
         OOM_ADJ_REASON_RECONFIGURATION,
         OOM_ADJ_REASON_SERVICE_BINDER_CALL,
         OOM_ADJ_REASON_BATCH_UPDATE_REQUEST,
+        OOM_ADJ_REASON_PREWARMING,
     })
     @Retention(RetentionPolicy.SOURCE)
     public @interface OomAdjReason {}
@@ -876,6 +914,18 @@ public abstract class ActivityManagerInternal {
     public abstract void registerProcessObserver(IProcessObserver processObserver);
 
     /**
+     * Registers the specified {@code processObserver} to be notified of future changes to
+     * process state for the specified event bitmask {@code which}.
+     *
+     * <p>If the observer is already registered, calling this method again updates its registered
+     * event bitmask.
+     *
+     * <p>Corresponds to {@link IActivityManager#registerProcessObserverForEvents}.
+     */
+    public abstract void registerProcessObserver(IProcessObserver processObserver,
+            @ProcessObserverFlags int which);
+
+    /**
      * Unregisters the specified {@code processObserver}.
      */
     public abstract void unregisterProcessObserver(IProcessObserver processObserver);
@@ -891,15 +941,15 @@ public abstract class ActivityManagerInternal {
      */
     public abstract int getInstrumentationSourceUid(int uid);
 
-    /** Is this a device owner app? */
-    public abstract boolean isDeviceOwner(int uid);
+    /** Returns true if {@code uid} is the device DPC. */
+    public abstract boolean isDeviceDpc(int uid);
 
     /**
-     * Called by DevicePolicyManagerService to set the uid of the device owner.
+     * Called by DevicePolicyManagerService to set the uid of the device DPC.
      */
-    public abstract void setDeviceOwnerUid(int uid);
+    public abstract void setDeviceDpcUid(int deviceDpcUid);
 
-    /** Is this a profile owner app? */
+    /** Returns true if {@code uid} is a profile owner. */
     public abstract boolean isProfileOwner(int uid);
 
     /**
@@ -1231,8 +1281,8 @@ public abstract class ActivityManagerInternal {
      * @param options foreground service delegate options.
      * @param connection a service connection served as callback to caller.
      * @return true if delegate is started successfully, false otherwise.
-     * @hide
      */
+    @Hide
     public abstract boolean startForegroundServiceDelegate(
             @NonNull ForegroundServiceDelegationOptions options,
             @Nullable ServiceConnection connection);
@@ -1240,16 +1290,16 @@ public abstract class ActivityManagerInternal {
     /**
      * Stop a foreground service delegate.
      * @param options the foreground service delegate options.
-     * @hide
      */
+    @Hide
     public abstract void stopForegroundServiceDelegate(
             @NonNull ForegroundServiceDelegationOptions options);
 
     /**
      * Stop a foreground service delegate by service connection.
      * @param connection service connection used to start delegate previously.
-     * @hide
      */
+    @Hide
     public abstract void stopForegroundServiceDelegate(@NonNull ServiceConnection connection);
 
     /**
@@ -1290,17 +1340,15 @@ public abstract class ActivityManagerInternal {
     /**
      * Internal method for logging foreground service API journey start.
      * Used with FGS metrics logging
-     *
-     * @hide
      */
+    @Hide
     public abstract void logFgsApiBegin(int apiType, int uid, int pid);
 
     /**
      * Internal method for logging foreground service API journey end.
      * Used with FGS metrics logging
-     *
-     * @hide
      */
+    @Hide
     public abstract void logFgsApiEnd(int apiType, int uid, int pid);
 
     /**
@@ -1322,8 +1370,8 @@ public abstract class ActivityManagerInternal {
      * @param uid The UID of the app to be checked.
      * @param packageName The package name of the app to be checked.
      * @return whether the foreground service is allowed to have while-in-use permissions.
-     * @hide
      */
+    @Hide
     public abstract boolean canAllowWhileInUsePermissionInFgs(
             int pid, int uid, @NonNull String packageName);
 
@@ -1333,15 +1381,14 @@ public abstract class ActivityManagerInternal {
      *
      * @param uid The UID of the app that starts the foreground service.
      * @param durationMs elapsedRealTime duration in milliseconds.
-     * @hide
      */
+     @Hide
     public abstract void tempAllowWhileInUsePermissionInFgs(int uid, long durationMs);
 
     /**
      * The list of the events about the {@link android.media.projection.IMediaProjection} itself.
-     *
-     * @hide
      */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef({
         MEDIA_PROJECTION_TOKEN_EVENT_CREATED,
@@ -1352,17 +1399,15 @@ public abstract class ActivityManagerInternal {
     /**
      * An instance of {@link android.media.projection.IMediaProjection} has been created
      * by the system.
-     *
-     * @hide
      */
+    @Hide
     public static final @MediaProjectionTokenEvent int MEDIA_PROJECTION_TOKEN_EVENT_CREATED = 0;
 
     /**
      * An instance of {@link android.media.projection.IMediaProjection} has been destroyed
      * by the system.
-     *
-     * @hide
      */
+    @Hide
     public static final @MediaProjectionTokenEvent int MEDIA_PROJECTION_TOKEN_EVENT_DESTROYED = 1;
 
     /**
@@ -1392,9 +1437,8 @@ public abstract class ActivityManagerInternal {
     /**
      * Internal method for clearing app data, with the extra param that is used to indicate restore.
      * Used by Backup service during restore operation.
-     *
-     * @hide
      */
+    @Hide
     public abstract boolean clearApplicationUserData(String packageName, boolean keepState,
             boolean isRestore, IPackageDataObserver observer, @CanBeCURRENT @UserIdInt int userId);
 
@@ -1405,8 +1449,8 @@ public abstract class ActivityManagerInternal {
      *
      * @param userId
      * @return Boolean indicating if Home launch should wait for ThemeOverlayController signal
-     * @hide
      */
+    @Hide
     public abstract boolean shouldDelayHomeLaunch(int userId);
 
     /**
@@ -1444,20 +1488,24 @@ public abstract class ActivityManagerInternal {
             int userId);
 
     /**
-     * It is similar {@link IActivityManager#killApplication(String, int, int, String, int)} but
-     * it immediately stop the package.
+     * It is similar to {@link IActivityManager#killApplication(String, int, int, String, int, int)}
+     * but it immediately stops the package.
      *
      * <p>Note: Do not call this method from inside PMS's lock, otherwise it'll run into
      * watchdog reset.
-     * @hide
+     *
+     * @param exitInfoSubReason The sub-reason for the kill to be reported in
+     *                  {@link ApplicationExitInfo#getSubReason}.
      */
+    @Hide
     public abstract void killApplicationSync(String pkgName, int appId,
-            @CanBeALL @UserIdInt int userId, String reason, int exitInfoReason);
+            @CanBeALL @UserIdInt int userId, String reason,
+            @Reason int exitInfoReason, @SubReason int exitInfoSubReason);
 
     /**
      * Queries the offset data for a given method on a process.
-     * @hide
      */
+    @Hide
     public abstract void getExecutableMethodFileOffsets(@NonNull String processName,
             int pid, int uid, @NonNull MethodDescriptor methodDescriptor,
             @NonNull IOffsetCallback callback);
@@ -1467,9 +1515,22 @@ public abstract class ActivityManagerInternal {
      *
      * @param intent The given intent
      * @param creatorPackage the package name of the creator app.
-     * @hide
      */
+    @Hide
     public abstract void addCreatorToken(Intent intent, String creatorPackage);
+
+    /**
+     * Add a creator token for all embedded intents (stored as extra) of the given intent.
+     *
+     * @param intent The given intent
+     * @param creatorPackage the package name of the creator app.
+     * @param alwaysStamp if true, always stamp the creator token even if the creator is same as
+     *                    target.
+     */
+    @Hide
+    public void addCreatorToken(Intent intent, String creatorPackage, boolean alwaysStamp) {
+        addCreatorToken(intent, creatorPackage);
+    }
 
     /**
      * Returns whether {@code clientUid} has a service binding or provider client to
@@ -1479,4 +1540,9 @@ public abstract class ActivityManagerInternal {
      * @param clientUid the UID that has a bound client
      */
     public abstract boolean hasServiceBindingOrProviderUse(int uid, int clientUid);
+
+    /**
+     * @return the tracker for TimeoutRecord objects.
+     */
+    public abstract TimeoutRecordTracker getTimeoutRecordTracker();
 }

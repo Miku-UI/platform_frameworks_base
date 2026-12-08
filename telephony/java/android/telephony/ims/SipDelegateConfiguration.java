@@ -16,6 +16,7 @@
 
 package android.telephony.ims;
 
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.IntRange;
 import android.annotation.NonNull;
@@ -23,10 +24,10 @@ import android.annotation.Nullable;
 import android.annotation.SystemApi;
 import android.net.InetAddresses;
 import android.net.Uri;
+import android.os.BadParcelableException;
 import android.os.Parcel;
 import android.os.Parcelable;
 import android.telephony.ims.stub.SipDelegate;
-import android.util.Log;
 
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
@@ -55,7 +56,6 @@ import java.util.Objects;
  * be generated. The new  {@link SipDelegateConfiguration} instance should not be an incremental
  * update.
  * @see Builder
- * @hide
  */
 @SystemApi
 public final class SipDelegateConfiguration implements Parcelable {
@@ -70,7 +70,7 @@ public final class SipDelegateConfiguration implements Parcelable {
      */
     public static final int SIP_TRANSPORT_TCP = 1;
 
-    /**@hide*/
+    @Hide
     @IntDef(prefix = "SIP_TRANSPORT_", value = {
             SIP_TRANSPORT_UDP,
             SIP_TRANSPORT_TCP
@@ -173,8 +173,8 @@ public final class SipDelegateConfiguration implements Parcelable {
 
         /**
          * Helper for parcelling this object.
-         * @hide
          */
+        @Hide
         public void addToParcel(Parcel dest) {
             dest.writeInt(mLocalTxPort);
             dest.writeInt(mLocalRxPort);
@@ -187,8 +187,8 @@ public final class SipDelegateConfiguration implements Parcelable {
 
         /**
          * Helper for unparcelling this object.
-         * @hide
          */
+        @Hide
         public static IpSecConfiguration fromParcel(Parcel source) {
             return new IpSecConfiguration(source.readInt(), source.readInt(), source.readInt(),
                     source.readInt(), source.readInt(), source.readInt(), source.readString());
@@ -630,8 +630,8 @@ public final class SipDelegateConfiguration implements Parcelable {
 
     /**
      * @return A copy of this instance with an incremented version.
-     * @hide
      */
+    @Hide
     public SipDelegateConfiguration copyAndIncrementVersion() {
         SipDelegateConfiguration c = new SipDelegateConfiguration(getVersion() + 1, mTransportType,
                 mLocalAddress, mSipServerAddress);
@@ -857,11 +857,13 @@ public final class SipDelegateConfiguration implements Parcelable {
         final byte[] addressBytes = source.createByteArray();
         final int port = source.readInt();
         try {
-            return new InetSocketAddress(InetAddress.getByAddress(addressBytes), port);
-        } catch (UnknownHostException e) {
-            // Should not happen, as length of array was verified before parcelling.
-            Log.e("SipDelegateConfiguration", "exception reading address, returning null");
-            return null;
+            InetAddress address = InetAddress.getByAddress(addressBytes);
+            if (addressBytes.length != address.getAddress().length) {
+                throw new BadParcelableException("Address length mismatch");
+            }
+            return new InetSocketAddress(address, port);
+        } catch (UnknownHostException | IllegalArgumentException e) {
+            throw new BadParcelableException(e);
         }
     }
 

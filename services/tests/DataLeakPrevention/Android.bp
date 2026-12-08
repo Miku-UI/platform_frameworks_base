@@ -1,0 +1,55 @@
+package {
+    default_applicable_licenses: ["frameworks_base_license"],
+    default_team: "trendy_team_desktop_security",
+}
+
+java_defaults {
+    name: "FrameworksDataLeakPreventionTests_defaults",
+    srcs: [
+        "src/**/*.java",
+    ],
+    static_libs: [
+        "androidx.test.core",
+        "androidx.test.runner",
+        "androidx.test.ext.junit",
+        "androidx.test.ext.truth",
+        "frameworks-base-testutils",
+        "truth",
+        "services.core",
+        "mockito-target-extended-minus-junit4",
+        "mockingservicestests-utils-mockito",
+        "platform-test-annotations",
+        "statsdprotolite",
+        "StatsdTestUtils",
+    ],
+    libs: [
+        "android.test.mock.stubs.system",
+        "android.test.base.stubs.system",
+        "android.test.runner.stubs.system",
+    ],
+}
+
+android_test {
+    name: "FrameworksDataLeakPreventionTests",
+    defaults: ["FrameworksDataLeakPreventionTests_defaults"],
+    jni_libs: [
+        "libdexmakerjvmtiagent",
+        "libstaticjvmtiagent",
+    ],
+    use_embedded_native_libs: true,
+    platform_apis: true,
+    test_suites: ["device-tests"],
+}
+
+android_ravenwood_test {
+    name: "FrameworksDataLeakPreventionTestsRavenwood",
+    defaults: ["FrameworksDataLeakPreventionTests_defaults"],
+    import: {
+        name: "FrameworksDataLeakPreventionTests",
+        include_classes: false,
+    },
+    exclude_srcs: [
+        "src/com/android/server/dataleakprevention/ContentUriUtilsTest.java",
+    ],
+    java_resource_dirs: ["FrameworksDataLeakPreventionTestsRavenwood-javares"],
+}

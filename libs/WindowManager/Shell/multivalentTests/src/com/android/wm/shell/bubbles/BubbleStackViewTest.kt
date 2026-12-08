@@ -22,12 +22,14 @@ import android.content.Intent
 import android.content.pm.ShortcutInfo
 import android.content.res.Resources
 import android.graphics.Color
+import android.graphics.Insets
 import android.graphics.Rect
 import android.graphics.drawable.Icon
 import android.os.UserHandle
 import android.platform.test.annotations.DisableFlags
 import android.platform.test.annotations.EnableFlags
 import android.platform.test.flag.junit.SetFlagsRule
+import android.view.MotionEvent
 import android.view.SurfaceControl
 import android.view.View
 import android.view.ViewGroup
@@ -35,6 +37,7 @@ import android.view.WindowManager
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.filters.FlakyTest
 import androidx.test.filters.SmallTest
 import androidx.test.platform.app.InstrumentationRegistry
 import com.android.internal.logging.InstanceIdSequence
@@ -48,6 +51,8 @@ import com.android.wm.shell.bubbles.Bubbles.BubbleExpandListener
 import com.android.wm.shell.bubbles.Bubbles.SysuiProxy
 import com.android.wm.shell.bubbles.animation.AnimatableScaleMatrix
 import com.android.wm.shell.bubbles.logging.BubbleLogger
+import com.android.wm.shell.bubbles.logging.BubbleLogger.Event.BUBBLE_TRANSIT_TO_FULLSCREEN_INVALID_ON_PHONE
+import com.android.wm.shell.bubbles.logging.BubbleLogger.Event.BUBBLE_TRANSIT_TO_FULLSCREEN_MENU
 import com.android.wm.shell.bubbles.logging.BubbleSessionTracker
 import com.android.wm.shell.bubbles.logging.BubbleSessionTrackerImpl
 import com.android.wm.shell.bubbles.transitions.BubbleTransitions
@@ -55,21 +60,25 @@ import com.android.wm.shell.bubbles.user.data.FakeBubbleUserResolver
 import com.android.wm.shell.common.FloatingContentCoordinator
 import com.android.wm.shell.common.TestShellExecutor
 import com.android.wm.shell.shared.animation.PhysicsAnimatorTestUtils
+import com.android.wm.shell.shared.bubbles.DeviceConfig
+import com.android.wm.shell.shared.bubbles.FakeBubbleFeatureConfig
 import com.google.common.truth.Truth.assertThat
 import com.google.common.util.concurrent.MoreExecutors.directExecutor
 import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
 import java.util.function.Consumer
 import org.junit.After
-import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.mockito.kotlin.any
+import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.spy
 import org.mockito.kotlin.verify
+import org.mockito.kotlin.whenever
 
 /**
  * Unit tests for [BubbleStackView].
@@ -120,7 +129,7 @@ class BubbleStackViewTest {
                     com.android.internal.R.dimen.importance_ring_stroke_width
                 ),
             )
-        positioner = BubblePositioner(context, windowManager)
+        positioner = BubblePositioner(context, windowManager, FakeBubbleFeatureConfig())
         bubbleLogger = BubbleLogger(uiEventLoggerFake)
         val instanceIdSequence = InstanceIdSequence(/* instanceIdMax= */ 10)
         sessionTracker = BubbleSessionTrackerImpl(instanceIdSequence, bubbleLogger)
@@ -131,7 +140,6 @@ class BubbleStackViewTest {
                 positioner,
                 BubbleEducationController(context),
                 FakeBubbleAppInfoProvider(),
-                shellExecutor,
                 shellExecutor,
             )
         bubbleStackViewManager = FakeBubbleStackViewManager()
@@ -158,6 +166,7 @@ class BubbleStackViewTest {
                 { sysuiProxy },
                 shellExecutor,
                 sessionTracker,
+                bubbleLogger,
             )
 
         context
@@ -169,7 +178,9 @@ class BubbleStackViewTest {
 
     @After
     fun tearDown() {
-        PhysicsAnimatorTestUtils.tearDown()
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            PhysicsAnimatorTestUtils.tearDown()
+        }
     }
 
     @Test
@@ -194,11 +205,10 @@ class BubbleStackViewTest {
         assertThat(bubbleStackView.bubbleCount).isEqualTo(1)
         var lastUpdate: BubbleData.Update? = null
         val semaphore = Semaphore(0)
-        val listener =
-            BubbleData.Listener { update ->
-                lastUpdate = update
-                semaphore.release()
-            }
+        val listener = BubbleData.Listener { update ->
+            lastUpdate = update
+            semaphore.release()
+        }
         bubbleData.setListener(listener)
 
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
@@ -235,63 +245,11 @@ class BubbleStackViewTest {
         }
 
         verify(bubble.taskView).moveToFullscreen()
-    }
 
-    @Test
-    fun expandStack_imeHidden() {
-        val bubble = createAndInflateBubble()
-
-        InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            bubbleStackView.addBubble(bubble)
-            bubbleStackView.setSelectedBubble(bubble)
-        }
-
-        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
-        assertThat(bubbleStackView.bubbleCount).isEqualTo(1)
-
-        positioner.setImeVisible(false, 0)
-
-        InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            // simulate a request from the bubble data listener to expand the stack
-            bubbleStackView.isExpanded = true
-            verify(sysuiProxy).onStackExpandChanged(true)
-            shellExecutor.flushAll()
-        }
-
-        assertThat(bubbleStackViewManager.onImeHidden).isNull()
-    }
-
-    @Test
-    fun collapseStack_imeHidden() {
-        val bubble = createAndInflateBubble()
-
-        InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            bubbleStackView.addBubble(bubble)
-            bubbleStackView.setSelectedBubble(bubble)
-        }
-
-        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
-        assertThat(bubbleStackView.bubbleCount).isEqualTo(1)
-
-        positioner.setImeVisible(false, 0)
-
-        InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            // simulate a request from the bubble data listener to expand the stack
-            bubbleStackView.isExpanded = true
-            verify(sysuiProxy).onStackExpandChanged(true)
-            shellExecutor.flushAll()
-        }
-
-        assertThat(bubbleStackViewManager.onImeHidden).isNull()
-
-        InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            // simulate a request from the bubble data listener to collapse the stack
-            bubbleStackView.isExpanded = false
-            verify(sysuiProxy).onStackExpandChanged(false)
-            shellExecutor.flushAll()
-        }
-
-        assertThat(bubbleStackViewManager.onImeHidden).isNull()
+        assertThat(uiEventLoggerFake.logs).isNotEmpty()
+        val log = uiEventLoggerFake.logs.first()
+        assertThat(log.packageName).isEqualTo(context.packageName)
+        assertThat(log.eventId).isEqualTo(BUBBLE_TRANSIT_TO_FULLSCREEN_INVALID_ON_PHONE.id)
     }
 
     @Test
@@ -350,7 +308,7 @@ class BubbleStackViewTest {
     }
 
     @Test
-    fun expandStack_clearsImeRunnable() {
+    fun collapseStack_imeVisible_shouldHideIme() {
         val bubble = createAndInflateBubble()
 
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
@@ -361,37 +319,7 @@ class BubbleStackViewTest {
         InstrumentationRegistry.getInstrumentation().waitForIdleSync()
         assertThat(bubbleStackView.bubbleCount).isEqualTo(1)
 
-        // Set up a pending runnable to be cleared
-        bubbleStackViewManager.onImeHidden = Runnable {
-            fail("IME runnable should not be called when IME is hidden")
-        }
-
-        positioner.setImeVisible(false, 0)
-
-        InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            // simulate a request from the bubble data listener to expand the stack
-            bubbleStackView.isExpanded = true
-            verify(sysuiProxy).onStackExpandChanged(true)
-            shellExecutor.flushAll()
-        }
-
-        // Ime runnable is reset
-        assertThat(bubbleStackViewManager.onImeHidden).isNull()
-    }
-
-    @Test
-    fun collapseStack_clearsImeRunnable() {
-        val bubble = createAndInflateBubble()
-
-        InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            bubbleStackView.addBubble(bubble)
-            bubbleStackView.setSelectedBubble(bubble)
-        }
-
-        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
-        assertThat(bubbleStackView.bubbleCount).isEqualTo(1)
-
-        positioner.setImeVisible(false, 0)
+        positioner.setImeVisible(true, 100)
 
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             // simulate a request from the bubble data listener to expand the stack
@@ -399,11 +327,6 @@ class BubbleStackViewTest {
             bubbleStackView.isExpanded = true
             verify(sysuiProxy).onStackExpandChanged(true)
             shellExecutor.flushAll()
-        }
-
-        // Set up a pending runnable to be cleared
-        bubbleStackViewManager.onImeHidden = Runnable {
-            fail("IME runnable should not be called when IME is hidden")
         }
 
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
@@ -414,8 +337,7 @@ class BubbleStackViewTest {
             shellExecutor.flushAll()
         }
 
-        // Check that the runnable is cleared
-        assertThat(bubbleStackViewManager.onImeHidden).isNull()
+        assertThat(bubbleStackViewManager.wasImeHidden).isTrue()
     }
 
     @Test
@@ -436,11 +358,10 @@ class BubbleStackViewTest {
 
         var lastUpdate: BubbleData.Update? = null
         val semaphore = Semaphore(0)
-        val listener =
-            BubbleData.Listener { update ->
-                lastUpdate = update
-                semaphore.release()
-            }
+        val listener = BubbleData.Listener { update ->
+            lastUpdate = update
+            semaphore.release()
+        }
         bubbleData.setListener(listener)
 
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
@@ -493,7 +414,7 @@ class BubbleStackViewTest {
     }
 
     @Test
-    fun tapDifferentBubble_imeVisible_flagEnabled_updatesImmediately() {
+    fun tapDifferentBubble_imeVisible_shouldHideImeAndSwitchBubblesImmediately() {
         val bubble1 = createAndInflateChatBubble(key = "bubble1")
         val bubble2 = createAndInflateChatBubble(key = "bubble2")
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
@@ -512,11 +433,10 @@ class BubbleStackViewTest {
 
         var lastUpdate: BubbleData.Update? = null
         val semaphore = Semaphore(0)
-        val listener =
-            BubbleData.Listener { update ->
-                lastUpdate = update
-                semaphore.release()
-            }
+        val listener = BubbleData.Listener { update ->
+            lastUpdate = update
+            semaphore.release()
+        }
         bubbleData.setListener(listener)
 
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
@@ -552,77 +472,7 @@ class BubbleStackViewTest {
             shellExecutor.flushAll()
         }
 
-        val onImeHidden = bubbleStackViewManager.onImeHidden
-        assertThat(onImeHidden).isNull()
-
-        assertThat(expandListener.bubblesExpandedState)
-            .isEqualTo(mapOf("bubble1" to true, "bubble2" to false))
-        assertThat(semaphore.tryAcquire(5, TimeUnit.SECONDS)).isTrue()
-        assertThat(bubbleData.selectedBubble).isEqualTo(bubble1)
-    }
-
-    @Test
-    fun tapDifferentBubble_imeHidden_updatesImmediately() {
-        val bubble1 = createAndInflateChatBubble(key = "bubble1")
-        val bubble2 = createAndInflateChatBubble(key = "bubble2")
-        InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            bubbleStackView.addBubble(bubble1)
-            bubbleStackView.addBubble(bubble2)
-        }
-        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
-
-        assertThat(bubbleStackView.bubbleCount).isEqualTo(2)
-        assertThat(bubbleData.bubbles).hasSize(2)
-        assertThat(bubbleData.selectedBubble).isEqualTo(bubble2)
-        assertThat(bubble2.iconView).isNotNull()
-
-        val expandListener = FakeBubbleExpandListener()
-        bubbleStackView.setExpandListener(expandListener)
-
-        var lastUpdate: BubbleData.Update? = null
-        val semaphore = Semaphore(0)
-        val listener =
-            BubbleData.Listener { update ->
-                lastUpdate = update
-                semaphore.release()
-            }
-        bubbleData.setListener(listener)
-
-        InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            bubble2.iconView!!.performClick()
-            assertThat(bubbleData.isExpanded).isTrue()
-
-            bubbleStackView.setSelectedBubble(bubble2)
-            bubbleStackView.isExpanded = true
-            shellExecutor.flushAll()
-        }
-
-        assertThat(semaphore.tryAcquire(5, TimeUnit.SECONDS)).isTrue()
-        assertThat(lastUpdate!!.expanded).isTrue()
-        assertThat(lastUpdate!!.bubbles.map { it.key })
-            .containsExactly("bubble2", "bubble1")
-            .inOrder()
-
-        // wait for idle to allow the animation to start
-        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
-        // wait for the expansion animation to complete before interacting with the bubbles
-        PhysicsAnimatorTestUtils.blockUntilAnimationsEnd(
-            AnimatableScaleMatrix.SCALE_X,
-            AnimatableScaleMatrix.SCALE_Y,
-        )
-
-        // make the IME hidden and tap on bubble1 to select it
-        InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            positioner.setImeVisible(false, 0)
-            bubble1.iconView!!.performClick()
-            // we have to set the selected bubble in the stack view manually because we don't have a
-            // listener wired up.
-            bubbleStackView.setSelectedBubble(bubble1)
-            shellExecutor.flushAll()
-        }
-
-        val onImeHidden = bubbleStackViewManager.onImeHidden
-        assertThat(onImeHidden).isNull()
+        assertThat(bubbleStackViewManager.wasImeHidden).isTrue()
 
         assertThat(expandListener.bubblesExpandedState)
             .isEqualTo(mapOf("bubble1" to true, "bubble2" to false))
@@ -644,6 +494,7 @@ class BubbleStackViewTest {
                 { sysuiProxy },
                 shellExecutor,
                 sessionTracker,
+                bubbleLogger,
             )
 
         assertThat(bubbleData.overflowBubbles).isEmpty()
@@ -672,6 +523,7 @@ class BubbleStackViewTest {
                 { sysuiProxy },
                 shellExecutor,
                 sessionTracker,
+                bubbleLogger,
             )
         val bubbleOverflow = bubbleData.overflow
         assertThat(bubbleStackView.getBubbleIndex(bubbleOverflow)).isGreaterThan(-1)
@@ -692,6 +544,7 @@ class BubbleStackViewTest {
                     { sysuiProxy },
                     shellExecutor,
                     sessionTracker,
+                    bubbleLogger,
                 )
         }
         assertThat(bubbleData.overflowBubbles).isEmpty()
@@ -881,6 +734,36 @@ class BubbleStackViewTest {
         assertThat(bubble.taskView.alpha).isEqualTo(1)
         val expandedViewContainer = bubble.expandedView!!.parent as ViewGroup
         assertThat(expandedViewContainer.visibility).isEqualTo(View.VISIBLE)
+    }
+
+    @Test
+    fun removeBubble_moveToFullscreen_lastBubbleExpanded() {
+        val bubble = createAndInflateChatBubble("key1")
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            bubbleStackView.addBubble(bubble)
+            bubbleData.isExpanded = true
+            bubbleStackView.isExpanded = true
+            shellExecutor.flushAll()
+        }
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+
+        assertThat(bubbleStackView.bubbleCount).isEqualTo(1)
+        assertThat(bubble.expandedView).isNotNull()
+        assertThat(bubble.iconView).isNotNull()
+        assertThat(bubbleData.overflow.iconView).isNotNull()
+        assertThat(bubbleData.overflow.iconView?.visibility).isEqualTo(View.VISIBLE)
+
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            // Launch bubble to fullscreen
+            bubbleStackView.performAccessibilityActionInternal(R.id.action_move_to_fullscreen, null)
+            // remove it from the stack
+            bubbleStackView.removeBubble(bubble)
+            shellExecutor.flushAll()
+        }
+
+        // Check that the overflow is set to GONE
+        assertThat(bubbleData.overflow.iconView).isNotNull()
+        assertThat(bubbleData.overflow.iconView?.visibility).isEqualTo(View.GONE)
     }
 
     @Test
@@ -1722,6 +1605,28 @@ class BubbleStackViewTest {
         assertThat(bubbleData.isExpanded).isFalse()
     }
 
+    @EnableFlags(Flags.FLAG_ENABLE_BUBBLE_TO_FULLSCREEN)
+    @Test
+    fun performAccessibilityAction_moveToFullscreen() {
+        val bubble = createAndInflateBubble()
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            bubbleStackView.addBubble(bubble)
+            bubbleStackView.setSelectedBubble(bubble)
+            bubbleData.isExpanded = true
+            bubbleStackView.snapToExpanded()
+            bubbleStackView.updateBubblesAccessibilityStates()
+        }
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+
+        val taskView = checkNotNull(bubble.expandedView?.taskView)
+
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            bubbleStackView.performAccessibilityActionInternal(R.id.action_move_to_fullscreen, null)
+        }
+
+        verify(taskView).moveToFullscreen()
+    }
+
     @Test
     fun performAccessibilityAction_expandBubble_onUnselectedBubble_selectsBubble() {
         val bubble1 = createAndInflateChatBubble("key1")
@@ -1772,6 +1677,267 @@ class BubbleStackViewTest {
         assertThat(bubbleData.isExpanded).isTrue()
     }
 
+    @EnableFlags(Flags.FLAG_ENABLE_BUBBLE_TO_FULLSCREEN)
+    @Test
+    fun moveBubbleToFullscreen_fromMenu_shouldLogEvent() {
+        val bubble = createAndInflateChatBubble("key")
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            bubbleStackView.addBubble(bubble)
+            bubbleStackView.setSelectedBubble(bubble)
+            bubbleData.isExpanded = true
+            bubbleStackView.isExpanded = true
+            shellExecutor.flushAll()
+        }
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+        // wait for the expansion animation to complete
+        PhysicsAnimatorTestUtils.blockUntilAnimationsEnd(
+            AnimatableScaleMatrix.SCALE_X,
+            AnimatableScaleMatrix.SCALE_Y,
+        )
+
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            bubbleStackView
+                .findViewById<View>(R.id.bubble_manage_menu_fullscreen_container)
+                .performClick()
+            shellExecutor.flushAll()
+        }
+
+        assertThat(uiEventLoggerFake.logs).isNotEmpty()
+        val log = uiEventLoggerFake.logs.last()
+        assertThat(log.packageName).isEqualTo(context.packageName)
+        assertThat(log.eventId).isEqualTo(BUBBLE_TRANSIT_TO_FULLSCREEN_MENU.id)
+    }
+
+    @FlakyTest(bugId = 519726621)
+    @Test
+    fun clickStack_showingManageMenu_closesManageMenu() {
+        val bubble = createAndInflateChatBubble("key")
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            bubbleStackView.addBubble(bubble)
+            bubbleStackView.setSelectedBubble(bubble)
+            bubbleData.isExpanded = true
+            bubbleStackView.isExpanded = true
+            bubbleStackView.showManageMenu(true)
+        }
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+        val manageMenu = bubbleStackView.findViewById<ViewGroup>(R.id.bubble_manage_menu)
+        assertThat(manageMenu.visibility).isEqualTo(View.VISIBLE)
+
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            dispatchClick(bubbleStackView)
+            shellExecutor.flushAll()
+
+            // Manage menu needs time to animate out
+            animatorTestRule.advanceTimeBy(1000)
+            shellExecutor.flushAll()
+        }
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+
+        assertThat(manageMenu.visibility).isEqualTo(View.INVISIBLE)
+        assertThat(bubbleStackView.isExpanded).isTrue()
+    }
+
+    @Test
+    fun clickStack_stackEduVisible_hidesStackEdu() {
+        val bubble = createAndInflateChatBubble("key")
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            // Clear the onboarding preference so education will show
+            context
+                .getSharedPreferences(context.packageName, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(StackEducationView.PREF_STACK_EDUCATION, false)
+                .apply()
+
+            bubbleStackView.addBubble(bubble)
+            bubbleStackView.setSelectedBubble(bubble)
+
+            dispatchClick(bubbleStackView)
+        }
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+
+        assertThat(bubbleStackView.isStackEduVisible).isTrue()
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            dispatchClick(bubbleStackView)
+
+            // User education needs time to animate out
+            animatorTestRule.advanceTimeBy(500)
+            shellExecutor.flushAll()
+        }
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+
+        assertThat(bubbleStackView.isStackEduVisible).isFalse()
+        assertThat(bubbleStackView.isExpanded).isFalse()
+    }
+
+    @Test
+    fun clickStack_isExpanded_collapsesStack() {
+        val bubble = createAndInflateChatBubble("key")
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            bubbleStackView.addBubble(bubble)
+            bubbleStackView.setSelectedBubble(bubble)
+            bubbleData.isExpanded = true
+            bubbleStackView.isExpanded = true
+        }
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+
+        assertThat(bubbleData.isExpanded).isTrue()
+
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            dispatchClick(bubbleStackView)
+        }
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+
+        assertThat(bubbleData.isExpanded).isFalse()
+    }
+
+    @Test
+    fun clickStack_isCollapsed_showsStackEdu() {
+        val bubble = createAndInflateChatBubble("key")
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            // Clear the onboarding preference so education will show
+            context
+                .getSharedPreferences(context.packageName, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(StackEducationView.PREF_STACK_EDUCATION, false)
+                .apply()
+
+            bubbleStackView.addBubble(bubble)
+            bubbleStackView.setSelectedBubble(bubble)
+            bubbleData.isExpanded = false
+            bubbleStackView.isExpanded = false
+        }
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+
+        assertThat(bubbleStackView.isExpanded).isFalse()
+        assertThat(bubbleStackView.isStackEduVisible).isFalse()
+
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            dispatchClick(bubbleStackView)
+        }
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+
+        assertThat(bubbleStackView.isStackEduVisible).isTrue()
+        assertThat(bubbleStackView.isExpanded).isFalse()
+    }
+
+    @Test
+    fun clickStack_expanded_inEdges_doesntCollapse() {
+        val smallScreenDeviceConfig =
+            DeviceConfig(
+                windowBounds = Rect(0, 0, 700, 1000),
+                isLargeScreen = false,
+                isSmallTablet = false,
+                isLandscape = false,
+                isRtl = false,
+                insets = Insets.of(10, 20, 30, 40),
+            )
+        positioner.update(smallScreenDeviceConfig)
+        assertThat(positioner.isLargeScreen).isFalse()
+
+        val bubble = createAndInflateChatBubble("key")
+        // Need to mock the expanded view so that it can have bounds
+        val mockExpandedView = mock<BubbleExpandedView>()
+        val fakeBounds = Rect(10, 20, 100, 200)
+        doAnswer { invocation ->
+                val rectArgument = invocation.arguments[0] as Rect
+                rectArgument.set(fakeBounds)
+                null
+            }
+            .whenever(mockExpandedView)
+            .getBoundsOnScreen(any())
+
+        bubble.setExpandedView(mockExpandedView)
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            bubbleStackView.addBubble(bubble)
+            bubbleStackView.setSelectedBubble(bubble)
+            bubbleData.isExpanded = true
+            bubbleStackView.isExpanded = true
+            animatorTestRule.advanceTimeBy(500)
+            shellExecutor.flushAll()
+        }
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+        PhysicsAnimatorTestUtils.blockUntilAnimationsEnd(
+            AnimatableScaleMatrix.SCALE_X,
+            AnimatableScaleMatrix.SCALE_Y,
+        )
+        assertThat(bubbleData.isExpanded).isTrue()
+
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val bounds = Rect(0, 0, 0, 0)
+            bubble.expandedView!!.getBoundsOnScreen(bounds)
+            val y = bounds.top + 10
+            val x = bounds.right + 10
+            dispatchClick(bubbleStackView, x.toFloat(), y.toFloat())
+        }
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+
+        assertThat(bubbleData.isExpanded).isTrue()
+    }
+
+    @Test
+    fun clickStack_expanded_inEdges_largeScreen_collapses() {
+        val largeScreenDeviceConfig =
+            DeviceConfig(
+                windowBounds = Rect(0, 0, 700, 1000),
+                isLargeScreen = true,
+                isSmallTablet = false,
+                isLandscape = true,
+                isRtl = false,
+                insets = Insets.of(10, 20, 30, 40),
+            )
+        positioner.update(largeScreenDeviceConfig)
+        assertThat(positioner.isLargeScreen).isTrue()
+
+        val bubble = createAndInflateChatBubble("key")
+
+        // Need to mock the expanded view so that it can have bounds
+        val mockExpandedView = mock<BubbleExpandedView>()
+        val fakeBounds = Rect(10, 20, 100, 200)
+        doAnswer { invocation ->
+                val rectArgument = invocation.arguments[0] as Rect
+                rectArgument.set(fakeBounds)
+                null
+            }
+            .whenever(mockExpandedView)
+            .getBoundsOnScreen(any())
+
+        bubble.setExpandedView(mockExpandedView)
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            bubbleStackView.addBubble(bubble)
+            bubbleStackView.setSelectedBubble(bubble)
+            bubbleData.isExpanded = true
+            bubbleStackView.isExpanded = true
+            animatorTestRule.advanceTimeBy(500)
+            shellExecutor.flushAll()
+        }
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+        PhysicsAnimatorTestUtils.blockUntilAnimationsEnd(
+            AnimatableScaleMatrix.SCALE_X,
+            AnimatableScaleMatrix.SCALE_Y,
+        )
+        assertThat(bubbleData.isExpanded).isTrue()
+
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val bounds = Rect(0, 0, 0, 0)
+            bubble.expandedView!!.getBoundsOnScreen(bounds)
+            val y = bounds.top + 10
+            val x = bounds.right + 10
+            dispatchClick(bubbleStackView, x.toFloat(), y.toFloat())
+        }
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+
+        assertThat(bubbleData.isExpanded).isFalse()
+    }
+
+    private fun dispatchClick(view: View, x: Float = 0f, y: Float = 0f) {
+        val down = MotionEvent.obtain(0L, 0L, MotionEvent.ACTION_DOWN, x, y, 0)
+        val up = MotionEvent.obtain(0L, 10L, MotionEvent.ACTION_UP, x, y, 0)
+        view.dispatchTouchEvent(down)
+        view.dispatchTouchEvent(up)
+        down.recycle()
+        up.recycle()
+    }
+
     private fun createAndInflateChatBubble(key: String): Bubble {
         val icon = Icon.createWithResource(context.resources, R.drawable.bubble_ic_overflow_button)
         val shortcutInfo = ShortcutInfo.Builder(context, "fakeId").setIcon(icon).build()
@@ -1803,8 +1969,9 @@ class BubbleStackViewTest {
         bubbleData.notificationEntryUpdated(bubble, true, false)
 
         val semaphore = Semaphore(0)
-        val callback: BubbleViewInfoTask.Callback =
-            BubbleViewInfoTask.Callback { semaphore.release() }
+        val callback: BubbleViewInfoTask.Callback = BubbleViewInfoTask.Callback {
+            semaphore.release()
+        }
         bubble.inflate(
             callback,
             context,
@@ -1822,7 +1989,7 @@ class BubbleStackViewTest {
     }
 
     private class FakeBubbleStackViewManager : BubbleStackViewManager {
-        var onImeHidden: Runnable? = null
+        var wasImeHidden: Boolean = false
 
         override fun onAllBubblesAnimatedOut() {}
 
@@ -1830,12 +1997,8 @@ class BubbleStackViewTest {
 
         override fun checkNotificationPanelExpandedState(callback: Consumer<Boolean>) {}
 
-        override fun hideCurrentInputMethod(onImeHidden: Runnable?) {
-            this.onImeHidden = onImeHidden
-        }
-
-        override fun clearImeHiddenRunnable() {
-            this.onImeHidden = null
+        override fun hideCurrentInputMethod() {
+            wasImeHidden = true
         }
 
         override fun isGestureNavigationMode() = false

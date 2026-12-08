@@ -25,6 +25,7 @@
     <string name="dock_alignment_not_charging" product="desktop" msgid="1650693501464120367">"Realinhe o dispositivo para carregar sem usar fios"</string>
     <string name="inattentive_sleep_warning_message" product="tv" msgid="6844464574089665063">"O dispositivo Android TV entrará no modo de espera em breve. Pressione um botão para mantê-lo ativado."</string>
     <string name="inattentive_sleep_warning_message" product="default" msgid="5693904520452332224">"O dispositivo entrará no modo de espera em breve. Pressione para mantê-lo ativado."</string>
+    <string name="inattentive_sleep_warning_message" product="desktop" msgid="5693904520452332224">"O dispositivo entrará no modo de espera em breve. Pressione para mantê-lo ativado."</string>
     <string name="keyguard_missing_sim_message" product="tablet" msgid="408124574073032188">"Nenhum chip no tablet."</string>
     <string name="keyguard_missing_sim_message" product="default" msgid="2605468359948247208">"Nenhum chip no smartphone."</string>
     <string name="keyguard_missing_sim_message" product="desktop" msgid="6678465505993388400">"O dispositivo está sem chip."</string>
@@ -91,10 +92,10 @@
     <string name="find_hub_active" product="default" msgid="8884083861904230143">"Você pode encontrar o celular com o Localizador mesmo se ele estiver desligado"</string>
     <string name="find_hub_active" product="tablet" msgid="7422713080929515642">"Você pode encontrar o tablet com o Localizador mesmo se ele estiver desligado"</string>
     <string name="find_hub_active" product="desktop" msgid="5324909071852240549">"Você pode encontrar o dispositivo com o Localizador mesmo se ele estiver desligado"</string>
-    <string name="dream_setup_description" product="default" msgid="5167691612621831552">"Veja um relógio, fotos ou a previsão do tempo quando o celular estiver carregando"</string>
-    <string name="dream_setup_description" product="tablet" msgid="6296793330727926553">"Veja um relógio, fotos ou a previsão do tempo quando o tablet estiver carregando"</string>
-    <string name="dream_setup_description" product="device" msgid="3098487756905462324">"Veja um relógio, fotos ou a previsão do tempo quando o dispositivo estiver carregando"</string>
-    <string name="dream_setup_description" product="desktop" msgid="3098487756905462324">"Veja um relógio, fotos ou a previsão do tempo quando o dispositivo estiver carregando"</string>
+    <string name="dream_setup_description" product="default" msgid="5167691612621831552">"Veja o relógio, fotos ou a previsão do tempo quando o celular estiver carregando"</string>
+    <string name="dream_setup_description" product="tablet" msgid="6296793330727926553">"Veja o relógio, fotos ou a previsão do tempo quando o tablet estiver carregando"</string>
+    <string name="dream_setup_description" product="device" msgid="3098487756905462324">"Veja o relógio, fotos ou a previsão do tempo quando o dispositivo estiver carregando"</string>
+    <string name="dream_setup_description" product="desktop" msgid="3098487756905462324">"Veja o relógio, fotos ou a previsão do tempo quando o dispositivo estiver carregando"</string>
     <string name="accessibility_retry_face_auth" product="default" msgid="92100916134164459">"Repetir Desbloqueio Facial"</string>
     <string name="accessibility_retry_face_auth" product="desktop" msgid="5630058255754932537">"Tentar desbloquear com o rosto de novo"</string>
     <string name="face_re_enroll_notification_title" product="default" msgid="1533872824718008968">"Configure o Desbloqueio Facial de novo"</string>
@@ -127,4 +128,18 @@
     <string name="keyguard_face_successful_unlock_press_alt_1" product="desktop" msgid="1612731733090835687">"Desbloqueado com o rosto. Pressione para abrir."</string>
     <string name="keyguard_face_successful_unlock" product="default" msgid="5544493091450184889">"Desbloqueado pelo rosto"</string>
     <string name="keyguard_face_successful_unlock" product="desktop" msgid="5348626087316804379">"Desbloqueado com o rosto"</string>
+    <string name="fingerprint_re_enroll_dialog_content" product="default" msgid="8616552657290332929">"Os modelos e as imagens atuais serão excluídos para reconfigurar o desbloqueio por impressão digital.\n\nDepois disso, você vai precisar configurar esse recurso de novo para desbloquear o celular com o dedo ou confirmar sua identidade."</string>
+    <string name="fingerprint_re_enroll_dialog_content" product="desktop" msgid="1785574730772858727">"Os modelos e as imagens atuais serão excluídos para reconfigurar o desbloqueio por impressão digital.\n\nDepois disso, você vai precisar configurar esse recurso de novo para desbloquear o dispositivo com o dedo ou confirmar sua identidade."</string>
+    <string name="fingerprint_re_enroll_dialog_content_singular" product="default" msgid="8193784117226074218">"O modelo e as imagens atuais serão excluídos para reconfigurar o desbloqueio por impressão digital.\n\nDepois disso, você vai precisar configurar esse recurso de novo para desbloquear o celular com o dedo ou confirmar sua identidade."</string>
+    <string name="fingerprint_re_enroll_dialog_content_singular" product="desktop" msgid="6907734329879181545">"O modelo e as imagens atuais serão excluídos para reconfigurar o desbloqueio por impressão digital.\n\nDepois disso, você vai precisar configurar esse recurso de novo para desbloquear o dispositivo com o dedo ou confirmar sua identidade."</string>
+    <string name="wallet_empty_state_label" product="default" msgid="516492458001888407">"Prepare tudo para fazer compras mais rápidas e seguras com seu celular"</string>
+    <string name="wallet_empty_state_label" product="desktop" msgid="4695130960406489618">"Prepare tudo para fazer compras mais rápidas e seguras com seu dispositivo"</string>
+    <string name="controls_settings_show_controls_dialog_message" product="default" msgid="4251233913751455329">"Você pode adicionar controles à tela de bloqueio de dispositivos externos.\n\nO app do dispositivo pode permitir que você controle alguns dispositivos sem desbloquear o celular ou tablet.\n\nÉ possível fazer mudanças a qualquer momento nas Configurações."</string>
+    <string name="controls_settings_show_controls_dialog_message" product="desktop" msgid="8120667096264928743">"Você pode adicionar controles à tela de bloqueio de dispositivos externos.\n\nO app do dispositivo pode permitir que você controle alguns dispositivos sem desbloquear o aparelho.\n\nÉ possível fazer mudanças a qualquer momento nas Configurações."</string>
+    <string name="controls_settings_trivial_controls_dialog_message" product="default" msgid="2133309861715575655">"É possível controlar alguns dispositivos sem desbloquear o celular ou tablet. O app determina quais dispositivos podem ser controlados dessa maneira."</string>
+    <string name="controls_settings_trivial_controls_dialog_message" product="desktop" msgid="2887342684779044084">"É possível controlar alguns dispositivos sem desbloquear o aparelho. O app determina quais dispositivos podem ser controlados dessa maneira."</string>
+    <string name="accessibility_side_fingerprint_indicator_label" product="default" msgid="7369888280857798779">"Toque no sensor de impressão digital. É o menor botão na lateral do celular."</string>
+    <string name="accessibility_side_fingerprint_indicator_label" product="desktop" msgid="406271738901949923">"Toque no sensor de impressão digital. É um botão na lateral do dispositivo."</string>
+    <string name="media_move_closer_to_start_cast" product="default" msgid="4572105582834476815">"Aproxime os dispositivos para tocar a mídia em <xliff:g id="DEVICENAME">%1$s</xliff:g>"</string>
+    <string name="media_move_closer_to_start_cast" product="desktop" msgid="4572105582834476815">"Aproxime os dispositivos para tocar a mídia em <xliff:g id="DEVICENAME">%1$s</xliff:g>"</string>
 </resources>

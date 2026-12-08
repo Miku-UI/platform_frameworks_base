@@ -19,6 +19,7 @@
     xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
     <string name="title_unknown_source_blocked" msgid="50770689337399043">"Cần có quyền"</string>
     <string name="title_install_blocked" msgid="8292546042865448054">"Đã chặn cài đặt"</string>
+    <string name="title_three_button_unknown_source" msgid="958180097614673619">"Cho phép &lt;b&gt;<xliff:g id="SOURCE_NAME">%1$s</xliff:g>&lt;/b&gt; cài đặt các ứng dụng?"</string>
     <string name="title_install_staging" msgid="6207460764383813714">"Đang chuẩn bị ứng dụng…"</string>
     <string name="title_install" msgid="6806728682404990326">"Cài đặt ứng dụng này?"</string>
     <string name="title_installing" msgid="3738380766257176010">"Đang cài đặt…"</string>
@@ -55,6 +56,19 @@
     <string name="title_restore_error_installer_disabled" msgid="6955341343521073762">"<xliff:g id="INSTALLER_NAME">%1$s</xliff:g> đã bị tắt"</string>
     <string name="title_restore_error_installer_absent" msgid="4650702260526161948">"Bạn chưa cài đặt <xliff:g id="INSTALLER_NAME">%1$s</xliff:g>"</string>
     <string name="title_restore_error_generic" msgid="3675732737839176301">"Đã xảy ra lỗi"</string>
+    <string name="title_registered_app_store_confirmation" msgid="504903973530142795">"Cài đặt cửa hàng ứng dụng này?"</string>
+    <string name="title_registered_app_store_update_confirmation" msgid="7271222209682821565">"Cập nhật cửa hàng ứng dụng này?"</string>
+    <string name="registered_app_store_registered" msgid="8421438933011653044">"Cửa hàng ứng dụng này đã được đăng ký với Android"</string>
+    <string name="registered_app_store_perm_install_manage" msgid="1873319984220304793">"Sau khi được cài đặt, cửa hàng này sẽ có thể cài đặt và quản lý các ứng dụng trên thiết bị của bạn"</string>
+    <string name="registered_app_store_perm_install_manage_update" msgid="8336580917488544568">"Cửa hàng này có thể cài đặt và quản lý các ứng dụng trên thiết bị của bạn"</string>
+    <string name="registered_app_store_reviews_managed" msgid="3857180408850168093">"Mọi hoạt động đánh giá, tải xuống và cập nhật ứng dụng đều do nhà phát triển <xliff:g id="DEVELOPER_NAME">%1$s</xliff:g> quản lý"</string>
+    <string name="registered_app_store_reviews_managed_no_dev_name" msgid="4001549741780811645">"Mọi hoạt động đánh giá, tải xuống và cập nhật ứng dụng đều do nhà phát triển cửa hàng quản lý"</string>
+    <string name="see_store_terms_policies_support" msgid="887353135466976802">"Xem điều khoản, chính sách và dịch vụ hỗ trợ của cửa hàng"</string>
+    <string name="registered_app_store_about_registered_stores" msgid="7586805527851175987"><annotation id="link">"Tìm hiểu thêm"</annotation>" về các cửa hàng ứng dụng đã đăng ký"</string>
+    <string name="title_store_installed" msgid="381818133713397157">"Đã cài đặt cửa hàng"</string>
+    <string name="title_store_updated" msgid="5988721477410113270">"Đã cập nhật cửa hàng"</string>
+    <string name="title_store_failed_not_installed" msgid="7138285309393543632">"Chưa cài đặt cửa hàng"</string>
+    <string name="title_store_failed_not_updated" msgid="7028276721710630968">"Chưa cập nhật cửa hàng"</string>
     <string name="message_update_owner_change" product="tablet" msgid="721928859405955082">"Ứng dụng này thường nhận các bản cập nhật qua &lt;b&gt;<xliff:g id="EXISTING_UPDATE_OWNER">%1$s</xliff:g>&lt;/b&gt;. Khi cập nhật qua một nguồn khác, bạn có thể nhận các bản cập nhật trong tương lai từ nguồn bất kỳ trên máy tính bảng của mình. Chức năng của ứng dụng có thể thay đổi."</string>
     <string name="message_update_owner_change" product="tv" msgid="7398850682198100493">"Ứng dụng này thường nhận các bản cập nhật qua &lt;b&gt;<xliff:g id="EXISTING_UPDATE_OWNER">%1$s</xliff:g>&lt;/b&gt;. Khi cập nhật qua một nguồn khác, bạn có thể nhận các bản cập nhật trong tương lai từ nguồn bất kỳ trên TV của mình. Chức năng của ứng dụng có thể thay đổi."</string>
     <string name="message_update_owner_change" product="default" msgid="8415571223941666411">"Ứng dụng này thường nhận các bản cập nhật qua &lt;b&gt;<xliff:g id="EXISTING_UPDATE_OWNER">%1$s</xliff:g>&lt;/b&gt;. Khi cập nhật qua một nguồn khác, bạn có thể nhận các bản cập nhật trong tương lai từ nguồn bất kỳ trên điện thoại của mình. Chức năng của ứng dụng có thể thay đổi."</string>
@@ -62,6 +76,10 @@
     <string name="message_external_source_blocked" product="tv" msgid="1394622045008552842">"Để bảo mật, TV của bạn hiện không được phép cài đặt các ứng dụng không xác định từ nguồn này. Bạn có thể thay đổi tuỳ chọn này trong phần Cài đặt."</string>
     <string name="message_external_source_blocked" product="watch" msgid="1532513823566863443">"Để bảo mật, đồng hồ của bạn hiện không được phép cài đặt các ứng dụng không xác định từ nguồn này. Bạn có thể thay đổi tuỳ chọn này trong phần Cài đặt."</string>
     <string name="message_external_source_blocked" product="default" msgid="2781541659935183726">"Để bảo mật, điện thoại của bạn hiện không được phép cài đặt các ứng dụng không xác định từ nguồn này. Bạn có thể thay đổi tuỳ chọn này trong phần Cài đặt."</string>
+    <string name="message_three_button_unknown_source" product="default" msgid="5022996913479592411">"Thiết bị của bạn hiện chưa được định cấu hình để cài đặt các ứng dụng từ nguồn này. Nếu bạn cho phép nguồn này cài đặt các ứng dụng, thiết bị và dữ liệu của bạn có thể gặp rủi ro. Bạn có thể kiểm soát quyền này trong phần <xliff:g id="SETTINGS_LINK">%1$s</xliff:g>."</string>
+    <string name="message_three_button_unknown_source" product="tv" msgid="2585622159874000595">"TV của bạn hiện chưa được định cấu hình để cài đặt các ứng dụng từ nguồn này. Nếu bạn cho phép nguồn này cài đặt các ứng dụng, thiết bị và dữ liệu của bạn có thể gặp rủi ro. Bạn có thể kiểm soát quyền này trong phần <xliff:g id="SETTINGS_LINK">%1$s</xliff:g>."</string>
+    <string name="message_three_button_unknown_source" product="watch" msgid="2978261904238081367">"Đồng hồ của bạn hiện chưa được định cấu hình để cài đặt các ứng dụng từ nguồn này. Nếu bạn cho phép nguồn này cài đặt các ứng dụng, thiết bị và dữ liệu của bạn có thể gặp rủi ro. Bạn có thể kiểm soát quyền này trong phần <xliff:g id="SETTINGS_LINK">%1$s</xliff:g>."</string>
+    <string name="message_three_button_unknown_source" product="tablet" msgid="3724113402647536783">"Máy tính bảng của bạn hiện chưa được định cấu hình để cài đặt các ứng dụng từ nguồn này. Nếu bạn cho phép nguồn này cài đặt các ứng dụng, thiết bị và dữ liệu của bạn có thể gặp rủi ro. Bạn có thể kiểm soát quyền này trong phần <xliff:g id="SETTINGS_LINK">%1$s</xliff:g>."</string>
     <string name="message_anonymous_source_warning" product="default" msgid="4012873091955414109">"Điện thoại và dữ liệu cá nhân của bạn dễ bị các ứng dụng không xác định tấn công hơn. Bằng cách cài đặt ứng dụng này, bạn đồng ý tự chịu trách nhiệm cho mọi hỏng hóc đối với điện thoại của mình hoặc mất mát dữ liệu có thể phát sinh từ việc dùng ứng dụng này."</string>
     <string name="message_anonymous_source_warning" product="tablet" msgid="5167072167473447125">"Máy tính bảng và dữ liệu cá nhân của bạn dễ bị các ứng dụng không xác định tấn công hơn. Bằng cách cài đặt ứng dụng này, bạn đồng ý tự chịu trách nhiệm cho mọi hỏng hóc đối với máy tính bảng của mình hoặc mất mát dữ liệu có thể phát sinh từ việc dùng ứng dụng này."</string>
     <string name="message_anonymous_source_warning" product="tv" msgid="6827454085562760175">"TV và dữ liệu cá nhân của bạn dễ bị các ứng dụng không xác định tấn công hơn. Bằng cách cài đặt ứng dụng này, bạn đồng ý tự chịu trách nhiệm cho mọi hỏng hóc đối với TV của mình hoặc mất mát dữ liệu có thể phát sinh từ việc dùng ứng dụng này."</string>
@@ -127,6 +145,10 @@
     <string name="button_restore" msgid="4388317532933866637">"Khôi phục"</string>
     <string name="button_uninstall_updates_system_app" msgid="5510230756003755497">"Gỡ cài đặt bản cập nhật"</string>
     <string name="button_settings" msgid="3837571366246132287">"Cài đặt"</string>
+    <string name="button_settings_inline" msgid="9012788593689803568">"cài đặt"</string>
     <string name="button_retry" msgid="6736082260813816198">"Thử lại"</string>
+    <string name="button_always_allow" msgid="3401056283520589832">"Luôn cho phép"</string>
+    <string name="button_allow_once" msgid="3024677838600258707">"Chỉ lần này"</string>
+    <string name="button_dont_allow" msgid="1666555952354189008">"Không cho phép"</string>
     <string name="string_cloned_app_label" msgid="3596634458716024562">"Bản sao của <xliff:g id="PACKAGE_LABEL">%1$s</xliff:g>"</string>
 </resources>

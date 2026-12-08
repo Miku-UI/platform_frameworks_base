@@ -63,7 +63,8 @@ public:
     virtual void drawNinePatch(Bitmap& hwuiBitmap, const android::Res_png_9patch& chunk,
                                float dstLeft, float dstTop, float dstRight, float dstBottom,
                                const Paint* paint) override;
-    virtual double drawAnimatedImage(AnimatedImageDrawable* animatedImage) override;
+    virtual std::chrono::milliseconds drawAnimatedImage(
+            AnimatedImageDrawable* animatedImage) override;
 
     virtual void drawRoundRect(uirenderer::CanvasPropertyPrimitive* left,
                                uirenderer::CanvasPropertyPrimitive* top,
@@ -92,7 +93,7 @@ private:
     std::unique_ptr<SkiaDisplayList> mDisplayList;
     StartReorderBarrierDrawable* mCurrentBarrier;
 
-    static void FilterForImage(SkPaint&);
+    static void FilterForImage(Paint&);
 
     /**
      *  A new SkiaDisplayList is created or recycled if available.

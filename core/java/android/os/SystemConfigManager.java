@@ -17,6 +17,7 @@ package android.os;
 
 import android.Manifest;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.RequiresPermission;
 import android.annotation.SystemApi;
@@ -40,7 +41,6 @@ import java.util.stream.Collectors;
  *
  * TODO: Intended for access by system mainline modules only. Marking as SystemApi until the
  * module-only API surface is available.
- * @hide
  */
 @SystemApi
 @SystemService(Context.SYSTEM_CONFIG_SERVICE)
@@ -49,7 +49,7 @@ public class SystemConfigManager {
 
     private final ISystemConfig mInterface;
 
-    /** @hide **/
+    @Hide
     public SystemConfigManager() {
         mInterface = ISystemConfig.Stub.asInterface(
                 ServiceManager.getService(Context.SYSTEM_CONFIG_SERVICE));
@@ -101,9 +101,8 @@ public class SystemConfigManager {
      * @return A map with keys corresponding to package names returned by
      *         {@link #getDisabledUntilUsedPreinstalledCarrierApps()} and values as lists of package
      *         names of helper apps and the SDK versions when they were first added.
-     *
-     * @hide
      */
+    @Hide
     @RequiresPermission(Manifest.permission.READ_CARRIER_APP_INFO)
     public @NonNull Map<String, List<CarrierAssociatedAppEntry>>
             getDisabledUntilUsedPreinstalledCarrierAssociatedAppEntries() {
@@ -139,7 +138,6 @@ public class SystemConfigManager {
      *
      * @param packageName The target package.
      * @return The enabled component
-     * @hide
      */
     @SystemApi(client = SystemApi.Client.MODULE_LIBRARIES)
     @NonNull
@@ -153,10 +151,10 @@ public class SystemConfigManager {
 
     /**
      * Return the components that are enabled by default as VR mode listener services.
-     * @hide
      */
+    @Hide
     @RequiresPermission(android.Manifest.permission.QUERY_ALL_PACKAGES)
-    public List<ComponentName> getDefaultVrComponents() {
+    public final List<ComponentName> getDefaultVrComponents() {
         try {
             return mInterface.getDefaultVrComponents();
         } catch (RemoteException e) {
@@ -168,10 +166,10 @@ public class SystemConfigManager {
     /**
      * Return the packages that are prevented from being disabled, where if
      * disabled it would result in a non-functioning system or similar.
-     * @hide
      */
+    @Hide
     @NonNull
-    public List<String> getPreventUserDisablePackages() {
+    public final List<String> getPreventUserDisablePackages() {
         try {
             return mInterface.getPreventUserDisablePackages();
         } catch (RemoteException e) {
@@ -179,6 +177,16 @@ public class SystemConfigManager {
         }
     }
 
+    /** Return the packages whose background data and data saver toggles are immutable. */
+    @Hide
+    @NonNull
+    public List<String> getImmutableBackgroundAndDataSaverPackages() {
+        try {
+            return mInterface.getImmutableBackgroundAndDataSaverPackages();
+        } catch (RemoteException e) {
+            throw e.rethrowFromSystemServer();
+        }
+    }
 
     /**
      * Returns a set of signed packages, represented as (packageName, certificateDigest) pairs, that
@@ -195,8 +203,6 @@ public class SystemConfigManager {
      *   <li>The package is, or was ever, signed by *certificateDigest*, according to the package's
      *       {@link android.content.pm.SigningDetails}
      * </ol>
-     *
-     * @hide
      */
     @SystemApi(client = SystemApi.Client.MODULE_LIBRARIES)
     @FlaggedApi(android.permission.flags.Flags.FLAG_ENHANCED_CONFIRMATION_MODE_APIS_ENABLED)
@@ -233,8 +239,6 @@ public class SystemConfigManager {
      *   <li>The package is, or was ever, signed by *certificateDigest*, according to the package's
      *       {@link android.content.pm.SigningDetails}
      * </ol>
-     *
-     * @hide
      */
     @SystemApi(client = SystemApi.Client.MODULE_LIBRARIES)
     @FlaggedApi(android.permission.flags.Flags.FLAG_ENHANCED_CONFIRMATION_MODE_APIS_ENABLED)
@@ -250,6 +254,20 @@ public class SystemConfigManager {
                         mInterface.getEnhancedConfirmationTrustedInstallersLegacy();
                 return parcels.stream().map(SignedPackage::new).collect(Collectors.toSet());
             }
+        } catch (RemoteException e) {
+            throw e.rethrowFromSystemServer();
+        }
+    }
+
+    /**
+     * Returns the set of Wear OS prewarmed package names parsed from sysconfig XMLs.
+     */
+    @Hide
+    @NonNull
+    public Set<String> getWearPrewarmPackages() {
+        try {
+            List<String> apps = mInterface.getWearPrewarmPackages();
+            return new ArraySet<>(apps);
         } catch (RemoteException e) {
             throw e.rethrowFromSystemServer();
         }

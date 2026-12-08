@@ -35,6 +35,7 @@ import android.provider.Settings;
 import android.util.Slog;
 import android.view.Display;
 import android.view.DisplayInfo;
+import android.view.IWindowId;
 import android.view.IWindowManager;
 import android.view.Surface;
 import android.view.WindowManager;
@@ -43,7 +44,6 @@ import android.window.DesktopExperienceFlags;
 
 import com.android.server.policy.WindowManagerPolicy;
 import com.android.server.wm.DisplayContent.ForceScalingMode;
-import com.android.window.flags.Flags;
 
 import java.io.PrintWriter;
 import java.util.Objects;
@@ -157,8 +157,7 @@ class DisplayWindowSettings {
         }
         // No record is present so use default windowing mode policy.
         final boolean forceFreeForm = mService.mAtmService.mSupportsFreeformWindowManagement
-                && ((mService.mIsPc && !Flags.disableDisplayForceFreeformOnPc())
-                || dc.isPublicSecondaryDisplayWithDesktopModeForceEnabled());
+                && dc.isPublicSecondaryDisplayWithDesktopModeForceEnabled();
         if (forceFreeForm) {
             return WindowConfiguration.WINDOWING_MODE_FREEFORM;
         }
@@ -168,7 +167,8 @@ class DisplayWindowSettings {
             // Move to fullscreen as a fallback.
             return WindowConfiguration.WINDOWING_MODE_FULLSCREEN;
         }
-        if (currentWindowingMode == WindowConfiguration.WINDOWING_MODE_FREEFORM) {
+        if (currentWindowingMode == WindowConfiguration.WINDOWING_MODE_FREEFORM
+                && !mService.mAtmService.mSupportsFreeformWindowManagement) {
             // Freeform was enabled before but disabled now, the TDA should now move to fullscreen.
             return WindowConfiguration.WINDOWING_MODE_FULLSCREEN;
         }
@@ -282,6 +282,7 @@ class DisplayWindowSettings {
                 dc.getDisplayPolicy().notifyDisplayRemoveSystemDecorations();
             }
         }
+        mService.mRoot.updateDisplayImePolicyCache();
     }
 
      void setShouldShowSystemDecorsInternalLocked(@NonNull DisplayContent dc,
@@ -317,6 +318,37 @@ class DisplayWindowSettings {
         final SettingsProvider.SettingsEntry overrideSettings =
                 mSettingsProvider.getOverrideSettings(displayInfo);
         overrideSettings.mIsHomeSupported = supported;
+        mSettingsProvider.updateOverrideSettings(displayInfo, overrideSettings);
+    }
+
+    /**
+     * Retrieves the window ID of the lowest layer to exclude from mirroring on the specified
+     * display.
+     */
+    @Nullable
+    IWindowId getLowestExcludedLayer(@NonNull DisplayContent dc) {
+        final DisplayInfo displayInfo = dc.getDisplayInfo();
+        final SettingsProvider.SettingsEntry settings = mSettingsProvider.getSettings(displayInfo);
+        return settings.mLowestExcludedLayer;
+    }
+
+    /**
+     * Specifies the lowest window layer in Z-order that should be excluded from mirroring.
+     * All layers at or above this window's layer in the z-order will be excluded from the
+     * mirrored output.
+     *
+     * @param displayUniqueId The unique ID of the display.
+     * @param displayType The type of the display.
+     * @param windowId The window ID of the lowest layer to exclude.
+     */
+    void setLowestExcludedLayer(@NonNull String displayUniqueId, int displayType,
+            @Nullable IWindowId windowId) {
+        final DisplayInfo displayInfo = new DisplayInfo();
+        displayInfo.uniqueId = displayUniqueId;
+        displayInfo.type = displayType;
+        final SettingsProvider.SettingsEntry overrideSettings =
+                mSettingsProvider.getOverrideSettings(displayInfo);
+        overrideSettings.mLowestExcludedLayer = windowId;
         mSettingsProvider.updateOverrideSettings(displayInfo, overrideSettings);
     }
 
@@ -361,8 +393,11 @@ class DisplayWindowSettings {
         displayInfo.uniqueId = displayUniqueId;
         displayInfo.type = displayType;
         mSettingsProvider.clearDisplaySettings(displayInfo);
+        mService.mRoot.updateDisplayImePolicyCache();
     }
 
+    // IMPORTANT: When introducing new dependencies in this method, make sure that changes to those
+    // result in RootWindowContainer.updateDisplayImePolicyCache() being called.
     @DisplayImePolicy
     int getImePolicyLocked(@NonNull DisplayContent dc) {
         if (dc.getDisplayId() == Display.DEFAULT_DISPLAY) {
@@ -393,6 +428,7 @@ class DisplayWindowSettings {
                 mSettingsProvider.getOverrideSettings(displayInfo);
         overrideSettings.mImePolicy = imePolicy;
         mSettingsProvider.updateOverrideSettings(displayInfo, overrideSettings);
+        mService.mRoot.updateDisplayImePolicyCache();
     }
 
     void applySettingsToDisplayLocked(@NonNull DisplayContent dc) {
@@ -431,9 +467,8 @@ class DisplayWindowSettings {
         final int height = hasSizeOverride ? settings.mForcedHeight : dc.mInitialDisplayHeight;
         final int density = hasDensityOverride ? settings.mForcedDensity
                 : dc.getInitialDisplayDensity();
-        if (hasDensityOverrideRatio) {
-            dc.mForcedDisplayDensityRatio = settings.mForcedDensityRatio;
-        }
+        dc.mForcedDisplayDensityRatio = hasDensityOverrideRatio
+                ? settings.mForcedDensityRatio : 0.0f;
 
         dc.updateBaseDisplayMetrics(width, height, density, dc.mBaseDisplayPhysicalXDpi,
                 dc.mBaseDisplayPhysicalYDpi);
@@ -487,6 +522,24 @@ class DisplayWindowSettings {
      */
     void onDisplayRemoved(@NonNull DisplayContent dc) {
         mSettingsProvider.onDisplayRemoved(dc.getDisplayInfo());
+    }
+
+    void setSensitiveContentProtectionEnabledLocked(@NonNull DisplayInfo info, boolean enabled) {
+        final SettingsProvider.SettingsEntry overrideSettings =
+                mSettingsProvider.getOverrideSettings(info);
+        overrideSettings.mSensitiveContentProtectionEnabled = enabled;
+        mSettingsProvider.updateOverrideSettings(info, overrideSettings);
+    }
+
+    boolean isSensitiveContentProtectionEnabledLocked(@NonNull DisplayInfo info) {
+        final SettingsProvider.SettingsEntry settings =
+                mSettingsProvider.getSettings(info);
+        return settings.mSensitiveContentProtectionEnabled != null
+                ? settings.mSensitiveContentProtectionEnabled : false;
+    }
+
+    boolean isSensitiveContentProtectionEnabledLocked(@NonNull DisplayContent dc) {
+        return isSensitiveContentProtectionEnabledLocked(dc.getDisplayInfo());
     }
 
     void dump(@NonNull DisplayContent dc, @NonNull String prefix, @NonNull PrintWriter pw) {
@@ -592,6 +645,15 @@ class DisplayWindowSettings {
             Boolean mIgnoreActivitySizeRestrictions;
             @Nullable
             Boolean mCanStealTopFocus;
+            @Nullable
+            Boolean mSensitiveContentProtectionEnabled;
+            /**
+             * The window ID of the lowest layer that should be excluded from mirroring.
+             * All layers at or above this window's layer in the z-order will be excluded
+             * from the mirrored output.
+             */
+            @Nullable
+            IWindowId mLowestExcludedLayer;
 
             SettingsEntry() {}
 
@@ -686,6 +748,15 @@ class DisplayWindowSettings {
                 }
                 if (!Objects.equals(other.mCanStealTopFocus, mCanStealTopFocus)) {
                     mCanStealTopFocus = other.mCanStealTopFocus;
+                    changed = true;
+                }
+                if (!Objects.equals(other.mSensitiveContentProtectionEnabled,
+                        mSensitiveContentProtectionEnabled)) {
+                    mSensitiveContentProtectionEnabled = other.mSensitiveContentProtectionEnabled;
+                    changed = true;
+                }
+                if (!Objects.equals(other.mLowestExcludedLayer, mLowestExcludedLayer)) {
+                    mLowestExcludedLayer = other.mLowestExcludedLayer;
                     changed = true;
                 }
                 return changed;
@@ -795,6 +866,17 @@ class DisplayWindowSettings {
                     mCanStealTopFocus = delta.mCanStealTopFocus;
                     changed = true;
                 }
+                if (delta.mSensitiveContentProtectionEnabled != null && !Objects.equals(
+                        delta.mSensitiveContentProtectionEnabled,
+                        mSensitiveContentProtectionEnabled)) {
+                    mSensitiveContentProtectionEnabled = delta.mSensitiveContentProtectionEnabled;
+                    changed = true;
+                }
+                if (delta.mLowestExcludedLayer != null && !Objects.equals(
+                        delta.mLowestExcludedLayer, mLowestExcludedLayer)) {
+                    mLowestExcludedLayer = delta.mLowestExcludedLayer;
+                    changed = true;
+                }
                 return changed;
             }
 
@@ -816,7 +898,9 @@ class DisplayWindowSettings {
                         && mIgnoreDisplayCutout == null
                         && mDontMoveToTop == null
                         && mIgnoreActivitySizeRestrictions == null
-                        && mCanStealTopFocus == null;
+                        && mCanStealTopFocus == null
+                        && mSensitiveContentProtectionEnabled == null
+                        && mLowestExcludedLayer == null;
             }
 
             @Override
@@ -844,8 +928,10 @@ class DisplayWindowSettings {
                         && Objects.equals(mDontMoveToTop, that.mDontMoveToTop)
                         && Objects.equals(mIgnoreActivitySizeRestrictions,
                         that.mIgnoreActivitySizeRestrictions)
-                        && Objects.equals(mCanStealTopFocus,
-                        that.mCanStealTopFocus);
+                        && Objects.equals(mCanStealTopFocus, that.mCanStealTopFocus)
+                        && Objects.equals(mSensitiveContentProtectionEnabled,
+                                that.mSensitiveContentProtectionEnabled)
+                        && Objects.equals(mLowestExcludedLayer, that.mLowestExcludedLayer);
             }
 
             @Override
@@ -855,7 +941,8 @@ class DisplayWindowSettings {
                         mRemoveContentMode, mShouldShowWithInsecureKeyguard,
                         mShouldShowSystemDecors, mIsHomeSupported, mImePolicy, mFixedToUserRotation,
                         mIgnoreOrientationRequest, mIgnoreDisplayCutout, mDontMoveToTop,
-                        mIgnoreActivitySizeRestrictions, mCanStealTopFocus);
+                        mIgnoreActivitySizeRestrictions, mCanStealTopFocus,
+                        mSensitiveContentProtectionEnabled, mLowestExcludedLayer);
             }
 
             @Override
@@ -880,6 +967,9 @@ class DisplayWindowSettings {
                         + ", mDontMoveToTop=" + mDontMoveToTop
                         + ", mForceAppsUniversalResizable=" + mIgnoreActivitySizeRestrictions
                         + ", mCanStealTopFocus=" + mCanStealTopFocus
+                        + ", mSensitiveContentProtectionEnabled="
+                        + mSensitiveContentProtectionEnabled
+                        + ", mLowestExcludedLayer=" + mLowestExcludedLayer
                         + '}';
             }
         }

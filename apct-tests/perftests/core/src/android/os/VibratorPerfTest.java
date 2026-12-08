@@ -287,6 +287,57 @@ public class VibratorPerfTest {
     }
 
     @Test
+    public void testComposeMixedEffectsTracesWith7EventsAnd2VibratingTimesWithoutPwle()
+            throws InterruptedException {
+        // Enable traces in separate test case, as they might affect performance.
+        assumeTrue("Device without primitives support",
+                mVibrator.areAllPrimitivesSupported(PRIMITIVE_CLICK));
+
+        VibrationEffect oneShot = VibrationEffect.createOneShot(
+                100, VibrationEffect.DEFAULT_AMPLITUDE);
+        VibrationEffect predefined = VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK);
+        VibrationEffect waveform = VibrationEffect.createWaveform(
+                new long[]{20, 50, 40}, new int[]{255, 128, 0}, -1);
+        VibrationEffect effect = VibrationEffect.startComposition()
+                .addPrimitive(PRIMITIVE_CLICK)
+                .addEffect(oneShot)
+                .addEffect(waveform) // This will trigger the vibrator off.
+                .addEffect(predefined)
+                .addPrimitive(PRIMITIVE_TICK)
+                .addEffect(oneShot)
+                .addPrimitive(PRIMITIVE_CLICK)
+                .compose();
+        long durationMs = effect.getDuration(mVibrator.getInfo());
+        benchmarkVibrateWithTraces(effect, /* durationMs= */ durationMs, /* vibratingTimes= */ 2,
+                /* addCompositionMetrics= */ true);
+    }
+
+    @Test
+    public void testComposeMixedEffectsTracesWith5EventsAnd1VibratingTimesWithoutPwle()
+            throws InterruptedException {
+        // Enable traces in separate test case, as they might affect performance.
+        assumeTrue("Device without primitives support",
+                mVibrator.areAllPrimitivesSupported(PRIMITIVE_CLICK));
+
+        VibrationEffect oneShot = VibrationEffect.createOneShot(
+                100, VibrationEffect.DEFAULT_AMPLITUDE);
+        VibrationEffect predefined = VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK);
+        VibrationEffect waveform = VibrationEffect.createWaveform(
+                new long[]{20, 50, 40}, new int[]{255, 128, 64}, -1);
+        VibrationEffect effect = VibrationEffect.startComposition()
+                .addPrimitive(PRIMITIVE_CLICK)
+                .addEffect(oneShot)
+                .addEffect(waveform)
+                .addEffect(predefined)
+                .addPrimitive(PRIMITIVE_CLICK)
+                .compose();
+        long durationMs = effect.getDuration(mVibrator.getInfo());
+
+        benchmarkVibrateWithTraces(effect, /* durationMs= */ durationMs, /* vibratingTimes= */ 1,
+                /* addCompositionMetrics= */ true);
+    }
+
+    @Test
     public void testEnvelopeEffect() throws InterruptedException {
         long durationMs = 100;
         VibrationEffect effect = new VibrationEffect.BasicEnvelopeBuilder()
@@ -414,6 +465,11 @@ public class VibratorPerfTest {
         assertVibratorIdle();
         ManualBenchmarkState state = mStatusReporter.getBenchmarkState();
         try {
+            // TODO: Migrate from manual atrace instrumentation and inline string parsing to
+            // standard Perfetto trace collection decorators. This will require moving the custom
+            // metric calculations (like composition duration/gaps and latencies) to a
+            // post-processing step using Perfetto Trace Processor SQL metrics instead of reporting
+            // them synchronously.
             mTraceMethods = new TraceMarkParser(VIBRATION_TRACES);
             startAsyncAtrace();
             long elapsedTimeNs = 0;

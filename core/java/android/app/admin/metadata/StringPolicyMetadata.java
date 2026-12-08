@@ -16,19 +16,20 @@
 
 package android.app.admin.metadata;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.app.admin.PolicyIdentifier;
+
 import java.util.Set;
 
-/**
- * Class that contains static information about a string policy.
- *
- * @hide
- */
+/** Class that contains static information about a string policy. */
+@Hide
 public class StringPolicyMetadata extends PolicyMetadata<String> {
     private final boolean mEmptyStringAllowed;
     private final boolean mUnprintableCharactersAllowed;
+    private final boolean mPureWhitespaceAllowed;
+    private final boolean mUnstrippedStringAllowed;
     private final int mMaxLength;
 
     public StringPolicyMetadata(
@@ -38,32 +39,13 @@ public class StringPolicyMetadata extends PolicyMetadata<String> {
             @Nullable String requiredPermission,
             @Nullable String requiredCrossUserPermission,
             @NonNull Set<Integer> allowedDpcTypes,
-            boolean emptyStringAllowed,
-            boolean unprintableCharactersAllowed,
-            int maxLength) {
-        this(
-                id,
-                allowedScopes,
-                affectedResource,
-                requiredPermission,
-                requiredCrossUserPermission,
-                allowedDpcTypes,
-                null,
-                emptyStringAllowed,
-                unprintableCharactersAllowed,
-                maxLength);
-    }
-
-    public StringPolicyMetadata(
-            @NonNull PolicyIdentifier<String> id,
-            @NonNull Set<Integer> allowedScopes,
-            int affectedResource,
-            @Nullable String requiredPermission,
-            @Nullable String requiredCrossUserPermission,
-            @NonNull Set<Integer> allowedDpcTypes,
+            @Nullable String featureFlag,
+            boolean applyOnFullUsersOnly,
             @Nullable ResolutionMechanismMetadata<String> resolutionMechanism,
             boolean emptyStringAllowed,
             boolean unprintableCharactersAllowed,
+            boolean pureWhitespaceAllowed,
+            boolean unstrippedStringAllowed,
             int maxLength) {
         super(
                 id,
@@ -72,10 +54,15 @@ public class StringPolicyMetadata extends PolicyMetadata<String> {
                 requiredPermission,
                 requiredCrossUserPermission,
                 allowedDpcTypes,
-                resolutionMechanism);
+                featureFlag,
+                applyOnFullUsersOnly,
+                resolutionMechanism,
+                null);
 
         mEmptyStringAllowed = emptyStringAllowed;
         mUnprintableCharactersAllowed = unprintableCharactersAllowed;
+        mPureWhitespaceAllowed = pureWhitespaceAllowed;
+        mUnstrippedStringAllowed = unstrippedStringAllowed;
         mMaxLength = maxLength;
     }
 
@@ -85,6 +72,14 @@ public class StringPolicyMetadata extends PolicyMetadata<String> {
 
     public boolean isUnprintableCharactersAllowed() {
         return mUnprintableCharactersAllowed;
+    }
+
+    public boolean isPureWhitespaceAllowed() {
+        return mPureWhitespaceAllowed;
+    }
+
+    public boolean isUnstrippedStringAllowed() {
+        return mUnstrippedStringAllowed;
     }
 
     public int getMaxLength() {

@@ -98,3 +98,17 @@ flag {
   description: "API to provide noise-injected text for server side string rebuild"
   bug: "441075073"
 }
+
+flag {
+  name: "autofill_ui_decoupling"
+  namespace: "autofill"
+  description: "Detaching the autofill ui rendering logic from the AOSP system server process"
+  bug: "503125843"
+}
+
+flag {
+  name: "enable_autofill_ui_service"
+  namespace: "autofill"
+  description: "Enables connecting to the remote ui service via RemoteAutofillUiPresenter in the system server"
+  bug: "516389692"
+}

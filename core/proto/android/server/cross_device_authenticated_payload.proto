@@ -1,0 +1,111 @@
+/*
+ * Copyright (C) 2026 The Android Open Source Project
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+syntax = "proto2";
+
+package com.android.server.security.authenticationpolicy;
+
+option java_multiple_files = true;
+
+// Internal proto for cross device authenticated messages.
+// LINT.IfChange
+message CrossDeviceAuthenticatedMessageProto {
+  optional bytes uuid = 1;
+
+  // Metadata about the app requesting authentication on the originating device.
+  optional CallingPackageProto calling_package = 2;
+
+  // The source device's fixed characteristics.
+  optional DeviceTypeProto device_type = 3;
+
+  // The source device's lock state at the time the message was created.
+  optional DeviceLockStateProto device_lock_state = 4;
+
+  // The evaluation state of protected service extensions on the originating device.
+  optional ProtectedServiceExtensionsProto protected_service_extensions = 5;
+
+  // Information about the calling package on the originating device.
+  message CallingPackageProto {
+    // The name of the calling package.
+    optional string package_name = 1;
+
+    // The current signatures of the package (multiple signers if > 1).
+    repeated bytes current_signatures = 2;
+    // The past signatures of the package (rotation history).
+    repeated bytes past_signatures = 3;
+    // The signature scheme version.
+    optional int32 signature_scheme_version = 4;
+
+    // Whether the calling app was in the foreground when the message was
+    // created.
+    optional bool calling_package_was_in_foreground = 5;
+    // The package name aliases on the remote device.
+    repeated string package_name_aliases = 6;
+    // The Android roles held by the calling package.
+    repeated string roles = 7;
+    // The id of the calling user on the remote device.
+    optional UserIdProto user_id = 8;
+  }
+
+  // Wrapper for user_id to distinguish between 0 (USER_SYSTEM) and unset (USER_NULL).
+  message UserIdProto {
+    // The integer value of the user id.
+    optional int32 value = 1;
+    // Flag to ensure the message has non-zero size and valid value.
+    optional bool is_set = 2;
+  }
+
+  // The source device's fixed characteristics, like form factor.
+  message DeviceTypeProto {
+    // If this device has PackageManager.FEATURE_PC set.
+    optional bool is_pc = 1;
+    // If this device has PackageManager.FEATURE_WATCH set.
+    optional bool is_watch = 2;
+    // If this device has PackageManager.FEATURE_AUTOMOTIVE set.
+    optional bool is_automotive = 3;
+    // If this device has PackageManager.FEATURE_XR_PERIPHERAL set.
+    optional bool is_xr_peripheral = 4;
+  }
+
+  // The source device's lock state at the time the message was created.
+  message DeviceLockStateProto {
+    // Whether the device was secure (has a screen lock set up)
+    // when the message was created.
+    optional bool is_device_secure = 1;
+    // Whether the device was locked when the message was created.
+    optional bool is_device_locked = 2;
+  }
+
+  // Service specific evaluation results captured on the originating device.
+  message ProtectedServiceExtensionsProto {
+    // Evaluation result for the ComputerControl extension.
+    optional ComputerControlExtensionProto computer_control = 1;
+
+    // add new extensions here (ensure the default value causes failure)
+  }
+
+  // Evaluation result for the ComputerControl extension.
+  message ComputerControlExtensionProto {
+    // Whether computer control use is allowed.
+    optional bool allows_computer_control = 1;
+    // Error message describing why computer control is not allowed.
+    optional string error_message = 2;
+  }
+}
+// LINT.ThenChange(
+//     /core/java/android/security/authenticationpolicy/CrossDeviceAuthenticationSourceDeviceInfo.java,
+//     /core/java/android/security/authenticationpolicy/extensions/ComputerControlSourceDeviceInfo.java
+// )

@@ -47,3 +47,18 @@ flag {
     description: "Enforce bundle sanitization when constructing a SyncOperation"
     bug: "299930087"
 }
+
+flag {
+    name: "clip_description_has_content_uri"
+    is_exported: true
+    namespace: "permissions"
+    description: "Expose ClipDescription#hasContentUri()"
+    bug: "481449581"
+}
+
+flag {
+    name: "enable_system_contacts_editor"
+    namespace: "profile_experiences"
+    description: "Enable the new system contacts editor application that handles ACTION_INSERT, ACTION_EDIT and ACTION_INSERT_OR_EDIT intents."
+    bug: "511189475"
+}

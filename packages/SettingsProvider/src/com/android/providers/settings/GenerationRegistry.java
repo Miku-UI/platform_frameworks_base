@@ -71,22 +71,21 @@ final class GenerationRegistry {
     private static final String DEFAULT_MAP_KEY_FOR_UNSET_SETTINGS = "";
 
     @VisibleForTesting(visibility = VisibleForTesting.Visibility.PRIVATE)
-    // Minimum number of backing stores; supports 7 users
-    static final int MIN_NUM_BACKING_STORE = 16;
-    // Maximum number of backing stores; supports 18 users
-    static final int MAX_NUM_BACKING_STORE = 38;
+    // Minimum number of backing stores; supports 10 users
+    static final int MIN_NUM_BACKING_STORE = 22;
 
     private final int mMaxNumBackingStore;
 
-    GenerationRegistry(int maxNumUsers) {
-        // Add some buffer to maxNumUsers to accommodate corner cases when the actual number of
-        // users in the system exceeds the limit
-        maxNumUsers = maxNumUsers + 6;
+    GenerationRegistry(int maxRunningUsers) {
+        // maxRunningUsers is a soft limit, which is why we add a buffer. The actual number of
+        // running users can exceed this limit.
+        // If it is exceeded, apps on the additional users won't benefit from the cache
+        // (but they will still get correct settings values, just with a performance penalty).
+        maxRunningUsers = maxRunningUsers + 10;
         // Number of backing stores needed for N users is (N + N + 1 + 1) = N * 2 + 2
         // N Secure backing stores and N System backing stores, 1 Config and 1 Global for all users
-        // However, we always make sure that at least 7 users and at most 18 users are supported.
-        mMaxNumBackingStore = Math.min(Math.max(maxNumUsers * 2 + 2, MIN_NUM_BACKING_STORE),
-                MAX_NUM_BACKING_STORE);
+        // However, we always make sure that at least 10 users are supported.
+        mMaxNumBackingStore = Math.max(maxRunningUsers * 2 + 2, MIN_NUM_BACKING_STORE);
     }
 
     /**
@@ -205,6 +204,19 @@ final class GenerationRegistry {
                 destroyBackingStoreLocked(systemKey);
                 mKeyToIndexMapMap.remove(systemKey);
                 mNumBackingStore = mNumBackingStore - 1;
+            }
+        }
+    }
+
+    public void onUserStopped(int userId) {
+        synchronized (mLock) {
+            for (int i = mKeyToBackingStoreMap.size() - 1; i >= 0; i--) {
+                final long key = mKeyToBackingStoreMap.keyAt(i);
+                if (SettingsState.getUserIdFromKey(key) == userId) {
+                    destroyBackingStoreLocked(key);
+                    mKeyToIndexMapMap.remove(key);
+                    mNumBackingStore = mNumBackingStore - 1;
+                }
             }
         }
     }

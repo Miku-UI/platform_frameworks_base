@@ -17,6 +17,7 @@
 package android.content.pm.verify.developer;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -30,6 +31,7 @@ import android.os.Parcel;
 import android.os.Parcelable;
 import android.os.PersistableBundle;
 import android.os.RemoteException;
+import android.os.UserHandle;
 
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
@@ -42,7 +44,6 @@ import java.util.List;
  * This class is used by the system to describe the details about a developer verification request
  * sent to the verification agent, aka the verifier. It includes the interfaces for the verifier to
  * communicate back to the system.
- * @hide
  */
 @FlaggedApi(Flags.FLAG_VERIFICATION_SERVICE)
 @SystemApi
@@ -56,9 +57,7 @@ public final class DeveloperVerificationSession implements Parcelable {
      */
     public static final int DEVELOPER_VERIFICATION_INCOMPLETE_NETWORK_UNAVAILABLE = 1;
 
-    /**
-     * @hide
-     */
+    @Hide
     @IntDef(prefix = {"DEVELOPER_VERIFICATION_INCOMPLETE_"}, value = {
             DEVELOPER_VERIFICATION_INCOMPLETE_UNKNOWN,
             DEVELOPER_VERIFICATION_INCOMPLETE_NETWORK_UNAVAILABLE,
@@ -70,8 +69,8 @@ public final class DeveloperVerificationSession implements Parcelable {
     /**
      * The developer verification is bypassed because of an unspecified reason. This field is
      * reserved and must not be used when reporting a developer verification bypass.
-     * @hide
      */
+    @Hide
     public static final int DEVELOPER_VERIFICATION_BYPASSED_REASON_UNSPECIFIED = 0;
     /**
      * The developer verification is bypassed because the installation was initiated from the
@@ -106,9 +105,7 @@ public final class DeveloperVerificationSession implements Parcelable {
     @FlaggedApi(Flags.FLAG_VERIFICATION_SERVICE_ADB)
     public static final int FLAG_VERIFICATION_FORCED_ON_ADB = 0x00000002;
 
-    /**
-     * @hide
-     */
+    @Hide
     @FlaggedApi(Flags.FLAG_VERIFICATION_SERVICE_ADB)
     @IntDef(flag = true, prefix = {"FLAG_VERIFICATION_"}, value = {
             FLAG_VERIFICATION_IS_ADB,
@@ -132,6 +129,8 @@ public final class DeveloperVerificationSession implements Parcelable {
     @NonNull
     private final IDeveloperVerificationSessionInterface mSession;
     private final int mVerificationFlags;
+    @NonNull
+    private final UserHandle mUser;
     /**
      * The current policy that is active for the developer verification session. It might not be
      * the same as the original policy that was initially assigned for this verification session,
@@ -144,29 +143,30 @@ public final class DeveloperVerificationSession implements Parcelable {
 
     /**
      * Constructor used by the system to describe the details of a developer verification session.
-     * @hide
      */
+    @Hide
     public DeveloperVerificationSession(int id, int installSessionId, @NonNull String packageName,
             @NonNull Uri stagedPackageUri, @NonNull SigningInfo signingInfo,
             @NonNull List<SharedLibraryInfo> declaredLibraries,
             @Nullable PersistableBundle extensionParams,
             @PackageInstaller.DeveloperVerificationPolicy int defaultPolicy,
-            @NonNull IDeveloperVerificationSessionInterface session) {
+            @NonNull IDeveloperVerificationSessionInterface session, @NonNull UserHandle user) {
         this(id, installSessionId, packageName, stagedPackageUri,
                 signingInfo, declaredLibraries, extensionParams, defaultPolicy, session,
-                /* verificationFlags= */ 0);
+                /* verificationFlags= */ 0, user);
     }
 
     /**
      * Constructor used by the system to describe the details of a developer verification session.
-     * @hide
      */
+    @Hide
     public DeveloperVerificationSession(int id, int installSessionId, @NonNull String packageName,
             @NonNull Uri stagedPackageUri, @NonNull SigningInfo signingInfo,
             @NonNull List<SharedLibraryInfo> declaredLibraries,
             @Nullable PersistableBundle extensionParams,
             @PackageInstaller.DeveloperVerificationPolicy int defaultPolicy,
-            @NonNull IDeveloperVerificationSessionInterface session, int verificationFlags) {
+            @NonNull IDeveloperVerificationSessionInterface session, int verificationFlags,
+            @NonNull UserHandle user) {
         mId = id;
         mInstallSessionId = installSessionId;
         mPackageName = packageName;
@@ -177,6 +177,7 @@ public final class DeveloperVerificationSession implements Parcelable {
         mPolicy = defaultPolicy;
         mSession = session;
         mVerificationFlags = verificationFlags;
+        mUser = user;
     }
 
     /**
@@ -388,6 +389,14 @@ public final class DeveloperVerificationSession implements Parcelable {
         return mVerificationFlags;
     }
 
+    /**
+     * Returns the {@link UserHandle} for which the package is being verified.
+     */
+    @FlaggedApi(Flags.FLAG_VERIFICATION_SERVICE_MULTIUSER)
+    public @NonNull UserHandle getUser() {
+        return mUser;
+    }
+
     private DeveloperVerificationSession(@NonNull Parcel in) {
         mId = in.readInt();
         mInstallSessionId = in.readInt();
@@ -399,6 +408,7 @@ public final class DeveloperVerificationSession implements Parcelable {
         mPolicy = in.readInt();
         mSession = IDeveloperVerificationSessionInterface.Stub.asInterface(in.readStrongBinder());
         mVerificationFlags = in.readInt();
+        mUser = UserHandle.CREATOR.createFromParcel(in);
     }
 
     @Override
@@ -418,6 +428,7 @@ public final class DeveloperVerificationSession implements Parcelable {
         dest.writeInt(mPolicy);
         dest.writeStrongBinder(mSession.asBinder());
         dest.writeInt(mVerificationFlags);
+        UserHandle.writeToParcel(mUser, dest);
     }
 
     @NonNull

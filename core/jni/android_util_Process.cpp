@@ -19,39 +19,21 @@
 
 // To make sure cpu_set_t is included from sched.h
 #define _GNU_SOURCE 1
-#include <utils/Log.h>
-#include <binder/IPCThreadState.h>
-#include <binder/IServiceManager.h>
-#include <utils/String8.h>
-#include <utils/Vector.h>
-#include <meminfo/procmeminfo.h>
-#include <meminfo/sysmeminfo.h>
-#include <processgroup/processgroup.h>
-#include <processgroup/processgroup_platform.h>
-#include <processgroup/sched_policy.h>
 #include <android-base/logging.h>
 #include <android-base/unique_fd.h>
+#include <binder/IPCThreadState.h>
+#include <binder/IServiceManager.h>
 #include <cutils/misc.h>
-
-#include <algorithm>
-#include <array>
-#include <cctype>
-#include <cstring>
-#include <limits>
-#include <memory>
-#include <string>
-#include <vector>
-
-#include "core_jni_helpers.h"
-
-#include "android_util_Binder.h"
-#include <nativehelper/JNIHelp.h>
-#include "android_os_Debug.h"
-
 #include <dirent.h>
 #include <fcntl.h>
 #include <grp.h>
 #include <inttypes.h>
+#include <meminfo/procmeminfo.h>
+#include <meminfo/sysmeminfo.h>
+#include <nativehelper/JNIHelp.h>
+#include <processgroup/processgroup.h>
+#include <processgroup/processgroup_platform.h>
+#include <processgroup/sched_policy.h>
 #include <pwd.h>
 #include <signal.h>
 #include <sys/epoll.h>
@@ -64,6 +46,22 @@
 #include <sys/types.h>
 #include <time.h>
 #include <unistd.h>
+#include <utils/Log.h>
+#include <utils/String8.h>
+#include <utils/Vector.h>
+
+#include <algorithm>
+#include <array>
+#include <cctype>
+#include <cstring>
+#include <limits>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "android_os_Debug.h"
+#include "android_util_Binder.h"
+#include "core_jni_helpers.h"
 
 using namespace android;
 
@@ -125,6 +123,16 @@ static void signalExceptionForGroupError(JNIEnv* env, int err, int tid) {
         default:
             signalExceptionForError(env, err, tid);
             break;
+    }
+}
+
+static void boostProcessThreads(DIR* d) {
+    struct dirent* de;
+    while ((de = readdir(d))) {
+        if (isdigit(de->d_name[0])) {
+            pid_t t_pid = atoi(de->d_name);
+            setpriority(PRIO_PROCESS, t_pid, 0);
+        }
     }
 }
 
@@ -288,9 +296,8 @@ static int uid_from_pid(int pid)
     return uid;
 }
 
-void android_os_Process_setProcessGroup(JNIEnv* env, jobject clazz, int pid, jint grp)
+static void setProcessGroupInternal(JNIEnv* env, int uid, int pid, jint grp)
 {
-    ALOGV("%s pid=%d grp=%" PRId32, __func__, pid, grp);
     char proc_path[255];
 
     if (!verifyGroup(env, grp)) {
@@ -306,13 +313,19 @@ void android_os_Process_setProcessGroup(JNIEnv* env, jobject clazz, int pid, jin
         grp = SP_FOREGROUND;
     }
 
+    if (uid < 0) {
+        jniThrowExceptionFmt(env, "java/lang/IllegalArgumentException",
+                             "uid is negative: %d", uid);
+        return;
+    }
+
     if (kDebugPolicy) {
         char cmdline[32];
         int fd;
 
-        strcpy(cmdline, "unknown");
+        strlcpy(cmdline, "unknown", sizeof(cmdline));
 
-        sprintf(proc_path, "/proc/%d/cmdline", pid);
+        snprintf(proc_path, sizeof(proc_path), "/proc/%d/cmdline", pid);
         fd = open(proc_path, O_RDONLY | O_CLOEXEC);
         if (fd >= 0) {
             ssize_t rc = read(fd, cmdline, sizeof(cmdline) - 1);
@@ -325,19 +338,30 @@ void android_os_Process_setProcessGroup(JNIEnv* env, jobject clazz, int pid, jin
         }
 
         if (grp == SP_BACKGROUND) {
-            ALOGD("setProcessGroup: vvv pid %d (%s)", pid, cmdline);
+            ALOGD("setProcessGroup: vvv uid %d pid %d (%s)", uid, pid, cmdline);
         } else {
-            ALOGD("setProcessGroup: ^^^ pid %d (%s)", pid, cmdline);
+            ALOGD("setProcessGroup: ^^^ uid %d pid %d (%s)", uid, pid, cmdline);
         }
     }
 
+    if (!SetProcessProfilesCached(uid, pid, {get_cpuset_policy_profile_name((SchedPolicy)grp)}))
+        signalExceptionForGroupError(env, errno ? errno : EPERM, pid);
+}
+
+void android_os_Process_nativeSetProcessGroup(JNIEnv* env, jobject clazz, int pid, jint grp) {
+    ALOGV("%s pid=%d grp=%" PRId32, __func__, pid, grp);
     const int uid = uid_from_pid(pid);
     if (uid < 0) {
         signalExceptionForGroupError(env, ESRCH, pid);
         return;
     }
-    if (!SetProcessProfilesCached(uid, pid, {get_cpuset_policy_profile_name((SchedPolicy)grp)}))
-        signalExceptionForGroupError(env, errno ? errno : EPERM, pid);
+    setProcessGroupInternal(env, uid, pid, grp);
+}
+
+void android_os_Process_nativeSetProcessGroupWithUid(JNIEnv* env, jobject clazz, int uid, int pid,
+                                                     jint grp) {
+    ALOGV("%s uid=%d pid=%d grp=%" PRId32, __func__, uid, pid, grp);
+    setProcessGroupInternal(env, uid, pid, grp);
 }
 
 void android_os_Process_setCgroupProcsProcessGroup(JNIEnv* env, jobject clazz, int uid, int pid, jint grp, jboolean dex2oat_only)
@@ -351,7 +375,7 @@ void android_os_Process_setCgroupProcsProcessGroup(JNIEnv* env, jobject clazz, i
     }
 
     //set process group for current process
-    android_os_Process_setProcessGroup(env, clazz, pid, grp);
+    android_os_Process_nativeSetProcessGroup(env, clazz, pid, grp);
 
     //find processes in the same cgroup.procs of current uid and pid
     snprintf(pathV1, sizeof(pathV1), "/acct/uid_%d/pid_%d/cgroup.procs", uid, pid);
@@ -408,7 +432,7 @@ void android_os_Process_setCgroupProcsProcessGroup(JNIEnv* env, jobject clazz, i
                     }
                 }
                 //set cgroup of temp_pid follow pid
-                android_os_Process_setProcessGroup(env, clazz, temp_pid, grp);
+                android_os_Process_nativeSetProcessGroup(env, clazz, temp_pid, grp);
             }
         }
         close(fd);
@@ -473,6 +497,20 @@ jint android_os_Process_createProcessGroup(JNIEnv* env, jobject clazz, jint uid,
     }
 
     return createProcessGroup(uid, pid);
+}
+
+jint android_os_Process_createProcessGroupWithActualUid(JNIEnv* env, jobject clazz, jint uid,
+                                                        jint actualUid, jint pid) {
+    if (uid < 0) {
+        return jniThrowExceptionFmt(env, "java/lang/IllegalArgumentException",
+                                    "uid is negative: %d", uid);
+    }
+    if (actualUid < 0) {
+        return jniThrowExceptionFmt(env, "java/lang/IllegalArgumentException",
+                                    "actualUid is negative: %d", actualUid);
+    }
+
+    return createProcessGroup(uid, actualUid, pid, false);
 }
 
 /** Sample CPUset list format:
@@ -1242,7 +1280,19 @@ void android_os_Process_sendSignal(JNIEnv* env, jobject clazz, jint pid, jint si
 void android_os_Process_sendSignalQuiet(JNIEnv* env, jobject clazz, jint pid, jint sig)
 {
     if (pid > 0) {
+        DIR* d = nullptr;
+        if (sig == SIGKILL) {
+            char proc_path[PATH_MAX];
+            snprintf(proc_path, sizeof(proc_path), "/proc/%d/task", pid);
+            d = opendir(proc_path);
+        }
+
         kill(pid, sig);
+
+        if (d) {
+            boostProcessThreads(d);
+            closedir(d);
+        }
     }
 }
 
@@ -1434,6 +1484,15 @@ jboolean android_os_Process_killProcessGroup(JNIEnv* env, jobject clazz, jint ui
                                     "uid is negative: %d", uid);
     }
 
+    char proc_path[PATH_MAX];
+    snprintf(proc_path, sizeof(proc_path), "/proc/%d/task", pid);
+    DIR* d = opendir(proc_path);
+
+    if (d) {
+        boostProcessThreads(d);
+        closedir(d);
+    }
+
     return libprocessgroup_platform::killProcessGroup(uid, pid);
 }
 
@@ -1444,7 +1503,21 @@ jboolean android_os_Process_sendSignalToProcessGroup(JNIEnv* env, jobject clazz,
                                     "uid is negative: %d", uid);
     }
 
-    return sendSignalToProcessGroup(uid, pid, signal);
+    DIR* d = nullptr;
+    if (signal == SIGKILL) {
+        char proc_path[PATH_MAX];
+        snprintf(proc_path, sizeof(proc_path), "/proc/%d/task", pid);
+        d = opendir(proc_path);
+    }
+
+    jboolean result = sendSignalToProcessGroup(uid, pid, signal);
+
+    if (d) {
+        boostProcessThreads(d);
+        closedir(d);
+    }
+
+    return result;
 }
 
 void android_os_Process_removeAllProcessGroups(JNIEnv* env, jobject clazz)
@@ -1493,9 +1566,11 @@ static const JNINativeMethod methods[] = {
         {"setThreadGroupAndCpuset", "(II)V", (void*)android_os_Process_setThreadGroupAndCpuset},
         {"setThreadAffinity", "(II)V", (void*)android_os_Process_setThreadAffinity},
         {"setCgroupProcsProcessGroup", "(IIIZ)V", (void*)android_os_Process_setCgroupProcsProcessGroup},
-        {"setProcessGroup", "(II)V", (void*)android_os_Process_setProcessGroup},
+        {"nativeSetProcessGroup", "(II)V", (void*)android_os_Process_nativeSetProcessGroup},
+        {"nativeSetProcessGroup", "(III)V", (void*)android_os_Process_nativeSetProcessGroupWithUid},
         {"getProcessGroup", "(I)I", (void*)android_os_Process_getProcessGroup},
         {"createProcessGroup", "(II)I", (void*)android_os_Process_createProcessGroup},
+        {"createProcessGroup", "(III)I", (void*)android_os_Process_createProcessGroupWithActualUid},
         {"getExclusiveCores", "()[I", (void*)android_os_Process_getExclusiveCores},
         {"getSchedAffinity", "(I)[J", (void*)android_os_Process_getSchedAffinity},
         {"setArgV0Native", "(Ljava/lang/String;)V", (void*)android_os_Process_setArgV0},

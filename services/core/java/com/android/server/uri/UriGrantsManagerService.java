@@ -20,6 +20,7 @@ import static android.Manifest.permission.CLEAR_APP_GRANTED_URI_PERMISSIONS;
 import static android.Manifest.permission.FORCE_PERSISTABLE_URI_PERMISSIONS;
 import static android.Manifest.permission.GET_APP_GRANTED_URI_PERMISSIONS;
 import static android.Manifest.permission.INTERACT_ACROSS_USERS;
+import static android.Manifest.permission.INTERACT_ACROSS_USERS_FULL;
 import static android.app.ActivityManagerInternal.ALLOW_FULL_ONLY;
 import static android.content.Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION;
 import static android.content.Intent.FLAG_GRANT_PREFIX_URI_PERMISSION;
@@ -43,6 +44,8 @@ import static com.android.internal.util.XmlUtils.writeBooleanAttribute;
 import static com.android.internal.util.FrameworkStatsLog.CONTENT_OR_FILE_URI_EVENT_REPORTED;
 import static com.android.internal.util.FrameworkStatsLog.CONTENT_OR_FILE_URI_EVENT_REPORTED__EVENT_TYPE__CONTENT_URI_WITHOUT_CALLER_READ_PERMISSION;
 import static com.android.server.uri.UriGrantsManagerService.H.PERSIST_URI_GRANTS_MSG;
+import static com.android.server.dataleakprevention.DataLeakPreventionManagerInternal.EXTRA_CONTENT_URI_MODE_FLAGS;
+import static com.android.server.dataleakprevention.DataLeakPreventionManagerInternal.EXTRA_CONTENT_URI_TARGET_PACKAGE_NAME;
 
 import static org.xmlpull.v1.XmlPullParser.END_DOCUMENT;
 import static org.xmlpull.v1.XmlPullParser.START_TAG;
@@ -57,6 +60,8 @@ import android.app.ActivityManagerInternal;
 import android.app.AppGlobals;
 import android.app.GrantedUriPermission;
 import android.app.IUriGrantsManager;
+import android.app.admin.dataleakprevention.DataLeakPreventionVerdict;
+import android.app.admin.dataleakprevention.DataLeakPreventionVerdictBlock;
 import android.content.ClipData;
 import android.content.ContentProvider;
 import android.content.ContentResolver;
@@ -72,6 +77,7 @@ import android.content.pm.ProviderInfo;
 import android.net.Uri;
 import android.os.BadParcelableException;
 import android.os.Binder;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
@@ -80,6 +86,7 @@ import android.os.Process;
 import android.os.RemoteException;
 import android.os.SystemClock;
 import android.os.UserHandle;
+import android.provider.ContactsContract;
 import android.provider.Downloads;
 import android.text.format.DateUtils;
 import android.util.ArrayMap;
@@ -100,6 +107,7 @@ import com.android.server.IoThread;
 import com.android.server.LocalServices;
 import com.android.server.SystemService;
 import com.android.server.SystemServiceManager;
+import com.android.server.dataleakprevention.DataLeakPreventionManagerInternal;
 import com.android.server.privatecompute.PccSandboxManagerInternal;
 
 import com.google.android.collect.Lists;
@@ -139,6 +147,7 @@ public class UriGrantsManagerService extends IUriGrantsManager.Stub implements
     private final H mH;
     ActivityManagerInternal mAmInternal;
     PackageManagerInternal mPmInternal;
+    DataLeakPreventionManagerInternal mDlpmInternal = null;
     UriMetricsHelper mMetricsHelper;
 
     /** File storing persisted {@link #mGrantedUriPermissions}. */
@@ -210,6 +219,10 @@ public class UriGrantsManagerService extends IUriGrantsManager.Stub implements
         };
         service.mAmInternal = LocalServices.getService(ActivityManagerInternal.class);
         service.mPmInternal = LocalServices.getService(PackageManagerInternal.class);
+        if (android.app.dataleakprevention.flags.Flags.enableDataLeakPrevention()) {
+            service.mDlpmInternal =
+                    LocalServices.getService(DataLeakPreventionManagerInternal.class);
+        }
         return service;
     }
 
@@ -244,6 +257,10 @@ public class UriGrantsManagerService extends IUriGrantsManager.Stub implements
             if (phase == PHASE_SYSTEM_SERVICES_READY) {
                 mService.mAmInternal = LocalServices.getService(ActivityManagerInternal.class);
                 mService.mPmInternal = LocalServices.getService(PackageManagerInternal.class);
+                if (android.app.dataleakprevention.flags.Flags.enableDataLeakPrevention()) {
+                    mService.mDlpmInternal =
+                            LocalServices.getService(DataLeakPreventionManagerInternal.class);
+                }
                 mService.mMetricsHelper.registerPuller();
             }
         }
@@ -1221,12 +1238,15 @@ public class UriGrantsManagerService extends IUriGrantsManager.Stub implements
         if (allowDefaultWrite) writeMet = true;
 
         // If this provider says that grants are always required, we need to
-        // consult it directly to determine if the UID has permission
+        // consult it directly to determine if the UID has permission.
+        // For cross-user case, we ignore this, if the provider can't anyway do a cross-user
+        // permission check.
         final boolean forceMet;
         if (ENABLE_DYNAMIC_PERMISSIONS && pi.forceUriPermissions) {
             final int providerUserId = UserHandle.getUserId(pi.applicationInfo.uid);
             final int clientUserId = UserHandle.getUserId(uid);
-            if (providerUserId == clientUserId) {
+            if (providerUserId == clientUserId
+                    || allowContentProviderCrossUserUriPermissionCheck(grantUri, pi)) {
                 forceMet = (mAmInternal.checkContentProviderUriPermission(grantUri.uri,
                         providerUserId, uid, modeFlags) == PackageManager.PERMISSION_GRANTED);
             } else {
@@ -1238,8 +1258,7 @@ public class UriGrantsManagerService extends IUriGrantsManager.Stub implements
             forceMet = true;
         }
 
-        if (!android.app.privatecompute.flags.Flags.enablePccFrameworkSupport()
-                || !Process.isPrivateComputeCoreUid(uid)) {
+        if (!Process.isPrivateComputeCoreUid(uid)) {
             return readMet && writeMet && forceMet;
         }
 
@@ -1265,6 +1284,21 @@ public class UriGrantsManagerService extends IUriGrantsManager.Stub implements
         }
         // Standard Fallback
         return readMet && writeMet && forceMet;
+    }
+
+    /*
+     * Only allowed if the provider belongs to the Contacts Authority and has the relevant
+     * INTERACT_ACROSS_USERS or INTERACT_ACROSS_USERS_FULL permissions.
+     * com.android.contactspicker.cts.ContactsPickerSelectionTest#actionPickSelection_PhoneOnly
+     * is the CTS test to verify this behavior.
+     */
+    private boolean allowContentProviderCrossUserUriPermissionCheck(GrantUri grantUri,
+            ProviderInfo pi) {
+        return ContactsContract.AUTHORITY.equals(grantUri.uri.getAuthority())
+                && (checkUidPermission(INTERACT_ACROSS_USERS, pi.applicationInfo.uid)
+                    == PERMISSION_GRANTED
+                || checkUidPermission(INTERACT_ACROSS_USERS_FULL, pi.applicationInfo.uid)
+                    == PERMISSION_GRANTED);
     }
 
     @GuardedBy("mLock")
@@ -1350,12 +1384,15 @@ public class UriGrantsManagerService extends IUriGrantsManager.Stub implements
         final int callingAppId = UserHandle.getAppId(callingUid);
         if ((callingAppId == SYSTEM_UID) || (callingAppId == ROOT_UID)) {
             if ("com.android.settings.files".equals(grantUri.uri.getAuthority())
-                    || "com.android.settings.module_licenses".equals(grantUri.uri.getAuthority())) {
+                    || "com.android.settings.module_licenses".equals(grantUri.uri.getAuthority())
+                    || "com.android.server.companion.universalclipboard.fileprovider"
+                            .equals(grantUri.uri.getAuthority())) {
                 // Exempted authority for
                 // 1. cropping user photos and sharing a generated license html
                 //    file in Settings app
                 // 2. sharing a generated license html file in TvSettings app
                 // 3. Sharing module license files from Settings app
+                // 4. sharing files copied from nearby devices owned by the same user.
             } else {
                 Slog.w(TAG, "For security reasons, the system cannot issue a Uri permission"
                         + " grant to " + grantUri + "; use startActivityAsCaller() instead");
@@ -1386,8 +1423,7 @@ public class UriGrantsManagerService extends IUriGrantsManager.Stub implements
         if (targetUid >= 0) {
             // PCC UIDs must never be granted write permissions to content providers that are not
             // themselves PCC or trusted.
-            if (android.app.privatecompute.flags.Flags.enablePccFrameworkSupport()
-                    && Process.isPrivateComputeCoreUid(targetUid)) {
+            if (Process.isPrivateComputeCoreUid(targetUid)) {
                 if ((modeFlags & Intent.FLAG_GRANT_WRITE_URI_PERMISSION) != 0) {
                     if (!isPccOrTrustedProvider(pi)) {
                         throw new SecurityException("PCC UIDs cannot be granted write access to"
@@ -1522,6 +1558,15 @@ public class UriGrantsManagerService extends IUriGrantsManager.Stub implements
             }
         }
 
+        if (targetUid > 0
+                && !isUriPermissionGrantAllowedByDlp(grantUri, targetPkg, targetUid, modeFlags)) {
+            throw new SecurityException(
+                    "Data Leak Prevention policy blocked URI grant to UID "
+                            + targetUid
+                            + " for URI "
+                            + grantUri.uri.toSafeString());
+        }
+
         return targetUid;
     }
 
@@ -1575,13 +1620,16 @@ public class UriGrantsManagerService extends IUriGrantsManager.Stub implements
 
         // Check if it has general permission to the URI's content provider
         if (checkHoldingPermissionsUnlocked(pi, grantUri, uid, modeFlags)) {
-            return true;
+            return isUriPermissionCheckAllowedByDlp(grantUri, uid, modeFlags);
         }
 
         // Check if it has explicitly granted permissions to the URI
+        boolean hasPermission = false;
         synchronized (mLock) {
-            return checkUriPermissionLocked(grantUri, uid, modeFlags);
+            hasPermission = checkUriPermissionLocked(grantUri, uid, modeFlags);
         }
+        hasPermission = hasPermission && isUriPermissionCheckAllowedByDlp(grantUri, uid, modeFlags);
+        return hasPermission;
     }
 
     /**
@@ -1731,25 +1779,23 @@ public class UriGrantsManagerService extends IUriGrantsManager.Stub implements
             out.startDocument(null, true);
             out.startTag(null, TAG_URI_GRANTS);
             for (UriPermission.Snapshot perm : persist) {
-                if (android.permission.flags.Flags.uriGrantAttributeSizeCheckEnabled()) {
-                    // Do pre-validation then serialize
-                    if (perm.uri == null || perm.sourcePkg == null || perm.targetPkg == null) {
-                        Slog.w(TAG, "Skipping grant with missing data");
-                        continue;
-                    }
-                    if (!stringSizeWithinBounds(perm.uri.toString(), MAX_XML_STRING_ATTR_SIZE)) {
-                        Slog.w(TAG, "Skipping grant: URI too long");
-                        continue;
-                    }
-                    if (!stringSizeWithinBounds(
-                            perm.sourcePkg,
-                            MAX_PACKAGE_NAME_SIZE)
-                            || !stringSizeWithinBounds(
-                            perm.targetPkg,
-                            MAX_PACKAGE_NAME_SIZE)) {
-                        Slog.w(TAG, "Skipping grant: Package name too long");
-                        continue;
-                    }
+                // Do pre-validation then serialize
+                if (perm.uri == null || perm.sourcePkg == null || perm.targetPkg == null) {
+                    Slog.w(TAG, "Skipping grant with missing data");
+                    continue;
+                }
+                if (!stringSizeWithinBounds(perm.uri.toString(), MAX_XML_STRING_ATTR_SIZE)) {
+                    Slog.w(TAG, "Skipping grant: URI too long");
+                    continue;
+                }
+                if (!stringSizeWithinBounds(
+                        perm.sourcePkg,
+                        MAX_PACKAGE_NAME_SIZE)
+                        || !stringSizeWithinBounds(
+                        perm.targetPkg,
+                        MAX_PACKAGE_NAME_SIZE)) {
+                    Slog.w(TAG, "Skipping grant: Package name too long");
+                    continue;
                 }
 
                 out.startTag(null, TAG_URI_GRANT);
@@ -1812,16 +1858,28 @@ public class UriGrantsManagerService extends IUriGrantsManager.Stub implements
         }
 
         @Override
+        public void grantUriPermissionFromOwner(IBinder token, int fromUid, String targetPkg,
+                Uri uri, int modeFlags, int sourceUserId, int targetUserId) {
+            UriGrantsManagerService.this.grantUriPermissionFromOwner(
+                    token, fromUid, targetPkg, uri, modeFlags, sourceUserId, targetUserId);
+        }
+
+        @Override
         public boolean checkUriPermission(GrantUri grantUri, int uid, int modeFlags,
                 boolean isFullAccessForContentUri) {
             if (isFullAccessForContentUri) {
                 return UriGrantsManagerService.this.checkContentUriPermissionFullUnlocked(grantUri,
                         uid, modeFlags);
             }
+            boolean hasPermission = false;
             synchronized (mLock) {
-                return UriGrantsManagerService.this.checkUriPermissionLocked(grantUri, uid,
-                        modeFlags);
+                hasPermission =
+                        UriGrantsManagerService.this.checkUriPermissionLocked(
+                                grantUri, uid, modeFlags);
             }
+            hasPermission =
+                    hasPermission && isUriPermissionCheckAllowedByDlp(grantUri, uid, modeFlags);
+            return hasPermission;
         }
 
         @Override
@@ -1964,5 +2022,58 @@ public class UriGrantsManagerService extends IUriGrantsManager.Stub implements
                 }
             }
         }
+    }
+
+    /**
+     * Checks if the URI permission grant is allowed by the Data Leak Prevention policy.
+     *
+     * @param grantUri the URI permission to grant
+     * @param targetPkg the package name of the application to grant the URI permission to
+     * @param targetUid the UID of the application to grant the URI permission to
+     * @param modeFlags the mode flags of the URI permission
+     * @return true if the URI permission grant is allowed, false otherwise
+     */
+    private boolean isUriPermissionGrantAllowedByDlp(
+            GrantUri grantUri, String targetPkg, int targetUid, int modeFlags) {
+        if (mDlpmInternal == null) {
+            // Fail-open if DLP service is not available.
+            return true;
+        }
+        if (!mDlpmInternal.isDataTransferDataLeakPreventionEnabled(grantUri.sourceUserId)) {
+            // DLP is not enabled for the user, return early.
+            return true;
+        }
+        Bundle extras = new Bundle();
+        extras.putInt(EXTRA_CONTENT_URI_MODE_FLAGS, modeFlags);
+        if (targetPkg != null) {
+            extras.putString(EXTRA_CONTENT_URI_TARGET_PACKAGE_NAME, targetPkg);
+        }
+        DataLeakPreventionVerdict verdict =
+                mDlpmInternal.checkContentUriPermissionGrant(grantUri.uri, targetUid, extras);
+        return !(verdict instanceof DataLeakPreventionVerdictBlock);
+    }
+
+    /**
+     * Checks if the URI permission check is allowed by the Data Leak Prevention policy.
+     *
+     * @param grantUri the URI permission to check
+     * @param uid the UID of the application checking for access to the URI
+     * @param modeFlags the mode flags of the URI permission
+     * @return true if the URI permission check is allowed, false otherwise
+     */
+    private boolean isUriPermissionCheckAllowedByDlp(GrantUri grantUri, int uid, int modeFlags) {
+        if (mDlpmInternal == null) {
+            // Fail-open if DLP service is not available.
+            return true;
+        }
+        if (!mDlpmInternal.isDataTransferDataLeakPreventionEnabled(grantUri.sourceUserId)) {
+            // DLP is not enabled for the user, return early.
+            return true;
+        }
+        Bundle extras = new Bundle();
+        extras.putInt(EXTRA_CONTENT_URI_MODE_FLAGS, modeFlags);
+        DataLeakPreventionVerdict verdict =
+                mDlpmInternal.checkContentUriPermissionCheck(grantUri.uri, uid, extras);
+        return !(verdict instanceof DataLeakPreventionVerdictBlock);
     }
 }

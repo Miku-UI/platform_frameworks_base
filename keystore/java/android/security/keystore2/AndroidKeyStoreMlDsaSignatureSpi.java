@@ -16,6 +16,7 @@
 
 package android.security.keystore2;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.hardware.security.keymint.KeyParameter;
 import android.security.keymaster.KeymasterDefs;
@@ -23,8 +24,8 @@ import android.security.keystore.KeyProperties;
 
 import java.security.InvalidKeyException;
 import java.security.Key;
-import java.security.ProviderException;
 import java.security.PrivateKey;
+import java.security.ProviderException;
 import java.security.PublicKey;
 import java.util.List;
 
@@ -35,9 +36,8 @@ import java.util.List;
  * <p>Concrete subclasses are fully compliant with the {@link java.security.Signature} specification
  * given in <a href="https://openjdk.org/jeps/497">JEP 497</a> for the ML-DSA parameter sets
  * supported by Android Keystore (ML-DSA-65 and ML-DSA-87).
- *
- * @hide
  */
+@Hide
 abstract class AndroidKeyStoreMlDsaSignatureSpi extends AndroidKeyStoreSignatureSpiBase {
     /**
      * Whether the given Java Security Standard Algorithm Name is supported.
@@ -111,16 +111,15 @@ abstract class AndroidKeyStoreMlDsaSignatureSpi extends AndroidKeyStoreSignature
         super.engineInitVerify(key);
     }
 
-    // TODO(b/462036047): Use KeymasterDefs constants when KeyMint V5 is frozen.
     @Override
     protected void addAlgorithmSpecificParametersToBegin(
             @NonNull AndroidKeyStoreKey key, @NonNull List<KeyParameter> parameters) {
         String algorithm = getMlDsaAlgorithm(key);
         int variantTag;
         if (algorithm.equalsIgnoreCase(KeyProperties.KEY_ALGORITHM_ML_DSA_65)) {
-            variantTag = KeyProperties.KM_ML_DSA_VARIANT_65;
+            variantTag = KeymasterDefs.KM_ML_DSA_VARIANT_65;
         } else if (algorithm.equalsIgnoreCase(KeyProperties.KEY_ALGORITHM_ML_DSA_87)) {
-            variantTag = KeyProperties.KM_ML_DSA_VARIANT_87;
+            variantTag = KeymasterDefs.KM_ML_DSA_VARIANT_87;
         } else {
             throw new ProviderException(
                     "Can't determine ML-DSA variant from algorithm name: " + algorithm);
@@ -128,9 +127,9 @@ abstract class AndroidKeyStoreMlDsaSignatureSpi extends AndroidKeyStoreSignature
 
         parameters.add(
                 KeyStore2ParameterUtils.makeEnum(
-                        KeymasterDefs.KM_TAG_ALGORITHM, KeyProperties.KM_ALGORITHM_ML_DSA));
+                        KeymasterDefs.KM_TAG_ALGORITHM, KeymasterDefs.KM_ALGORITHM_ML_DSA));
         parameters.add(
-                KeyStore2ParameterUtils.makeEnum(KeyProperties.KM_TAG_ML_DSA_VARIANT, variantTag));
+                KeyStore2ParameterUtils.makeEnum(KeymasterDefs.KM_TAG_ML_DSA_VARIANT, variantTag));
         parameters.add(
                 KeyStore2ParameterUtils.makeEnum(
                         KeymasterDefs.KM_TAG_DIGEST, KeymasterDefs.KM_DIGEST_NONE));

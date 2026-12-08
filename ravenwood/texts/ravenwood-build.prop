@@ -10,10 +10,16 @@ ro.strongbox.manufacturer=Android
 ro.strongbox.model=Ravenwood
 ro.debuggable=1
 
+persist.sys.child_packages_enabled=0
 persist.sys.locale=en-US
 ro.product.locale=en-US
 
 ro.hwui.max_texture_allocation_size=104857600
+
+ro.ravenwood.display.logical_width=800
+ro.ravenwood.display.logical_height=1280
+ro.ravenwood.display.app_width=800
+ro.ravenwood.display.app_height=1280
 
 # Allowlist control:
 # This set is carefully curated to help identify situations where a test may
@@ -22,6 +28,9 @@ ro.hwui.max_texture_allocation_size=104857600
 
 boot.=$$$r
 build.=$$$r
+db.=$$$r
+framework.=$$$r
+log.=$$$r
 product.=$$$r
 soc.=$$$r
 system.=$$$r
@@ -64,6 +73,7 @@ ro.build.id=MAIN
 ro.build.tags=dev-keys
 ro.build.type=userdebug
 ro.build.version.incremental=userdebug.ravenwood.20240101
+ro.build.fingerprint=Android/generic_system/generic:DEV/MAIN/eng:eng/test-keys
 
 # These are what we used to use on Ravenwood, copied here as a reference.
 #ro.build.version.codename=REL

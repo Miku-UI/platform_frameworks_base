@@ -18,10 +18,10 @@ package com.android.systemui.kairos.internal
 
 import androidx.collection.MutableScatterSet
 import androidx.collection.ScatterSet
+import androidx.collection.emptyScatterSet
 import androidx.collection.mutableScatterSetOf
 import com.android.systemui.kairos.internal.util.Bag
 import com.android.systemui.kairos.internal.util.fastForEach
-import java.util.TreeMap
 
 internal val InputTracker = DepthTracker().apply { snapshotIsDirect = true }
 
@@ -73,20 +73,20 @@ internal class DepthTracker {
     var snapshotIndirectDepth: Int = 0
     var snapshotDirectDepth: Int = 0
 
-    private val _snapshotIndirectRoots = MutableScatterSet<MuxDeferredNode<*, *, *, *>>()
+    private var _snapshotIndirectRoots: MutableScatterSet<MuxDeferredNode<*, *, *, *>>? = null
 
     val snapshotIndirectRoots: ScatterSet<MuxDeferredNode<*, *, *, *>>
-        get() = _snapshotIndirectRoots.toScatterSet()
+        get() = _snapshotIndirectRoots ?: emptyScatterSet()
 
-    private val indirectAdditions = MutableScatterSet<MuxDeferredNode<*, *, *, *>>()
-    private val indirectRemovals = MutableScatterSet<MuxDeferredNode<*, *, *, *>>()
+    private var indirectAdditions: MutableScatterSet<MuxDeferredNode<*, *, *, *>>? = null
+    private var indirectRemovals: MutableScatterSet<MuxDeferredNode<*, *, *, *>>? = null
 
     private inline val trackIndirectRootDiffs
         get() = !snapshotIsDirect // && !snapshotIsIndirectRoot
 
-    private val dirty_directUpstreamDepths = TreeMap<Int, Int>()
-    private val dirty_indirectUpstreamDepths = TreeMap<Int, Int>()
-    private val dirty_indirectUpstreamRoots = Bag<MuxDeferredNode<*, *, *, *>>()
+    private val dirty_directUpstreamDepths = SmallIntMap()
+    private var dirty_indirectUpstreamDepths: SmallIntMap? = null
+    private var dirty_indirectUpstreamRoots: Bag<MuxDeferredNode<*, *, *, *>>? = null
     var dirty_directDepth = 0
     private var dirty_indirectDepth = 0
     private var dirty_depthIsDirect = false
@@ -112,19 +112,16 @@ internal class DepthTracker {
 
     // adds an upstream connection, and recalcs depth
     // returns true if depth has changed
-    fun addDirectUpstream(oldDepth: Int?, newDepth: Int): Boolean {
-        if (oldDepth != null) {
-            dirty_directUpstreamDepths.compute(oldDepth) { _, count ->
-                count?.minus(1)?.takeIf { it > 0 }
-            }
+    fun addDirectUpstream(oldDepth: Int, newDepth: Int): Boolean {
+        if (oldDepth >= 0) {
+            dirty_directUpstreamDepths.add(oldDepth, -1)
         }
-        dirty_directUpstreamDepths.compute(newDepth) { _, current -> current?.plus(1) ?: 1 }
+        dirty_directUpstreamDepths.add(newDepth, 1)
         return recalcDepth()
     }
 
     private fun recalcDepth(): Boolean {
-        val newDepth =
-            dirty_directUpstreamDepths.lastEntry()?.let { (maxDepth, _) -> maxDepth + 1 } ?: 0
+        val newDepth = dirty_directUpstreamDepths.maxKeyOrDefault(-1) + 1
 
         val isDirect = dirty_directUpstreamDepths.isNotEmpty()
         val isDirectChanged = dirty_depthIsDirect != isDirect
@@ -135,33 +132,37 @@ internal class DepthTracker {
     }
 
     private fun recalcIndirDepth(): Boolean {
-        val newDepth =
-            dirty_indirectUpstreamDepths.lastEntry()?.let { (maxDepth, _) -> maxDepth + 1 } ?: 0
+        val newDepth = (dirty_indirectUpstreamDepths?.maxKeyOrDefault(-1) ?: -1) + 1
         return (!dirty_depthIsDirect && !dirty_isIndirectRoot && newDepth != dirty_indirectDepth)
             .also { dirty_indirectDepth = newDepth }
     }
 
     fun removeDirectUpstream(depth: Int): Boolean {
-        dirty_directUpstreamDepths.compute(depth) { _, count -> count?.minus(1)?.takeIf { it > 0 } }
+        dirty_directUpstreamDepths.add(depth, -1)
         return recalcDepth()
     }
 
-    fun addIndirectUpstream(oldDepth: Int?, newDepth: Int): Boolean =
+    fun addIndirectUpstream(oldDepth: Int, newDepth: Int): Boolean =
         if (oldDepth == newDepth) {
             false
         } else {
-            if (oldDepth != null) {
-                dirty_indirectUpstreamDepths.compute(oldDepth) { _, current ->
-                    current?.minus(1)?.takeIf { it > 0 }
+            if (oldDepth >= 0) {
+                dirty_indirectUpstreamDepths?.add(oldDepth, -1)
+                if (dirty_indirectUpstreamDepths?.isNotEmpty() == false) {
+                    dirty_indirectUpstreamDepths = null
                 }
             }
-            dirty_indirectUpstreamDepths.compute(newDepth) { _, current -> current?.plus(1) ?: 1 }
+            val depths =
+                dirty_indirectUpstreamDepths
+                    ?: SmallIntMap().also { dirty_indirectUpstreamDepths = it }
+            depths.add(newDepth, 1)
             recalcIndirDepth()
         }
 
     fun removeIndirectUpstream(depth: Int): Boolean {
-        dirty_indirectUpstreamDepths.compute(depth) { _, current ->
-            current?.minus(1)?.takeIf { it > 0 }
+        dirty_indirectUpstreamDepths?.add(depth, -1)
+        if (dirty_indirectUpstreamDepths?.isNotEmpty() == false) {
+            dirty_indirectUpstreamDepths = null
         }
         return recalcIndirDepth()
     }
@@ -173,29 +174,58 @@ internal class DepthTracker {
     ): Boolean {
         val addsChanged =
             additions
-                ?.let { dirty_indirectUpstreamRoots.addAll(additions, butNot) }
+                ?.let {
+                    val roots =
+                        dirty_indirectUpstreamRoots
+                            ?: Bag<MuxDeferredNode<*, *, *, *>>().also {
+                                dirty_indirectUpstreamRoots = it
+                            }
+                    roots.addAll(additions, butNot)
+                }
                 ?.let { newlyAdded ->
                     if (trackIndirectRootDiffs) {
                         val remainder = indirectRemovals.applyRemovalDiff(newlyAdded)
-                        indirectAdditions.addAll(remainder)
+                        val adds =
+                            indirectAdditions
+                                ?: mutableScatterSetOf<MuxDeferredNode<*, *, *, *>>().also {
+                                    indirectAdditions = it
+                                }
+                        adds.addAll(remainder)
                     }
                     true
                 } ?: false
         val removalsChanged =
             removals
-                ?.let { dirty_indirectUpstreamRoots.removeAll(removals) }
+                ?.let {
+                    val roots =
+                        dirty_indirectUpstreamRoots
+                            ?: Bag<MuxDeferredNode<*, *, *, *>>().also {
+                                dirty_indirectUpstreamRoots = it
+                            }
+                    roots.removeAll(removals)
+                }
                 ?.let { fullyRemoved ->
+                    if (dirty_indirectUpstreamRoots?.isEmpty() == true) {
+                        dirty_indirectUpstreamRoots = null
+                    }
                     if (trackIndirectRootDiffs) {
                         val remainder = indirectAdditions.applyRemovalDiff(fullyRemoved)
-                        indirectRemovals.addAll(remainder)
+                        val rems =
+                            indirectRemovals
+                                ?: mutableScatterSetOf<MuxDeferredNode<*, *, *, *>>().also {
+                                    indirectRemovals = it
+                                }
+                        rems.addAll(remainder)
                     }
                     true
                 } ?: false
         return (!dirty_depthIsDirect && (addsChanged || removalsChanged))
     }
 
-    private fun <T> MutableScatterSet<T>.applyRemovalDiff(changeSet: ScatterSet<T>): ScatterSet<T> {
-        if (isEmpty()) return changeSet
+    private fun <T> MutableScatterSet<T>?.applyRemovalDiff(
+        changeSet: ScatterSet<T>
+    ): ScatterSet<T> {
+        if (this == null || isEmpty()) return changeSet
         val remainder = mutableScatterSetOf<T>()
         changeSet.forEach { element ->
             if (!remove(element)) {
@@ -219,8 +249,9 @@ internal class DepthTracker {
     }
 
     fun applyChanges(
+        evalScope: EvalScope,
         scheduler: Scheduler,
-        downstreamSet: DownstreamSet,
+        downstream: SchedulableTarget?,
         owner: MuxNode<*, *, *, *>,
     ) {
         when {
@@ -228,7 +259,7 @@ internal class DepthTracker {
                 if (snapshotIsDirect) {
                     val oldDepth = snapshotDirectDepth
                     reset(owner as? MuxDeferredNode<*, *, *, *>)
-                    downstreamSet.adjustDirectUpstream(
+                    downstream?.adjustDirectUpstream(
                         scheduler,
                         oldDepth = oldDepth,
                         newDepth = dirty_directDepth,
@@ -237,7 +268,7 @@ internal class DepthTracker {
                     val oldIndirectDepth = snapshotIndirectDepth
                     val oldIndirectSet = snapshotIndirectRoots
                     reset(owner as? MuxDeferredNode<*, *, *, *>)
-                    downstreamSet.moveIndirectUpstreamToDirect(
+                    downstream?.moveIndirectUpstreamToDirect(
                         scheduler,
                         oldIndirectDepth = oldIndirectDepth,
                         oldIndirectSet = oldIndirectSet,
@@ -250,13 +281,13 @@ internal class DepthTracker {
                 if (snapshotIsDirect) {
                     val oldDirectDepth = snapshotDirectDepth
                     val newIndirectSet = buildScatterSet {
-                        dirty_indirectUpstreamRoots.addAllKeysTo(this)
+                        dirty_indirectUpstreamRoots?.addAllKeysTo(this)
                         if (dirty_isIndirectRoot) {
                             add(owner as MuxDeferredNode<*, *, *, *>)
                         }
                     }
                     reset(owner as? MuxDeferredNode<*, *, *, *>)
-                    downstreamSet.moveDirectUpstreamToIndirect(
+                    downstream?.moveDirectUpstreamToIndirect(
                         scheduler,
                         oldDirectDepth = oldDirectDepth,
                         newIndirectDepth = dirty_indirectDepth,
@@ -266,19 +297,19 @@ internal class DepthTracker {
                     val oldDepth = snapshotIndirectDepth
                     val wasIndirectRoot = snapshotIsIndirectRoot
                     val removals = buildScatterSet {
-                        addAll(indirectRemovals)
+                        indirectRemovals?.let { addAll(it) }
                         if (wasIndirectRoot && !dirty_isIndirectRoot) {
                             add(owner as MuxDeferredNode<*, *, *, *>)
                         }
                     }
                     val additions = buildScatterSet {
-                        addAll(indirectAdditions)
+                        indirectAdditions?.let { addAll(it) }
                         if (!wasIndirectRoot && dirty_isIndirectRoot) {
                             add(owner as MuxDeferredNode<*, *, *, *>)
                         }
                     }
                     reset(owner as? MuxDeferredNode<*, *, *, *>)
-                    downstreamSet.adjustIndirectUpstream(
+                    downstream?.adjustIndirectUpstream(
                         scheduler,
                         oldDepth = oldDepth,
                         newDepth = dirty_indirectDepth,
@@ -291,11 +322,12 @@ internal class DepthTracker {
             else -> {
                 // die
                 owner.lifecycle.lifecycleState = MuxLifecycleState.Dead
+                owner.die(evalScope)
 
                 if (snapshotIsDirect) {
-                    downstreamSet.removeDirectUpstream(scheduler, depth = snapshotDirectDepth)
+                    downstream?.removeDirectUpstream(scheduler, depth = snapshotDirectDepth)
                 } else {
-                    downstreamSet.removeIndirectUpstream(
+                    downstream?.removeIndirectUpstream(
                         scheduler,
                         depth = snapshotIndirectDepth,
                         indirectSet = snapshotIndirectRoots,
@@ -307,7 +339,8 @@ internal class DepthTracker {
 
     fun dirty_hasDirectUpstream(): Boolean = dirty_depthIsDirect
 
-    private fun dirty_hasIndirectUpstream(): Boolean = dirty_indirectUpstreamRoots.isNotEmpty()
+    private fun dirty_hasIndirectUpstream(): Boolean =
+        dirty_indirectUpstreamRoots?.isNotEmpty() ?: false
 
     override fun toString(): String =
         "DepthTracker(" +
@@ -326,19 +359,30 @@ internal class DepthTracker {
         snapshotDirectDepth = dirty_directDepth
         snapshotIndirectDepth = dirty_indirectDepth
         if (
-            indirectAdditions.isNotEmpty() ||
-                indirectRemovals.isNotEmpty() ||
+            (indirectAdditions?.isNotEmpty() ?: false) ||
+                (indirectRemovals?.isNotEmpty() ?: false) ||
                 snapshotIsIndirectRoot != dirty_isIndirectRoot
         ) {
-            _snapshotIndirectRoots.clear()
-            dirty_indirectUpstreamRoots.addAllKeysTo(_snapshotIndirectRoots)
-            if (dirty_isIndirectRoot) {
-                _snapshotIndirectRoots.add(owner!!)
+            val hasRoots =
+                (dirty_indirectUpstreamRoots?.isNotEmpty() ?: false) || dirty_isIndirectRoot
+            if (hasRoots) {
+                val snapshotRoots =
+                    _snapshotIndirectRoots
+                        ?: mutableScatterSetOf<MuxDeferredNode<*, *, *, *>>().also {
+                            _snapshotIndirectRoots = it
+                        }
+                snapshotRoots.clear()
+                dirty_indirectUpstreamRoots?.addAllKeysTo(snapshotRoots)
+                if (dirty_isIndirectRoot) {
+                    snapshotRoots.add(owner!!)
+                }
+            } else {
+                _snapshotIndirectRoots = null
             }
         }
         snapshotIsIndirectRoot = dirty_isIndirectRoot
-        indirectAdditions.clear()
-        indirectRemovals.clear()
+        indirectAdditions = null
+        indirectRemovals = null
     }
 
     fun isDirty(): Boolean =
@@ -348,8 +392,8 @@ internal class DepthTracker {
                 dirty_depthIsDirect ||
                     snapshotIsIndirectRoot != dirty_isIndirectRoot ||
                     snapshotIndirectDepth != dirty_indirectDepth ||
-                    indirectAdditions.isNotEmpty() ||
-                    indirectRemovals.isNotEmpty()
+                    (indirectAdditions?.isNotEmpty() ?: false) ||
+                    (indirectRemovals?.isNotEmpty() ?: false)
         }
 
     fun dirty_depthIncreased(): Boolean =
@@ -362,31 +406,73 @@ internal class DepthTracker {
  */
 internal class DownstreamSet {
 
-    val outputs = MutableScatterSet<Output<*>>(initialCapacity = 0)
-    val stateWriters = ArrayList<StateSource<*>>(/* initialCapacity= */ 0)
-    val muxMovers = MutableScatterSet<MuxDeferredNode<*, *, *, *>>(initialCapacity = 0)
-    val nodes = MutableScatterSet<SchedulableNode>(initialCapacity = 0)
+    private var _outputs: MutableScatterSet<Output<*>>? = null
+    private var _stateWriters: ArrayList<StateSource<*>>? = null
+    private var _muxMovers: MutableScatterSet<MuxDeferredNode<*, *, *, *>>? = null
+    private var _nodes: MutableScatterSet<SchedulableNode>? = null
 
-    fun add(schedulable: Schedulable) {
-        when (schedulable) {
-            is Schedulable.S -> stateWriters.add(schedulable.state)
-            is Schedulable.M -> muxMovers.add(schedulable.muxMover)
-            is Schedulable.N -> nodes.add(schedulable.node)
-            is Schedulable.O -> outputs.add(schedulable.output)
-        }
+    val outputs: ScatterSet<Output<*>>
+        get() = _outputs ?: emptyScatterSet()
+
+    val stateWriters: List<StateSource<*>>
+        get() = _stateWriters ?: emptyList()
+
+    val muxMovers: ScatterSet<MuxDeferredNode<*, *, *, *>>
+        get() = _muxMovers ?: emptyScatterSet()
+
+    val nodes: ScatterSet<SchedulableNode>
+        get() = _nodes ?: emptyScatterSet()
+
+    fun isEmpty(): Boolean =
+        (_nodes?.isEmpty() ?: true) &&
+            (_outputs?.isEmpty() ?: true) &&
+            (_muxMovers?.isEmpty() ?: true) &&
+            (_stateWriters?.isEmpty() ?: true)
+
+    fun add(target: SchedulableTarget) {
+        target.addTo(this)
     }
 
-    fun remove(schedulable: Schedulable) {
-        when (schedulable) {
-            is Schedulable.S -> error("WTF: latches are never removed")
-            is Schedulable.M -> muxMovers.remove(schedulable.muxMover)
-            is Schedulable.N -> nodes.remove(schedulable.node)
-            is Schedulable.O -> outputs.remove(schedulable.output)
-        }
+    fun addMuxMover(target: MuxDeferredNode<*, *, *, *>) {
+        val set =
+            _muxMovers
+                ?: mutableScatterSetOf<MuxDeferredNode<*, *, *, *>>().also { _muxMovers = it }
+        set.add(target)
+    }
+
+    fun removeMuxMover(target: MuxDeferredNode<*, *, *, *>) {
+        _muxMovers?.remove(target)
+    }
+
+    fun addSchedulableNode(target: SchedulableNode) {
+        val set = _nodes ?: mutableScatterSetOf<SchedulableNode>().also { _nodes = it }
+        set.add(target)
+    }
+
+    fun removeSchedulableNode(target: SchedulableNode) {
+        _nodes?.remove(target)
+    }
+
+    fun addOutput(target: Output<*>) {
+        val set = _outputs ?: mutableScatterSetOf<Output<*>>().also { _outputs = it }
+        set.add(target)
+    }
+
+    fun removeOutput(output: Output<*>) {
+        _outputs?.remove(output)
+    }
+
+    fun addStateWriter(target: StateSource<*>) {
+        val list = _stateWriters ?: ArrayList<StateSource<*>>(2).also { _stateWriters = it }
+        list.add(target)
+    }
+
+    fun remove(target: SchedulableTarget) {
+        target.removeFrom(this)
     }
 
     fun adjustDirectUpstream(scheduler: Scheduler, oldDepth: Int, newDepth: Int) {
-        nodes.forEach { node -> node.adjustDirectUpstream(scheduler, oldDepth, newDepth) }
+        _nodes?.forEach { node -> node.adjustDirectUpstream(scheduler, oldDepth, newDepth) }
     }
 
     fun moveIndirectUpstreamToDirect(
@@ -395,7 +481,7 @@ internal class DownstreamSet {
         oldIndirectSet: ScatterSet<MuxDeferredNode<*, *, *, *>>,
         newDirectDepth: Int,
     ) {
-        nodes.forEach { node ->
+        _nodes?.forEach { node ->
             node.moveIndirectUpstreamToDirect(
                 scheduler,
                 oldIndirectDepth,
@@ -403,8 +489,8 @@ internal class DownstreamSet {
                 newDirectDepth,
             )
         }
-        muxMovers.forEach { mover ->
-            mover.moveIndirectPatchNodeToDirect(scheduler, oldIndirectDepth, oldIndirectSet)
+        _muxMovers?.forEach { mover ->
+            mover.moveIndirectPatchNodeToDirect(scheduler, oldIndirectSet)
         }
     }
 
@@ -415,11 +501,11 @@ internal class DownstreamSet {
         removals: ScatterSet<MuxDeferredNode<*, *, *, *>>,
         additions: ScatterSet<MuxDeferredNode<*, *, *, *>>,
     ) {
-        nodes.forEach { node ->
+        _nodes?.forEach { node ->
             node.adjustIndirectUpstream(scheduler, oldDepth, newDepth, removals, additions)
         }
-        muxMovers.forEach { mover ->
-            mover.adjustIndirectPatchNode(scheduler, oldDepth, newDepth, removals, additions)
+        _muxMovers?.forEach { mover ->
+            mover.adjustIndirectPatchNode(scheduler, removals, additions)
         }
     }
 
@@ -429,7 +515,7 @@ internal class DownstreamSet {
         newIndirectDepth: Int,
         newIndirectSet: ScatterSet<MuxDeferredNode<*, *, *, *>>,
     ) {
-        nodes.forEach { node ->
+        _nodes?.forEach { node ->
             node.moveDirectUpstreamToIndirect(
                 scheduler,
                 oldDirectDepth,
@@ -437,8 +523,8 @@ internal class DownstreamSet {
                 newIndirectSet,
             )
         }
-        muxMovers.forEach { mover ->
-            mover.moveDirectPatchNodeToIndirect(scheduler, newIndirectDepth, newIndirectSet)
+        _muxMovers?.forEach { mover ->
+            mover.moveDirectPatchNodeToIndirect(scheduler, newIndirectSet)
         }
     }
 
@@ -447,40 +533,67 @@ internal class DownstreamSet {
         depth: Int,
         indirectSet: ScatterSet<MuxDeferredNode<*, *, *, *>>,
     ) {
-        nodes.forEach { node -> node.removeIndirectUpstream(scheduler, depth, indirectSet) }
-        muxMovers.forEach { mover -> mover.removeIndirectPatchNode(scheduler, depth, indirectSet) }
-        outputs.forEach { output -> output.kill() }
-        stateWriters.fastForEach { writer -> writer.kill() }
+        _nodes?.forEach { node -> node.removeIndirectUpstream(scheduler, depth, indirectSet) }
+        _muxMovers?.forEach { mover -> mover.removeIndirectPatchNode(scheduler, indirectSet) }
+        _outputs?.forEach { output -> output.kill() }
+        _stateWriters?.fastForEach { writer -> writer.kill() }
     }
 
     fun removeDirectUpstream(scheduler: Scheduler, depth: Int) {
-        nodes.forEach { node -> node.removeDirectUpstream(scheduler, depth) }
-        muxMovers.forEach { mover -> mover.removeDirectPatchNode(scheduler) }
-        outputs.forEach { output -> output.kill() }
-        stateWriters.fastForEach { writer -> writer.kill() }
+        _nodes?.forEach { node -> node.removeDirectUpstream(scheduler, depth) }
+        _muxMovers?.forEach { mover -> mover.removeDirectPatchNode(scheduler) }
+        _outputs?.forEach { output -> output.kill() }
+        _stateWriters?.fastForEach { writer -> writer.kill() }
     }
 
     fun clear() {
-        outputs.clear()
-        stateWriters.clear()
-        muxMovers.clear()
-        nodes.clear()
+        _outputs = null
+        _stateWriters = null
+        _muxMovers = null
+        _nodes = null
     }
 }
 
-// TODO: remove this indirection
-internal sealed interface Schedulable {
-    data class S constructor(val state: StateSource<*>) : Schedulable
+internal sealed interface SchedulableTarget {
+    fun addTo(downstreamSet: DownstreamSet)
 
-    data class M constructor(val muxMover: MuxDeferredNode<*, *, *, *>) : Schedulable
+    fun removeFrom(downstreamSet: DownstreamSet)
 
-    data class N constructor(val node: SchedulableNode) : Schedulable
+    fun adjustDirectUpstream(scheduler: Scheduler, oldDepth: Int, newDepth: Int)
 
-    data class O constructor(val output: Output<*>) : Schedulable
+    fun moveIndirectUpstreamToDirect(
+        scheduler: Scheduler,
+        oldIndirectDepth: Int,
+        oldIndirectSet: ScatterSet<MuxDeferredNode<*, *, *, *>>,
+        newDirectDepth: Int,
+    )
+
+    fun adjustIndirectUpstream(
+        scheduler: Scheduler,
+        oldDepth: Int,
+        newDepth: Int,
+        removals: ScatterSet<MuxDeferredNode<*, *, *, *>>,
+        additions: ScatterSet<MuxDeferredNode<*, *, *, *>>,
+    )
+
+    fun moveDirectUpstreamToIndirect(
+        scheduler: Scheduler,
+        oldDirectDepth: Int,
+        newIndirectDepth: Int,
+        newIndirectSet: ScatterSet<MuxDeferredNode<*, *, *, *>>,
+    )
+
+    fun removeIndirectUpstream(
+        scheduler: Scheduler,
+        depth: Int,
+        indirectSet: ScatterSet<MuxDeferredNode<*, *, *, *>>,
+    )
+
+    fun removeDirectUpstream(scheduler: Scheduler, depth: Int)
+
+    /** schedule this node w/ given NodeEvalScope */
+    fun schedule(logIndent: Int, evalScope: EvalScope)
 }
-
-internal fun DownstreamSet.isEmpty() =
-    nodes.isEmpty() && outputs.isEmpty() && muxMovers.isEmpty() && stateWriters.isEmpty()
 
 @Suppress("NOTHING_TO_INLINE") internal inline fun DownstreamSet.isNotEmpty() = !isEmpty()
 
@@ -494,4 +607,76 @@ internal fun scheduleAll(
     downstreamSet.outputs.forEach { output -> output.schedule(logIndent, evalScope) }
     downstreamSet.stateWriters.fastForEach { writer -> writer.schedule(logIndent, evalScope) }
     return downstreamSet.isNotEmpty()
+}
+
+internal class SmallIntMap {
+    private var array = IntArray(8) // key-value pairs: [k0, v0, k1, v1, ...]
+    private var size = 0
+    private var cachedMaxKey: Int = -1
+
+    fun add(key: Int, delta: Int) {
+        for (i in 0 until size) {
+            if (array[i * 2] == key) {
+                val newValue = array[i * 2 + 1] + delta
+                if (newValue <= 0) {
+                    removeAt(i)
+                    if (key == cachedMaxKey) {
+                        recomputeMaxKey()
+                    }
+                } else {
+                    array[i * 2 + 1] = newValue
+                }
+                return
+            }
+        }
+        if (delta > 0) {
+            ensureCapacity()
+            array[size * 2] = key
+            array[size * 2 + 1] = delta
+            size++
+            cachedMaxKey = if (cachedMaxKey == -1) key else maxOf(cachedMaxKey, key)
+        }
+    }
+
+    private fun removeAt(index: Int) {
+        val lastIndex = size - 1
+        if (index < lastIndex) {
+            array[index * 2] = array[lastIndex * 2]
+            array[index * 2 + 1] = array[lastIndex * 2 + 1]
+        }
+        size--
+    }
+
+    private fun recomputeMaxKey() {
+        if (size == 0) {
+            cachedMaxKey = -1
+            return
+        }
+        var max = array[0]
+        for (i in 1 until size) {
+            val key = array[i * 2]
+            if (key > max) max = key
+        }
+        cachedMaxKey = max
+    }
+
+    private fun ensureCapacity() {
+        if (size * 2 >= array.size) {
+            array = array.copyOf(array.size * 2)
+        }
+    }
+
+    fun isNotEmpty(): Boolean = size > 0
+
+    fun maxKeyOrDefault(defaultValue: Int): Int =
+        if (cachedMaxKey == -1) defaultValue else cachedMaxKey
+
+    override fun toString() = buildString {
+        append("{")
+        for (i in 0 until size) {
+            if (i > 0) append(", ")
+            append(array[i * 2]).append("=").append(array[i * 2 + 1])
+        }
+        append("}")
+    }
 }

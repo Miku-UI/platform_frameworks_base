@@ -16,8 +16,6 @@
 
 package com.android.server.accessibility;
 
-import static com.android.server.accessibility.Flags.keyEventDispatcherFixFlushRaceCondition;
-
 import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.AccessibilityServiceInfo;
 import android.accessibilityservice.AccessibilityTrace;
@@ -25,6 +23,7 @@ import android.accessibilityservice.IAccessibilityServiceClient;
 import android.annotation.Nullable;
 import android.annotation.PermissionManuallyEnforced;
 import android.annotation.RequiresNoPermission;
+import android.annotation.UserIdInt;
 import android.app.UiAutomation;
 import android.content.ComponentName;
 import android.content.Context;
@@ -36,6 +35,7 @@ import android.os.IBinder.DeathRecipient;
 import android.os.Looper;
 import android.os.RemoteCallback;
 import android.os.RemoteException;
+import android.os.UserHandle;
 import android.util.Slog;
 import android.view.Display;
 import android.view.accessibility.AccessibilityEvent;
@@ -56,16 +56,33 @@ class UiAutomationManager {
             new ComponentName("com.android.server.accessibility", "UiAutomation");
     private static final String LOG_TAG = UiAutomationManager.class.getSimpleName();
 
+    /**
+     * The initial delay between connection attempts when waiting for windows to be ready.
+     * Connection retries use an exponential backoff strategy (doubling the delay on each
+     * retry attempt) until {@link #MAX_CONNECTION_RETRY_DELAY_MS} is reached.
+     */
+    private static final long INITIAL_CONNECTION_RETRY_DELAY_MS = 10L;
+
+    /**
+     * The maximum delay cap between connection attempts (1000ms / 1 second). Once the retry delay
+     * reaches this cap, the connection setup times out and completes anyway.
+     */
+    private static final long MAX_CONNECTION_RETRY_DELAY_MS = 1000L;
+
     private final Object mLock;
 
     private UiAutomationService mUiAutomationService;
+    private IAccessibilityServiceClient mServiceClient;
 
-    private AbstractAccessibilityServiceConnection.SystemSupport mSystemSupport;
+    private AccessibilitySystemSupport mSystemSupport;
 
     private int mUiAutomationFlags;
+    @UserIdInt
+    private final int mAssignedUserId;
 
-    UiAutomationManager(Object lock) {
+    UiAutomationManager(Object lock, @UserIdInt int userId) {
         mLock = lock;
+        mAssignedUserId = userId;
     }
 
     private IBinder mUiAutomationServiceOwner;
@@ -97,7 +114,7 @@ class UiAutomationManager {
             Context context, AccessibilityServiceInfo accessibilityServiceInfo,
             int id, Handler mainHandler,
             AccessibilitySecurityPolicy securityPolicy,
-            AbstractAccessibilityServiceConnection.SystemSupport systemSupport,
+            AccessibilitySystemSupport systemSupport,
             AccessibilityTrace trace,
             WindowManagerInternal windowManagerInternal,
             SystemActionPerformer systemActionPerformer,
@@ -122,6 +139,7 @@ class UiAutomationManager {
 
         mUiAutomationFlags = flags;
         mSystemSupport = systemSupport;
+        mServiceClient = serviceClient;
         // Ignore registering UiAutomation if it is not allowed to use the accessibility
         // subsystem.
         if (!useAccessibility()) {
@@ -129,11 +147,17 @@ class UiAutomationManager {
         }
         mUiAutomationService = new UiAutomationService(context, accessibilityServiceInfo, id,
                 mainHandler, mLock, securityPolicy, systemSupport, trace, windowManagerInternal,
-                systemActionPerformer, awm);
+                systemActionPerformer, awm,
+                Flags.enableConcurrentUiAutomation()
+                        ? mAssignedUserId
+                        : securityPolicy.getCurrentUserIdLocked());
         mUiAutomationServiceOwner = owner;
         mUiAutomationService.mClient = serviceClient;
+        // Set mClientBinder to keep track of the client connection and allow the base class
+        // to handle lifecycle check (isConnectedLocked) and death link unregistration.
+        mUiAutomationService.mClientBinder = serviceClient.asBinder();
         try {
-            mUiAutomationService.mClient.asBinder().linkToDeath(mUiAutomationService, 0);
+            mUiAutomationService.mClientBinder.linkToDeath(mUiAutomationService, 0);
         } catch (RemoteException re) {
             Slog.e(LOG_TAG, "Failed registering death link: " + re);
             destroyUiAutomationService();
@@ -157,6 +181,16 @@ class UiAutomationManager {
                         + " not registered!");
             }
             destroyUiAutomationService();
+        }
+    }
+
+    boolean ownsServiceClient(IAccessibilityServiceClient serviceClient) {
+        if (serviceClient == null) {
+            return false;
+        }
+        synchronized (mLock) {
+            return mServiceClient != null
+                    && mServiceClient.asBinder() == serviceClient.asBinder();
         }
     }
 
@@ -230,7 +264,6 @@ class UiAutomationManager {
     private void destroyUiAutomationService() {
         synchronized (mLock) {
             if (mUiAutomationService != null) {
-                mUiAutomationService.mClient.asBinder().unlinkToDeath(mUiAutomationService, 0);
                 mUiAutomationService.onRemoved();
                 mUiAutomationService.resetLocked();
                 mUiAutomationService = null;
@@ -241,7 +274,8 @@ class UiAutomationManager {
                 }
             }
             mUiAutomationFlags = 0;
-            mSystemSupport.onClientChangeLocked(false);
+            mServiceClient = null;
+            mSystemSupport.onClientChangeLocked(false, mAssignedUserId);
         }
     }
 
@@ -251,12 +285,13 @@ class UiAutomationManager {
         UiAutomationService(Context context, AccessibilityServiceInfo accessibilityServiceInfo,
                 int id, Handler mainHandler, Object lock,
                 AccessibilitySecurityPolicy securityPolicy,
-                SystemSupport systemSupport, AccessibilityTrace trace,
+                AccessibilitySystemSupport systemSupport, AccessibilityTrace trace,
                 WindowManagerInternal windowManagerInternal,
-                SystemActionPerformer systemActionPerformer, AccessibilityWindowManager awm) {
+                SystemActionPerformer systemActionPerformer,
+                AccessibilityWindowManager awm, @UserIdInt int userId) {
             super(context, COMPONENT_NAME, accessibilityServiceInfo, id, mainHandler, lock,
                     securityPolicy, systemSupport, trace, windowManagerInternal,
-                    systemActionPerformer, awm);
+                    systemActionPerformer, awm, userId);
             final boolean isMainHandler = mainHandler.getLooper() == Looper.getMainLooper();
             final String errorMessage = "UiAutomationService must use the main handler";
             if (Build.IS_USERDEBUG || Build.IS_ENG) {
@@ -271,45 +306,88 @@ class UiAutomationManager {
         void connectServiceUnknownThread() {
             // This needs to be done on the main thread
             mMainHandler.post(
-                    () -> {
-                        try {
-                            final IAccessibilityServiceClient client;
-                            final UiAutomationService uiAutomationService;
-                            synchronized (mLock) {
-                                client = mClient;
-                                uiAutomationService = mUiAutomationService;
-                                if (client == null) {
-                                    mClientBinder = null;
-                                } else {
-                                    mClientBinder = mClient.asBinder();
-                                    mClientBinder.linkToDeath(this, 0);
+                    new Runnable() {
+                        private long mWaitTimeMs = INITIAL_CONNECTION_RETRY_DELAY_MS;
+
+                        @Override
+                        public void run() {
+                            try {
+                                final IAccessibilityServiceClient client;
+                                final UiAutomationService uiAutomationService;
+                                final boolean retrieveInteractiveWindows;
+                                synchronized (mLock) {
+                                    client = mClient;
+                                    uiAutomationService = mUiAutomationService;
+                                    retrieveInteractiveWindows = (uiAutomationService != null)
+                                            && uiAutomationService.mRetrieveInteractiveWindows;
                                 }
-                            }
-                            // If the client is null, the UiAutomation has been shut down on
-                            // another thread.
-                            if (client != null && uiAutomationService != null) {
-                                uiAutomationService.addWindowTokensForAllDisplays();
-                                if (mTrace.isA11yTracingEnabledForTypes(
-                                        AccessibilityTrace.FLAGS_ACCESSIBILITY_SERVICE_CLIENT)) {
-                                    mTrace.logTrace(
-                                            "UiAutomationService.connectServiceUnknownThread",
-                                            AccessibilityTrace.FLAGS_ACCESSIBILITY_SERVICE_CLIENT,
-                                            "serviceConnection="
-                                                    + this
-                                                    + ";connectionId="
-                                                    + mId
-                                                    + "windowToken="
-                                                    + mOverlayWindowTokens.get(
-                                                            Display.DEFAULT_DISPLAY));
+                                // If the client is null, the UiAutomation has been shut down on
+                                // another thread.
+                                if (client != null && uiAutomationService != null) {
+                                    // WMS window updates are asynchronous. We must wait for the
+                                    // first update to ensure windows are ready for the user
+                                    // before completing the connection, otherwise the
+                                    // automation client might get empty/stale windows.
+                                    if (Flags.enableConcurrentUiAutomation()
+                                            && retrieveInteractiveWindows
+                                            && !mA11yWindowManager
+                                                    .areWindowsReadyForUser(mAssignedUserId)) {
+                                        // Exponential backoff: double mWaitTimeMs on each retry
+                                        // (10ms -> 20ms -> 40ms -> 80ms -> 160ms -> 320ms -> 640ms)
+                                        // until mWaitTimeMs > MAX_CONNECTION_RETRY_DELAY_MS
+                                        // (1000ms) (~1.3s total wait across 7 retries).
+                                        if (mWaitTimeMs <= MAX_CONNECTION_RETRY_DELAY_MS) {
+                                            final long currentWait = mWaitTimeMs;
+                                            mWaitTimeMs *= 2;
+                                            Slog.w(LOG_TAG, "Windows not yet ready for user "
+                                                    + mAssignedUserId
+                                                    + ", postponing UiAutomation attempt by "
+                                                    + currentWait + "ms");
+                                            mMainHandler.postDelayed(this, currentWait);
+                                            return;
+                                        }
+                                        Slog.w(LOG_TAG, "Timed out waiting for windows "
+                                                + "to be ready for user " + mAssignedUserId
+                                                + ", completing connection anyway.");
+                                    }
+                                    boolean isConnected = false;
+                                    synchronized (mLock) {
+                                        if (mUiAutomationService == uiAutomationService
+                                                && uiAutomationService.isConnectedLocked()) {
+                                            isConnected = true;
+                                        }
+                                    }
+                                    if (isConnected) {
+                                        uiAutomationService.addWindowTokensForAllDisplays();
+                                        if (mTrace.isA11yTracingEnabledForTypes(
+                                                AccessibilityTrace
+                                                        .FLAGS_ACCESSIBILITY_SERVICE_CLIENT)) {
+                                            mTrace.logTrace(
+                                                    "UiAutomationService."
+                                                            + "connectServiceUnknownThread",
+                                                    AccessibilityTrace
+                                                            .FLAGS_ACCESSIBILITY_SERVICE_CLIENT,
+                                                    "serviceConnection="
+                                                            + uiAutomationService
+                                                            + ";connectionId="
+                                                            + mId
+                                                            + ";windowToken="
+                                                            + mOverlayWindowTokens.get(
+                                                                    Display.DEFAULT_DISPLAY));
+                                        }
+                                        client.init(
+                                                uiAutomationService,
+                                                mId,
+                                                mOverlayWindowTokens.get(Display.DEFAULT_DISPLAY));
+                                    } else {
+                                        Slog.i(LOG_TAG, "UiAutomation connection was active but "
+                                                + "disconnected before completing setup.");
+                                    }
                                 }
-                                client.init(
-                                        this,
-                                        mId,
-                                        mOverlayWindowTokens.get(Display.DEFAULT_DISPLAY));
+                            } catch (RemoteException re) {
+                                Slog.w(LOG_TAG, "Error initializing connection", re);
+                                destroyUiAutomationService();
                             }
-                        } catch (RemoteException re) {
-                            Slog.w(LOG_TAG, "Error initializing connection", re);
-                            destroyUiAutomationService();
                         }
                     });
         }
@@ -326,15 +404,24 @@ class UiAutomationManager {
         }
 
         @Override
+        protected int resolveCallingUserId() {
+            // Limit concurrent user scope to UiAutomation.
+            // TODO(b/517676587): Lift this override to the base class once
+            // concurrent A11yServices are supported.
+            if (Flags.enableConcurrentUiAutomation() && mAssignedUserId != UserHandle.USER_NULL) {
+                return mAssignedUserId;
+            }
+            return super.resolveCallingUserId();
+        }
+
+        @Override
         protected boolean supportsFlagForNotImportantViews(AccessibilityServiceInfo info) {
             return true;
         }
 
         @Override
         public void resetLocked() {
-            if (keyEventDispatcherFixFlushRaceCondition()) {
-                mSystemSupport.getKeyEventDispatcher().flush(mUiAutomationService);
-            }
+            mSystemSupport.getKeyEventDispatcher().flush(mUiAutomationService);
             super.resetLocked();
         }
 

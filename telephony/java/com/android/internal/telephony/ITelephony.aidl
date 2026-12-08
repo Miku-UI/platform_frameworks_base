@@ -41,6 +41,7 @@ import android.telephony.ClientRequestStats;
 import android.telephony.IBootstrapAuthenticationCallback;
 import android.telephony.ICellInfoCallback;
 import android.telephony.IccOpenLogicalChannelResponse;
+import android.telephony.ISignalStrengthOutcomeReceiver;
 import android.telephony.ModemActivityInfo;
 import android.telephony.NeighboringCellInfo;
 import android.telephony.NetworkScanRequest;
@@ -214,8 +215,10 @@ interface ITelephony {
      * @param subId The subscription to use.
      * @param ussdRequest the USSD command to be executed.
      * @param wrappedCallback receives a callback result.
+     * @param callingPackage The package making the call.
      */
-    void handleUssdRequest(int subId, String ussdRequest, in ResultReceiver wrappedCallback);
+    void handleUssdRequest(int subId, String ussdRequest, in ResultReceiver wrappedCallback,
+        String callingPackage);
 
     /**
      * Handles PIN MMI commands (PIN/PIN2/PUK/PUK2), which are initiated
@@ -567,8 +570,9 @@ interface ITelephony {
      * @return The APDU response from the ICC card with the status appended at
      *            the end.
      */
-    String iccTransmitApduLogicalChannelByPort(int slotIndex, int portIndex, int channel, int cla,
-            int instruction, int p1, int p2, int p3, String data);
+    String iccTransmitApduLogicalChannelByPort(int slotIndex, int portIndex,
+            String callingPackage, int channel, int cla, int instruction,
+            int p1, int p2, int p3, String data);
 
     /**
      * Transmit an APDU to the ICC card over a logical channel.
@@ -588,9 +592,9 @@ interface ITelephony {
      * @return The APDU response from the ICC card with the status appended at
      *            the end.
      */
-    @UnsupportedAppUsage(trackingBug=171933273)
-    String iccTransmitApduLogicalChannel(
-            int subId, int channel, int cla, int instruction, int p1, int p2, int p3, String data);
+    String iccTransmitApduLogicalChannel(int subId, String callingPackage,
+            int channel, int cla, int instruction, int p1, int p2, int p3,
+            String data);
 
     /**
      * Transmit an APDU to the ICC card over the basic channel using the physical slot index and
@@ -929,6 +933,11 @@ interface ITelephony {
     int getCarrierPrivilegeStatus(int subId);
 
     /**
+     * Similar to above, but check for the given segment.
+     */
+    int getCarrierPrivilegeStatusWithSegment(int subId, int segment);
+
+    /**
      * Similar to above, but check for the given uid.
      */
     int getCarrierPrivilegeStatusForUid(int subId, int uid);
@@ -937,12 +946,24 @@ interface ITelephony {
      * Similar to above, but check for the package whose name is pkgName.
      * Requires that the calling app has READ_PRIVILEGED_PHONE_STATE permission
      */
+    @JavaPassthrough(annotation = "@android.annotation.RequiresPermission("
+            + "android.Manifest.permission.READ_PRIVILEGED_PHONE_STATE)")
     int checkCarrierPrivilegesForPackage(int subId, String pkgName);
+
+    /**
+     * Similar to above, but check for the package whose name is pkgName.
+     * Requires that the calling app has READ_PRIVILEGED_PHONE_STATE permission
+     */
+    @JavaPassthrough(annotation = "@android.annotation.RequiresPermission("
+            + "android.Manifest.permission.READ_PRIVILEGED_PHONE_STATE)")
+    int checkCarrierPrivilegesForPackageWithSegment(int subId, String pkgName, int segment);
 
     /**
      * Similar to above, but check across all phones.
      * Requires that the calling app has READ_PRIVILEGED_PHONE_STATE permission
      */
+    @JavaPassthrough(annotation = "@android.annotation.RequiresPermission("
+            + "android.Manifest.permission.READ_PRIVILEGED_PHONE_STATE)")
     int checkCarrierPrivilegesForPackageAnyPhone(String pkgName);
 
     /**
@@ -1526,6 +1547,13 @@ interface ITelephony {
     boolean getEmergencyCallbackMode(int subId);
 
     /**
+     * Request updated signal strength info from the radio.
+     * @hide
+     */
+    void requestSignalStrengthUpdate(int subId, in ISignalStrengthOutcomeReceiver cb,
+            String callingPkg, String callingFeatureId);
+
+    /**
      * Get the most recently available signal strength information.
      *
      * Get the most recent SignalStrength information reported by the modem. Due
@@ -2009,7 +2037,7 @@ interface ITelephony {
 
     boolean isApnMetered(int apnType, int subId);
 
-    oneway void setSystemSelectionChannels(
+    void setSystemSelectionChannels(
             in List<RadioAccessSpecifier> specifiers, int subId, IBooleanConsumer resultCallback);
 
     List<RadioAccessSpecifier> getSystemSelectionChannels(int subId);
@@ -2398,7 +2426,7 @@ interface ITelephony {
     /**
      *  @return true if the modem service is set successfully, false otherwise.
      */
-    boolean setModemService(in String serviceName);
+    boolean setModemService(in String serviceName, int userId);
 
     /**
      * @return the service name of the modem service which bind to.
@@ -3324,6 +3352,16 @@ interface ITelephony {
     getSatellitePlmnsForCarrier(int subId);
 
     /**
+     * Get all satellite PLMNs.
+     *
+     * @return List of all satellite PLMNs.
+     */
+    @JavaPassthrough(annotation = "@android.annotation.RequiresPermission("
+                    + "android.Manifest.permission.SATELLITE_COMMUNICATION)")
+    List<String>
+    getAllSatellitePlmns();
+
+    /**
      * Registers for supported state changed from satellite modem.
      *
      * @param callback The callback to handle the satellite supported state changed event.
@@ -3641,16 +3679,18 @@ interface ITelephony {
     /**
      * Unenrolls the SIM card identified by the subscription ID from automatic PIN management.
      * The PIN provided for {@link #mCurrentlyModifyingSimAutoPinManagementState} will be set as
-     * PIN1 for the SIM card and the requirement to supply a PIN for the SIM card will be turned
-     * off.
+     * PIN1 for the SIM card, unless {@code newPin} is specified (non-null and not empty).
+     *
+     * The requirement to supply a PIN for the SIM card will be turned off.
      *
      * @param subscriptionId  Subscription identifier of the SIM card.
+     * @param newPin The new PIN to set on the SIM card after unenrollment.
      * @param resultReceiver Receiver for the
      * {@link android.telephony.TelephonyManager.SimPinUnenrollmentResult}.
      */
      @JavaPassthrough(annotation="@android.annotation.RequiresPermission("
                        + "android.Manifest.permission.CONTROL_SIM_AUTO_PIN_MANAGEMENT)")
-    void unenrollSimFromAutoPinManagement(in int subId, in ResultReceiver result);
+    void unenrollSimFromAutoPinManagement(in int subId, in String newPin, in ResultReceiver result);
 
     /**
      * Returns the platform-generated PIN for a SIM card identified by the subscription ID, if

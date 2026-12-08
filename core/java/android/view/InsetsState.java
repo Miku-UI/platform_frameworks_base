@@ -17,9 +17,6 @@
 package android.view;
 
 import static android.app.WindowConfiguration.ACTIVITY_TYPE_STANDARD;
-import static android.internal.perfetto.protos.Insetsstate.InsetsStateProto.DISPLAY_CUTOUT;
-import static android.internal.perfetto.protos.Insetsstate.InsetsStateProto.DISPLAY_FRAME;
-import static android.internal.perfetto.protos.Insetsstate.InsetsStateProto.SOURCES;
 import static android.util.SequenceUtils.getInitSeq;
 import static android.view.InsetsSource.FLAG_FORCE_CONSUMING;
 import static android.view.InsetsSource.FLAG_FORCE_CONSUMING_OPAQUE_CAPTION_BAR;
@@ -41,6 +38,11 @@ import static android.view.WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST;
 import static android.view.WindowManager.LayoutParams.TYPE_SYSTEM_ERROR;
 import static android.view.WindowManager.LayoutParams.TYPE_WALLPAPER;
 
+import static com.android.internal.tracing.winscope.protos.Insetsstate.InsetsStateProto.DISPLAY_CUTOUT;
+import static com.android.internal.tracing.winscope.protos.Insetsstate.InsetsStateProto.DISPLAY_FRAME;
+import static com.android.internal.tracing.winscope.protos.Insetsstate.InsetsStateProto.SOURCES;
+
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.app.WindowConfiguration.ActivityType;
@@ -48,6 +50,7 @@ import android.graphics.Insets;
 import android.graphics.Rect;
 import android.os.Parcel;
 import android.os.Parcelable;
+import android.tracing.changelogging.TrackedField;
 import android.util.SparseArray;
 import android.util.SparseIntArray;
 import android.util.proto.ProtoOutputStream;
@@ -64,21 +67,24 @@ import java.util.StringJoiner;
 
 /**
  * Holder for state of system windows that cause window insets for all other windows in the system.
- * @hide
  */
+@Hide
 public class InsetsState implements Parcelable {
 
     @NonNull
+    @TrackedField(proto = SOURCES)
     private final SparseArray<InsetsSource> mSources;
 
     /**
      * The frame of the display these sources are relative to.
      */
     @NonNull
+    @TrackedField(proto = DISPLAY_FRAME)
     private final Rect mDisplayFrame = new Rect();
 
     /** The area cut from the display. */
     @NonNull
+    @TrackedField(proto = DISPLAY_CUTOUT)
     private final DisplayCutout.ParcelableWrapper mDisplayCutout =
             new DisplayCutout.ParcelableWrapper();
 
@@ -925,8 +931,8 @@ public class InsetsState implements Parcelable {
                 + "  mRoundedCornerFrame=" + mRoundedCornerFrame
                 + ", mPrivacyIndicatorBounds=" + mPrivacyIndicatorBounds
                 + ", mDisplayShape=" + mDisplayShape
-                + ", mSources= { " + joiner
-                + " }";
+                + ", mSources= { " + joiner + " } "
+                + "}";
     }
 
     /**

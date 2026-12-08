@@ -17,6 +17,7 @@
 
 package android.filterfw.core;
 
+import android.annotation.Hide;
 import android.compat.annotation.UnsupportedAppUsage;
 import android.filterfw.format.ObjectFormat;
 import android.filterfw.io.GraphIOException;
@@ -32,9 +33,7 @@ import java.util.HashSet;
 import java.util.Map.Entry;
 import java.util.Set;
 
-/**
- * @hide
- */
+@Hide
 public abstract class Filter {
 
     static final int STATUS_PREINIT               = 0;
@@ -48,18 +47,14 @@ public abstract class Filter {
 
     private String mName;
 
-    private int mInputCount = -1;
-    private int mOutputCount = -1;
-
     private HashMap<String, InputPort> mInputPorts;
     private HashMap<String, OutputPort> mOutputPorts;
 
     private HashSet<Frame> mFramesToRelease;
-    private HashMap<String, Frame> mFramesToSet;
 
     private int mStatus = 0;
     private boolean mIsOpen = false;
-    private int mSleepDelay;
+    private int mSleepDelay = 250;
 
     private long mCurrentTimestamp;
 
@@ -70,7 +65,6 @@ public abstract class Filter {
     public Filter(String name) {
         mName = name;
         mFramesToRelease = new HashSet<Frame>();
-        mFramesToSet = new HashMap<String, Frame>();
         mStatus = STATUS_PREINIT;
 
         mLogVerbose = Log.isLoggable(TAG, Log.VERBOSE);
@@ -180,7 +174,7 @@ public abstract class Filter {
     public abstract void process(FilterContext context);
 
     public final int getSleepDelay() {
-        return 250;
+        return mSleepDelay;
     }
 
     public void close(FilterContext context) {

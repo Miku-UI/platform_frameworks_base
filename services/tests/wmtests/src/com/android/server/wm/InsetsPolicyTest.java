@@ -20,7 +20,6 @@ import static android.app.WindowConfiguration.ACTIVITY_TYPE_STANDARD;
 import static android.app.WindowConfiguration.WINDOWING_MODE_FREEFORM;
 import static android.app.WindowConfiguration.WINDOWING_MODE_MULTI_WINDOW;
 import static android.app.WindowConfiguration.WINDOWING_MODE_PINNED;
-import static android.internal.perfetto.protos.Windowmanagerservice.DisplayContentProto.INSETS_POLICY;
 import static android.view.InsetsSource.ID_IME;
 import static android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
 import static android.view.WindowInsets.Type.captionBar;
@@ -35,6 +34,8 @@ import static android.view.WindowManager.LayoutParams.TYPE_NAVIGATION_BAR;
 import static android.view.WindowManager.LayoutParams.TYPE_NOTIFICATION_SHADE;
 import static android.view.WindowManager.LayoutParams.TYPE_STATUS_BAR;
 import static android.view.WindowManager.LayoutParams.TYPE_STATUS_BAR_SUB_PANEL;
+
+import static com.android.internal.tracing.winscope.protos.Windowmanagerservice.DisplayContentProto.INSETS_POLICY;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -55,8 +56,8 @@ import android.graphics.Rect;
 import android.os.Binder;
 import android.os.RemoteException;
 import android.platform.test.annotations.Presubmit;
-import android.view.DisplayCutout;
 import android.util.proto.ProtoOutputStream;
+import android.view.DisplayCutout;
 import android.view.IDisplayWindowInsetsController;
 import android.view.InsetsFrameProvider;
 import android.view.InsetsSource;
@@ -67,6 +68,8 @@ import android.view.WindowInsets.Type.InsetsType;
 
 import androidx.test.filters.SmallTest;
 
+import com.android.internal.tracing.winscope.protos.lite.Windowmanagerservice.DisplayContentProto;
+import com.android.internal.tracing.winscope.protos.lite.Windowmanagerservice.InsetsPolicyProto;
 import com.android.server.statusbar.StatusBarManagerInternal;
 
 import com.google.protobuf.InvalidProtocolBufferException;
@@ -74,9 +77,6 @@ import com.google.protobuf.InvalidProtocolBufferException;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
-
-import perfetto.protos.Windowmanagerservice.DisplayContentProto;
-import perfetto.protos.Windowmanagerservice.InsetsPolicyProto;
 
 /**
  * Tests for the {@link InsetsPolicy} class.
@@ -245,6 +245,50 @@ public class InsetsPolicyTest extends WindowTestsBase {
     }
 
     @Test
+    public void testControlsForDispatch_remoteInsetsControllerControlsBars_topAppHidesStatusBar() {
+        mDisplayContent.setRemoteInsetsController(createDisplayWindowInsetsController());
+        mDisplayContent.getDisplayPolicy().setSystemBarRemoteInsetsControllerAllowed(true);
+        final WindowState statusBar = addStatusBar();
+        final WindowState navBar = addNavigationBar();
+
+        // Add a fullscreen app window which hides status bar.
+        final WindowState fullscreenApp = addWindow(TYPE_APPLICATION, "fullscreenApp");
+        fullscreenApp.setRequestedVisibleTypes(0, WindowInsets.Type.statusBars());
+
+        // Add a non-fullscreen dialog window.
+        final WindowState dialog = addWindow(TYPE_APPLICATION, "dialog");
+        dialog.mAttrs.width = WRAP_CONTENT;
+        dialog.mAttrs.height = WRAP_CONTENT;
+
+        final DisplayPolicy displayPolicy = mDisplayContent.getDisplayPolicy();
+        displayPolicy.beginPostLayoutPolicyLw();
+        displayPolicy.applyPostLayoutPolicyLw(dialog, dialog.mAttrs, fullscreenApp, null);
+        displayPolicy.applyPostLayoutPolicyLw(fullscreenApp, fullscreenApp.mAttrs, null, null);
+        displayPolicy.finishPostLayoutPolicyLw();
+        displayPolicy.focusChangedLw(null, dialog);
+
+        // Dialog is the focused window, but under remote insets control it cannot control bars.
+        final InsetsSourceControl[] dialogControls =
+                mDisplayContent.getInsetsStateController().getControlsForDispatch(dialog);
+        assertNull(dialogControls);
+
+        final InsetsSourceControl[] fullscreenAppControls =
+                mDisplayContent.getInsetsStateController().getControlsForDispatch(fullscreenApp);
+        assertNull(fullscreenAppControls);
+
+        // RemoteInsetsControlTarget remains the control target for both status bar and nav bar.
+        final InsetsSourceProvider statusProvider = statusBar.getControllableInsetProvider();
+        assertNotNull(statusProvider);
+        assertEquals(mDisplayContent.mRemoteInsetsControlTarget, statusProvider.getControlTarget());
+        assertNull(statusProvider.getFakeControlTarget());
+
+        final InsetsSourceProvider navProvider = navBar.getControllableInsetProvider();
+        assertNotNull(navProvider);
+        assertEquals(mDisplayContent.mRemoteInsetsControlTarget, navProvider.getControlTarget());
+        assertNull(navProvider.getFakeControlTarget());
+    }
+
+    @Test
     public void testControlsForDispatch_topAppHidesStatusBar() {
         addStatusBar();
         addNavigationBar();
@@ -281,6 +325,11 @@ public class InsetsPolicyTest extends WindowTestsBase {
         assertNotNull(fullscreenAppControls);
         assertEquals(1, fullscreenAppControls.length);
         assertEquals(statusBars(), fullscreenAppControls[0].getType());
+
+        // fullscreenApp is not the focused window, so it should not control the leash. Otherwise,
+        // it can manipulate the leash to obscure thing on the focused window and to cause security
+        // issues.
+        assertNull(fullscreenAppControls[0].getLeash());
 
         // Assume mFocusedWindow is updated but mTopFullscreenOpaqueWindowState hasn't.
         final WindowState newFocusedFullscreenApp = addWindow(TYPE_APPLICATION, "newFullscreenApp");

@@ -18,19 +18,20 @@ package com.android.systemui.usb
 
 import android.app.Activity
 import android.content.BroadcastReceiver
-import android.content.Context
-import android.content.DialogInterface
 import android.content.Intent
 import android.hardware.usb.IUsbManager
+import android.hardware.usb.IUsbSerialReader
 import android.hardware.usb.UsbAuthorizationStatus
+import android.hardware.usb.UsbConfiguration
 import android.hardware.usb.UsbDevice
+import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbManager
+import android.os.Bundle
+import android.os.Parcelable
 import android.provider.Settings
 import android.testing.AndroidTestingRunner
 import android.testing.TestableLooper
-import android.view.LayoutInflater
 import androidx.test.filters.SmallTest
-import com.android.internal.app.AlertController
 import com.android.systemui.SysuiTestCase
 import com.android.systemui.broadcast.BroadcastDispatcher
 import com.android.systemui.res.R
@@ -38,6 +39,7 @@ import com.android.systemui.util.settings.FakeGlobalSettings
 import kotlinx.coroutines.test.StandardTestDispatcher
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -66,19 +68,16 @@ class UsbAuthorizationHelperTest : SysuiTestCase() {
     @Mock private lateinit var parentActivity: Activity
     @Mock private lateinit var usbDevice1: UsbDevice
     @Mock private lateinit var usbDevice2: UsbDevice
-    @Mock private lateinit var onClick: DialogInterface.OnClickListener
+    @Mock private lateinit var usbInterface1: UsbInterface
+    @Mock private lateinit var usbInterface2: UsbInterface
 
     private val globalSettings = FakeGlobalSettings(StandardTestDispatcher())
     private lateinit var helper: UsbAuthorizationHelper
-    private lateinit var alertParams: AlertController.AlertParams
 
     @Before
     fun setUp() {
         MockitoAnnotations.initMocks(this)
 
-        val layoutInflater = LayoutInflater.from(context)
-        whenever(parentActivity.getSystemService(Context.LAYOUT_INFLATER_SERVICE))
-            .thenReturn(layoutInflater)
         whenever(parentActivity.resources).thenReturn(context.resources)
 
         // Mock UsbDevices
@@ -102,8 +101,6 @@ class UsbAuthorizationHelperTest : SysuiTestCase() {
                 alertUpdater,
                 parentActivity,
             )
-
-        alertParams = AlertController.AlertParams(context)
     }
 
     @Test
@@ -122,12 +119,11 @@ class UsbAuthorizationHelperTest : SysuiTestCase() {
                 anyOrNull(),
             )
 
-        // Set alert params and verify we use the singular messaging.
-        helper.setAlertParams(alertParams, onClick)
-        assertEquals(context.getString(R.string.usb_authorization_title), alertParams.mTitle)
+        // Verify text getters
+        assertEquals(context.getString(R.string.usb_authorization_title), helper.title)
         assertEquals(
             context.getString(R.string.usb_authorization_message, MY_DEVICE_NAME),
-            helper.lastMessageText,
+            helper.message,
         )
     }
 
@@ -136,13 +132,11 @@ class UsbAuthorizationHelperTest : SysuiTestCase() {
         helper.newDeviceIntent(createDeviceIntent(usbDevice1))
         helper.newDeviceIntent(createDeviceIntent(usbDevice2))
 
-        helper.setAlertParams(alertParams, onClick)
-
         // Verify plural title and message
-        assertEquals(context.getString(R.string.usb_authorization_title_multi), alertParams.mTitle)
+        assertEquals(context.getString(R.string.usb_authorization_title_multi), helper.title)
         assertEquals(
             context.getString(R.string.usb_authorization_message_multi, MY_DEVICE_NAME),
-            helper.lastMessageText,
+            helper.message,
         )
     }
 
@@ -152,21 +146,17 @@ class UsbAuthorizationHelperTest : SysuiTestCase() {
         intent.putExtra(UsbAuthorizationHelper.EXTRA_UNTRUSTED, true)
 
         helper.newDeviceIntent(intent)
-        helper.setAlertParams(alertParams, onClick)
 
         assertEquals(
             context.getString(R.string.usb_authorization_message_untrusted, MY_DEVICE_NAME),
-            helper.lastMessageText,
+            helper.message,
         )
-        // Assert View is created
-        assertNotNull(alertParams.mView)
 
         // Add one more device and check strings.
         helper.newDeviceIntent(createDeviceIntent(usbDevice2))
-        helper.setAlertParams(alertParams, onClick)
         assertEquals(
             context.getString(R.string.usb_authorization_message_multi_untrusted, MY_DEVICE_NAME),
-            helper.lastMessageText,
+            helper.message,
         )
     }
 
@@ -279,6 +269,29 @@ class UsbAuthorizationHelperTest : SysuiTestCase() {
     }
 
     @Test
+    fun testDetach_viaNewIntentAndFinish() {
+        helper.newDeviceIntent(createDeviceIntent(usbDevice1))
+        helper.newDeviceIntent(createDeviceIntent(usbDevice2))
+
+        // First detach usbDevice1
+        val intent1 = createDeviceIntent(usbDevice1)
+        intent1.putExtra(UsbAuthorizationHelper.EXTRA_DEVICE_DETACH, true)
+        helper.newDeviceIntent(intent1)
+
+        // Should update alert because Device 2 is still there
+        verify(alertUpdater).updateAlert()
+        verify(parentActivity, never()).finish()
+
+        // Then detach usbDevice2
+        val intent2 = createDeviceIntent(usbDevice2)
+        intent2.putExtra(UsbAuthorizationHelper.EXTRA_DEVICE_DETACH, true)
+        helper.newDeviceIntent(intent2)
+
+        // We should have finished the activity since we have no more devices.
+        verify(parentActivity).finish()
+    }
+
+    @Test
     fun testUnknownDeviceName_handlesGracefully() {
         whenever(usbDevice1.productName).thenReturn(null)
 
@@ -294,6 +307,190 @@ class UsbAuthorizationHelperTest : SysuiTestCase() {
                 usbDevice1.productId,
             )
         assertEquals(expected, name)
+    }
+
+    @Test
+    fun testNewDeviceIntent_savesKnownInterfaces() {
+        whenever(usbDevice1.interfaceCount).thenReturn(2)
+        whenever(usbDevice1.getInterface(0)).thenReturn(usbInterface1)
+        whenever(usbDevice1.getInterface(1)).thenReturn(usbInterface2)
+
+        // Mock Interface 1: Audio (01:*:*)
+        whenever(usbInterface1.interfaceClass).thenReturn(0x01)
+
+        // Mock Interface 2: HID Keyboard (03:*:01)
+        whenever(usbInterface2.interfaceClass).thenReturn(0x03)
+        whenever(usbInterface2.interfaceSubclass).thenReturn(0x01)
+        whenever(usbInterface2.interfaceProtocol).thenReturn(0x01)
+
+        helper.newDeviceIntent(createDeviceIntent(usbDevice1))
+
+        val knownInterfaces = helper.getKnownInterfacesForDevice(usbDevice1)
+        assertNotNull(knownInterfaces)
+        assertEquals(2, knownInterfaces?.size)
+        assertTrue(knownInterfaces?.contains(KnownInterfaceType.AUDIO) == true)
+        assertTrue(knownInterfaces?.contains(KnownInterfaceType.KEYBOARD) == true)
+    }
+
+    @Test
+    fun testGetDeviceDescription_mouse() {
+        whenever(usbDevice1.deviceClass).thenReturn(0)
+        whenever(usbDevice1.interfaceCount).thenReturn(1)
+        whenever(usbDevice1.getInterface(0)).thenReturn(usbInterface1)
+        whenever(usbInterface1.interfaceClass).thenReturn(3) // HID
+        whenever(usbInterface1.interfaceSubclass).thenReturn(1) // Boot Interface
+        whenever(usbInterface1.interfaceProtocol).thenReturn(2) // Mouse
+
+        helper.newDeviceIntent(createDeviceIntent(usbDevice1))
+
+        val description = helper.getDeviceDescription(usbDevice1)
+        assertEquals(UsbIconType.MOUSE, description.iconType)
+        assertEquals(R.string.usb_known_interface_mouse, description.supportingTextResId)
+    }
+
+    @Test
+    fun testGetDeviceDescription_keyboard() {
+        whenever(usbDevice1.deviceClass).thenReturn(0)
+        whenever(usbDevice1.interfaceCount).thenReturn(1)
+        whenever(usbDevice1.getInterface(0)).thenReturn(usbInterface1)
+        whenever(usbInterface1.interfaceClass).thenReturn(3) // HID
+        whenever(usbInterface1.interfaceSubclass).thenReturn(1) // Boot Interface
+        whenever(usbInterface1.interfaceProtocol).thenReturn(1) // Keyboard
+
+        helper.newDeviceIntent(createDeviceIntent(usbDevice1))
+
+        val description = helper.getDeviceDescription(usbDevice1)
+        assertEquals(UsbIconType.KEYBOARD, description.iconType)
+        assertEquals(R.string.usb_known_interface_keyboard, description.supportingTextResId)
+    }
+
+    @Test
+    fun testGetDeviceDescription_composite() {
+        whenever(usbDevice1.deviceClass).thenReturn(0)
+        whenever(usbDevice1.interfaceCount).thenReturn(2)
+        whenever(usbDevice1.getInterface(0)).thenReturn(usbInterface1)
+        whenever(usbDevice1.getInterface(1)).thenReturn(usbInterface2)
+
+        whenever(usbInterface1.interfaceClass).thenReturn(3) // HID
+        whenever(usbInterface1.interfaceSubclass).thenReturn(1)
+        whenever(usbInterface1.interfaceProtocol).thenReturn(2) // Mouse
+
+        whenever(usbInterface2.interfaceClass).thenReturn(3) // HID
+        whenever(usbInterface2.interfaceSubclass).thenReturn(1)
+        whenever(usbInterface2.interfaceProtocol).thenReturn(1) // Keyboard
+
+        helper.newDeviceIntent(createDeviceIntent(usbDevice1))
+
+        val description = helper.getDeviceDescription(usbDevice1)
+        assertEquals(UsbIconType.GENERIC_USB, description.iconType)
+        assertEquals(R.string.usb_known_interface_composite, description.supportingTextResId)
+    }
+
+    @Test
+    fun testGetDeviceDescription_deviceClassStorage() {
+        whenever(usbDevice1.deviceClass).thenReturn(0x08) // Storage
+        whenever(usbDevice1.interfaceCount).thenReturn(0)
+
+        helper.newDeviceIntent(createDeviceIntent(usbDevice1))
+
+        val description = helper.getDeviceDescription(usbDevice1)
+        assertEquals(UsbIconType.GENERIC_USB, description.iconType)
+        assertEquals(R.string.usb_known_interface_storage, description.supportingTextResId)
+    }
+
+    @Test
+    fun testGetDeviceDescription_interfaceClassStorage() {
+        whenever(usbDevice1.deviceClass).thenReturn(0)
+        whenever(usbDevice1.interfaceCount).thenReturn(1)
+        whenever(usbDevice1.getInterface(0)).thenReturn(usbInterface1)
+        whenever(usbInterface1.interfaceClass).thenReturn(0x08) // Storage
+
+        helper.newDeviceIntent(createDeviceIntent(usbDevice1))
+
+        val description = helper.getDeviceDescription(usbDevice1)
+        assertEquals(UsbIconType.STORAGE, description.iconType)
+        assertEquals(R.string.usb_known_interface_storage, description.supportingTextResId)
+    }
+
+    @Test
+    fun testSaveAndRestoreState() {
+        val serialReader =
+            object : IUsbSerialReader.Stub() {
+                override fun getSerial(packageName: String): String {
+                    return "123456"
+                }
+            }
+
+        val usbInterface1 = UsbInterface(0, 0, "audio_if", 0x01, 0, 0)
+        usbInterface1.setEndpoints(emptyArray<Parcelable>())
+
+        val usbInterface2 = UsbInterface(1, 0, "hid_if", 0x03, 0x01, 0x01) // Keyboard
+        usbInterface2.setEndpoints(emptyArray<Parcelable>())
+
+        val config = UsbConfiguration(0, "config1", 0, 0)
+        config.setInterfaces(arrayOf(usbInterface1, usbInterface2))
+
+        val realDevice =
+            UsbDevice.Builder(
+                    "device1",
+                    123, // vendor
+                    456, // product
+                    0, // class
+                    0, // subclass
+                    0, // protocol
+                    "mfg",
+                    "prod",
+                    "1.0",
+                    arrayOf(config),
+                    "123456", // serial
+                    false, // audio playback
+                    false, // audio capture
+                    false, // midi
+                    false, // video playback
+                    false, // video capture
+                )
+                .build(serialReader)
+
+        val intent = createDeviceIntent(realDevice)
+        intent.putExtra(UsbAuthorizationHelper.EXTRA_UNTRUSTED, true)
+        helper.newDeviceIntent(intent)
+
+        // Verify initial state
+        assertTrue(helper.isUntrusted)
+        val initialDevices = helper.devices
+        assertEquals(1, initialDevices.size)
+        val initialKnownInterfaces = helper.getKnownInterfacesForDevice(realDevice)
+        assertEquals(2, initialKnownInterfaces?.size)
+
+        // Save state
+        val bundle = Bundle()
+        helper.saveState(bundle)
+
+        // Create a new helper instance
+        val newHelper =
+            UsbAuthorizationHelper(
+                context.resources,
+                usbManager,
+                globalSettings,
+                broadcastDispatcher,
+                alertUpdater,
+                parentActivity,
+            )
+
+        // Restore state
+        newHelper.restoreState(bundle)
+
+        // Verify restored state
+        assertTrue(newHelper.isUntrusted)
+        val restoredDevices = newHelper.devices
+        assertEquals(1, restoredDevices.size)
+        assertEquals(realDevice.deviceName, restoredDevices[0].deviceName)
+
+        val restoredKnownInterfaces = newHelper.getKnownInterfacesForDevice(restoredDevices[0])
+        assertNotNull(restoredKnownInterfaces)
+        assertEquals(2, restoredKnownInterfaces?.size)
+        assertTrue(restoredKnownInterfaces?.contains(KnownInterfaceType.AUDIO) == true)
+        assertTrue(restoredKnownInterfaces?.contains(KnownInterfaceType.KEYBOARD) == true)
     }
 
     private fun createDeviceIntent(device: UsbDevice): Intent {

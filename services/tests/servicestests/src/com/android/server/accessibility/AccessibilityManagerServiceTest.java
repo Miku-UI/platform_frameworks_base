@@ -25,14 +25,17 @@ import static android.provider.Settings.Secure.ACCESSIBILITY_MAGNIFICATION_MODE_
 import static android.provider.Settings.Secure.ACCESSIBILITY_MAGNIFICATION_MODE_NONE;
 import static android.provider.Settings.Secure.ACCESSIBILITY_MAGNIFICATION_MODE_WINDOW;
 import static android.provider.Settings.Secure.NAVIGATION_MODE;
+import static android.provider.Settings.Secure.ACCESSIBILITY_COLOR_CORRECTION_PROMPT_STATUS_SHOWN;
+import static android.provider.Settings.Secure.ACCESSIBILITY_COLOR_CORRECTION_PROMPT_STATUS_UNKNOWN;
 import static android.security.advancedprotection.AdvancedProtectionManager.ADVANCED_PROTECTION_SYSTEM_ENTITY;
 import static android.security.advancedprotection.AdvancedProtectionManager.FEATURE_ID_RESTRICT_NON_TOOL_A11Y_SERVICES;
 import static android.view.WindowManagerPolicyConstants.NAV_BAR_MODE_3BUTTON;
 import static android.view.WindowManagerPolicyConstants.NAV_BAR_MODE_GESTURAL;
 import static android.view.accessibility.Flags.FLAG_ALLOW_A11Y_BUTTON_ON_LARGE_SCREEN;
 import static android.view.accessibility.Flags.FLAG_ENABLE_TRUSTED_ACCESSIBILITY_SERVICE_API;
+import static android.view.accessibility.Flags.FLAG_ENABLE_MAGNIFICATION_NEW_SETTINGS_PAGE;
 
-import static com.android.hardware.input.Flags.enableColorInversionKeyGestures;
+import static com.android.hardware.input.Flags.enableKeyboardA11yConfirmationDialogs;
 import static com.android.internal.accessibility.AccessibilityShortcutController.ACCESSIBILITY_HEARING_AIDS_COMPONENT_NAME;
 import static com.android.internal.accessibility.AccessibilityShortcutController.MAGNIFICATION_COMPONENT_NAME;
 import static com.android.internal.accessibility.AccessibilityShortcutController.MAGNIFICATION_CONTROLLER_NAME;
@@ -62,6 +65,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.after;
 import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doCallRealMethod;
 import static org.mockito.Mockito.doNothing;
@@ -96,6 +100,7 @@ import android.content.pm.ResolveInfo;
 import android.content.pm.ServiceInfo;
 import android.content.pm.UserInfo;
 import android.content.res.XmlResourceParser;
+import android.graphics.Rect;
 import android.graphics.drawable.Icon;
 import android.hardware.display.DisplayManager;
 import android.hardware.display.DisplayManagerGlobal;
@@ -103,12 +108,15 @@ import android.hardware.input.IInputManager;
 import android.hardware.input.InputManager;
 import android.hardware.input.InputManagerGlobal;
 import android.hardware.input.KeyGestureEvent;
+import android.media.AudioManagerInternal;
 import android.net.Uri;
+import android.os.Binder;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.LocaleList;
+import android.os.Looper;
 import android.os.PermissionEnforcer;
 import android.os.RemoteException;
 import android.os.UserHandle;
@@ -120,20 +128,25 @@ import android.platform.test.flag.junit.SetFlagsRule;
 import android.provider.Settings;
 import android.security.advancedprotection.AdvancedProtectionFeature;
 import android.security.advancedprotection.AdvancedProtectionManager;
+import android.security.advancedprotection.IAdvancedProtectionFeatureCallback;
 import android.security.advancedprotection.IAdvancedProtectionService;
 import android.testing.AndroidTestingRunner;
 import android.testing.TestableContext;
 import android.testing.TestableLooper;
 import android.util.ArrayMap;
 import android.util.ArraySet;
+import android.util.IntArray;
 import android.view.Display;
 import android.view.DisplayAdjustments;
 import android.view.DisplayInfo;
 import android.view.KeyEvent;
 import android.view.WindowManager;
+import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityManager;
 import android.view.accessibility.AccessibilityWindowAttributes;
+import android.view.accessibility.AccessibilityWindowInfo;
 import android.view.accessibility.IAccessibilityManager;
+import android.view.accessibility.IAccessibilityManagerClient;
 import android.view.accessibility.IUserInitializationCompleteCallback;
 
 import androidx.test.core.app.ApplicationProvider;
@@ -144,6 +157,7 @@ import com.android.compatibility.common.util.TestUtils;
 import com.android.internal.R;
 import com.android.internal.accessibility.AccessibilityShortcutController;
 import com.android.internal.accessibility.common.KeyGestureEventConstants;
+import com.android.internal.accessibility.common.ShortcutChooserDialogConstants;
 import com.android.internal.accessibility.common.ShortcutConstants;
 import com.android.internal.accessibility.common.ShortcutConstants.FloatingMenuSize;
 import com.android.internal.accessibility.common.ShortcutConstants.UserShortcutType;
@@ -153,6 +167,8 @@ import com.android.internal.accessibility.util.AccessibilityUtils;
 import com.android.internal.accessibility.util.ShortcutUtils;
 import com.android.internal.compat.IPlatformCompat;
 import com.android.internal.content.PackageMonitor;
+import com.android.internal.os.BackgroundThread;
+import com.android.server.AccessibilityManagerInternal;
 import com.android.server.AccessibilityManagerInternal.AccessibilityFeatureRestrictedCounts;
 import com.android.server.LocalServices;
 import com.android.server.SystemService;
@@ -186,6 +202,8 @@ import org.mockito.internal.util.reflection.FieldReader;
 import org.mockito.internal.util.reflection.FieldSetter;
 import org.mockito.stubbing.Answer;
 
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -200,6 +218,7 @@ import java.util.concurrent.atomic.AtomicReference;
  */
 @RunWith(AndroidTestingRunner.class)
 @TestableLooper.RunWithLooper
+@SuppressWarnings("GuardedBy")
 public class AccessibilityManagerServiceTest {
     @Rule
     public final A11yTestableContext mTestableContext = new A11yTestableContext(
@@ -225,9 +244,14 @@ public class AccessibilityManagerServiceTest {
     private static final int FAKE_SYSTEMUI_UID = 1000;
 
     private static final int TEST_DISPLAY = Display.DEFAULT_DISPLAY + 1;
+    private static final int TEST_USER_ID_1 = 100;
+    private static final int TEST_USER_ID_2 = 101;
+    private static final String TEST_PACKAGE_NAME = "com.android.test";
     private static final String TARGET_MAGNIFICATION = MAGNIFICATION_CONTROLLER_NAME;
     private static final ComponentName TARGET_ALWAYS_ON_A11Y_SERVICE =
             new ComponentName("FakePackage", "AlwaysOnA11yService");
+    private static final ComponentName TARGET_REQUIRE_SHORTCUT_A11Y_SERVICE =
+            new ComponentName("FakePackage", "RequireShortcutA11yService");
     private static final String TARGET_ALWAYS_ON_A11Y_SERVICE_TILE_CLASS = "TileService";
     private static final ComponentName TARGET_STANDARD_A11Y_SERVICE =
             new ComponentName("FakePackage", "StandardA11yService");
@@ -243,7 +267,7 @@ public class AccessibilityManagerServiceTest {
     @Mock
     private ResolveInfo mMockResolveInfo;
     @Mock
-    private AbstractAccessibilityServiceConnection.SystemSupport mMockSystemSupport;
+    private AccessibilitySystemSupport mMockSystemSupport;
     @Mock
     private WindowManagerInternal.AccessibilityControllerInternal mMockA11yController;
     @Mock
@@ -260,6 +284,8 @@ public class AccessibilityManagerServiceTest {
     private AccessibilityWindowManager mMockA11yWindowManager;
     @Mock
     private ActivityTaskManagerInternal mMockActivityTaskManagerInternal;
+    @Mock
+    private AudioManagerInternal mMockAudioManagerInternal;
     @Mock
     private UserManagerInternal mMockUserManagerInternal;
     @Mock
@@ -318,6 +344,7 @@ public class AccessibilityManagerServiceTest {
 
         LocalServices.removeServiceForTest(WindowManagerInternal.class);
         LocalServices.removeServiceForTest(ActivityTaskManagerInternal.class);
+        LocalServices.removeServiceForTest(AudioManagerInternal.class);
         LocalServices.removeServiceForTest(UserManagerInternal.class);
         LocalServices.removeServiceForTest(StatusBarManagerInternal.class);
         LocalServices.removeServiceForTest(PermissionEnforcer.class);
@@ -326,6 +353,8 @@ public class AccessibilityManagerServiceTest {
                 WindowManagerInternal.class, mMockWindowManagerService);
         LocalServices.addService(
                 ActivityTaskManagerInternal.class, mMockActivityTaskManagerInternal);
+        LocalServices.addService(
+                AudioManagerInternal.class, mMockAudioManagerInternal);
         LocalServices.addService(
                 UserManagerInternal.class, mMockUserManagerInternal);
         LocalServices.addService(StatusBarManagerInternal.class, mStatusBarManagerInternal);
@@ -349,7 +378,6 @@ public class AccessibilityManagerServiceTest {
                 mMockFullScreenMagnificationController);
         when(mMockMagnificationController.isFullScreenMagnificationControllerInitialized())
                 .thenReturn(true);
-        when(mMockMagnificationController.supportWindowMagnification()).thenReturn(true);
         when(mMockWindowManagerService.getAccessibilityController()).thenReturn(
                 mMockA11yController);
         when(mMockA11yController.isAccessibilityTracingEnabled()).thenReturn(false);
@@ -386,13 +414,17 @@ public class AccessibilityManagerServiceTest {
         FieldSetter.setField(mA11yms,
                 AccessibilityManagerService.class.getDeclaredField("mInputFilter"), mInputFilter);
         final AccessibilityUserState userState = new AccessibilityUserState(
-                mTestableContext.getUserId(), mTestableContext, mA11yms);
+                mTestableContext.getUserId(), mTestableContext, mA11yms, new Object());
         mA11yms.mUserStates.put(userState.mUserId, userState);
         AccessibilityManager am = mTestableContext.getSystemService(AccessibilityManager.class);
         mA11yManagerServiceOnDevice = (IAccessibilityManager) new FieldReader(am,
                 AccessibilityManager.class.getDeclaredField("mService")).read();
         FieldSetter.setField(am, AccessibilityManager.class.getDeclaredField("mService"), mA11yms);
+        FieldSetter.setField(mMockA11yWindowManager,
+                AccessibilityWindowManager.class.getDeclaredField("mHostEmbeddedMap"),
+                new ArrayMap<>());
         Mockito.clearInvocations(mMockMagnificationConnectionManager);
+        Mockito.clearInvocations(mMockMagnificationController);
     }
 
     @After
@@ -446,8 +478,56 @@ public class AccessibilityManagerServiceTest {
                 mMockWindowManagerService,
                 mMockSystemActionPerformer,
                 mMockA11yWindowManager,
-                mMockActivityTaskManagerInternal);
+                mMockActivityTaskManagerInternal,
+                userState.mUserId);
         mAccessibilityServiceConnection.bindLocked();
+    }
+
+    @Test
+    public void testUnregisterUiTestAutomationService_findsCorrectManager() throws Exception {
+        IAccessibilityServiceClient mockClient = mock(IAccessibilityServiceClient.class);
+        IBinder mockBinder = mock(IBinder.class);
+        when(mockClient.asBinder()).thenReturn(mockBinder);
+
+        AccessibilityUserState userState1 = new AccessibilityUserState(TEST_USER_ID_1,
+                mTestableContext, mA11yms, new Object());
+        AccessibilityUserState userState2 = new AccessibilityUserState(TEST_USER_ID_2,
+                mTestableContext, mA11yms, new Object());
+
+        Object lock = new Object();
+        UiAutomationManager uiAutomationManager1 = new UiAutomationManager(lock, TEST_USER_ID_1);
+        UiAutomationManager uiAutomationManager2 = new UiAutomationManager(lock, TEST_USER_ID_2);
+
+        Field uiAutomationManagerField = AccessibilityUserState.class
+                .getDeclaredField("mUiAutomationManager");
+        uiAutomationManagerField.setAccessible(true);
+        uiAutomationManagerField.set(userState1, uiAutomationManager1);
+        uiAutomationManagerField.set(userState2, uiAutomationManager2);
+
+        mA11yms.mUserStates.put(TEST_USER_ID_1, userState1);
+        mA11yms.mUserStates.put(TEST_USER_ID_2, userState2);
+
+        KeyEventDispatcher mockKeyEventDispatcher = mock(KeyEventDispatcher.class);
+        when(mMockSystemSupport.getKeyEventDispatcher()).thenReturn(mockKeyEventDispatcher);
+
+        // Register the service on User 101's manager.
+        IBinder mockOwner = new Binder();
+        AccessibilityServiceInfo info = new AccessibilityServiceInfo();
+
+        uiAutomationManager2.registerUiTestAutomationServiceLocked(
+                mockOwner, mockClient, mTestableContext, info, 1,
+                new Handler(Looper.getMainLooper()),
+                mMockSecurityPolicy, mMockSystemSupport, mA11yms.getTraceManager(),
+                mMockWindowManagerService, mMockSystemActionPerformer, mMockA11yWindowManager, 0);
+
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+
+        assertTrue(uiAutomationManager2.isUiAutomationRunningLocked());
+        assertFalse(uiAutomationManager1.isUiAutomationRunningLocked());
+
+        mA11yms.unregisterUiTestAutomationService(mockClient);
+
+        assertFalse(uiAutomationManager2.isUiAutomationRunningLocked());
     }
 
     @SmallTest
@@ -487,6 +567,7 @@ public class AccessibilityManagerServiceTest {
     @Test
     public void testOnSystemActionsChanged() throws Exception {
         setupAccessibilityServiceConnection(0);
+        mTestableLooper.processAllMessages();
         final AccessibilityUserState userState = mA11yms.mUserStates.get(
                 mA11yms.getCurrentUserIdLocked());
 
@@ -644,6 +725,47 @@ public class AccessibilityManagerServiceTest {
     }
 
     @Test
+    @SuppressWarnings("GuardedBy")
+    public void testFallbackMagnificationMode_windowNotSupported_fallsBackToFullscreen() {
+        mTestableContext.setMockPackageManager(mMockPackageManager);
+        when(mMockPackageManager.hasSystemFeature(PackageManager.FEATURE_WINDOW_MAGNIFICATION))
+                .thenReturn(false);
+        final AccessibilityUserState userState = new AccessibilityUserState(
+                mA11yms.mCurrentUserId, mTestableContext, mA11yms, new Object());
+        mA11yms.mUserStates.put(mA11yms.mCurrentUserId, userState);
+
+        userState.setMagnificationCapabilitiesLocked(ACCESSIBILITY_MAGNIFICATION_MODE_ALL);
+        userState.setMagnificationModeLocked(
+                TEST_DISPLAY, ACCESSIBILITY_MAGNIFICATION_MODE_FULLSCREEN);
+
+        mA11yms.changeMagnificationMode(TEST_DISPLAY, ACCESSIBILITY_MAGNIFICATION_MODE_WINDOW);
+
+        assertThat(userState.getMagnificationModeLocked(TEST_DISPLAY))
+                .isEqualTo(ACCESSIBILITY_MAGNIFICATION_MODE_FULLSCREEN);
+    }
+
+    @Test
+    @SuppressWarnings("GuardedBy")
+    public void testFallbackMode_capabilityWindowNotSupported_fallsBackToFullscreen() {
+        mTestableContext.setMockPackageManager(mMockPackageManager);
+        when(mMockPackageManager.hasSystemFeature(PackageManager.FEATURE_WINDOW_MAGNIFICATION))
+                .thenReturn(false);
+        when(mMockMagnificationController.isWindowMagnificationSupported()).thenReturn(false);
+        final AccessibilityUserState userState = new AccessibilityUserState(
+                mA11yms.mCurrentUserId, mTestableContext, mA11yms, new Object());
+        mA11yms.mUserStates.put(mA11yms.mCurrentUserId, userState);
+
+        userState.setMagnificationCapabilitiesLocked(ACCESSIBILITY_MAGNIFICATION_MODE_WINDOW);
+        userState.setMagnificationModeLocked(
+                TEST_DISPLAY, ACCESSIBILITY_MAGNIFICATION_MODE_FULLSCREEN);
+
+        mA11yms.changeMagnificationMode(TEST_DISPLAY, ACCESSIBILITY_MAGNIFICATION_MODE_WINDOW);
+
+        assertThat(userState.getMagnificationModeLocked(TEST_DISPLAY))
+                .isEqualTo(ACCESSIBILITY_MAGNIFICATION_MODE_FULLSCREEN);
+    }
+
+    @Test
     public void testCursorFollowing_defaultContinuousAndThenCenter_propagateToA11yInputFilter() {
         final AccessibilityUserState userState = mA11yms.mUserStates.get(
                 mA11yms.getCurrentUserIdLocked());
@@ -663,6 +785,7 @@ public class AccessibilityManagerServiceTest {
 
     @Test
     public void testFollowTypingEnabled_defaultEnabledAndThenDisable_propagateToController() {
+        when(mMockMagnificationController.isMagnificationFollowTypingEnabled()).thenReturn(true);
         final AccessibilityUserState userState = mA11yms.mUserStates.get(
                 mA11yms.getCurrentUserIdLocked());
         Settings.Secure.putIntForUser(
@@ -676,25 +799,9 @@ public class AccessibilityManagerServiceTest {
         verify(mMockMagnificationController).setMagnificationFollowTypingEnabled(false);
     }
 
-    @DisableFlags(Flags.FLAG_ENABLE_MAGNIFICATION_VIEWPORT_PRIORITIZATION)
-    @Test
-    public void testFollowKeyboardEnabled_defaultDisabledAndThenEnable_propagateToController() {
-        final AccessibilityUserState userState = mA11yms.mUserStates.get(
-                mA11yms.getCurrentUserIdLocked());
-        Settings.Secure.putIntForUser(
-                mTestableContext.getContentResolver(),
-                Settings.Secure.ACCESSIBILITY_MAGNIFICATION_FOLLOW_KEYBOARD_ENABLED,
-                1, mA11yms.getCurrentUserIdLocked());
-        verify(mMockMagnificationController, never()).setMagnificationFollowKeyboardEnabled(true);
-
-        mA11yms.readMagnificationFollowKeyboardLocked(userState);
-
-        verify(mMockMagnificationController).setMagnificationFollowKeyboardEnabled(true);
-    }
-
-    @EnableFlags(Flags.FLAG_ENABLE_MAGNIFICATION_VIEWPORT_PRIORITIZATION)
     @Test
     public void testFollowKeyboardEnabled_defaultEnabledAndThenDisable_propagateToController() {
+        when(mMockMagnificationController.isMagnificationFollowKeyboardEnabled()).thenReturn(true);
         final AccessibilityUserState userState = mA11yms.mUserStates.get(
                 mA11yms.getCurrentUserIdLocked());
         Settings.Secure.putIntForUser(
@@ -750,6 +857,44 @@ public class AccessibilityManagerServiceTest {
     }
 
     @Test
+    @EnableFlags(Flags.FLAG_ENABLE_MAGNIFICATION_SKIP_TRIPLE_TAP_ON_KEYGUARD)
+    public void testSetMagnificationGestureExclusionBounds_typeKeyguard_delegatesToController() {
+        mFakePermissionEnforcer.grant(Manifest.permission.STATUS_BAR_SERVICE);
+        Rect bounds = new Rect(0, 0, 100, 100);
+        mA11yms.setMagnificationGestureExclusionBounds(new Binder(), Display.DEFAULT_DISPLAY,
+                bounds, AccessibilityManager.MAGNIFICATION_GESTURE_EXCLUSION_TYPE_KEYGUARD_PIN);
+
+        verify(mMockMagnificationController).setMagnificationGestureExclusionBounds(
+                Display.DEFAULT_DISPLAY,
+                AccessibilityManager.MAGNIFICATION_GESTURE_EXCLUSION_TYPE_KEYGUARD_PIN,
+                bounds);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ENABLE_MAGNIFICATION_SKIP_TRIPLE_TAP_ON_KEYGUARD)
+    public void testSetMagnificationGestureExclusionBounds_typeUnknown_throwsException() {
+        mFakePermissionEnforcer.grant(Manifest.permission.STATUS_BAR_SERVICE);
+        Rect bounds = new Rect(0, 0, 100, 100);
+
+        assertThrows(IllegalArgumentException.class,
+                () -> mA11yms.setMagnificationGestureExclusionBounds(new Binder(),
+                        Display.DEFAULT_DISPLAY,
+                        bounds, AccessibilityManager.MAGNIFICATION_GESTURE_EXCLUSION_TYPE_UNKNOWN));
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_ENABLE_MAGNIFICATION_SKIP_TRIPLE_TAP_ON_KEYGUARD)
+    public void testSetMagnificationGestureExclusionBounds_flagOff_doesNothing() {
+        mFakePermissionEnforcer.grant(Manifest.permission.STATUS_BAR_SERVICE);
+        Rect bounds = new Rect(0, 0, 100, 100);
+        mA11yms.setMagnificationGestureExclusionBounds(new Binder(), Display.DEFAULT_DISPLAY,
+                bounds, AccessibilityManager.MAGNIFICATION_GESTURE_EXCLUSION_TYPE_KEYGUARD_PIN);
+
+        verify(mMockMagnificationController, never()).setMagnificationGestureExclusionBounds(
+                anyInt(), anyInt(), any(Rect.class));
+    }
+
+    @Test
     public void testSettingsAlwaysOn_setEnabled_configEnabled_propagateToController() {
         when(mMockMagnificationController.isAlwaysOnMagnificationConfigSupported())
                 .thenReturn(true);
@@ -767,6 +912,65 @@ public class AccessibilityManagerServiceTest {
     }
 
     @Test
+    @SuppressWarnings("GuardedBy")
+    public void testReadMagnificationPanelButtonEnabled_setEnabled_propagateToController() {
+        synchronized (mA11yms.getLock()) {
+            final int userId = mA11yms.getCurrentUserIdLocked();
+            final AccessibilityUserState userState = mA11yms.mUserStates.get(userId);
+            when(mMockMagnificationController.isMagnificationPanelButtonEnabled())
+                    .thenReturn(false);
+
+            Settings.Secure.putIntForUser(
+                    mTestableContext.getContentResolver(),
+                    Settings.Secure.ACCESSIBILITY_MAGNIFICATION_PANEL_BUTTON_ENABLED,
+                    1, userId);
+            mA11yms.readMagnificationPanelButtonEnabledLocked(userState);
+
+            verify(mMockMagnificationController).setMagnificationPanelButtonEnabled(true);
+        }
+    }
+
+    @Test
+    @EnableFlags(FLAG_ENABLE_MAGNIFICATION_NEW_SETTINGS_PAGE)
+    public void testInitMagnificationPanelButtonSettings_capFullscreen_defaultsToFalse() {
+        runInitPanelButtonSettingsTest(
+                ACCESSIBILITY_MAGNIFICATION_MODE_FULLSCREEN,
+                ACCESSIBILITY_MAGNIFICATION_MODE_FULLSCREEN,
+                false
+        );
+    }
+
+    @Test
+    @EnableFlags(FLAG_ENABLE_MAGNIFICATION_NEW_SETTINGS_PAGE)
+    public void testInitMagnificationPanelButtonSettings_capWindow_defaultsToTrue() {
+        runInitPanelButtonSettingsTest(
+                ACCESSIBILITY_MAGNIFICATION_MODE_WINDOW,
+                ACCESSIBILITY_MAGNIFICATION_MODE_WINDOW,
+                true
+        );
+    }
+
+    @Test
+    @EnableFlags(FLAG_ENABLE_MAGNIFICATION_NEW_SETTINGS_PAGE)
+    public void testInitMagPanelButtonSettings_capAllModeFullscreen_defaultsTrueAndInherits() {
+        runInitPanelButtonSettingsTest(
+                Settings.Secure.ACCESSIBILITY_MAGNIFICATION_MODE_ALL,
+                Settings.Secure.ACCESSIBILITY_MAGNIFICATION_MODE_FULLSCREEN,
+                true
+        );
+    }
+
+    @Test
+    @EnableFlags(FLAG_ENABLE_MAGNIFICATION_NEW_SETTINGS_PAGE)
+    public void testInitMagPanelButtonSettings_capAllModeWindow_defaultsTrueAndInherits() {
+        runInitPanelButtonSettingsTest(
+                ACCESSIBILITY_MAGNIFICATION_MODE_ALL,
+                ACCESSIBILITY_MAGNIFICATION_MODE_WINDOW,
+                true
+        );
+    }
+
+    @Test
     public void testSetConnectionNull_borderFlagEnabled_unregisterFullScreenMagnification()
             throws RemoteException {
         mFakePermissionEnforcer.grant(Manifest.permission.STATUS_BAR_SERVICE);
@@ -778,79 +982,104 @@ public class AccessibilityManagerServiceTest {
 
     @SmallTest
     @Test
+    @SuppressWarnings("GuardedBy")
     public void testOnClientChange_magnificationEnabledAndCapabilityAll_requestConnection() {
         when(mProxyManager.canRetrieveInteractiveWindowsLocked()).thenReturn(false);
 
-        final AccessibilityUserState userState = mA11yms.mUserStates.get(
-                mA11yms.getCurrentUserIdLocked());
-        userState.updateShortcutTargetsLocked(Set.of(MAGNIFICATION_CONTROLLER_NAME), HARDWARE);
-        userState.setMagnificationCapabilitiesLocked(
-                ACCESSIBILITY_MAGNIFICATION_MODE_ALL);
+        final int userId;
+        synchronized (mA11yms.getLock()) {
+            userId = mA11yms.getCurrentUserIdLocked();
+            final AccessibilityUserState userState = mA11yms.mUserStates.get(userId);
+            userState.updateShortcutTargetsLocked(Set.of(MAGNIFICATION_CONTROLLER_NAME),
+                    HARDWARE);
+            userState.setMagnificationCapabilitiesLocked(
+                    ACCESSIBILITY_MAGNIFICATION_MODE_ALL);
+        }
 
         // Invokes client change to trigger onUserStateChanged.
-        mA11yms.onClientChangeLocked(/* serviceInfoChanged= */false);
+        mA11yms.onClientChangeLocked(/* serviceInfoChanged= */ false, userId);
 
         verify(mMockMagnificationConnectionManager).requestConnection(true);
     }
 
     @SmallTest
     @Test
+    @SuppressWarnings("GuardedBy")
     public void testOnClientChange_magnificationTripleTapEnabled_requestConnection() {
         when(mProxyManager.canRetrieveInteractiveWindowsLocked()).thenReturn(false);
 
-        final AccessibilityUserState userState = mA11yms.mUserStates.get(
-                mA11yms.getCurrentUserIdLocked());
-        userState.setMagnificationCapabilitiesLocked(
-                ACCESSIBILITY_MAGNIFICATION_MODE_ALL);
-        userState.setMagnificationSingleFingerTripleTapEnabledLocked(true);
+        final int userId;
+        synchronized (mA11yms.getLock()) {
+            userId = mA11yms.getCurrentUserIdLocked();
+            final AccessibilityUserState userState = mA11yms.mUserStates.get(userId);
+            userState.setMagnificationCapabilitiesLocked(
+                    ACCESSIBILITY_MAGNIFICATION_MODE_ALL);
+            userState.setMagnificationSingleFingerTripleTapEnabledLocked(true);
+        }
 
         // Invokes client change to trigger onUserStateChanged.
-        mA11yms.onClientChangeLocked(/* serviceInfoChanged= */false);
+        mA11yms.onClientChangeLocked(/* serviceInfoChanged= */ false, userId);
 
         verify(mMockMagnificationConnectionManager).requestConnection(true);
     }
 
     @SmallTest
     @Test
+    @SuppressWarnings("GuardedBy")
     public void testOnClientChange_magnificationTripleTapDisabled_requestDisconnection() {
         when(mProxyManager.canRetrieveInteractiveWindowsLocked()).thenReturn(false);
 
-        final AccessibilityUserState userState = mA11yms.mUserStates.get(
-                mA11yms.getCurrentUserIdLocked());
-        userState.setMagnificationCapabilitiesLocked(
-                ACCESSIBILITY_MAGNIFICATION_MODE_ALL);
-        userState.setMagnificationSingleFingerTripleTapEnabledLocked(false);
+        final int userId;
+        synchronized (mA11yms.getLock()) {
+            userId = mA11yms.getCurrentUserIdLocked();
+            final AccessibilityUserState userState = mA11yms.mUserStates.get(userId);
+            userState.setMagnificationCapabilitiesLocked(
+                    ACCESSIBILITY_MAGNIFICATION_MODE_ALL);
+            userState.setMagnificationSingleFingerTripleTapEnabledLocked(false);
+        }
 
         // Invokes client change to trigger onUserStateChanged.
-        mA11yms.onClientChangeLocked(/* serviceInfoChanged= */false);
+        mA11yms.onClientChangeLocked(/* serviceInfoChanged= */ false, userId);
 
         verify(mMockMagnificationConnectionManager).requestConnection(false);
     }
 
     @SmallTest
     @Test
+    @SuppressWarnings("GuardedBy")
     public void testOnClientChange_boundServiceCanControlMagnification_requestConnection() {
         when(mProxyManager.canRetrieveInteractiveWindowsLocked()).thenReturn(false);
+        doReturn(true).when(mMockSecurityPolicy).canControlMagnification(any());
 
-        setupAccessibilityServiceConnection(0);
-        when(mMockSecurityPolicy.canControlMagnification(any())).thenReturn(true);
+        final int userId;
+        synchronized (mA11yms.getLock()) {
+            userId = mA11yms.getCurrentUserIdLocked();
+            setupAccessibilityServiceConnection(0);
+            final AccessibilityUserState userState = mA11yms.mUserStates.get(userId);
+            userState.getEnabledServicesLocked().add(COMPONENT_NAME);
+        }
 
         // Invokes client change to trigger onUserStateChanged.
-        mA11yms.onClientChangeLocked(/* serviceInfoChanged= */false);
+        mA11yms.onClientChangeLocked(/* serviceInfoChanged= */ false, userId);
+        mTestableLooper.processAllMessages();
 
-        verify(mMockMagnificationConnectionManager).requestConnection(true);
+        verify(mMockMagnificationConnectionManager, atLeastOnce()).requestConnection(true);
     }
 
     @SmallTest
     @Test
+    @SuppressWarnings("GuardedBy")
     public void testOnClientChange_magnificationTripleTapDisabled_removeMagnificationButton() {
-        final AccessibilityUserState userState = mA11yms.mUserStates.get(
-                mA11yms.getCurrentUserIdLocked());
-        userState.setMagnificationCapabilitiesLocked(ACCESSIBILITY_MAGNIFICATION_MODE_WINDOW);
-        userState.setMagnificationSingleFingerTripleTapEnabledLocked(false);
+        final int userId;
+        synchronized (mA11yms.getLock()) {
+            userId = mA11yms.getCurrentUserIdLocked();
+            final AccessibilityUserState userState = mA11yms.mUserStates.get(userId);
+            userState.setMagnificationCapabilitiesLocked(ACCESSIBILITY_MAGNIFICATION_MODE_WINDOW);
+            userState.setMagnificationSingleFingerTripleTapEnabledLocked(false);
+        }
 
         // Invokes client change to trigger onUserStateChanged.
-        mA11yms.onClientChangeLocked(/* serviceInfoChanged= */false);
+        mA11yms.onClientChangeLocked(/* serviceInfoChanged= */ false, userId);
 
         verify(mMockMagnificationConnectionManager, atLeastOnce())
                 .removeMagnificationButton(anyInt());
@@ -858,28 +1087,38 @@ public class AccessibilityManagerServiceTest {
 
     @SmallTest
     @Test
+    @SuppressWarnings("GuardedBy")
     public void testOnClientChange_magnificationTripleTapEnabled_keepMagnificationButton() {
-        final AccessibilityUserState userState = mA11yms.mUserStates.get(
-                mA11yms.getCurrentUserIdLocked());
-        userState.setMagnificationCapabilitiesLocked(ACCESSIBILITY_MAGNIFICATION_MODE_ALL);
-        userState.setMagnificationSingleFingerTripleTapEnabledLocked(true);
+        final int userId;
+        synchronized (mA11yms.getLock()) {
+            userId = mA11yms.getCurrentUserIdLocked();
+            final AccessibilityUserState userState = mA11yms.mUserStates.get(userId);
+            userState.setMagnificationCapabilitiesLocked(ACCESSIBILITY_MAGNIFICATION_MODE_ALL);
+            userState.setMagnificationSingleFingerTripleTapEnabledLocked(true);
+        }
 
         // Invokes client change to trigger onUserStateChanged.
-        mA11yms.onClientChangeLocked(/* serviceInfoChanged= */false);
+        mA11yms.onClientChangeLocked(/* serviceInfoChanged= */ false, userId);
 
         verify(mMockMagnificationConnectionManager, never()).removeMagnificationButton(anyInt());
     }
 
     @SmallTest
     @Test
+    @SuppressWarnings("GuardedBy")
     public void userStateChanged_fullscreenOnlyCapability_showMagnificationButton() {
-        final AccessibilityUserState userState = mA11yms.mUserStates.get(
-                mA11yms.getCurrentUserIdLocked());
-        userState.setMagnificationCapabilitiesLocked(ACCESSIBILITY_MAGNIFICATION_MODE_FULLSCREEN);
-        userState.updateShortcutTargetsLocked(Set.of(MAGNIFICATION_CONTROLLER_NAME), SOFTWARE);
+        final int userId;
+        synchronized (mA11yms.getLock()) {
+            userId = mA11yms.getCurrentUserIdLocked();
+            final AccessibilityUserState userState = mA11yms.mUserStates.get(userId);
+            userState.setMagnificationCapabilitiesLocked(
+                    ACCESSIBILITY_MAGNIFICATION_MODE_FULLSCREEN);
+            userState.updateShortcutTargetsLocked(Set.of(MAGNIFICATION_CONTROLLER_NAME),
+                    SOFTWARE);
+        }
 
         // Invokes client change to trigger onUserStateChanged.
-        mA11yms.onClientChangeLocked(/* serviceInfoChanged= */false);
+        mA11yms.onClientChangeLocked(/* serviceInfoChanged= */ false, userId);
 
         verify(mMockMagnificationConnectionManager, never()).removeMagnificationButton(anyInt());
     }
@@ -894,6 +1133,7 @@ public class AccessibilityManagerServiceTest {
     @Test
     public void testUnbindIme_whenServiceCrashed() {
         setupAccessibilityServiceConnection(AccessibilityServiceInfo.FLAG_INPUT_METHOD_EDITOR);
+        mTestableLooper.processAllMessages();
         mAccessibilityServiceConnection.binderDied();
         verify(mMockSystemSupport).unbindImeLocked(mAccessibilityServiceConnection);
     }
@@ -901,6 +1141,7 @@ public class AccessibilityManagerServiceTest {
     @Test
     public void testUnbindService_whenServiceCrashedThenUserSwitched() {
         setupAccessibilityServiceConnection(0);
+        mTestableLooper.processAllMessages();
         final int userId = mA11yms.getCurrentUserIdLocked();
         final AccessibilityUserState userState = mA11yms.mUserStates.get(userId);
         assertThat(userState.mBoundServices).contains(mAccessibilityServiceConnection);
@@ -1169,6 +1410,7 @@ public class AccessibilityManagerServiceTest {
     }
 
     @Test
+    @SuppressWarnings("GuardedBy")
     public void onPackageChanged_disableComponent_updateInstalledServices() {
         // Sets up two accessibility services as installed services
         setupShortcutTargetServices();
@@ -1178,8 +1420,12 @@ public class AccessibilityManagerServiceTest {
         AccessibilityServiceInfo installedService1 = installedServices.getFirst();
         ResolveInfo resolveInfo1 = installedService1.getResolveInfo();
         AccessibilityServiceInfo installedService2 = installedServices.getLast();
+        final int userId;
+        synchronized (mA11yms.getLock()) {
+            userId = mA11yms.getCurrentUserIdLocked();
+        }
         // Invokes client change to trigger onUserStateChanged.
-        mA11yms.onClientChangeLocked(false);
+        mA11yms.onClientChangeLocked(/* serviceInfoChanged= */ false, userId);
 
         // Disables `installedService2`
         when(mMockPackageManager.queryIntentServicesAsUser(any(), anyInt(), anyInt()))
@@ -1189,7 +1435,7 @@ public class AccessibilityManagerServiceTest {
         packageIntent.setData(
                 Uri.parse("package:" + installedService2.getResolveInfo().serviceInfo.packageName));
         packageIntent.putExtra(Intent.EXTRA_UID, UserHandle.myUserId());
-        packageIntent.putExtra(Intent.EXTRA_USER_HANDLE, mA11yms.getCurrentUserIdLocked());
+        packageIntent.putExtra(Intent.EXTRA_USER_HANDLE, userId);
         packageIntent.putExtra(Intent.EXTRA_CHANGED_COMPONENT_NAME_LIST,
                 new String[]{
                         installedService2.getComponentName().flattenToString()});
@@ -1361,8 +1607,19 @@ public class AccessibilityManagerServiceTest {
     }
 
     @Test
-    public void enableShortcutsForTargets_enableSoftwareShortcutWithMagnification_menuSizeIncreased() {
+    @SuppressWarnings("GuardedBy")
+    public void enableShortcuts_softwareWithMagnification_menuSizeIncreased() {
         mFakePermissionEnforcer.grant(Manifest.permission.MANAGE_ACCESSIBILITY);
+        Settings.Secure.putStringForUser(
+                mTestableContext.getContentResolver(),
+                Settings.Secure.ACCESSIBILITY_BUTTON_TARGETS,
+                "",
+                mA11yms.getCurrentUserIdLocked());
+        Settings.Secure.putIntForUser(
+                mTestableContext.getContentResolver(),
+                Settings.Secure.ACCESSIBILITY_FLOATING_MENU_SIZE,
+                FloatingMenuSize.UNKNOWN,
+                mA11yms.getCurrentUserIdLocked());
 
         mA11yms.enableShortcutsForTargets(
                 /* enable= */ true,
@@ -1372,15 +1629,16 @@ public class AccessibilityManagerServiceTest {
         mTestableLooper.processAllMessages();
 
         assertThat(
-                Settings.Secure.getInt(
+                Settings.Secure.getIntForUser(
                         mTestableContext.getContentResolver(),
                         Settings.Secure.ACCESSIBILITY_FLOATING_MENU_SIZE,
-                        FloatingMenuSize.UNKNOWN))
+                        FloatingMenuSize.UNKNOWN,
+                        mA11yms.getCurrentUserIdLocked()))
                 .isEqualTo(FloatingMenuSize.LARGE);
     }
 
     @Test
-    public void enableShortcutsForTargets_enableSoftwareShortcutWithMagnification_userConfigureSmallMenuSize_menuSizeNotChanged() {
+    public void enableShortcuts_softwareWithMagnification_smallMenuSize_notChanged() {
         mFakePermissionEnforcer.grant(Manifest.permission.MANAGE_ACCESSIBILITY);
         Settings.Secure.putInt(
                 mTestableContext.getContentResolver(),
@@ -1403,7 +1661,7 @@ public class AccessibilityManagerServiceTest {
     }
 
     @Test
-    public void enableShortcutsForTargets_enableAlwaysOnServiceSoftwareShortcut_turnsOnAlwaysOnService()
+    public void enableShortcutsForTargets_enableAlwaysOnSoftware_turnsOnAlwaysOnService()
             throws Exception {
         mFakePermissionEnforcer.grant(Manifest.permission.MANAGE_ACCESSIBILITY);
         setupShortcutTargetServices();
@@ -1423,9 +1681,79 @@ public class AccessibilityManagerServiceTest {
     }
 
     @Test
-    public void enableShortcutsForTargets_disableAlwaysOnServiceSoftwareShortcut_turnsOffAlwaysOnService()
+    @EnableFlags(android.view.accessibility.Flags.FLAG_NEW_SHORTCUT_LIFECYCLE)
+    public void enableShortcutsForTargets_assignReqShortcutSoftware_shortcutSetButServiceDisabled()
             throws Exception {
-        enableShortcutsForTargets_enableAlwaysOnServiceSoftwareShortcut_turnsOnAlwaysOnService();
+        mFakePermissionEnforcer.grant(Manifest.permission.MANAGE_ACCESSIBILITY);
+        AccessibilityServiceInfo requireShortcutServiceInfo = mockAccessibilityServiceInfo(
+                TARGET_REQUIRE_SHORTCUT_A11Y_SERVICE,
+                /* isSystemApp= */ false,
+                /* isAlwaysOnService= */ false);
+        requireShortcutServiceInfo.flags |= AccessibilityServiceInfo.FLAG_REQUIRE_SHORTCUT;
+
+        setUpMockInstalledServices(List.of(requireShortcutServiceInfo));
+
+        mA11yms.enableShortcutsForTargets(
+                /* enable= */ true,
+                SOFTWARE,
+                List.of(TARGET_REQUIRE_SHORTCUT_A11Y_SERVICE.flattenToString()),
+                mA11yms.getCurrentUserIdLocked());
+        mTestableLooper.processAllMessages();
+
+        // The shortcut should be set
+        assertThat(ShortcutUtils.isComponentIdExistingInSettings(
+                mTestableContext, SOFTWARE, TARGET_REQUIRE_SHORTCUT_A11Y_SERVICE.flattenToString()
+        )).isTrue();
+        // But the service should NOT be enabled automatically
+        assertThat(
+                AccessibilityUtils.getEnabledServicesFromSettings(
+                        mTestableContext,
+                        mA11yms.getCurrentUserIdLocked())
+        ).doesNotContain(TARGET_REQUIRE_SHORTCUT_A11Y_SERVICE);
+    }
+
+    @Test
+    @DisableFlags(android.view.accessibility.Flags.FLAG_NEW_SHORTCUT_LIFECYCLE)
+    public void enableShortcutsForTargets_disableReqShortcutSoftware_removesShortcut()
+            throws Exception {
+        mFakePermissionEnforcer.grant(Manifest.permission.MANAGE_ACCESSIBILITY);
+        AccessibilityServiceInfo requireShortcutServiceInfo = mockAccessibilityServiceInfo(
+                TARGET_REQUIRE_SHORTCUT_A11Y_SERVICE,
+                /* isSystemApp= */ false,
+                /* isAlwaysOnService= */ false);
+        requireShortcutServiceInfo.flags |= AccessibilityServiceInfo.FLAG_REQUIRE_SHORTCUT;
+
+        setUpMockInstalledServices(List.of(requireShortcutServiceInfo));
+
+        // Assign it first
+        mA11yms.enableShortcutsForTargets(
+                /* enable= */ true,
+                SOFTWARE,
+                List.of(TARGET_REQUIRE_SHORTCUT_A11Y_SERVICE.flattenToString()),
+                mA11yms.getCurrentUserIdLocked());
+        mTestableLooper.processAllMessages();
+
+        assertThat(ShortcutUtils.isComponentIdExistingInSettings(
+                mTestableContext, SOFTWARE, TARGET_REQUIRE_SHORTCUT_A11Y_SERVICE.flattenToString()
+        )).isTrue();
+
+        // Now remove the shortcut
+        mA11yms.enableShortcutsForTargets(
+                /* enable= */ false,
+                SOFTWARE,
+                List.of(TARGET_REQUIRE_SHORTCUT_A11Y_SERVICE.flattenToString()),
+                mA11yms.getCurrentUserIdLocked());
+        mTestableLooper.processAllMessages();
+
+        assertThat(ShortcutUtils.isComponentIdExistingInSettings(
+                mTestableContext, SOFTWARE, TARGET_REQUIRE_SHORTCUT_A11Y_SERVICE.flattenToString()
+        )).isFalse();
+    }
+
+    @Test
+    public void enableShortcutsForTargets_disableAlwaysOnSoftware_turnsOffAlwaysOnService()
+            throws Exception {
+        enableShortcutsForTargets_enableAlwaysOnSoftware_turnsOnAlwaysOnService();
 
         mA11yms.enableShortcutsForTargets(
                 /* enable= */ false,
@@ -1462,7 +1790,7 @@ public class AccessibilityManagerServiceTest {
     }
 
     @Test
-    public void enableShortcutsForTargets_disableStandardServiceSoftwareShortcutWithServiceOn_wontTurnOffService()
+    public void disableStandardServiceSoftwareShortcutWithServiceOn_wontTurnOffService()
             throws Exception {
         enableShortcutsForTargets_enableStandardServiceSoftwareShortcut_wontTurnOnService();
         AccessibilityUtils.setAccessibilityServiceState(
@@ -1822,7 +2150,7 @@ public class AccessibilityManagerServiceTest {
         String colorInversionTile =
                 AccessibilityShortcutController.COLOR_INVERSION_COMPONENT_NAME.flattenToString();
         final AccessibilityUserState userState = new AccessibilityUserState(
-                mA11yms.getCurrentUserIdLocked(), mTestableContext, mA11yms);
+                mA11yms.getCurrentUserIdLocked(), mTestableContext, mA11yms, new Object());
         userState.updateShortcutTargetsLocked(Set.of(daltonizerTile), QUICK_SETTINGS);
         mA11yms.mUserStates.put(userState.mUserId, userState);
 
@@ -1835,6 +2163,123 @@ public class AccessibilityManagerServiceTest {
                 .containsExactlyElementsIn(expected);
         assertThat(userState.getShortcutTargetsLocked(QUICK_SETTINGS))
                 .containsExactlyElementsIn(expected);
+    }
+
+    @Test
+    @DisableFlags(com.android.graphics.surfaceflinger.flags.Flags
+            .FLAG_IMPROVE_COLOR_CORRECTION_NON_DESKTOP)
+    public void restoreColorCorrectionShortcutTargets_flagOff_noBroadcast() {
+        final String daltonizerShortcut =
+                AccessibilityShortcutController.DALTONIZER_COMPONENT_NAME.flattenToString();
+        verifyRestoreShortcutTargets(
+                /* restoredPromptStatus= */ ACCESSIBILITY_COLOR_CORRECTION_PROMPT_STATUS_UNKNOWN,
+                /* restoredValue= */ daltonizerShortcut,
+                /* restoredFromSdk= */ Build.VERSION_CODES.BAKLAVA,
+                /* expectBroadcast= */ false);
+    }
+
+    @Test
+    @EnableFlags(com.android.graphics.surfaceflinger.flags.Flags
+            .FLAG_IMPROVE_COLOR_CORRECTION_NON_DESKTOP)
+    public void restoreColorCorrectionShortcutTargets_beforeCinnamonBun_sendsBroadcast() {
+        final String daltonizerShortcut =
+                AccessibilityShortcutController.DALTONIZER_COMPONENT_NAME.flattenToString();
+        verifyRestoreShortcutTargets(
+                /* restoredPromptStatus= */ ACCESSIBILITY_COLOR_CORRECTION_PROMPT_STATUS_UNKNOWN,
+                /* restoredValue= */ daltonizerShortcut,
+                /* restoredFromSdk= */ Build.VERSION_CODES.BAKLAVA,
+                /* expectBroadcast= */ true);
+    }
+
+    @Test
+    @EnableFlags(com.android.graphics.surfaceflinger.flags.Flags
+            .FLAG_IMPROVE_COLOR_CORRECTION_NON_DESKTOP)
+    public void restoreColorCorrectionShortcutTargets_cinnamonBun_noBroadcast() {
+        final String daltonizerShortcut =
+                AccessibilityShortcutController.DALTONIZER_COMPONENT_NAME.flattenToString();
+        verifyRestoreShortcutTargets(
+                /* restoredPromptStatus= */ ACCESSIBILITY_COLOR_CORRECTION_PROMPT_STATUS_UNKNOWN,
+                /* restoredValue= */ daltonizerShortcut,
+                /* restoredFromSdk= */ Build.VERSION_CODES.CINNAMON_BUN,
+                /* expectBroadcast= */ false);
+    }
+
+    @Test
+    @EnableFlags(com.android.graphics.surfaceflinger.flags.Flags
+            .FLAG_IMPROVE_COLOR_CORRECTION_NON_DESKTOP)
+    public void restoreColorCorrectionShortcutTargets_afterCinnamonBun_noBroadcast() {
+        final String daltonizerShortcut =
+                AccessibilityShortcutController.DALTONIZER_COMPONENT_NAME.flattenToString();
+        verifyRestoreShortcutTargets(
+                /* restoredPromptStatus= */ ACCESSIBILITY_COLOR_CORRECTION_PROMPT_STATUS_UNKNOWN,
+                /* restoredValue= */ daltonizerShortcut,
+                /* restoredFromSdk= */ (Build.VERSION_CODES.CINNAMON_BUN + 1),
+                /* expectBroadcast= */ false);
+    }
+
+    @Test
+    @EnableFlags(com.android.graphics.surfaceflinger.flags.Flags
+            .FLAG_IMPROVE_COLOR_CORRECTION_NON_DESKTOP)
+    public void restoreColorCorrectionShortcutTargets_promptAlreadyShown_noBroadcast() {
+        final String daltonizerShortcut =
+                AccessibilityShortcutController.DALTONIZER_COMPONENT_NAME.flattenToString();
+        verifyRestoreShortcutTargets(
+                /* restoredPromptStatus= */ ACCESSIBILITY_COLOR_CORRECTION_PROMPT_STATUS_SHOWN,
+                /* restoredValue= */ daltonizerShortcut,
+                /* restoredFromSdk= */ Build.VERSION_CODES.BAKLAVA,
+                /* expectBroadcast= */ false);
+    }
+
+    @Test
+    @EnableFlags(com.android.graphics.surfaceflinger.flags.Flags
+            .FLAG_IMPROVE_COLOR_CORRECTION_NON_DESKTOP)
+    public void restoreNonColorCorrectionShortcutTargets_noBroadcast() {
+        final String nonDaltonizerShortcut =
+                AccessibilityShortcutController.COLOR_INVERSION_COMPONENT_NAME.flattenToString();
+        verifyRestoreShortcutTargets(
+                /* restoredPromptStatus= */ ACCESSIBILITY_COLOR_CORRECTION_PROMPT_STATUS_UNKNOWN,
+                /* restoredValue= */ nonDaltonizerShortcut,
+                /* restoredFromSdk= */ Build.VERSION_CODES.BAKLAVA,
+                /* expectBroadcast= */ false);
+    }
+
+    private void verifyRestoreShortcutTargets(
+            int restoredPromptStatus,
+            String restoredValue,
+            int restoredFromSdk,
+            boolean expectBroadcast) {
+        final AccessibilityUserState userState = mA11yms.getCurrentUserState();
+
+        Settings.Secure.putIntForUser(
+                mTestableContext.getContentResolver(),
+                Settings.Secure.ACCESSIBILITY_COLOR_CORRECTION_PROMPT_STATUS,
+                restoredPromptStatus,
+                userState.mUserId);
+
+        broadcastSettingRestored(
+                Settings.Secure.ACCESSIBILITY_BUTTON_TARGETS,
+                restoredValue,
+                restoredFromSdk,
+                userState.mUserId);
+
+        if (expectBroadcast) {
+            ArgumentCaptor<Intent> intentCaptor = ArgumentCaptor.forClass(Intent.class);
+            ArgumentCaptor<UserHandle> userCaptor = ArgumentCaptor.forClass(UserHandle.class);
+            verify(mTestableContext.getMockContext())
+                    .sendBroadcastAsUser(intentCaptor.capture(), userCaptor.capture());
+
+            Intent capturedIntent = intentCaptor.getValue();
+            assertThat(capturedIntent.getAction()).isEqualTo(
+                    "com.android.settings.accessibility.ACTION_COLOR_CORRECTION_RESTORED");
+            assertThat(capturedIntent.getPackage()).isEqualTo(
+                    AccessibilityManagerService.getSettingsAppPackage(mTestableContext));
+            assertThat(capturedIntent.getFlags() & Intent.FLAG_RECEIVER_REGISTERED_ONLY)
+                    .isEqualTo(0);
+            assertThat(userCaptor.getValue().getIdentifier()).isEqualTo(userState.mUserId);
+        } else {
+            verify(mTestableContext.getMockContext(), never())
+                    .sendBroadcastAsUser(any(Intent.class), any(UserHandle.class));
+        }
     }
 
     @Test
@@ -1896,15 +2341,217 @@ public class AccessibilityManagerServiceTest {
     }
 
     @Test
+    @EnableFlags(Flags.FLAG_GUARD_PACKAGE_MONITOR_BOOT_CALLBACKS)
+    public void onPackageUpdateFinished_serviceNotInitialized_returnsEarly() throws Exception {
+        setupShortcutTargetServices();
+        AccessibilityUserState userState = mA11yms.getCurrentUserState();
+        assertFalse(userState.mInstalledServicesMap.isEmpty());
+
+        PackageMonitor monitor = setupPackageMonitorForBootCallbackTesting();
+
+        monitor.onPackageUpdateFinished(
+                TARGET_STANDARD_A11Y_SERVICE.getPackageName(), 123);
+
+        // If it returned early, mInstalledServicesMap is not cleared.
+        assertFalse(userState.mInstalledServicesMap.isEmpty());
+
+        // Verify that the background task didn't run and initialize the service prematurely
+        mTestableLooper.processAllMessages();
+        assertServiceInitialized(false);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_GUARD_PACKAGE_MONITOR_BOOT_CALLBACKS)
+    public void onPackageRemoved_serviceNotInitialized_returnsEarly() throws Exception {
+        AccessibilityUserState userState = mA11yms.getCurrentUserState();
+        userState.mEnabledServices.add(TARGET_STANDARD_A11Y_SERVICE);
+
+        PackageMonitor monitor = setupPackageMonitorForBootCallbackTesting();
+
+        monitor.onPackageRemoved(
+                TARGET_STANDARD_A11Y_SERVICE.getPackageName(), 123);
+
+        // If it returned early, the service is not removed from enabled list.
+        assertTrue(userState.mEnabledServices.contains(TARGET_STANDARD_A11Y_SERVICE));
+
+        // Verify that the background task didn't run and initialize the service prematurely
+        mTestableLooper.processAllMessages();
+        assertServiceInitialized(false);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_GUARD_PACKAGE_MONITOR_BOOT_CALLBACKS)
+    public void onHandleForceStop_serviceNotInitialized_returnsFalse() throws Exception {
+        setupShortcutTargetServices();
+        AccessibilityUserState userState = mA11yms.getCurrentUserState();
+        userState.mEnabledServices.addAll(
+                userState.getInstalledServices().stream().map(
+                        (AccessibilityServiceInfo::getComponentName)).toList());
+        String[] packages = userState.mEnabledServices.stream().map(
+                ComponentName::getPackageName).toList().toArray(new String[0]);
+
+        PackageMonitor monitor = setupPackageMonitorForBootCallbackTesting();
+
+        // Normally returns true when an enabled continuous service is stopped,
+        // but should return false if service is not initialized.
+        assertFalse(monitor.onHandleForceStop(
+                new Intent(),
+                packages,
+                userState.mUserId,
+                false
+        ));
+
+        // Verify that the background task didn't run and initialize the service prematurely
+        mTestableLooper.processAllMessages();
+        assertServiceInitialized(false);
+    }
+
+    @Test
+    public void bootComplete_initializesPermittedServicesCache() throws Exception {
+        // Unregister observers of the default service to avoid conflicts (like key gesture handler)
+        mA11yms.unregisterObservers();
+
+        // Remove the service registered by setUp() to avoid "already registered" error
+        LocalServices.removeServiceForTest(AccessibilityManagerInternal.class);
+
+        // Re-create AMS to simulate early boot (before PHASE_BOOT_COMPLETED)
+        AccessibilityManagerService testAms = new AccessibilityManagerService(
+                mTestableContext,
+                mHandler,
+                mMockPackageManager,
+                mMockSecurityPolicy,
+                mMockSystemActionPerformer,
+                mMockA11yWindowManager,
+                mTestDisplayManagerWrapper,
+                mMockMagnificationController,
+                mInputFilter,
+                mProxyManager,
+                mFakePermissionEnforcer,
+                mMockHearingDevicePhoneCallNotificationController);
+
+        // Simulate early user switch (happens before PHASE_BOOT_COMPLETED)
+        int userId = mTestableContext.getUserId();
+        doReturn(userId).when(mMockSecurityPolicy).resolveProfileParentLocked(anyInt());
+        testAms.switchUser(userId);
+        mTestableLooper.processAllMessages();
+
+        // At this point, the cache should be null (allow all).
+        AccessibilityUserState userState = testAms.mUserStates.get(userId);
+        assertThat(userState.isAccessibilityFeaturePermittedLocked(
+                "com.example.package/com.example.package.Service")).isTrue();
+
+        // Mock DPM to return a restricted list that does NOT include our test service.
+        List<String> permittedServices = new ArrayList<>();
+        permittedServices.add("some.other.package");
+        when(mDevicePolicyManager.getPermittedAccessibilityServices(eq(userId)))
+                .thenReturn(permittedServices);
+
+        // Mock APM service to trigger the callback immediately upon registration
+        doAnswer(invocation -> {
+            IAdvancedProtectionFeatureCallback callback = invocation.getArgument(1);
+            callback.onFeatureEnabledChanged(new ArrayList<>());
+            return null;
+        }).when(mMockAdvancedProtectionServiceBinder)
+                .registerAdvancedProtectionFeatureCallback(any(), any());
+
+        // Call onBootPhase(PHASE_BOOT_COMPLETED)
+        testAms.onBootPhase(SystemService.PHASE_BOOT_COMPLETED);
+        flushBackgroundThread();
+        flushBackgroundThread();
+        mTestableLooper.processAllMessages();
+
+        // The cache should now be updated to the restricted list
+        // (which blocks "com.example.package").
+        assertThat(userState.isAccessibilityFeaturePermittedLocked(
+                "com.example.package/com.example.package.Service")).isFalse();
+    }
+
+    @Test
+    public void bootComplete_ApmUnavailable() throws Exception {
+        // Unregister observers of the default service to avoid conflicts (like key gesture handler)
+        mA11yms.unregisterObservers();
+
+        // Remove the service registered by setUp() to avoid "already registered" error
+        LocalServices.removeServiceForTest(AccessibilityManagerInternal.class);
+
+        // Re-create AMS to simulate early boot (before PHASE_BOOT_COMPLETED)
+        AccessibilityManagerService testAms = new AccessibilityManagerService(
+                mTestableContext,
+                mHandler,
+                mMockPackageManager,
+                mMockSecurityPolicy,
+                mMockSystemActionPerformer,
+                mMockA11yWindowManager,
+                mTestDisplayManagerWrapper,
+                mMockMagnificationController,
+                mInputFilter,
+                mProxyManager,
+                mFakePermissionEnforcer,
+                mMockHearingDevicePhoneCallNotificationController);
+
+        // Simulate APM unavailable
+        mTestableContext.addMockSystemService(AdvancedProtectionManager.class, null);
+
+        // Simulate early user switch (happens before PHASE_BOOT_COMPLETED)
+        int userId = mTestableContext.getUserId();
+        doReturn(userId).when(mMockSecurityPolicy).resolveProfileParentLocked(anyInt());
+        testAms.switchUser(userId);
+        mTestableLooper.processAllMessages();
+
+        // At this point, the cache should be null (allow all).
+        AccessibilityUserState userState = testAms.mUserStates.get(userId);
+        assertThat(userState.isAccessibilityFeaturePermittedLocked(
+                "com.example.package/com.example.package.Service")).isTrue();
+
+        // Mock DPM to return a restricted list that does NOT include our test service.
+        List<String> permittedServices = new ArrayList<>();
+        permittedServices.add("some.other.package");
+        when(mDevicePolicyManager.getPermittedAccessibilityServices(eq(userId)))
+                .thenReturn(permittedServices);
+
+        // Call onBootPhase(PHASE_BOOT_COMPLETED)
+        testAms.onBootPhase(SystemService.PHASE_BOOT_COMPLETED);
+        flushBackgroundThread();
+        mTestableLooper.processAllMessages();
+
+        // The cache should now be updated to the restricted list
+        // (which blocks "com.example.package").
+        assertThat(userState.isAccessibilityFeaturePermittedLocked(
+                "com.example.package/com.example.package.Service")).isFalse();
+    }
+
+    private PackageMonitor setupPackageMonitorForBootCallbackTesting() throws Exception {
+        // Simulate early boot by setting service to uninitialized state
+        java.lang.reflect.Field field =
+                AccessibilityManagerService.class.getDeclaredField("mInitialized");
+        field.setAccessible(true);
+        field.set(mA11yms, false);
+        // Spy the package monitor to mock getChangingUserId
+        PackageMonitor monitor = spy(mA11yms.getPackageMonitor());
+        when(monitor.getChangingUserId()).thenReturn(mA11yms.getCurrentUserState().mUserId);
+        mA11yms.setPackageMonitor(monitor);
+        return monitor;
+    }
+
+    private void assertServiceInitialized(boolean expected) throws Exception {
+        java.lang.reflect.Field field =
+                AccessibilityManagerService.class.getDeclaredField("mInitialized");
+        field.setAccessible(true);
+        boolean actual = (boolean) field.get(mA11yms);
+        assertThat(actual).isEqualTo(expected);
+    }
+
+    @Test
     public void restoreShortcutTargets_hardware_targetsMerged() {
         mFakePermissionEnforcer.grant(Manifest.permission.MANAGE_ACCESSIBILITY);
         final String servicePrevious = TARGET_ALWAYS_ON_A11Y_SERVICE.flattenToString();
         final String otherPrevious = TARGET_MAGNIFICATION;
         final String serviceRestored = TARGET_STANDARD_A11Y_SERVICE_NAME;
         final AccessibilityUserState userState = new AccessibilityUserState(
-                mA11yms.getCurrentUserIdLocked(), mTestableContext, mA11yms);
+                mA11yms.getCurrentUserIdLocked(), mTestableContext, mA11yms, new Object());
         mA11yms.mUserStates.put(userState.mUserId, userState);
         setupShortcutTargetServices(userState);
+        putShortcutSettingForUser(HARDWARE, "", userState.mUserId);
         mA11yms.enableShortcutsForTargets(
                 true, HARDWARE, List.of(servicePrevious, otherPrevious), userState.mUserId);
 
@@ -1925,7 +2572,7 @@ public class AccessibilityManagerServiceTest {
         mTestableContext.getOrCreateTestableResources().addOverride(
                 R.string.config_defaultAccessibilityService, serviceDefault);
         final AccessibilityUserState userState = new AccessibilityUserState(
-                mA11yms.getCurrentUserIdLocked(), mTestableContext, mA11yms);
+                mA11yms.getCurrentUserIdLocked(), mTestableContext, mA11yms, new Object());
         mA11yms.mUserStates.put(userState.mUserId, userState);
         setupShortcutTargetServices(userState);
 
@@ -1953,9 +2600,10 @@ public class AccessibilityManagerServiceTest {
         mTestableContext.getOrCreateTestableResources().addOverride(
                 R.string.config_defaultAccessibilityService, serviceDefault);
         final AccessibilityUserState userState = new AccessibilityUserState(
-                mA11yms.getCurrentUserIdLocked(), mTestableContext, mA11yms);
+                mA11yms.getCurrentUserIdLocked(), mTestableContext, mA11yms, new Object());
         mA11yms.mUserStates.put(userState.mUserId, userState);
         setupShortcutTargetServices(userState);
+        putShortcutSettingForUser(HARDWARE, "", userState.mUserId);
 
         broadcastSettingRestored(ShortcutUtils.convertToKey(HARDWARE),
                 /*newValue=*/combinedRestored, userState.mUserId);
@@ -1977,7 +2625,7 @@ public class AccessibilityManagerServiceTest {
         mTestableContext.getOrCreateTestableResources().addOverride(
                 R.string.config_defaultAccessibilityService, serviceDefault);
         final AccessibilityUserState userState = new AccessibilityUserState(
-                mA11yms.getCurrentUserIdLocked(), mTestableContext, mA11yms);
+                mA11yms.getCurrentUserIdLocked(), mTestableContext, mA11yms, new Object());
         mA11yms.mUserStates.put(userState.mUserId, userState);
         setupShortcutTargetServices(userState);
 
@@ -2000,7 +2648,7 @@ public class AccessibilityManagerServiceTest {
     public void onNavButtonNavigation_migratesGestureTargets() {
         mFakePermissionEnforcer.grant(Manifest.permission.STATUS_BAR_SERVICE);
         final AccessibilityUserState userState = new AccessibilityUserState(
-                mA11yms.getCurrentUserIdLocked(), mTestableContext, mA11yms);
+                mA11yms.getCurrentUserIdLocked(), mTestableContext, mA11yms, new Object());
         mA11yms.mUserStates.put(userState.mUserId, userState);
         setupShortcutTargetServices(userState);
         userState.updateShortcutTargetsLocked(
@@ -2023,7 +2671,7 @@ public class AccessibilityManagerServiceTest {
     public void onNavButtonNavigation_gestureTargets_noButtonTargets_navBarButtonMode() {
         mFakePermissionEnforcer.grant(Manifest.permission.STATUS_BAR_SERVICE);
         final AccessibilityUserState userState = new AccessibilityUserState(
-                mA11yms.getCurrentUserIdLocked(), mTestableContext, mA11yms);
+                mA11yms.getCurrentUserIdLocked(), mTestableContext, mA11yms, new Object());
         mA11yms.mUserStates.put(userState.mUserId, userState);
         setupShortcutTargetServices(userState);
         userState.updateShortcutTargetsLocked(Set.of(), SOFTWARE);
@@ -2042,9 +2690,8 @@ public class AccessibilityManagerServiceTest {
 
     @Test
     public void onGestureNavigation_floatingMenuMode() {
-        mFakePermissionEnforcer.grant(Manifest.permission.STATUS_BAR_SERVICE);
         final AccessibilityUserState userState = new AccessibilityUserState(
-                mA11yms.getCurrentUserIdLocked(), mTestableContext, mA11yms);
+                mA11yms.getCurrentUserIdLocked(), mTestableContext, mA11yms, new Object());
         mA11yms.mUserStates.put(userState.mUserId, userState);
         setupShortcutTargetServices(userState);
         ShortcutUtils.setButtonMode(
@@ -2060,12 +2707,46 @@ public class AccessibilityManagerServiceTest {
 
     @Test
     @EnableFlags(FLAG_ALLOW_A11Y_BUTTON_ON_LARGE_SCREEN)
+    public void onGestureButtonMode_gestureNavigation_floatingMenuMode() {
+        final AccessibilityUserState userState = new AccessibilityUserState(
+                mA11yms.getCurrentUserIdLocked(), mTestableContext, mA11yms, new Object());
+        mA11yms.mUserStates.put(userState.mUserId, userState);
+
+        ShortcutUtils.setButtonMode(
+                mTestableContext, ACCESSIBILITY_BUTTON_MODE_GESTURE, userState.mUserId);
+        Settings.Secure.putIntForUser(mTestableContext.getContentResolver(),
+                NAVIGATION_MODE, NAV_BAR_MODE_GESTURAL, userState.mUserId);
+        mA11yms.updateShortcutsForCurrentNavigationMode();
+
+        assertThat(ShortcutUtils.getButtonMode(mTestableContext, userState.mUserId))
+                .isEqualTo(ACCESSIBILITY_BUTTON_MODE_FLOATING_MENU);
+    }
+
+    @Test
+    @EnableFlags(FLAG_ALLOW_A11Y_BUTTON_ON_LARGE_SCREEN)
+    public void onGestureButtonMode_navBarNavigation_navBarMode() {
+        final AccessibilityUserState userState = new AccessibilityUserState(
+                mA11yms.getCurrentUserIdLocked(), mTestableContext, mA11yms, new Object());
+        mA11yms.mUserStates.put(userState.mUserId, userState);
+
+        ShortcutUtils.setButtonMode(
+                mTestableContext, ACCESSIBILITY_BUTTON_MODE_GESTURE, userState.mUserId);
+        Settings.Secure.putIntForUser(mTestableContext.getContentResolver(),
+                NAVIGATION_MODE, NAV_BAR_MODE_3BUTTON, userState.mUserId);
+        mA11yms.updateShortcutsForCurrentNavigationMode();
+
+        assertThat(ShortcutUtils.getButtonMode(mTestableContext, userState.mUserId))
+                .isEqualTo(ACCESSIBILITY_BUTTON_MODE_NAVIGATION_BAR);
+    }
+
+    @Test
+    @EnableFlags(FLAG_ALLOW_A11Y_BUTTON_ON_LARGE_SCREEN)
     public void onGestureNavigation_persistentNavBar_keepsNavBarMode() {
         mFakePermissionEnforcer.grant(Manifest.permission.STATUS_BAR_SERVICE);
         mTestableContext.getOrCreateTestableResources().addOverride(
                 com.android.internal.R.bool.config_navBarCanMove, false);
         final AccessibilityUserState userState = new AccessibilityUserState(
-                mA11yms.getCurrentUserIdLocked(), mTestableContext, mA11yms);
+                mA11yms.getCurrentUserIdLocked(), mTestableContext, mA11yms, new Object());
         mA11yms.mUserStates.put(userState.mUserId, userState);
         setupShortcutTargetServices(userState);
         ShortcutUtils.setButtonMode(
@@ -2083,7 +2764,7 @@ public class AccessibilityManagerServiceTest {
     public void onNavigation_gestureNavigation_gestureButtonMode_migratesTargetsToGesture() {
         mFakePermissionEnforcer.grant(Manifest.permission.STATUS_BAR_SERVICE);
         final AccessibilityUserState userState = new AccessibilityUserState(
-                mA11yms.getCurrentUserIdLocked(), mTestableContext, mA11yms);
+                mA11yms.getCurrentUserIdLocked(), mTestableContext, mA11yms, new Object());
         mA11yms.mUserStates.put(userState.mUserId, userState);
         setupShortcutTargetServices(userState);
         userState.updateShortcutTargetsLocked(Set.of(
@@ -2105,10 +2786,44 @@ public class AccessibilityManagerServiceTest {
     }
 
     @Test
+    @EnableFlags(android.view.accessibility.Flags.FLAG_A11Y_BUTTON_USABILITY_IMPROVEMENTS)
+    public void showA11yTargetSelection_hardware_showSysUiDialog() {
+        mFakePermissionEnforcer.grant(Manifest.permission.MANAGE_ACCESSIBILITY);
+        final AccessibilityUserState userState = mA11yms.mUserStates.get(
+                mA11yms.getCurrentUserIdLocked());
+        userState.updateShortcutTargetsLocked(
+                Set.of("Foo", "Bar"), HARDWARE);
+
+        mA11yms.performAccessibilityShortcut(Display.DEFAULT_DISPLAY, HARDWARE, null);
+        mTestableLooper.processAllMessages();
+
+        assertSentSysUiDialogIntentWithExpectedParameters(mTestableContext.getMockContext(),
+                HARDWARE);
+    }
+
+    @Test
+    @EnableFlags(android.view.accessibility.Flags.FLAG_A11Y_BUTTON_USABILITY_IMPROVEMENTS)
+    public void showA11yTargetSelection_software_showSysUiDialog() {
+        mFakePermissionEnforcer.grant(Manifest.permission.STATUS_BAR_SERVICE);
+        final AccessibilityUserState userState = new AccessibilityUserState(
+                mA11yms.getCurrentUserIdLocked(), mTestableContext, mA11yms, new Object());
+        mA11yms.mUserStates.put(userState.mUserId, userState);
+        Settings.Secure.putIntForUser(mTestableContext.getContentResolver(),
+                NAVIGATION_MODE, NAV_BAR_MODE_3BUTTON, userState.mUserId);
+
+        mA11yms.notifyAccessibilityButtonLongClicked(Display.DEFAULT_DISPLAY);
+        mTestableLooper.processAllMessages();
+
+        assertSentSysUiDialogIntentWithExpectedParameters(mTestableContext.getMockContext(),
+                SOFTWARE);
+    }
+
+    @Test
+    @DisableFlags(android.view.accessibility.Flags.FLAG_A11Y_BUTTON_USABILITY_IMPROVEMENTS)
     public void showAccessibilityTargetSelection_navBarNavigationMode_softwareExtra() {
         mFakePermissionEnforcer.grant(Manifest.permission.STATUS_BAR_SERVICE);
         final AccessibilityUserState userState = new AccessibilityUserState(
-                mA11yms.getCurrentUserIdLocked(), mTestableContext, mA11yms);
+                mA11yms.getCurrentUserIdLocked(), mTestableContext, mA11yms, new Object());
         mA11yms.mUserStates.put(userState.mUserId, userState);
         Settings.Secure.putIntForUser(mTestableContext.getContentResolver(),
                 NAVIGATION_MODE, NAV_BAR_MODE_3BUTTON, userState.mUserId);
@@ -2121,10 +2836,11 @@ public class AccessibilityManagerServiceTest {
     }
 
     @Test
+    @DisableFlags(android.view.accessibility.Flags.FLAG_A11Y_BUTTON_USABILITY_IMPROVEMENTS)
     public void showAccessibilityTargetSelection_gestureNavigationMode_gestureExtra() {
         mFakePermissionEnforcer.grant(Manifest.permission.STATUS_BAR_SERVICE);
         final AccessibilityUserState userState = new AccessibilityUserState(
-                mA11yms.getCurrentUserIdLocked(), mTestableContext, mA11yms);
+                mA11yms.getCurrentUserIdLocked(), mTestableContext, mA11yms, new Object());
         mA11yms.mUserStates.put(userState.mUserId, userState);
         Settings.Secure.putIntForUser(mTestableContext.getContentResolver(),
                 NAVIGATION_MODE, NAV_BAR_MODE_GESTURAL, userState.mUserId);
@@ -2137,6 +2853,7 @@ public class AccessibilityManagerServiceTest {
     }
 
     @Test
+    @DisableFlags(android.view.accessibility.Flags.FLAG_A11Y_BUTTON_USABILITY_IMPROVEMENTS)
     public void showAccessibilityTargetSelection_hardwareButton_hardwareExtra() {
         mFakePermissionEnforcer.grant(Manifest.permission.MANAGE_ACCESSIBILITY);
         final AccessibilityUserState userState = mA11yms.mUserStates.get(
@@ -2211,6 +2928,34 @@ public class AccessibilityManagerServiceTest {
     }
 
     @Test
+    @EnableFlags(android.view.accessibility.Flags.FLAG_NEW_SHORTCUT_LIFECYCLE)
+    public void switchUser_removesRequireShortcutServicesFromSettings() throws Exception {
+        AccessibilityServiceInfo requireShortcutServiceInfo = mockAccessibilityServiceInfo(
+                TARGET_REQUIRE_SHORTCUT_A11Y_SERVICE,
+                /* isSystemApp= */ false,
+                /* isAlwaysOnService= */ false);
+        requireShortcutServiceInfo.flags |= AccessibilityServiceInfo.FLAG_REQUIRE_SHORTCUT;
+
+        setUpMockInstalledServices(List.of(requireShortcutServiceInfo));
+
+        int newUserId = mA11yms.getCurrentUserId() + 1;
+        Settings.Secure.putStringForUser(
+                mTestableContext.getContentResolver(),
+                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+                TARGET_REQUIRE_SHORTCUT_A11Y_SERVICE.flattenToString(),
+                newUserId);
+
+        switchUser(newUserId);
+
+        final Set<String> enabledServices =
+                readStringsFromSetting(Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+        assertThat(enabledServices).isEmpty();
+
+        AccessibilityUserState userState = mA11yms.getCurrentUserState();
+        assertThat(userState.mEnabledServices).doesNotContain(TARGET_REQUIRE_SHORTCUT_A11Y_SERVICE);
+    }
+
+    @Test
     @DisableFlags(Flags.FLAG_MANAGER_LIFECYCLE_USER_CHANGE)
     public void intent_user_switched_switchesUser() throws RemoteException {
         mA11yms.mUserInitializationCompleteCallbacks.add(mUserInitializationCompleteCallback);
@@ -2228,7 +2973,7 @@ public class AccessibilityManagerServiceTest {
     @Test
     public void getShortcutTypeForGenericShortcutCalls_gestureNavigationMode_gestureType() {
         final AccessibilityUserState userState = new AccessibilityUserState(
-                mA11yms.getCurrentUserIdLocked(), mTestableContext, mA11yms);
+                mA11yms.getCurrentUserIdLocked(), mTestableContext, mA11yms, new Object());
         mA11yms.mUserStates.put(userState.mUserId, userState);
         Settings.Secure.putIntForUser(mTestableContext.getContentResolver(),
                 NAVIGATION_MODE, NAV_BAR_MODE_GESTURAL, userState.mUserId);
@@ -2240,7 +2985,7 @@ public class AccessibilityManagerServiceTest {
     @Test
     public void getShortcutTypeForGenericShortcutCalls_buttonNavigationMode_softwareType() {
         final AccessibilityUserState userState = new AccessibilityUserState(
-                mA11yms.getCurrentUserIdLocked(), mTestableContext, mA11yms);
+                mA11yms.getCurrentUserIdLocked(), mTestableContext, mA11yms, new Object());
         mA11yms.mUserStates.put(userState.mUserId, userState);
         Settings.Secure.putIntForUser(mTestableContext.getContentResolver(),
                 NAVIGATION_MODE, NAV_BAR_MODE_3BUTTON, userState.mUserId);
@@ -2251,7 +2996,7 @@ public class AccessibilityManagerServiceTest {
 
     @Test
     @EnableFlags(Flags.FLAG_MANAGER_LIFECYCLE_USER_CHANGE)
-    public void handleKeyGestureEvent_toggleMagnifier() {
+    public void handleKeyGestureEvent_toggleMagnification() {
         mFakePermissionEnforcer.grant(Manifest.permission.MANAGE_ACCESSIBILITY);
         assertThat(ShortcutUtils.getShortcutTargetsFromSettings(mTestableContext, KEY_GESTURE,
                 mA11yms.getCurrentUserIdLocked())).isEmpty();
@@ -2484,7 +3229,6 @@ public class AccessibilityManagerServiceTest {
     }
 
     @Test
-    @EnableFlags(com.android.hardware.input.Flags.FLAG_ENABLE_TALKBACK_KEY_GESTURES)
     public void handleKeyGestureEvent_activateTalkBack_trustedService() {
         mFakePermissionEnforcer.grant(Manifest.permission.MANAGE_ACCESSIBILITY);
 
@@ -2525,7 +3269,6 @@ public class AccessibilityManagerServiceTest {
     }
 
     @Test
-    @EnableFlags(com.android.hardware.input.Flags.FLAG_ENABLE_TALKBACK_KEY_GESTURES)
     public void handleKeyGestureEvent_afterTalkBackEnabled_sendDismissDialog_trustedService() {
         mFakePermissionEnforcer.grant(Manifest.permission.MANAGE_ACCESSIBILITY);
         final AccessibilityServiceInfo trustedService =
@@ -2621,7 +3364,6 @@ public class AccessibilityManagerServiceTest {
     }
 
     @Test
-    @EnableFlags(com.android.hardware.input.Flags.FLAG_ENABLE_TALKBACK_KEY_GESTURES)
     public void handleKeyGestureEvent_toggleScreenReader_noDefault_doesNothing() {
         mFakePermissionEnforcer.grant(Manifest.permission.MANAGE_ACCESSIBILITY);
 
@@ -2637,7 +3379,6 @@ public class AccessibilityManagerServiceTest {
     }
 
     @Test
-    @EnableFlags(com.android.hardware.input.Flags.FLAG_ENABLE_TALKBACK_KEY_GESTURES)
     public void handleKeyGestureEvent_toggleScreenReader_emptyDefault_doesNothing() {
         mFakePermissionEnforcer.grant(Manifest.permission.MANAGE_ACCESSIBILITY);
         mTestableContext.getOrCreateTestableResources().addOverride(
@@ -2653,9 +3394,7 @@ public class AccessibilityManagerServiceTest {
     }
 
     @Test
-    @EnableFlags(com.android.hardware.input.Flags.FLAG_ENABLE_COLOR_INVERSION_KEY_GESTURES)
     public void handleKeyGestureEvent_toggleColorInversion() {
-        assumeTrue(enableColorInversionKeyGestures());
         mFakePermissionEnforcer.grant(Manifest.permission.MANAGE_ACCESSIBILITY);
         assertThat(ShortcutUtils.getShortcutTargetsFromSettings(mTestableContext, KEY_GESTURE,
                 mA11yms.getCurrentUserIdLocked())).isEmpty();
@@ -2679,7 +3418,6 @@ public class AccessibilityManagerServiceTest {
     }
 
     @Test
-    @EnableFlags(android.view.accessibility.Flags.FLAG_ENABLE_A11Y_TOP_ROW_SHORTCUT)
     public void handleKeyGestureEvent_topRow_noAssignedFeature_sendBroadcastIntent() {
         assertThat(
                         ShortcutUtils.getShortcutTargetsFromSettings(
@@ -2699,7 +3437,6 @@ public class AccessibilityManagerServiceTest {
     }
 
     @Test
-    @EnableFlags(android.view.accessibility.Flags.FLAG_ENABLE_A11Y_TOP_ROW_SHORTCUT)
     public void handleKeyGestureEvent_topRow_oneAssignedFeature_noBroadcast() {
         mFakePermissionEnforcer.grant(Manifest.permission.MANAGE_ACCESSIBILITY);
         final AccessibilityUserState userState = mA11yms.getCurrentUserState();
@@ -2723,7 +3460,6 @@ public class AccessibilityManagerServiceTest {
     }
 
     @Test
-    @EnableFlags(android.view.accessibility.Flags.FLAG_ENABLE_A11Y_TOP_ROW_SHORTCUT)
     public void handleKeyGestureEvent_topRow_twoAssignedFeature_sendBroadcastIntent() {
         mFakePermissionEnforcer.grant(Manifest.permission.MANAGE_ACCESSIBILITY);
         final AccessibilityUserState userState = mA11yms.getCurrentUserState();
@@ -2748,6 +3484,110 @@ public class AccessibilityManagerServiceTest {
                 .sendBroadcastAsUser(intentCaptor.capture(), eq(UserHandle.SYSTEM));
         assertThat(intentCaptor.getValue().getAction())
                 .isEqualTo(ACTION_LAUNCH_ACCESSIBILITY_SHORTCUT_CHOOSER_DIALOG);
+    }
+
+    @Test
+    @EnableFlags(com.android.hardware.input.Flags.FLAG_ENABLE_KEYBOARD_A11Y_CONFIRMATION_DIALOGS)
+    public void handleKeyGestureEvent_toggleBounceKeys() {
+        assumeTrue(enableKeyboardA11yConfirmationDialogs());
+        mFakePermissionEnforcer.grant(Manifest.permission.MANAGE_ACCESSIBILITY);
+        assertThat(ShortcutUtils.getShortcutTargetsFromSettings(mTestableContext, KEY_GESTURE,
+                mA11yms.getCurrentUserIdLocked())).isEmpty();
+
+        sendKeyGestureEventComplete(
+                KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_BOUNCE_KEYS,
+                KeyEvent.META_META_ON | KeyEvent.META_ALT_ON,
+                KeyEvent.KEYCODE_3);
+
+        // Send the expected broadcast for launching the system ui dialog
+        ArgumentCaptor<Intent> intentCaptor = ArgumentCaptor.forClass(Intent.class);
+        verify(mTestableContext.getMockContext())
+                .sendBroadcastAsUser(intentCaptor.capture(), eq(UserHandle.SYSTEM));
+        assertThat(intentCaptor.getValue().getAction())
+                .isEqualTo(ACTION_LAUNCH_KEY_GESTURE_CONFIRM_DIALOG);
+        assertThat(
+                intentCaptor
+                        .getValue()
+                        .getIntExtra(KeyGestureEventConstants.KEY_GESTURE_TYPE, 0))
+                .isEqualTo(KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_BOUNCE_KEYS);
+    }
+
+    @Test
+    @EnableFlags(com.android.hardware.input.Flags.FLAG_ENABLE_KEYBOARD_A11Y_CONFIRMATION_DIALOGS)
+    public void handleKeyGestureEvent_toggleMouseKeys() {
+        assumeTrue(enableKeyboardA11yConfirmationDialogs());
+        mFakePermissionEnforcer.grant(Manifest.permission.MANAGE_ACCESSIBILITY);
+        assertThat(ShortcutUtils.getShortcutTargetsFromSettings(mTestableContext, KEY_GESTURE,
+                mA11yms.getCurrentUserIdLocked())).isEmpty();
+
+        sendKeyGestureEventComplete(
+                KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_MOUSE_KEYS,
+                KeyEvent.META_META_ON | KeyEvent.META_ALT_ON,
+                KeyEvent.KEYCODE_4);
+
+        // Send the expected broadcast for launching the system ui dialog
+        ArgumentCaptor<Intent> intentCaptor = ArgumentCaptor.forClass(Intent.class);
+        verify(mTestableContext.getMockContext())
+                .sendBroadcastAsUser(intentCaptor.capture(), eq(UserHandle.SYSTEM));
+        assertThat(intentCaptor.getValue().getAction())
+                .isEqualTo(ACTION_LAUNCH_KEY_GESTURE_CONFIRM_DIALOG);
+        assertThat(
+                intentCaptor
+                        .getValue()
+                        .getIntExtra(KeyGestureEventConstants.KEY_GESTURE_TYPE, 0))
+                .isEqualTo(KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_MOUSE_KEYS);
+    }
+
+    @Test
+    @EnableFlags(com.android.hardware.input.Flags.FLAG_ENABLE_KEYBOARD_A11Y_CONFIRMATION_DIALOGS)
+    public void handleKeyGestureEvent_toggleStickyKeys() {
+        assumeTrue(enableKeyboardA11yConfirmationDialogs());
+        mFakePermissionEnforcer.grant(Manifest.permission.MANAGE_ACCESSIBILITY);
+        assertThat(ShortcutUtils.getShortcutTargetsFromSettings(mTestableContext, KEY_GESTURE,
+                mA11yms.getCurrentUserIdLocked())).isEmpty();
+
+        sendKeyGestureEventComplete(
+                KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_STICKY_KEYS,
+                KeyEvent.META_META_ON | KeyEvent.META_ALT_ON,
+                KeyEvent.KEYCODE_5);
+
+        // Send the expected broadcast for launching the system ui dialog
+        ArgumentCaptor<Intent> intentCaptor = ArgumentCaptor.forClass(Intent.class);
+        verify(mTestableContext.getMockContext())
+                .sendBroadcastAsUser(intentCaptor.capture(), eq(UserHandle.SYSTEM));
+        assertThat(intentCaptor.getValue().getAction())
+                .isEqualTo(ACTION_LAUNCH_KEY_GESTURE_CONFIRM_DIALOG);
+        assertThat(
+                intentCaptor
+                        .getValue()
+                        .getIntExtra(KeyGestureEventConstants.KEY_GESTURE_TYPE, 0))
+                .isEqualTo(KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_STICKY_KEYS);
+    }
+
+    @Test
+    @EnableFlags(com.android.hardware.input.Flags.FLAG_ENABLE_KEYBOARD_A11Y_CONFIRMATION_DIALOGS)
+    public void handleKeyGestureEvent_toggleSlowKeys() {
+        assumeTrue(enableKeyboardA11yConfirmationDialogs());
+        mFakePermissionEnforcer.grant(Manifest.permission.MANAGE_ACCESSIBILITY);
+        assertThat(ShortcutUtils.getShortcutTargetsFromSettings(mTestableContext, KEY_GESTURE,
+                mA11yms.getCurrentUserIdLocked())).isEmpty();
+
+        sendKeyGestureEventComplete(
+                KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_SLOW_KEYS,
+                KeyEvent.META_META_ON | KeyEvent.META_ALT_ON,
+                KeyEvent.KEYCODE_6);
+
+        // Send the expected broadcast for launching the system ui dialog
+        ArgumentCaptor<Intent> intentCaptor = ArgumentCaptor.forClass(Intent.class);
+        verify(mTestableContext.getMockContext())
+                .sendBroadcastAsUser(intentCaptor.capture(), eq(UserHandle.SYSTEM));
+        assertThat(intentCaptor.getValue().getAction())
+                .isEqualTo(ACTION_LAUNCH_KEY_GESTURE_CONFIRM_DIALOG);
+        assertThat(
+                intentCaptor
+                        .getValue()
+                        .getIntExtra(KeyGestureEventConstants.KEY_GESTURE_TYPE, 0))
+                .isEqualTo(KeyGestureEvent.KEY_GESTURE_TYPE_TOGGLE_SLOW_KEYS);
     }
 
     @Test
@@ -2781,6 +3621,8 @@ public class AccessibilityManagerServiceTest {
 
     @Test
     public void displayListReturnsDisplays_excludesVirtualPrivate() {
+        DisplayManager dm = mTestableContext.getSystemService(DisplayManager.class);
+        assumeTrue("Skipping test on multi-display target", dm.getDisplays().length <= 1);
         // Add a private virtual display whose uid is different from systemui.
         final List<Display> displays = createFakeDisplayList(Display.TYPE_INTERNAL,
                 Display.TYPE_EXTERNAL);
@@ -2800,6 +3642,8 @@ public class AccessibilityManagerServiceTest {
 
     @Test
     public void displayListReturnsDisplays_includesVirtualSystemUIPrivate() {
+        DisplayManager dm = mTestableContext.getSystemService(DisplayManager.class);
+        assumeTrue("Skipping test on multi-display target", dm.getDisplays().length <= 1);
         // Add a private virtual display whose uid is systemui.
         final List<Display> displays = createFakeDisplayList(Display.TYPE_INTERNAL,
                 Display.TYPE_EXTERNAL);
@@ -2818,8 +3662,7 @@ public class AccessibilityManagerServiceTest {
     }
 
     @Test
-    @EnableFlags({Flags.FLAG_MANAGER_LIFECYCLE_USER_CHANGE,
-            android.security.Flags.FLAG_EXTEND_AAPM_TO_A11Y_SERVICES})
+    @EnableFlags(Flags.FLAG_MANAGER_LIFECYCLE_USER_CHANGE)
     public void getAccessibilityShortcutTargets_userCurrent_getsCurrentTargets() {
         mFakePermissionEnforcer.grant(Manifest.permission.MANAGE_ACCESSIBILITY);
         mFakePermissionEnforcer.grant(Manifest.permission.QUERY_ADMIN_POLICY);
@@ -2903,7 +3746,6 @@ public class AccessibilityManagerServiceTest {
     }
 
     @Test
-    @EnableFlags(android.security.Flags.FLAG_EXTEND_AAPM_TO_A11Y_SERVICES)
     public void testApmOff_clearsRestrictionAndDoesNotChangeUserState() {
         AccessibilityManagerService spyAms = spy(mA11yms);
         doNothing().when(spyAms).onUserStateChangedLocked(any(AccessibilityUserState.class));
@@ -2922,7 +3764,6 @@ public class AccessibilityManagerServiceTest {
     }
 
     @Test
-    @EnableFlags(android.security.Flags.FLAG_EXTEND_AAPM_TO_A11Y_SERVICES)
     public void testApmOn_addsRestrictionAndChangesUserState() {
         AccessibilityManagerService spyAms = spy(mA11yms);
         doNothing().when(spyAms).onUserStateChangedLocked(any(AccessibilityUserState.class));
@@ -2932,6 +3773,7 @@ public class AccessibilityManagerServiceTest {
                 FEATURE_ID_RESTRICT_NON_TOOL_A11Y_SERVICES, true,
                 AdvancedProtectionFeature.PROVISIONING_MODE_PROVISIONED_BY_DEFAULT));
         spyAms.handleAdvancedProtectionModeStateChanged(features);
+        flushBackgroundThread();
         mTestableLooper.processAllMessages();
 
         verify(mDevicePolicyManager).addUserRestrictionGlobally(
@@ -2941,34 +3783,8 @@ public class AccessibilityManagerServiceTest {
         verify(spyAms).onUserStateChangedLocked(any(AccessibilityUserState.class));
     }
 
-    @Test
-    @DisableFlags(android.security.Flags.FLAG_EXTEND_AAPM_TO_A11Y_SERVICES)
-    public void testGetPermittedA11yServices_withPolicy_apmOn_returnAdminAllowedWithSystemApp() {
-        final int userId = mA11yms.mCurrentUserId;
-        setupApmUserRestriction(userId, true);
-        List<String> adminPermittedServices = List.of("com.admin.allowed");
-
-        List<AccessibilityServiceInfo> installedServices = new ArrayList<>();
-        installedServices.add(mockAccessibilityServiceInfo(
-                new ComponentName("com.admin.allowed", "ServiceA"),
-                /* isSystemApp= */ false, /* isAlwaysOnService= */ false, /* isTool= */ false));
-        installedServices.add(mockAccessibilityServiceInfo(
-                new ComponentName("com.system.app", "ServiceB"),
-                /* isSystemApp= */ true, /* isAlwaysOnService= */ false, /* isTool= */ false));
-        installedServices.add(mockAccessibilityServiceInfo(
-                new ComponentName("com.other.app", "ServiceC"),
-                /* isSystemApp= */ false, /* isAlwaysOnService= */ false, /* isTool= */ false));
-        setUpMockInstalledServices(installedServices);
-
-        Set<String> permitted = mA11yms.getPermittedAccessibilityServicePackages(
-                adminPermittedServices, userId);
-
-        assertThat(permitted).containsExactly("com.admin.allowed", "com.system.app");
-    }
-
 
     @Test
-    @EnableFlags(android.security.Flags.FLAG_EXTEND_AAPM_TO_A11Y_SERVICES)
     public void testGetPermittedA11yServices_noPolicy_apmOn_returnPackageWithAllToolService() {
         final int userId = mA11yms.mCurrentUserId;
         setupApmUserRestriction(userId, true);
@@ -2998,7 +3814,6 @@ public class AccessibilityManagerServiceTest {
     }
 
     @Test
-    @EnableFlags(android.security.Flags.FLAG_EXTEND_AAPM_TO_A11Y_SERVICES)
     public void testGetPermittedA11yServices_withPolicy_apmOn_adminOverridesApm() {
         final int userId = mA11yms.mCurrentUserId;
         setupApmUserRestriction(userId, true);
@@ -3035,7 +3850,6 @@ public class AccessibilityManagerServiceTest {
     }
 
     @Test
-    @EnableFlags(android.security.Flags.FLAG_EXTEND_AAPM_TO_A11Y_SERVICES)
     public void testGetPermittedA11yServices_noPolicy_apmOff_returnNull() {
         final int userId = mA11yms.mCurrentUserId;
         setupApmUserRestriction(userId, false);
@@ -3065,7 +3879,6 @@ public class AccessibilityManagerServiceTest {
     }
 
     @Test
-    @EnableFlags(android.security.Flags.FLAG_EXTEND_AAPM_TO_A11Y_SERVICES)
     public void testGetPermittedA11yServices_withPolicy_apmOff_returnAdminAllowedWithSystemApp() {
         final int userId = mA11yms.mCurrentUserId;
         setupApmUserRestriction(userId, false);
@@ -3100,7 +3913,6 @@ public class AccessibilityManagerServiceTest {
     }
 
     @Test
-    @EnableFlags(android.security.Flags.FLAG_EXTEND_AAPM_TO_A11Y_SERVICES)
     public void getA11yFeatureRestrictedCounts_calculatesStatsCorrectly() {
         mTestableContext.mIgnoreBindService = true;
         final int userId = mA11yms.mCurrentUserId;
@@ -3172,7 +3984,6 @@ public class AccessibilityManagerServiceTest {
     }
 
     @Test
-    @EnableFlags(android.security.Flags.FLAG_EXTEND_AAPM_TO_A11Y_SERVICES)
     public void getA11yFeatureRestrictedCounts_apmOff_returnsZero() {
         // 1. Mock DPM to allow nothing (shouldn't matter if APM is off)
         when(mDevicePolicyManager.getPermittedAccessibilityServices(anyInt()))
@@ -3192,6 +4003,29 @@ public class AccessibilityManagerServiceTest {
 
         assertThat(counts.disabledServices()).isEqualTo(0);
         assertThat(counts.removedShortcuts()).isEqualTo(0);
+    }
+
+    @Test
+    public void testRestoreLegacyDisplayMagnificationNavBarIfNeededLocked_addsMagnification() {
+        final AccessibilityUserState userState = mA11yms.getCurrentUserState();
+        userState.updateShortcutTargetsLocked(Set.of(), SOFTWARE);
+        putShortcutSettingForUser(SOFTWARE, "", userState.mUserId);
+
+        Intent intent = new Intent(Intent.ACTION_SETTING_RESTORED)
+                .addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY)
+                .putExtra(Intent.EXTRA_SETTING_NAME,
+                        Settings.Secure.ACCESSIBILITY_DISPLAY_MAGNIFICATION_NAVBAR_ENABLED)
+                .putExtra(Intent.EXTRA_SETTING_NEW_VALUE, "1")
+                .putExtra(Intent.EXTRA_SETTING_RESTORED_FROM_SDK_INT, Build.VERSION_CODES.P);
+        sendBroadcastToAccessibilityManagerService(intent, userState.mUserId);
+        mTestableLooper.processAllMessages();
+
+        assertThat(userState.getShortcutTargetsLocked(SOFTWARE)).contains(
+                MAGNIFICATION_CONTROLLER_NAME);
+        assertThat(Settings.Secure.getStringForUser(
+                mTestableContext.getContentResolver(),
+                Settings.Secure.ACCESSIBILITY_BUTTON_TARGETS,
+                userState.mUserId)).isEqualTo(MAGNIFICATION_CONTROLLER_NAME);
     }
 
     private AccessibilityServiceInfo getServiceInfoForEnableTrustedServiceTest(
@@ -3232,6 +4066,17 @@ public class AccessibilityManagerServiceTest {
                 .addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY)
                 .putExtra(Intent.EXTRA_SETTING_NAME, setting)
                 .putExtra(Intent.EXTRA_SETTING_NEW_VALUE, newValue);
+        sendBroadcastToAccessibilityManagerService(intent, userId);
+        mTestableLooper.processAllMessages();
+    }
+
+    private void broadcastSettingRestored(String setting, String newValue,
+            int restoredFromSdk, @UserIdInt int userId) {
+        Intent intent = new Intent(Intent.ACTION_SETTING_RESTORED)
+                .addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY)
+                .putExtra(Intent.EXTRA_SETTING_NAME, setting)
+                .putExtra(Intent.EXTRA_SETTING_NEW_VALUE, newValue)
+                .putExtra(Intent.EXTRA_SETTING_RESTORED_FROM_SDK_INT, restoredFromSdk);
         sendBroadcastToAccessibilityManagerService(intent, userId);
         mTestableLooper.processAllMessages();
     }
@@ -3282,11 +4127,11 @@ public class AccessibilityManagerServiceTest {
             mockResolveInfo.serviceInfo.applicationInfo.flags = ApplicationInfo.FLAG_SYSTEM;
         }
         doReturn(isTool).when(accessibilityServiceInfo).isAccessibilityTool();
+        mockResolveInfo.serviceInfo.applicationInfo.targetSdkVersion =
+                Build.VERSION_CODES.R;
         if (isAlwaysOnService) {
             accessibilityServiceInfo.flags |=
                     FLAG_REQUEST_ACCESSIBILITY_BUTTON;
-            mockResolveInfo.serviceInfo.applicationInfo.targetSdkVersion =
-                    Build.VERSION_CODES.R;
         }
         return accessibilityServiceInfo;
     }
@@ -3316,6 +4161,16 @@ public class AccessibilityManagerServiceTest {
             return null;
         }).when(mMockResolveInfo.serviceInfo).loadXmlMetaData(any(), any());
         return lockState;
+    }
+
+    private void assertSentSysUiDialogIntentWithExpectedParameters(Context mockContext,
+            @UserShortcutType int shortcutType) {
+        verify(mockContext).sendBroadcastAsUser(mIntentArgumentCaptor.capture(),
+                any(UserHandle.class));
+        assertThat(mIntentArgumentCaptor.getValue().getIntExtra(
+                ShortcutChooserDialogConstants.SHORTCUT_TYPE, -1)).isEqualTo(shortcutType);
+        assertThat(mIntentArgumentCaptor.getValue().getAction()).isEqualTo(
+                ShortcutChooserDialogConstants.LAUNCH_SHORTCUT_CHOOSER_DIALOG_ACTION);
     }
 
     private void assertStartActivityWithExpectedParameters(Context mockContext,
@@ -3419,7 +4274,9 @@ public class AccessibilityManagerServiceTest {
         @Override
         public void unbindService(ServiceConnection conn) {
             mUnboundServices.add(conn);
-            super.unbindService(conn);
+            if (!mIgnoreBindService) {
+                super.unbindService(conn);
+            }
         }
 
         List<ServiceConnection> getUnboundServices() {
@@ -3448,6 +4305,49 @@ public class AccessibilityManagerServiceTest {
         @Override
         public Intent registerReceiverAsUser(BroadcastReceiver receiver, UserHandle user,
                 IntentFilter filter, String broadcastPermission, Handler scheduler) {
+            trackReceiver(receiver, filter);
+            return null;
+        }
+
+        @Override
+        public Intent registerReceiverAsUser(BroadcastReceiver receiver, UserHandle user,
+                IntentFilter filter, String broadcastPermission, Handler scheduler, int flags) {
+            trackReceiver(receiver, filter);
+            return null;
+        }
+
+        @Override
+        public Intent registerReceiver(BroadcastReceiver receiver, IntentFilter filter) {
+            trackReceiver(receiver, filter);
+            return null;
+        }
+
+        @Override
+        public Intent registerReceiver(BroadcastReceiver receiver, IntentFilter filter,
+                String broadcastPermission, Handler scheduler) {
+            trackReceiver(receiver, filter);
+            return null;
+        }
+
+        @Override
+        public Intent registerReceiver(BroadcastReceiver receiver, IntentFilter filter, int flags) {
+            trackReceiver(receiver, filter);
+            return null;
+        }
+
+        @Override
+        public Intent registerReceiver(BroadcastReceiver receiver, IntentFilter filter,
+                String broadcastPermission, Handler scheduler, int flags) {
+            trackReceiver(receiver, filter);
+            return null;
+        }
+
+        @Override
+        public void unregisterReceiver(BroadcastReceiver receiver) {
+            mBroadcastReceivers.values().forEach(list -> list.remove(receiver));
+        }
+
+        private void trackReceiver(BroadcastReceiver receiver, IntentFilter filter) {
             Iterator<String> actions = filter.actionsIterator();
             if (actions != null) {
                 while (actions.hasNext()) {
@@ -3458,8 +4358,6 @@ public class AccessibilityManagerServiceTest {
                     mBroadcastReceivers.put(action, actionReceivers);
                 }
             }
-            return super.registerReceiverAsUser(
-                    receiver, user, filter, broadcastPermission, scheduler);
         }
 
         Context getMockContext() {
@@ -3524,7 +4422,7 @@ public class AccessibilityManagerServiceTest {
 
     // Performs the additional setup required to successfully switch users in the test environment.
     private void switchUser(int newUserId) {
-        when(mMockSecurityPolicy.resolveProfileParentLocked(anyInt())).thenReturn(newUserId);
+        doReturn(newUserId).when(mMockSecurityPolicy).resolveProfileParentLocked(anyInt());
         mA11yms.switchUser(newUserId);
         mTestableLooper.processAllMessages();
     }
@@ -3582,5 +4480,637 @@ public class AccessibilityManagerServiceTest {
                 @Nullable Handler handler) {
             mRegisteredListener = listener;
         }
+    }
+
+    @Test
+    @EnableFlags(android.view.accessibility.Flags.FLAG_NEW_SHORTCUT_LIFECYCLE)
+    public void disableSelf_requireShortcutService_shortcutNotRemoved() throws Exception {
+        mFakePermissionEnforcer.grant(Manifest.permission.MANAGE_ACCESSIBILITY);
+        mTestableContext.mIgnoreBindService = true;
+        AccessibilityServiceInfo requireShortcutServiceInfo = mockAccessibilityServiceInfo(
+                TARGET_REQUIRE_SHORTCUT_A11Y_SERVICE,
+                /* isSystemApp= */ false,
+                /* isAlwaysOnService= */ false);
+        requireShortcutServiceInfo.flags |= AccessibilityServiceInfo.FLAG_REQUIRE_SHORTCUT;
+
+        setUpMockInstalledServices(List.of(requireShortcutServiceInfo));
+        AccessibilityUserState userState = mA11yms.getCurrentUserState();
+
+        // 1. Assign shortcut
+        mA11yms.enableShortcutsForTargets(
+                /* enable= */ true,
+                SOFTWARE,
+                List.of(TARGET_REQUIRE_SHORTCUT_A11Y_SERVICE.flattenToString()),
+                mA11yms.getCurrentUserIdLocked());
+        if (!com.android.server.accessibility.Flags.managerLifecycleUserChange()) {
+            userState.updateShortcutTargetsLocked(
+                    Set.of(TARGET_REQUIRE_SHORTCUT_A11Y_SERVICE.flattenToString()), SOFTWARE);
+        }
+        mTestableLooper.processAllMessages();
+
+        // 2. Trigger shortcut to enable service
+        mA11yms.performAccessibilityShortcut(
+                Display.DEFAULT_DISPLAY, SOFTWARE,
+                TARGET_REQUIRE_SHORTCUT_A11Y_SERVICE.flattenToString());
+        mTestableLooper.processAllMessages();
+
+        assertThat(userState.mEnabledServices).contains(TARGET_REQUIRE_SHORTCUT_A11Y_SERVICE);
+        assertThat(ShortcutUtils.isComponentIdExistingInSettings(
+                mTestableContext, SOFTWARE, TARGET_REQUIRE_SHORTCUT_A11Y_SERVICE.flattenToString()
+        )).isTrue();
+
+        // 3. Disable service (simulating disableSelf)
+        mA11yms.disableAccessibilityServiceLocked(TARGET_REQUIRE_SHORTCUT_A11Y_SERVICE,
+                mA11yms.getCurrentUserIdLocked());
+        mTestableLooper.processAllMessages();
+
+        // 4. Verify service is disabled but shortcut remains
+        assertThat(userState.mEnabledServices).doesNotContain(TARGET_REQUIRE_SHORTCUT_A11Y_SERVICE);
+        assertThat(ShortcutUtils.isComponentIdExistingInSettings(
+                mTestableContext, SOFTWARE, TARGET_REQUIRE_SHORTCUT_A11Y_SERVICE.flattenToString()
+        )).isTrue();
+    }
+
+    private class TestAccessibilityServiceConnection extends AccessibilityServiceConnection {
+        boolean mCallbackCalled = false;
+
+        TestAccessibilityServiceConnection(AccessibilityUserState userState,
+                ComponentName componentName, AccessibilityServiceInfo serviceInfo) {
+            super(userState, mTestableContext, componentName, serviceInfo, 1, mHandler,
+                    new Object(), mMockSecurityPolicy, mMockSystemSupport,
+                    mA11yms.getTraceManager(), mMockWindowManagerService,
+                    mMockSystemActionPerformer, mMockA11yWindowManager,
+                    mMockActivityTaskManagerInternal, userState.mUserId);
+        }
+
+        @Override
+        public void notifyAccessibilityButtonClickedLocked(int displayId) {
+            super.notifyAccessibilityButtonClickedLocked(displayId);
+            mCallbackCalled = true;
+        }
+    }
+
+    private void registerMockInstalledService(AccessibilityServiceInfo serviceInfo) {
+        mTestableContext.addMockService(serviceInfo.getComponentName(), mMockBinder);
+        ResolveInfo resolveInfo = serviceInfo.getResolveInfo();
+        when(mMockPackageManager.queryIntentServicesAsUser(any(), anyInt(), anyInt()))
+                .thenReturn(List.of(resolveInfo));
+
+        setUpMockInstalledServices(List.of(serviceInfo));
+    }
+
+    private void assignShortcutToService(ComponentName componentName, int shortcutType) {
+        mFakePermissionEnforcer.grant(Manifest.permission.MANAGE_ACCESSIBILITY);
+        mA11yms.enableShortcutsForTargets(
+                /* enable= */ true,
+                shortcutType,
+                List.of(componentName.flattenToString()),
+                mA11yms.getCurrentUserIdLocked());
+        AccessibilityUserState userState = mA11yms.getCurrentUserState();
+        if (!com.android.server.accessibility.Flags.managerLifecycleUserChange()) {
+            userState.updateShortcutTargetsLocked(
+                    Set.of(componentName.flattenToString()), shortcutType);
+        }
+        mTestableLooper.processAllMessages();
+    }
+
+    private void bindTestConnection(TestAccessibilityServiceConnection connection) {
+        mTestableContext.mIgnoreBindService = false;
+        connection.bindLocked();
+        mTestableLooper.processAllMessages();
+        mTestableContext.mIgnoreBindService = true;
+    }
+
+    @Test
+    @EnableFlags(android.view.accessibility.Flags.FLAG_NEW_SHORTCUT_LIFECYCLE)
+    public void performAccessibilityShortcut_bothFlagsSet_sendsCallbackWhenRunning()
+            throws Exception {
+        mTestableContext.mIgnoreBindService = true;
+        when(mMockSystemSupport.getKeyEventDispatcher()).thenReturn(mock(KeyEventDispatcher.class));
+        when(mMockSystemSupport.getMagnificationProcessor())
+                .thenReturn(mock(MagnificationProcessor.class));
+
+        AccessibilityServiceInfo serviceInfo = mockAccessibilityServiceInfo(
+                TARGET_REQUIRE_SHORTCUT_A11Y_SERVICE,
+                /* isSystemApp= */ false,
+                /* isAlwaysOnService= */ false);
+
+        serviceInfo.flags |= AccessibilityServiceInfo.FLAG_REQUEST_ACCESSIBILITY_BUTTON;
+        serviceInfo.flags |= AccessibilityServiceInfo.FLAG_REQUIRE_SHORTCUT;
+
+        when(mMockBinder.queryLocalInterface(any())).thenReturn(mMockServiceClient);
+
+        // 1. Register and assign shortcut
+        registerMockInstalledService(serviceInfo);
+        assignShortcutToService(TARGET_REQUIRE_SHORTCUT_A11Y_SERVICE, SOFTWARE);
+
+        AccessibilityUserState userState = mA11yms.getCurrentUserState();
+
+        // 2. First trigger (enables service because autoEnable is false)
+        mA11yms.performAccessibilityShortcut(
+                Display.DEFAULT_DISPLAY, SOFTWARE,
+                TARGET_REQUIRE_SHORTCUT_A11Y_SERVICE.flattenToString());
+        mTestableLooper.processAllMessages();
+
+        // 3. Create connection and bind
+        TestAccessibilityServiceConnection connection = new TestAccessibilityServiceConnection(
+                userState, TARGET_REQUIRE_SHORTCUT_A11Y_SERVICE, serviceInfo);
+        bindTestConnection(connection);
+
+        // 4. Trigger shortcut again (should send callback since service is running)
+        mA11yms.performAccessibilityShortcut(
+                Display.DEFAULT_DISPLAY, SOFTWARE,
+                TARGET_REQUIRE_SHORTCUT_A11Y_SERVICE.flattenToString());
+        mTestableLooper.processAllMessages();
+
+        // 5. Verify callback was sent
+        assertThat(connection.mCallbackCalled).isTrue();
+        assertThat(userState.mEnabledServices).contains(TARGET_REQUIRE_SHORTCUT_A11Y_SERVICE);
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_ENABLE_CONCURRENT_UI_AUTOMATION)
+    @SuppressWarnings("GuardedBy")
+    public void testGetUserAssignedToDisplayLocked_flagDisabled_queriesUserManagerInternal() {
+        // Arrange
+        final int testDisplayId = 123;
+        final int testUserId = 100;
+        when(mMockUserManagerInternal.getUserAssignedToDisplay(testDisplayId))
+                .thenReturn(testUserId);
+
+        // Act
+        final int assignedUserId;
+        synchronized (mA11yms.getLock()) {
+            assignedUserId = mA11yms.getUserAssignedToDisplayLocked(testDisplayId);
+        }
+
+        // Assert
+        assertThat(assignedUserId).isEqualTo(testUserId);
+        verify(mMockUserManagerInternal).getUserAssignedToDisplay(testDisplayId);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ENABLE_CONCURRENT_UI_AUTOMATION)
+    @SuppressWarnings("GuardedBy")
+    public void testGetUserAssignedToDisplayLocked_flagEnabled_cacheMiss() {
+        // Arrange
+        final int testDisplayId = 123;
+        final int initialUserId = 100;
+        when(mMockUserManagerInternal.getUserAssignedToDisplay(testDisplayId))
+                .thenReturn(initialUserId);
+
+        // Act
+        final int assignedUserId;
+        synchronized (mA11yms.getLock()) {
+            assignedUserId = mA11yms.getUserAssignedToDisplayLocked(testDisplayId);
+        }
+
+        // Assert
+        assertThat(assignedUserId).isEqualTo(UserHandle.USER_NULL);
+        verify(mMockUserManagerInternal, never()).getUserAssignedToDisplay(testDisplayId);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ENABLE_CONCURRENT_UI_AUTOMATION)
+    @SuppressWarnings("GuardedBy")
+    public void testGetUserAssignedToDisplayLocked_flagEnabled_cacheHit() {
+        // Arrange
+        final int testDisplayId = 123;
+        final int initialUserId = 100;
+        final DisplayInfo info = new DisplayInfo();
+        info.type = Display.TYPE_WIFI;
+        final Display testDisplay = new Display(DisplayManagerGlobal.getInstance(),
+                testDisplayId, info, DisplayAdjustments.DEFAULT_DISPLAY_ADJUSTMENTS);
+        mTestDisplayManagerWrapper.mDisplays.add(testDisplay);
+        when(mMockUserManagerInternal.getUserAssignedToDisplay(testDisplayId))
+                .thenReturn(initialUserId);
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+            mTestDisplayManagerWrapper.mRegisteredListener.onDisplayAdded(testDisplayId);
+        });
+        verify(mMockUserManagerInternal, atLeastOnce()).getUserAssignedToDisplay(testDisplayId);
+        clearInvocations(mMockUserManagerInternal);
+
+        // Act
+        final int assignedUserId;
+        synchronized (mA11yms.getLock()) {
+            assignedUserId = mA11yms.getUserAssignedToDisplayLocked(testDisplayId);
+        }
+
+        // Assert
+        assertThat(assignedUserId).isEqualTo(initialUserId);
+        verify(mMockUserManagerInternal, never()).getUserAssignedToDisplay(testDisplayId);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ENABLE_CONCURRENT_UI_AUTOMATION)
+    @TestableLooper.RunWithLooper(setAsMainLooper = true)
+    public void
+            testSendAccessibilityEvent_concurrentUiAutomation_backgroundUserWithUiAutomation()
+            throws Exception {
+        AccessibilityUserState userState2 = new AccessibilityUserState(TEST_USER_ID_2,
+                mTestableContext, mA11yms, mA11yms.getLock());
+        UiAutomationManager uiAutomationManager2 = userState2.getUiAutomationManager();
+
+        synchronized (mA11yms.getLock()) {
+            mA11yms.mUserStates.put(TEST_USER_ID_2, userState2);
+        }
+
+        IAccessibilityServiceClient mockClient = mock(IAccessibilityServiceClient.class);
+        IBinder mockBinder = mock(IBinder.class);
+        when(mockClient.asBinder()).thenReturn(mockBinder);
+
+        IBinder mockOwner = new Binder();
+        AccessibilityServiceInfo info = new AccessibilityServiceInfo();
+        info.eventTypes = AccessibilityEvent.TYPES_ALL_MASK;
+
+        uiAutomationManager2.registerUiTestAutomationServiceLocked(
+                mockOwner, mockClient, mTestableContext, info, 1,
+                new Handler(Looper.getMainLooper()),
+                mMockSecurityPolicy, mMockSystemSupport, mA11yms.getTraceManager(),
+                mMockWindowManagerService, mMockSystemActionPerformer, mMockA11yWindowManager, 0);
+        mTestableLooper.processAllMessages();
+
+        when(mMockSecurityPolicy.resolveCallingUserIdEnforcingPermissionsLocked(TEST_USER_ID_2))
+                .thenReturn(TEST_USER_ID_2);
+        when(mMockSecurityPolicy.resolveValidReportedPackageLocked(any(), anyInt(),
+                eq(TEST_USER_ID_2), anyInt())).thenReturn(TEST_PACKAGE_NAME);
+        when(mMockSecurityPolicy.canDispatchAccessibilityEventLocked(eq(TEST_USER_ID_2), any()))
+                .thenReturn(true);
+        when(mMockSecurityPolicy.checkAccessibilityAccess(any())).thenReturn(true);
+
+        AccessibilityEvent event = AccessibilityEvent.obtain(AccessibilityEvent.TYPE_VIEW_CLICKED);
+        event.setPackageName(TEST_PACKAGE_NAME);
+
+        mA11yms.sendAccessibilityEvent(event, TEST_USER_ID_2);
+        mTestableLooper.processAllMessages();
+
+        verify(mMockA11yWindowManager).updateActiveAndAccessibilityFocusedWindowLocked(
+                eq(TEST_USER_ID_2), anyInt(), anyLong(), eq(AccessibilityEvent.TYPE_VIEW_CLICKED),
+                anyInt());
+        verify(mockClient).onAccessibilityEvent(any(), anyBoolean());
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ENABLE_CONCURRENT_UI_AUTOMATION)
+    public void
+            testSendAccessibilityEvent_concurrentUiAutomation_backgroundUserWithoutUiAutomation()
+            throws Exception {
+        AccessibilityUserState userState2 = new AccessibilityUserState(TEST_USER_ID_2,
+                mTestableContext, mA11yms, mA11yms.getLock());
+
+        synchronized (mA11yms.getLock()) {
+            mA11yms.mUserStates.put(TEST_USER_ID_2, userState2);
+        }
+
+        when(mMockSecurityPolicy.resolveCallingUserIdEnforcingPermissionsLocked(TEST_USER_ID_2))
+                .thenReturn(TEST_USER_ID_2);
+        when(mMockSecurityPolicy.resolveValidReportedPackageLocked(any(), anyInt(),
+                eq(TEST_USER_ID_2), anyInt())).thenReturn(TEST_PACKAGE_NAME);
+
+        AccessibilityEvent event = AccessibilityEvent.obtain(AccessibilityEvent.TYPE_VIEW_CLICKED);
+        event.setPackageName(TEST_PACKAGE_NAME);
+
+        mA11yms.sendAccessibilityEvent(event, TEST_USER_ID_2);
+        mTestableLooper.processAllMessages();
+
+        verify(mMockA11yWindowManager, never()).updateActiveAndAccessibilityFocusedWindowLocked(
+                anyInt(), anyInt(), anyLong(), anyInt(), anyInt());
+    }
+
+    @Test
+    @EnableFlags({
+            Flags.FLAG_ENABLE_CONCURRENT_UI_AUTOMATION,
+            android.view.accessibility.Flags.FLAG_BATCH_ACCESSIBILITY_EVENTS
+    })
+    @TestableLooper.RunWithLooper(setAsMainLooper = true)
+    public void testSendA11yEventBatched_concurrentUiAuto_bgUserWithUiAuto()
+            throws Exception {
+        AccessibilityUserState userState2 = new AccessibilityUserState(TEST_USER_ID_2,
+                mTestableContext, mA11yms, mA11yms.getLock());
+        UiAutomationManager uiAutomationManager2 = userState2.getUiAutomationManager();
+
+        synchronized (mA11yms.getLock()) {
+            mA11yms.mUserStates.put(TEST_USER_ID_2, userState2);
+        }
+
+        IAccessibilityServiceClient mockClient = mock(IAccessibilityServiceClient.class);
+        IBinder mockBinder = mock(IBinder.class);
+        when(mockClient.asBinder()).thenReturn(mockBinder);
+
+        IBinder mockOwner = new Binder();
+        AccessibilityServiceInfo info = new AccessibilityServiceInfo();
+        info.eventTypes = AccessibilityEvent.TYPES_ALL_MASK;
+
+        uiAutomationManager2.registerUiTestAutomationServiceLocked(
+                mockOwner, mockClient, mTestableContext, info, 1,
+                new Handler(Looper.getMainLooper()),
+                mMockSecurityPolicy, mMockSystemSupport, mA11yms.getTraceManager(),
+                mMockWindowManagerService, mMockSystemActionPerformer, mMockA11yWindowManager, 0);
+        mTestableLooper.processAllMessages();
+
+        when(mMockSecurityPolicy.resolveCallingUserIdEnforcingPermissionsLocked(TEST_USER_ID_2))
+                .thenReturn(TEST_USER_ID_2);
+        when(mMockSecurityPolicy.resolveValidReportedPackageLocked(any(), anyInt(),
+                eq(TEST_USER_ID_2), anyInt())).thenReturn(TEST_PACKAGE_NAME);
+        when(mMockSecurityPolicy.canDispatchAccessibilityEventLocked(eq(TEST_USER_ID_2), any()))
+                .thenReturn(true);
+        when(mMockSecurityPolicy.checkAccessibilityAccess(any())).thenReturn(true);
+
+        AccessibilityEvent event = AccessibilityEvent.obtain(AccessibilityEvent.TYPE_VIEW_CLICKED);
+        event.setPackageName(TEST_PACKAGE_NAME);
+
+        mA11yms.sendAccessibilityEvent(event, TEST_USER_ID_2);
+        mTestableLooper.processAllMessages();
+
+        verify(mMockA11yWindowManager).updateActiveAndAccessibilityFocusedWindowLocked(
+                eq(TEST_USER_ID_2), anyInt(), anyLong(), eq(AccessibilityEvent.TYPE_VIEW_CLICKED),
+                anyInt());
+        verify(mockClient).onAccessibilityEvent(any(), anyBoolean());
+    }
+
+    @Test
+    @EnableFlags({
+            Flags.FLAG_ENABLE_CONCURRENT_UI_AUTOMATION,
+            android.view.accessibility.Flags.FLAG_BATCH_ACCESSIBILITY_EVENTS
+    })
+    public void testSendA11yEventBatched_concurrentUiAuto_bgUserWithoutUiAuto()
+            throws Exception {
+        AccessibilityUserState userState2 = new AccessibilityUserState(TEST_USER_ID_2,
+                mTestableContext, mA11yms, mA11yms.getLock());
+
+        synchronized (mA11yms.getLock()) {
+            mA11yms.mUserStates.put(TEST_USER_ID_2, userState2);
+        }
+
+        when(mMockSecurityPolicy.resolveCallingUserIdEnforcingPermissionsLocked(TEST_USER_ID_2))
+                .thenReturn(TEST_USER_ID_2);
+        when(mMockSecurityPolicy.resolveValidReportedPackageLocked(any(), anyInt(),
+                eq(TEST_USER_ID_2), anyInt())).thenReturn(TEST_PACKAGE_NAME);
+
+        AccessibilityEvent event = AccessibilityEvent.obtain(AccessibilityEvent.TYPE_VIEW_CLICKED);
+        event.setPackageName(TEST_PACKAGE_NAME);
+
+        mA11yms.sendAccessibilityEvent(event, TEST_USER_ID_2);
+        mTestableLooper.processAllMessages();
+
+        verify(mMockA11yWindowManager, never()).updateActiveAndAccessibilityFocusedWindowLocked(
+                anyInt(), anyInt(), anyLong(), anyInt(), anyInt());
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ENABLE_CONCURRENT_UI_AUTOMATION)
+    @SuppressWarnings("GuardedBy")
+    public void testOnClientChange_concurrentUiAutomationEnabled_routesToPassedUser() {
+        final int userId;
+        final int bgUserId = TEST_USER_ID_2;
+
+        synchronized (mA11yms.getLock()) {
+            userId = mA11yms.getCurrentUserIdLocked();
+            // Set up foreground user state
+            final AccessibilityUserState userState = mA11yms.mUserStates.get(userId);
+            userState.setMagnificationCapabilitiesLocked(ACCESSIBILITY_MAGNIFICATION_MODE_ALL);
+            userState.setMagnificationSingleFingerTripleTapEnabledLocked(true);
+
+            // Set up background user state
+            AccessibilityUserState bgUserState = new AccessibilityUserState(bgUserId,
+                    mTestableContext, mA11yms, new Object());
+            bgUserState.setMagnificationCapabilitiesLocked(ACCESSIBILITY_MAGNIFICATION_MODE_ALL);
+            bgUserState.setMagnificationSingleFingerTripleTapEnabledLocked(true);
+            mA11yms.mUserStates.put(bgUserId, bgUserState);
+        }
+
+        // Mock bgUserId as visible background user, so its magnification update returns early
+        when(mMockUserManagerInternal.isVisibleBackgroundFullUser(bgUserId)).thenReturn(true);
+        when(mMockUserManagerInternal.isVisibleBackgroundFullUser(userId)).thenReturn(false);
+
+        Mockito.clearInvocations(mMockMagnificationConnectionManager);
+
+        // Invokes client change for background user.
+        mA11yms.onClientChangeLocked(/* serviceInfoChanged= */ false, bgUserId);
+
+        // Magnification connection should NOT be requested as it routed to bgUserId
+        // which returned early.
+        verify(mMockMagnificationConnectionManager, never()).requestConnection(anyBoolean());
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_ENABLE_CONCURRENT_UI_AUTOMATION)
+    @SuppressWarnings("GuardedBy")
+    public void testOnClientChange_concurrentUiAutomationDisabled_routesToCurrentUser() {
+        final int userId;
+        final int bgUserId = TEST_USER_ID_2;
+
+        synchronized (mA11yms.getLock()) {
+            userId = mA11yms.getCurrentUserIdLocked();
+            // Set up foreground user state
+            final AccessibilityUserState userState = mA11yms.mUserStates.get(userId);
+            userState.setMagnificationCapabilitiesLocked(ACCESSIBILITY_MAGNIFICATION_MODE_ALL);
+            userState.setMagnificationSingleFingerTripleTapEnabledLocked(true);
+
+            // Set up background user state
+            AccessibilityUserState bgUserState = new AccessibilityUserState(bgUserId,
+                    mTestableContext, mA11yms, new Object());
+            bgUserState.setMagnificationCapabilitiesLocked(ACCESSIBILITY_MAGNIFICATION_MODE_ALL);
+            bgUserState.setMagnificationSingleFingerTripleTapEnabledLocked(true);
+            mA11yms.mUserStates.put(bgUserId, bgUserState);
+        }
+
+        // Mock bgUserId as visible background user
+        when(mMockUserManagerInternal.isVisibleBackgroundFullUser(bgUserId)).thenReturn(true);
+        when(mMockUserManagerInternal.isVisibleBackgroundFullUser(userId)).thenReturn(false);
+
+        Mockito.clearInvocations(mMockMagnificationConnectionManager);
+
+        // Invokes client change for background user.
+        mA11yms.onClientChangeLocked(/* serviceInfoChanged= */ false, bgUserId);
+
+        // Magnification connection SHOULD be requested because it routed to foreground user
+        verify(mMockMagnificationConnectionManager).requestConnection(true);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ENABLE_CONCURRENT_UI_AUTOMATION)
+    public void testGetActiveWindowId_concurrentUiAutomation_userNull_returnsUndefined() {
+        assertThat(mA11yms.getActiveWindowId(UserHandle.USER_NULL))
+                .isEqualTo(AccessibilityWindowInfo.UNDEFINED_WINDOW_ID);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ENABLE_CONCURRENT_UI_AUTOMATION)
+    public void testA11yFocusOnlyInActiveWindow_concurrentUiAutomation_userNull_returnsFalse() {
+        assertFalse(mA11yms.accessibilityFocusOnlyInActiveWindow(UserHandle.USER_NULL));
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ENABLE_CONCURRENT_UI_AUTOMATION)
+    @SuppressWarnings("GuardedBy")
+    public void
+            testSendStateToAllClients_concurrentUiAutomation_skipsGlobalClientsForBackgroundUser()
+            throws Exception {
+        IAccessibilityManagerClient globalClient = mock(IAccessibilityManagerClient.class);
+        IBinder globalBinder = mock(IBinder.class);
+        when(globalClient.asBinder()).thenReturn(globalBinder);
+
+        IAccessibilityManagerClient bgUserClient = mock(IAccessibilityManagerClient.class);
+        IBinder bgBinder = mock(IBinder.class);
+        when(bgUserClient.asBinder()).thenReturn(bgBinder);
+
+        final int bgUserId = TEST_USER_ID_2;
+
+        when(mMockSecurityPolicy.resolveCallingUserIdEnforcingPermissionsLocked(
+                eq(UserHandle.USER_ALL))).thenReturn(UserHandle.USER_ALL);
+        when(mMockSecurityPolicy.resolveCallingUserIdEnforcingPermissionsLocked(eq(bgUserId)))
+                .thenReturn(bgUserId);
+
+        when(mMockSecurityPolicy.isCallerInteractingAcrossUsers(eq(UserHandle.USER_ALL)))
+                .thenReturn(true);
+        when(mMockSecurityPolicy.isCallerInteractingAcrossUsers(eq(bgUserId)))
+                .thenReturn(true);
+
+        mA11yms.addClient(globalClient, UserHandle.USER_ALL);
+        mA11yms.addClient(bgUserClient, bgUserId);
+
+        // Send state update for background user
+        Method sendStateToAllClientsMethod = AccessibilityManagerService.class
+                .getDeclaredMethod("sendStateToAllClients", int.class, int.class);
+        sendStateToAllClientsMethod.setAccessible(true);
+        sendStateToAllClientsMethod.invoke(mA11yms, 1, bgUserId);
+
+        // Verify background user client received update, but global client was skipped
+        verify(bgUserClient).setState(1);
+        verify(globalClient, never()).setState(anyInt());
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ENABLE_CONCURRENT_UI_AUTOMATION)
+    public void testAddClient_crossUserCaller_registersBackgroundUserInUserClients()
+            throws Exception {
+        IAccessibilityManagerClient bgUserClient = mock(IAccessibilityManagerClient.class);
+        IBinder bgBinder = mock(IBinder.class);
+        when(bgUserClient.asBinder()).thenReturn(bgBinder);
+
+        final int bgUserId = TEST_USER_ID_2;
+
+        when(mMockSecurityPolicy.resolveCallingUserIdEnforcingPermissionsLocked(eq(bgUserId)))
+                .thenReturn(bgUserId);
+        when(mMockSecurityPolicy.isCallerInteractingAcrossUsers(eq(bgUserId)))
+                .thenReturn(true);
+
+        mA11yms.addClient(bgUserClient, bgUserId);
+
+        synchronized (mA11yms.getLock()) {
+            AccessibilityUserState bgUserState = mA11yms.getUserStateLocked(bgUserId);
+            assertTrue(bgUserState.mUserClients.getRegisteredCallbackCount() > 0);
+        }
+    }
+
+    private void flushBackgroundThread() {
+        BackgroundThread.getHandler().runWithScissors(() -> {}, 0);
+    }
+
+    @SuppressWarnings("GuardedBy")
+    private void runInitPanelButtonSettingsTest(int initCapability, int initMode,
+            boolean expectEnabled) {
+        synchronized (mA11yms.getLock()) {
+            final int userId = mA11yms.getCurrentUserIdLocked();
+            final AccessibilityUserState userState = mA11yms.mUserStates.get(userId);
+            Settings.Secure.putStringForUser(mTestableContext.getContentResolver(),
+                    Settings.Secure.ACCESSIBILITY_MAGNIFICATION_PANEL_BUTTON_ENABLED, null, userId);
+            Settings.Secure.putIntForUser(mTestableContext.getContentResolver(),
+                    Settings.Secure.ACCESSIBILITY_MAGNIFICATION_CAPABILITY, initCapability, userId);
+            userState.setMagnificationCapabilitiesLocked(initCapability);
+            userState.setMagnificationModeLocked(android.view.Display.DEFAULT_DISPLAY, initMode);
+            when(mMockMagnificationController.isMagnificationPanelButtonEnabled())
+                    .thenReturn(!expectEnabled);
+
+            mA11yms.readMagnificationPanelButtonEnabledLocked(userState);
+            flushBackgroundThread();
+
+            verify(mMockMagnificationController).setMagnificationPanelButtonEnabled(expectEnabled);
+            assertThat(Settings.Secure.getIntForUser(mTestableContext.getContentResolver(),
+                    Settings.Secure.ACCESSIBILITY_MAGNIFICATION_CAPABILITY, 0, userId))
+                    .isEqualTo(initMode);
+        }
+    }
+
+    /**
+     * Verifies that when accessibility services are updated, the list of bound service UIDs
+     * is offloaded via handler to {@link AudioManagerInternal} and
+     * {@link ActivityTaskManagerInternal}.
+     */
+    @Test
+    public void updateServices_sendsAccessibilityServiceUidsToAudioAndActivityTaskManager() {
+        final int testUid = 12345;
+        setupAccessibilityServiceConnection(0);
+        mMockResolveInfo.serviceInfo.applicationInfo.uid = testUid;
+
+        synchronized (mA11yms.getLock()) {
+            final AccessibilityUserState userState = mA11yms.mUserStates.get(
+                    mA11yms.getCurrentUserIdLocked());
+            userState.mEnabledServices.add(COMPONENT_NAME);
+            mA11yms.onUserStateChangedLocked(userState);
+        }
+
+        // Process handler messages to execute offloaded sendAccessibilityServiceUids call
+        mTestableLooper.processAllMessages();
+
+        ArgumentCaptor<IntArray> audioUidCaptor = ArgumentCaptor.forClass(IntArray.class);
+        ArgumentCaptor<IntArray> atmsUidCaptor = ArgumentCaptor.forClass(IntArray.class);
+
+        verify(mMockAudioManagerInternal, atLeastOnce())
+                .setAccessibilityServiceUids(audioUidCaptor.capture());
+        verify(mMockActivityTaskManagerInternal, atLeastOnce())
+                .setAccessibilityServiceUids(atmsUidCaptor.capture());
+
+        assertThat(audioUidCaptor.getValue().size()).isGreaterThan(0);
+        assertThat(audioUidCaptor.getValue().get(0)).isEqualTo(testUid);
+
+        assertThat(atmsUidCaptor.getValue().size()).isGreaterThan(0);
+        assertThat(atmsUidCaptor.getValue().get(0)).isEqualTo(testUid);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_ENABLE_CONCURRENT_UI_AUTOMATION)
+    @SuppressWarnings("GuardedBy")
+    public void onUserStateChangedLocked_concurrentUiAutomation_filtersDisplaysForBackgroundUser() {
+        assumeTrue(UserManager.isVisibleBackgroundFullUsersEnabled());
+
+        final int foregroundUserId = 100;
+        final int backgroundUserId = 101;
+        final int foregroundDisplayId = 0;
+        final int backgroundDisplayId = 1;
+
+        final AccessibilityUserState bgUserState = new AccessibilityUserState(
+                backgroundUserId, mTestableContext, mA11yms, new Object());
+        synchronized (mA11yms.getLock()) {
+            mA11yms.mCurrentUserId = foregroundUserId;
+            mA11yms.mUserStates.put(backgroundUserId, bgUserState);
+        }
+
+        // Setup display list
+        mTestDisplayManagerWrapper.mDisplays = createFakeDisplayList(
+                Display.TYPE_INTERNAL, Display.TYPE_EXTERNAL);
+
+        // Mock the background user's display visibility
+        when(mProxyManager.canRetrieveInteractiveWindowsLocked()).thenReturn(true);
+        when(mProxyManager.isProxyedDisplay(anyInt())).thenReturn(false);
+        when(mMockUserManagerInternal.isUserVisible(eq(foregroundUserId), eq(foregroundDisplayId)))
+                .thenReturn(true);
+        when(mMockUserManagerInternal.isUserVisible(eq(foregroundUserId), eq(backgroundDisplayId)))
+                .thenReturn(false);
+        when(mMockUserManagerInternal.isUserVisible(eq(backgroundUserId), eq(foregroundDisplayId)))
+                .thenReturn(false);
+        when(mMockUserManagerInternal.isUserVisible(eq(backgroundUserId), eq(backgroundDisplayId)))
+                .thenReturn(true);
+
+        synchronized (mA11yms.getLock()) {
+            mA11yms.onUserStateChangedLocked(bgUserState);
+        }
+
+        // Verify startTrackingWindows is called ONLY for the background user's display
+        verify(mMockA11yWindowManager)
+                .startTrackingWindows(eq(backgroundDisplayId), anyBoolean());
+        verify(mMockA11yWindowManager, never())
+                .startTrackingWindows(eq(foregroundDisplayId), anyBoolean());
     }
 }

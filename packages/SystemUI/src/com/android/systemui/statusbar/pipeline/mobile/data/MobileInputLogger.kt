@@ -34,7 +34,7 @@ import javax.inject.Inject
 
 /** Logs for inputs into the mobile pipeline. */
 @SysUISingleton
-class MobileInputLogger @Inject constructor(@MobileInputLog private val buffer: LogBuffer) {
+class MobileInputLogger @Inject constructor(@param:MobileInputLog private val buffer: LogBuffer) {
     fun logOnServiceStateChanged(serviceState: ServiceState, subId: Int) {
         buffer.log(
             TAG,
@@ -263,21 +263,27 @@ class MobileInputLogger @Inject constructor(@MobileInputLog private val buffer: 
         buffer.log(TAG, LogLevel.INFO, "onSimStateChanged")
     }
 
-    fun logPrioritizedNetworkAvailable(netId: Int) {
+    fun logPrioritizedNetworkAvailable(subId: Int, netId: Int) {
         buffer.log(
             TAG,
             LogLevel.INFO,
-            { int1 = netId },
-            { "Found prioritized network (nedId=$int1)" },
+            {
+                int1 = subId
+                int2 = netId
+            },
+            { "Found prioritized network (subId=$int1 netId=$int2)" },
         )
     }
 
-    fun logPrioritizedNetworkLost(netId: Int) {
+    fun logPrioritizedNetworkLost(subId: Int, netId: Int) {
         buffer.log(
             TAG,
             LogLevel.INFO,
-            { int1 = netId },
-            { "Lost prioritized network (nedId=$int1)" },
+            {
+                int1 = subId
+                int2 = netId
+            },
+            { "Lost prioritized network (subId=$int1 netId=$int2)" },
         )
     }
 }

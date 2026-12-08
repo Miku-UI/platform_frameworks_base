@@ -43,6 +43,11 @@ fun CredentialFooter(
     showEmergencyCall: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    val hasFallback = showFallback && !fallbackText.isNullOrBlank()
+    if (!hasFallback && !showEmergencyCall) {
+        return
+    }
+
     Column(
         modifier = modifier.fillMaxWidth().padding(top = 8.dp).sysUiResTagContainer(),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -59,7 +64,7 @@ fun CredentialFooter(
                 Text(
                     text = fallbackText,
                     style = MaterialTheme.typography.labelLarge,
-                    modifier = modifier.testTag("fallback_button"),
+                    modifier = Modifier.testTag("fallback_button"),
                 )
             }
         }

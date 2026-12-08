@@ -22,24 +22,6 @@ import static android.app.WindowConfiguration.WINDOWING_MODE_MULTI_WINDOW;
 import static android.content.pm.ActivityInfo.OVERRIDE_SANDBOX_VIEW_BOUNDS_APIS;
 import static android.graphics.HardwareRenderer.SYNC_CONTEXT_IS_STOPPED;
 import static android.graphics.HardwareRenderer.SYNC_LOST_SURFACE_REWARD_IF_FOUND;
-import static android.internal.perfetto.protos.Inputmethodeditor.InputMethodClientsTraceProto.ClientSideProto.IME_FOCUS_CONTROLLER;
-import static android.internal.perfetto.protos.Inputmethodeditor.InputMethodClientsTraceProto.ClientSideProto.INSETS_CONTROLLER;
-import static android.internal.perfetto.protos.Viewrootimpl.ViewRootImplProto.ADDED;
-import static android.internal.perfetto.protos.Viewrootimpl.ViewRootImplProto.APP_VISIBLE;
-import static android.internal.perfetto.protos.Viewrootimpl.ViewRootImplProto.CUR_SCROLL_Y;
-import static android.internal.perfetto.protos.Viewrootimpl.ViewRootImplProto.DISPLAY_ID;
-import static android.internal.perfetto.protos.Viewrootimpl.ViewRootImplProto.HEIGHT;
-import static android.internal.perfetto.protos.Viewrootimpl.ViewRootImplProto.IS_ANIMATING;
-import static android.internal.perfetto.protos.Viewrootimpl.ViewRootImplProto.IS_DRAWING;
-import static android.internal.perfetto.protos.Viewrootimpl.ViewRootImplProto.LAST_WINDOW_INSETS;
-import static android.internal.perfetto.protos.Viewrootimpl.ViewRootImplProto.REMOVED;
-import static android.internal.perfetto.protos.Viewrootimpl.ViewRootImplProto.SCROLL_Y;
-import static android.internal.perfetto.protos.Viewrootimpl.ViewRootImplProto.SOFT_INPUT_MODE;
-import static android.internal.perfetto.protos.Viewrootimpl.ViewRootImplProto.VIEW;
-import static android.internal.perfetto.protos.Viewrootimpl.ViewRootImplProto.VISIBLE_RECT;
-import static android.internal.perfetto.protos.Viewrootimpl.ViewRootImplProto.WIDTH;
-import static android.internal.perfetto.protos.Viewrootimpl.ViewRootImplProto.WINDOW_ATTRIBUTES;
-import static android.internal.perfetto.protos.Viewrootimpl.ViewRootImplProto.WIN_FRAME;
 import static android.os.Trace.TRACE_TAG_VIEW;
 import static android.util.SequenceUtils.getInitSeq;
 import static android.util.SequenceUtils.isIncomingSeqStale;
@@ -96,7 +78,6 @@ import static android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_M
 import static android.view.WindowManager.LayoutParams.PRIVATE_FLAG_APP_PROGRESS_GENERATION_ALLOWED;
 import static android.view.WindowManager.LayoutParams.PRIVATE_FLAG_EDGE_TO_EDGE_ENFORCED;
 import static android.view.WindowManager.LayoutParams.PRIVATE_FLAG_FIT_INSETS_CONTROLLED;
-import static android.view.WindowManager.LayoutParams.PRIVATE_FLAG_FORCE_DECOR_VIEW_VISIBILITY;
 import static android.view.WindowManager.LayoutParams.PRIVATE_FLAG_INSET_PARENT_FRAME_BY_IME;
 import static android.view.WindowManager.LayoutParams.PRIVATE_FLAG_LAYOUT_SIZE_EXTENDED_BY_CUTOUT;
 import static android.view.WindowManager.LayoutParams.PRIVATE_FLAG_OPTIMIZE_MEASURE;
@@ -118,27 +99,42 @@ import static android.view.WindowManagerGlobal.RELAYOUT_RES_BUFFER_SYNC;
 import static android.view.WindowManagerGlobal.RELAYOUT_RES_CANCEL_AND_REDRAW;
 import static android.view.WindowManagerGlobal.RELAYOUT_RES_FIRST_TIME;
 import static android.view.WindowManagerGlobal.RELAYOUT_RES_SURFACE_CHANGED;
-import static android.view.accessibility.Flags.forceInvertColor;
 import static android.view.accessibility.Flags.reduceWindowContentChangedEventThrottle;
-import static android.view.flags.Flags.atomicTraversalBarrier;
-import static android.view.flags.Flags.disableDrawWakeLock;
+import static android.view.flags.Flags.cleanupInitialTouchBoostOnDetach;
 import static android.view.flags.Flags.enableWindowlessWindowFocusNavigation;
 import static android.view.flags.Flags.sensitiveContentAppProtection;
-import static android.view.flags.Flags.sensitiveContentPrematureProtectionRemovedFix;
 import static android.view.flags.Flags.toolkitDisableCategoryOnMrr;
 import static android.view.flags.Flags.toolkitFrameRateDebug;
 import static android.view.flags.Flags.toolkitFrameRateTouchBoost25q1;
-import static android.view.flags.Flags.toolkitInitialTouchBoost;
 import static android.view.flags.Flags.toolkitMetricsForFrameRateDecision;
 import static android.view.flags.Flags.toolkitSetFrameRateReadOnly;
 import static android.window.DesktopExperienceFlags.DEFER_RESUME_FOCUS_IN_NON_FOCUSED_WINDOW;
 
 import static com.android.graphics.surfaceflinger.flags.Flags.setClientDrawnCornerRadii;
 import static com.android.internal.annotations.VisibleForTesting.Visibility.PACKAGE;
-import static com.android.text.flags.Flags.disableHandwritingInitiatorForIme;
+import static com.android.internal.tracing.winscope.protos.Inputmethodeditor.InputMethodClientsTraceProto.ClientSideProto.IME_FOCUS_CONTROLLER;
+import static com.android.internal.tracing.winscope.protos.Inputmethodeditor.InputMethodClientsTraceProto.ClientSideProto.INSETS_CONTROLLER;
+import static com.android.internal.tracing.winscope.protos.Viewrootimpl.ViewRootImplProto.ADDED;
+import static com.android.internal.tracing.winscope.protos.Viewrootimpl.ViewRootImplProto.APP_VISIBLE;
+import static com.android.internal.tracing.winscope.protos.Viewrootimpl.ViewRootImplProto.CUR_SCROLL_Y;
+import static com.android.internal.tracing.winscope.protos.Viewrootimpl.ViewRootImplProto.DISPLAY_ID;
+import static com.android.internal.tracing.winscope.protos.Viewrootimpl.ViewRootImplProto.HEIGHT;
+import static com.android.internal.tracing.winscope.protos.Viewrootimpl.ViewRootImplProto.IS_ANIMATING;
+import static com.android.internal.tracing.winscope.protos.Viewrootimpl.ViewRootImplProto.IS_DRAWING;
+import static com.android.internal.tracing.winscope.protos.Viewrootimpl.ViewRootImplProto.LAST_WINDOW_INSETS;
+import static com.android.internal.tracing.winscope.protos.Viewrootimpl.ViewRootImplProto.REMOVED;
+import static com.android.internal.tracing.winscope.protos.Viewrootimpl.ViewRootImplProto.SCROLL_Y;
+import static com.android.internal.tracing.winscope.protos.Viewrootimpl.ViewRootImplProto.SOFT_INPUT_MODE;
+import static com.android.internal.tracing.winscope.protos.Viewrootimpl.ViewRootImplProto.VIEW;
+import static com.android.internal.tracing.winscope.protos.Viewrootimpl.ViewRootImplProto.VISIBLE_RECT;
+import static com.android.internal.tracing.winscope.protos.Viewrootimpl.ViewRootImplProto.WIDTH;
+import static com.android.internal.tracing.winscope.protos.Viewrootimpl.ViewRootImplProto.WINDOW_ATTRIBUTES;
+import static com.android.internal.tracing.winscope.protos.Viewrootimpl.ViewRootImplProto.WIN_FRAME;
 import static com.android.window.flags.Flags.alwaysSeqIdLayout;
-import static com.android.window.flags.Flags.alwaysSeqIdLayoutWear;
+import static com.android.window.flags.Flags.backKeyEventTrackDown;
+import static com.android.window.flags.Flags.canControlTouchModeApi;
 import static com.android.window.flags.Flags.reduceChangedExclusionRectsMsgs;
+import static com.android.window.flags.Flags.updatePointerIconOnOutOfBoundsEvents;
 
 import android.Manifest;
 import android.accessibilityservice.AccessibilityService;
@@ -147,6 +143,7 @@ import android.animation.LayoutTransition;
 import android.annotation.AnyThread;
 import android.annotation.CallbackExecutor;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.Size;
@@ -159,11 +156,14 @@ import android.app.UiModeManager;
 import android.app.UiModeManager.ForceInvertStateChangeListener;
 import android.app.WindowConfiguration;
 import android.app.compat.CompatChanges;
+import android.app.jank.AppJankStats;
+import android.app.jank.JankTracker;
 import android.compat.annotation.ChangeId;
 import android.compat.annotation.EnabledSince;
 import android.compat.annotation.UnsupportedAppUsage;
 import android.content.ClipData;
 import android.content.ClipDescription;
+import android.content.ContentCaptureOptions;
 import android.content.Context;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
@@ -192,6 +192,7 @@ import android.graphics.Region;
 import android.graphics.RenderNode;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.gui.ITransactionHangCallback;
 import android.hardware.SyncFence;
 import android.hardware.display.DisplayManager.DisplayListener;
 import android.hardware.display.DisplayManagerGlobal;
@@ -223,6 +224,8 @@ import android.sysprop.DisplayProperties;
 import android.sysprop.ViewProperties;
 import android.text.TextUtils;
 import android.util.AndroidRuntimeException;
+import android.util.ArrayMap;
+import android.util.ArraySet;
 import android.util.DisplayMetrics;
 import android.util.EventLog;
 import android.util.IndentingPrintWriter;
@@ -260,10 +263,12 @@ import android.view.accessibility.IAccessibilityEmbeddedConnection;
 import android.view.accessibility.IAccessibilityInteractionConnection;
 import android.view.accessibility.IAccessibilityInteractionConnectionCallback;
 import android.view.accessibility.IWindowSurfaceInfoCallback;
+import android.view.autofill.AutofillId;
 import android.view.autofill.AutofillManager;
 import android.view.contentcapture.ContentCaptureManager;
+import android.view.contentcapture.ContentCaptureNodeProperties;
 import android.view.contentcapture.ContentCaptureSession;
-import android.view.flags.Flags;
+import android.view.gesture.GestureIntent;
 import android.view.input.InputEventCompatHandler;
 import android.view.inputmethod.ImeTracker;
 import android.view.inputmethod.InputMethodManager;
@@ -281,6 +286,8 @@ import android.window.SurfaceSyncGroup;
 import android.window.WindowOnBackInvokedDispatcher;
 import android.window.WindowTokenClient;
 import android.window.WindowTokenClientController;
+import android.window.sharedsurface.SharedAnimationController;
+import android.window.sharedsurface.SharedSurfaceDispatcher;
 
 import com.android.internal.R;
 import com.android.internal.annotations.GuardedBy;
@@ -331,9 +338,8 @@ import java.util.function.Predicate;
  * The top of a view hierarchy, implementing the needed protocol between View
  * and the WindowManager.  This is for the most part an internal implementation
  * detail of {@link WindowManagerGlobal}.
- *
- * @hide
  */
+@Hide
 @SuppressWarnings({"EmptyCatchBlock", "PointlessBooleanExpression"})
 public final class ViewRootImpl implements ViewParent,
         View.AttachInfo.Callbacks, ThreadedRenderer.DrawCallbacks,
@@ -349,7 +355,6 @@ public final class ViewRootImpl implements ViewParent,
     private static final boolean DEBUG_ORIENTATION = false || LOCAL_LOGV;
     private static final boolean DEBUG_TRACKBALL = false || LOCAL_LOGV;
     private static final boolean DEBUG_CONFIGURATION = false || LOCAL_LOGV;
-    private static final boolean DEBUG_FPS = false;
     private static final boolean DEBUG_INPUT_STAGES = false || LOCAL_LOGV;
     private static final boolean DEBUG_KEEP_SCREEN_ON = false || LOCAL_LOGV;
     private static final boolean DEBUG_CONTENT_CAPTURE = false || LOCAL_LOGV;
@@ -360,13 +365,51 @@ public final class ViewRootImpl implements ViewParent,
     private static final int LOGTAG_INPUT_FOCUS = 62001;
     private static final int LOGTAG_VIEWROOT_DRAW_EVENT = 60004;
 
-    /**
-     * A value outside the range of valid sync barrier tokens.
-     * This represents the state of an unset sync barrier.
-     *
-     * @see #mTraversalBarrierAtomic
-     */
-    private static final long UNSET_TRAVERSAL_BARRIER = Long.MAX_VALUE;
+    // Bit fields for mTraversalState packed 64-bit value:
+    // - Bit 63 (MASK_HAS_BARRIER): Set if a sync barrier is currently active in the queue.
+    //   When set, the lower 32 bits store the raw barrier token returned by postSyncBarrier.
+    // - Bit 62 (MASK_STATE_SCHEDULED): Set when a traversal is scheduled but the sync barrier
+    //   has not yet been posted (transitional state to prevent concurrent schedulers).
+    // - Bits 32-61 (MASK_VERSION): A 30-bit monotonically increasing version counter
+    //   incremented on every state transition to prevent ABA race conditions.
+    // - Bits 0-31: The active sync barrier token (only valid when MASK_HAS_BARRIER is set).
+    private static final long MASK_HAS_BARRIER = 1L << 63;
+    private static final long MASK_STATE_SCHEDULED = 1L << 62;
+    private static final long MASK_VERSION_NUMBER = (1L << 30) - 1;
+    private static final long MASK_VERSION = MASK_VERSION_NUMBER << 32;
+    private static final long MASK_TOKEN = (1L << 32) - 1;
+
+    private static long pack(int version, boolean hasBarrier,
+            boolean scheduledNoBarrier, int token) {
+        long packed = ((long) (version & MASK_VERSION_NUMBER) << 32);
+        if (hasBarrier) {
+            packed |= MASK_HAS_BARRIER;
+            packed |= (token & MASK_TOKEN);
+        } else if (scheduledNoBarrier) {
+            packed |= MASK_STATE_SCHEDULED;
+        }
+        return packed;
+    }
+
+    private static int unpackVersion(long packed) {
+        return (int) ((packed & MASK_VERSION) >>> 32);
+    }
+
+    private static boolean hasBarrier(long packed) {
+        return (packed & MASK_HAS_BARRIER) != 0;
+    }
+
+    private static boolean isScheduledNoBarrier(long packed) {
+        return (packed & MASK_HAS_BARRIER) == 0 && (packed & MASK_STATE_SCHEDULED) != 0;
+    }
+
+    private static boolean isUnset(long packed) {
+        return (packed & (MASK_HAS_BARRIER | MASK_STATE_SCHEDULED)) == 0;
+    }
+
+    private static int unpackToken(long packed) {
+        return (int) packed;
+    }
 
     /**
      * This change disables the {@code DRAW_WAKE_LOCK}, an internal wakelock acquired per-frame
@@ -382,9 +425,8 @@ public final class ViewRootImpl implements ViewParent,
      * thread.
      *
      * <p>When disabled, an exception will be logged instead.
-     *
-     * @hide
      */
+    @Hide
     @ChangeId
     @EnabledSince(targetSdkVersion = Build.VERSION_CODES.CUR_DEVELOPMENT)
     public static final long ENFORCE_THREAD_CHECKS_ON_VIEW_ROOT_IMPL_APIS = 464275874L;
@@ -490,10 +532,18 @@ public final class ViewRootImpl implements ViewParent,
      */
     private CompatOnBackInvokedCallback mCompatOnBackInvokedCallback;
 
+    private final SharedAnimationController mSharedAnimationController;
+
     @Nullable
     private ForceInvertStateChangeListener mForceInvertStateChangeListener;
 
     private boolean mForceInvertAllowed = true;
+    private final ArrayMap<SurfaceView, Boolean> mTransparencyVerificationRequests =
+            new ArrayMap<>();
+    private boolean mTransparencyRequestsChanged;
+    private boolean mVerifiedRegionInputDispatchEnabled;
+
+
 
     /**
      * Callback for notifying about global configuration changes.
@@ -623,11 +673,6 @@ public final class ViewRootImpl implements ViewParent,
 
     int mViewVisibility;
     boolean mAppVisible = true;
-    // For recents to freeform transition we need to keep drawing after the app receives information
-    // that it became invisible. This will ignore that information and depend on the decor view
-    // visibility to control drawing. The decor view visibility will get adjusted when the app get
-    // stopped and that's when the app will stop drawing further frames.
-    private boolean mForceDecorViewVisibility = false;
     // Used for tracking app visibility updates separately in case we get double change. This will
     // make sure that we always call relayout for the corresponding window.
     private boolean mAppVisibilityChanged;
@@ -638,6 +683,8 @@ public final class ViewRootImpl implements ViewParent,
     @UnsupportedAppUsage
     boolean mStopped = false;
 
+    private boolean mNotifyRendererOfFirstFrame = true;
+
     // Set to true if the owner of this window is in ambient mode,
     // which means it won't receive input events.
     boolean mIsAmbientMode = false;
@@ -646,9 +693,7 @@ public final class ViewRootImpl implements ViewParent,
     boolean mPausedForTransition = false;
 
     SurfaceHolder.Callback2 mSurfaceHolderCallback;
-    BaseSurfaceHolder mSurfaceHolder;
-    boolean mIsCreating;
-    boolean mDrawingAllowed;
+    private TakenSurfaceHolder mSurfaceHolder;
 
     final Region mTransparentRegion;
     final Region mPreviousTransparentRegion;
@@ -673,6 +718,7 @@ public final class ViewRootImpl implements ViewParent,
 
     private boolean mUseMTRenderer;
     private boolean mPendingDragResizing;
+    private boolean mIsDragResizeCropSet;
     private boolean mDragResizing;
     private boolean mDragResizingCujBegun;
     private boolean mInvalidateRootRequested;
@@ -743,11 +789,15 @@ public final class ViewRootImpl implements ViewParent,
 
     // This is used to reduce the race between window focus changes being dispatched from
     // the window manager and input events coming through the input system.
-    @GuardedBy("this")
+    private final Object mWindowFocusLock = new Object();
+    @GuardedBy("mWindowFocusLock")
     boolean mWindowFocusChanged;
-    @GuardedBy("this")
+    @GuardedBy("mWindowFocusLock")
     boolean mUpcomingWindowFocus;
-    @GuardedBy("this")
+    @GuardedBy("mWindowFocusLock")
+    @View.FocusDirection
+    int mUpcomingFocusDirection;
+    @GuardedBy("mWindowFocusLock")
     boolean mUpcomingInTouchMode;
     /**
      * Compatibility {@link OnBackInvokedCallback} for windowless window, to forward the back
@@ -755,23 +805,24 @@ public final class ViewRootImpl implements ViewParent,
      */
     private Predicate<KeyEvent> mWindowlessBackKeyCallback;
 
-    public boolean mTraversalScheduled;
-    int mTraversalBarrier;  // Posted sync barrier; not safe for concurrent access!
-
     /**
-     * Tracks the currently active sync barrier, or {@link #UNSET_TRAVERSAL_BARRIER} if there is
-     * none.
-     *
-     * This exists to reduce the impact of data races on the view root, ensuring that adding
-     * multiple sync barriers concurrently (only possible under racy access) will not result in
-     * leaving a sync barrier active indefinitely, stalling the thread forever.
-     *
-     * Only used if {@link Flags#atomicTraversalBarrier} is enabled.
+     * @deprecated Use {@link #isTraversalScheduled()} internally.
+     *             This field is updated best-effort on the UI thread for reflection
+     *             compatibility, but {@link #mTraversalState} is the source of truth.
      */
-    private final AtomicLong mTraversalBarrierAtomic = new AtomicLong(UNSET_TRAVERSAL_BARRIER);
-
-    private final boolean mAtomicTraversalBarrier = atomicTraversalBarrier();
-
+    @Deprecated
+    public boolean mTraversalScheduled;
+    private boolean mDrawnThisTraversal;
+    private final ViewInvalidationTracer mInvalidationTracer = new ViewInvalidationTracer();
+    /**
+     * Tracks the traversal scheduling state and active sync barrier token.
+     * Stores a packed 64-bit value:
+     * - Bits 32-61: Version number (incremented on every state transition to prevent ABA).
+     * - Bit 62: Scheduled flag (scheduled but barrier not yet posted).
+     * - Bit 63: Has-barrier flag (set if a sync barrier is active).
+     * - Bits 0-31: The active sync barrier token (valid if Has-barrier is set).
+     */
+    private final AtomicLong mTraversalState = new AtomicLong(pack(0, false, false, 0));
     boolean mWillDrawSoon;
     /** Set to true while in performTraversals for detecting when die(true) is called from internal
      * callbacks such as onMeasure, onPreDraw, onDraw and deferring doDie() until later. */
@@ -782,6 +833,8 @@ public final class ViewRootImpl implements ViewParent,
 
     int mContentCaptureEnabled = CONTENT_CAPTURE_ENABLED_NOT_CHECKED;
     boolean mPerformContentCapture;
+    boolean mIsContentCaptureCallbackRegistered;
+    final Runnable mContentCapture2CommitListener = this::dispatchContentCapture2Flush;
 
     boolean mReportNextDraw;
     /** Set only while mReportNextDraw=true, indicating the last reason that was triggered */
@@ -827,13 +880,13 @@ public final class ViewRootImpl implements ViewParent,
     int mSyncSeqId = 0;
     int mLastSyncSeqId = 0;
 
-    /** @hide */
+    @Hide
     public static final class NoPreloadHolder {
         public static final boolean sAlwaysSeqId;
         static {
             sAlwaysSeqId = ActivityThread.currentActivityThread().getApplication()
                     .getPackageManager().hasSystemFeature(PackageManager.FEATURE_WATCH)
-                    ? alwaysSeqIdLayoutWear() : alwaysSeqIdLayout();
+                    ? true : alwaysSeqIdLayout();
         }
     }
 
@@ -946,7 +999,6 @@ public final class ViewRootImpl implements ViewParent,
 
     private int mRelayoutSeq;
     private final Rect mWinFrameInScreen = new Rect();
-    private final InsetsState mTempInsets = new InsetsState();
     private final WindowConfiguration mTempWinConfig = new WindowConfiguration();
     private float mInvCompatScale = 1f;
     final ViewTreeObserver.InternalInsetsInfo mLastGivenInsets
@@ -962,6 +1014,7 @@ public final class ViewRootImpl implements ViewParent,
 
     boolean mHandlesWindowInsetsAnimation = false;
     private int mWindowInsetsAnimationCount = 0;
+    private int mSyncedWindowInsetsAnimationCount = 0;
     private boolean mUsesSyncedInsetsAnimationByDefault = false;
 
     // Insets types hidden by legacy window flags or system UI flags.
@@ -974,6 +1027,9 @@ public final class ViewRootImpl implements ViewParent,
     /** Configurations waiting to be applied. */
     private final MergedConfiguration mPendingMergedConfiguration = new MergedConfiguration();
 
+    /** The initial info from {@link #setView} to be applied on the first traversal. */
+    @Nullable
+    private ActivityWindowInfo mInitialActivityWindowInfo;
     /** Non-{@code null} if {@link #mActivityConfigCallback} is not {@code null}. */
     @Nullable
     private ActivityWindowInfo mPendingActivityWindowInfo;
@@ -1043,20 +1099,42 @@ public final class ViewRootImpl implements ViewParent,
     volatile Object mLocalDragState;
     final PointF mDragPoint = new PointF();
     final PointF mLastTouchPoint = new PointF();
+    int mLastTouchMetaState;
     int mLastTouchSource;
     int mLastTouchDeviceId = KeyCharacterMap.VIRTUAL_KEYBOARD;
     int mLastTouchPointerId;
     /** Tracks last {@link MotionEvent#getToolType(int)} with {@link MotionEvent#ACTION_UP}. **/
     private int mLastClickToolType;
 
+    private float mAccumulatedRotaryEncoderScroll;
+    private long mLastRotaryEncoderEventTime;
+
+    /** The x coordinate of the last {@link MotionEvent#ACTION_DOWN} pointer event. */
+    private float mDownX;
+
+    /** The y coordinate of the last {@link MotionEvent#ACTION_DOWN} pointer event. */
+    private float mDownY;
+
+    /**
+     * Whether or not we've called {@link ThreadedRenderer#notifyCallbackPending} since the last
+     * {@link MotionEvent#ACTION_DOWN} pointer event.
+     */
+    private boolean mNotifiedOnActionMove = false;
+
+    /**
+     * We call {@link ThreadedRenderer#notifyCallbackPending} when we have an {@link
+     * MotionEvent#ACTION_MOVE} event where the distance of the move (calculated between the current
+     * position and {@code mDownX} and {@code mDownY}) passes the touch slop distance times this
+     * ratio. Setting it less than one results in calling {@link
+     * ThreadedRenderer#notifyCallbackPending} before the touch slop distance is fully passed. This
+     * is done as a prediction that a new frame will be rendered soon, providing enough time for
+     * the resulting CPU_LOAD_RESET hint to be effective.
+     */
+    private final double mTouchSlopThreshold = 0.9;
+
     private boolean mProfileRendering;
     private Choreographer.FrameCallback mRenderProfiler;
     private boolean mRenderProfilingEnabled;
-
-    // Variables to track frames per second, enabled via DEBUG_FPS flag
-    private long mFpsStartTime = -1;
-    private long mFpsPrevTime = -1;
-    private int mFpsNumFrames;
 
     private boolean mInsetsAnimationRunning;
 
@@ -1121,11 +1199,12 @@ public final class ViewRootImpl implements ViewParent,
             InputEventConsistencyVerifier.isInstrumentationEnabled() ?
                     new InputEventConsistencyVerifier(this, 0) : null;
 
-    private final InsetsController mInsetsController;
+    @NonNull private final InsetsController mInsetsController;
     private final ImeBackAnimationController mImeBackAnimationController;
     private final ImeFocusController mImeFocusController;
 
     private boolean mIsSurfaceOpaque;
+    private boolean mIsWouldBeOpaqueWithoutCorners;
     private boolean mIsSurfaceColorSpaceAgnostic;
 
     private final BackgroundBlurDrawable.Aggregator mBlurRegionAggregator =
@@ -1162,8 +1241,8 @@ public final class ViewRootImpl implements ViewParent,
 
     /**
      * Used by InputMethodManager.
-     * @hide
      */
+    @Hide
     @NonNull
     public HandwritingInitiator getHandwritingInitiator() {
         return mHandwritingInitiator;
@@ -1298,11 +1377,12 @@ public final class ViewRootImpl implements ViewParent,
      * integer back over relayout.
      */
     private final WindowRelayoutResult mRelayoutResult = new WindowRelayoutResult(
-            mTmpFrames, mPendingMergedConfiguration, mTempInsets, new InsetsSourceControl.Array());
+            mTmpFrames, mPendingMergedConfiguration, new InsetsState(),
+            new InsetsSourceControl.Array());
 
     private static volatile boolean sAnrReported = false;
-    static BLASTBufferQueue.TransactionHangCallback sTransactionHangCallback =
-        new BLASTBufferQueue.TransactionHangCallback() {
+    static ITransactionHangCallback sTransactionHangCallback =
+        new ITransactionHangCallback.Stub() {
             @Override
             public void onTransactionHang(String reason) {
                 if (sAnrReported) {
@@ -1374,7 +1454,8 @@ public final class ViewRootImpl implements ViewParent,
     private static boolean sToolkitMetricsForFrameRateDecisionFlagValue;
 
     private static final boolean sEnableVrr = ViewProperties.vrr_enabled().orElse(true);
-    private static final boolean sToolkitInitialTouchBoostFlagValue = toolkitInitialTouchBoost();
+    private static final boolean sCleanupInitialTouchBoostOnDetachValue =
+            cleanupInitialTouchBoostOnDetach();
     private static boolean sToolkitFrameRateDebugFlagValue =  toolkitFrameRateDebug();
     private static boolean sToolkitDisableCategoryOnMrrFlagValue =  toolkitDisableCategoryOnMrr();
 
@@ -1393,8 +1474,6 @@ public final class ViewRootImpl implements ViewParent,
     private MotionEvent mPointerIconEvent = null;
     private @ActivityInfo.ColorMode int mCurrentColorMode = ActivityInfo.COLOR_MODE_DEFAULT;
     private long mColorModeLastSetMillis = -1;
-
-    private final boolean mIsSubscribeGranularDisplayEventsEnabled;
 
     // Whether the output of the HardwareRenderer associated with this window should be disabled
     // using the HardwareRenderer#setRendererDrawingEnabled() API.
@@ -1426,7 +1505,8 @@ public final class ViewRootImpl implements ViewParent,
         mTransparentRegion = new Region();
         mPreviousTransparentRegion = new Region();
         mFirst = true; // true for the first time the view is added
-        mPerformContentCapture = true; // also true for the first time the view is added
+        mPerformContentCapture = true;
+        mIsContentCaptureCallbackRegistered = false;
         mAdded = false;
         mAttachInfo = new View.AttachInfo(mWindowSession, mWindow, display, this, mHandler, this,
                 context);
@@ -1468,6 +1548,7 @@ public final class ViewRootImpl implements ViewParent,
 
         mScrollCaptureRequestTimeout = SCROLL_CAPTURE_REQUEST_TIMEOUT_MILLIS;
         mOnBackInvokedDispatcher = new WindowOnBackInvokedDispatcher(context, Looper.myLooper());
+        mSharedAnimationController = new SharedAnimationController(Looper.myLooper());
         if (sensitiveContentAppProtection()) {
             mSensitiveContentProtectionService =
                     ISensitiveContentProtectionManager.Stub.asInterface(
@@ -1480,12 +1561,9 @@ public final class ViewRootImpl implements ViewParent,
         }
 
         // Disable DRAW_WAKE_LOCK starting U.
-        mDisableDrawWakeLock =
-                CompatChanges.isChangeEnabled(DISABLE_DRAW_WAKE_LOCK) && disableDrawWakeLock();
+        mDisableDrawWakeLock = CompatChanges.isChangeEnabled(DISABLE_DRAW_WAKE_LOCK);
         mEnforceThreadChecksCompat =
                 CompatChanges.isChangeEnabled(ENFORCE_THREAD_CHECKS_ON_VIEW_ROOT_IMPL_APIS);
-        mIsSubscribeGranularDisplayEventsEnabled =
-                com.android.server.display.feature.flags.Flags.subscribeGranularDisplayEvents();
 
         mSendPerfHintOnTouch = adpfViewrootimplActionDownBoost();
 
@@ -1493,7 +1571,7 @@ public final class ViewRootImpl implements ViewParent,
             preInitBufferAllocator();
             sPreInitializedBufferAllocator = true;
         }
-        mIpcRenderingEnabled = useIpcRendering();
+        mIpcRenderingEnabled = android.graphics.HardwareRenderer.isOoprEnabled();
     }
 
     public static void addFirstDrawHandler(Runnable callback) {
@@ -1532,6 +1610,11 @@ public final class ViewRootImpl implements ViewParent,
         } else {
             mPendingActivityWindowInfo = new ActivityWindowInfo();
             mLastReportedActivityWindowInfo = new ActivityWindowInfo();
+            if (mInitialActivityWindowInfo != null) {
+                mPendingActivityWindowInfo.set(mInitialActivityWindowInfo);
+                mLastReportedActivityWindowInfo.set(mInitialActivityWindowInfo);
+                mInitialActivityWindowInfo = null;
+            }
         }
     }
 
@@ -1576,9 +1659,8 @@ public final class ViewRootImpl implements ViewParent,
      * keep the same DecorView, but the activity controlling it
      * is a different instance, and we need to update our
      * callbacks.
-     *
-     * @hide
      */
+    @Hide
     public void notifyChildRebuilt() {
         checkThreadCompat();
         if (mView instanceof RootViewSurfaceTaker) {
@@ -1673,12 +1755,6 @@ public final class ViewRootImpl implements ViewParent,
                 // Keep track of the actual window flags supplied by the client.
                 mClientWindowLayoutFlags = attrs.flags;
 
-                if ((attrs.privateFlags
-                        & WindowManager.LayoutParams.PRIVATE_FLAG_IS_ROUNDED_CORNERS_OVERLAY) != 0) {
-                    // Disable IPC Rendering
-                    mIpcRenderingEnabled = false;
-                }
-
                 adjustLayoutInDisplayCutoutMode(attrs);
                 setAccessibilityFocus(null, null);
 
@@ -1736,19 +1812,12 @@ public final class ViewRootImpl implements ViewParent,
                     mAttachInfo.mPanelParentWindowToken
                             = panelParentView.getApplicationWindowToken();
                 }
-                int res; /* = WindowManagerImpl.ADD_OKAY; */
 
                 // Schedule the first layout -before- adding to the window
                 // manager, to make sure we do the relayout before receiving
                 // any other events from the system.
                 requestLayout();
                 InputChannel inputChannel = null;
-                if ((mWindowAttributes.inputFeatures
-                        & WindowManager.LayoutParams.INPUT_FEATURE_NO_INPUT_CHANNEL) == 0) {
-                    inputChannel = new InputChannel();
-                }
-                mForceDecorViewVisibility = (mWindowAttributes.privateFlags
-                        & PRIVATE_FLAG_FORCE_DECOR_VIEW_VISIBILITY) != 0;
 
                 if (mView instanceof RootViewSurfaceTaker) {
                     PendingInsetsController pendingInsetsController =
@@ -1763,15 +1832,12 @@ public final class ViewRootImpl implements ViewParent,
 
                 // TODO(b/395054309): Replace with calls to LayoutParams#setSystemApplicationOverlay
                 //  in next API bump
-                if (com.android.media.projection.flags.Flags.recordingOverlay()
-                        && mWindowAttributes.type == TYPE_APPLICATION_OVERLAY
+                if (mWindowAttributes.type == TYPE_APPLICATION_OVERLAY
                         && hasSystemApplicationOverlayAppOp()) {
                     mWindowAttributes.privateFlags |= PRIVATE_FLAG_SYSTEM_APPLICATION_OVERLAY;
                 }
 
-                final WindowRelayoutResult addResult = new WindowRelayoutResult(
-                        new ClientWindowFrames(), new MergedConfiguration(), mTempInsets,
-                        new InsetsSourceControl.Array());
+                final AddWindowResult addResult;
                 try {
                     mOrigWindowType = mWindowAttributes.type;
                     mAttachInfo.mRecomputeGlobalAttributes = true;
@@ -1781,18 +1847,52 @@ public final class ViewRootImpl implements ViewParent,
                             mInsetsController.isBehaviorControlled());
                     controlInsetsForCompatibility(mWindowAttributes);
 
-                    res = mWindowSession.addToDisplayAsUser(mWindow, mWindowAttributes,
+                    addResult = mWindowSession.addToDisplayAsUser(mWindow, mWindowAttributes,
                             getHostVisibility(), mDisplay.getDisplayId(), userId,
-                            mInsetsController.getRequestedVisibleTypes(), inputChannel, addResult);
-                    mUsesSyncedInsetsAnimationByDefault = addResult.usesSyncedInsetsAnimation;
+                            mInsetsController.getRequestedVisibleTypes());
+                    if ((mWindowAttributes.inputFeatures
+                            & WindowManager.LayoutParams.INPUT_FEATURE_NO_INPUT_CHANNEL) != 0) {
+                        if (addResult.inputChannel != null) {
+                            throw new IllegalStateException(
+                                    "Window requested no input channel but server returned one");
+                        }
+                    }
+                    inputChannel = addResult.inputChannel;
+                    if (addResult.relayoutResult == null) {
+                        // Compatibility hack. Ideally here, ViewRootImpl should _first_ check
+                        // "returnCode" from WM and not access the rest of the "AddWindowResult"
+                        // object if the 'addToDisplayAsUser' call failed. However, currently the
+                        // check for the "returnCode" happens later in this function. Therefore, to
+                        // prevent NPEs, we just populate WindowRelayoutResult with an empty object
+                        // as a workaround.
+                        addResult.relayoutResult = new WindowRelayoutResult();
+                    }
+                    final WindowRelayoutResult relayoutResult = addResult.relayoutResult;
+                    mUsesSyncedInsetsAnimationByDefault = relayoutResult.usesSyncedInsetsAnimation;
                     if (mTranslator != null) {
                         mTranslator.translateRectInScreenToAppWindow(
-                                addResult.frames.attachedFrame);
+                                relayoutResult.frames.attachedFrame);
                     }
-                    mTmpFrames.attachedFrame = addResult.frames.attachedFrame;
-                    mTmpFrames.compatScale = addResult.frames.compatScale;
-                    mInvCompatScale = 1f / addResult.frames.compatScale;
-                    mSeqId = Math.max(addResult.syncSeqId, mSeqId);
+                    mTmpFrames.attachedFrame = relayoutResult.frames.attachedFrame;
+                    mTmpFrames.compatScale = relayoutResult.frames.compatScale;
+                    mInvCompatScale = 1f / relayoutResult.frames.compatScale;
+                    mSeqId = Math.max(relayoutResult.syncSeqId, mSeqId);
+                    final MergedConfiguration mergedConfiguration =
+                            relayoutResult.mergedConfiguration;
+                    if (com.android.window.flags.Flags.asyncRelayoutOnActivityLaunch()
+                            && mergedConfiguration.getMergedConfiguration().seq > 0) {
+                        final Configuration configFromAm = getConfiguration();
+                        final Configuration configFromWm =
+                                mergedConfiguration.getMergedConfiguration();
+                        if (configFromWm.diff(configFromAm) == 0) {
+                            mPendingMergedConfiguration.setTo(mergedConfiguration);
+                            mLastReportedMergedConfiguration.setTo(mergedConfiguration);
+                            if (relayoutResult.activityWindowInfo != null) {
+                                mInitialActivityWindowInfo =
+                                        new ActivityWindowInfo(relayoutResult.activityWindowInfo);
+                            }
+                        }
+                    }
                     if (Trace.isTagEnabled(Trace.TRACE_TAG_VIEW)) {
                         Trace.instant(Trace.TRACE_TAG_VIEW, mTag + " setView id=" + mSeqId);
                     }
@@ -1808,32 +1908,38 @@ public final class ViewRootImpl implements ViewParent,
                         attrs.restore();
                     }
                 }
-
-                handleInsetsControlChanged(mTempInsets, addResult.activeControls);
-                final InsetsState state = mInsetsController.getState();
-                final Rect displayCutoutSafe = mTempRect;
-                state.getDisplayCutoutSafe(displayCutoutSafe);
-                final WindowConfiguration winConfig = getCompatWindowConfiguration();
-                final Rect bounds = winConfig.getBounds();
-                mWindowLayout.computeFrames(mWindowAttributes, state,
-                        displayCutoutSafe, bounds, winConfig.getWindowingMode(),
-                        UNSPECIFIED_LENGTH, UNSPECIFIED_LENGTH,
-                        mInsetsController.getRequestedVisibleTypes(), 1f /* compactScale */,
-                        mTmpFrames);
-                setFrame(mTmpFrames.frame);
-                mLastLayoutFrame.set(mTmpFrames.frame);
-                mLastLayoutParentFrame.set(mTmpFrames.attachedFrame != null
-                        ? mTmpFrames.attachedFrame
-                        : getCompatWindowConfiguration().getBounds());
-                mInsetsController.onBoundsChanged(bounds);
-                registerBackCallbackOnWindow();
-                if (DEBUG_LAYOUT) Log.v(mTag, "Added window " + mWindow);
-                if (res < WindowManagerGlobal.ADD_OKAY) {
+                if (!com.android.window.flags.Flags.addWindowReturnPermissionDenied()) {
+                    handleInsetsControlChanged(addResult.relayoutResult.insetsState,
+                            addResult.relayoutResult.activeControls);
+                    final InsetsState state = mInsetsController.getState();
+                    final Rect displayCutoutSafe = mTempRect;
+                    state.getDisplayCutoutSafe(displayCutoutSafe);
+                    final WindowConfiguration winConfig = getCompatWindowConfiguration();
+                    final Rect bounds = winConfig.getBounds();
+                    mWindowLayout.computeFrames(mWindowAttributes, state,
+                            displayCutoutSafe, bounds, winConfig.getWindowingMode(),
+                            UNSPECIFIED_LENGTH, UNSPECIFIED_LENGTH,
+                            mInsetsController.getRequestedVisibleTypes(), 1f /* compactScale */,
+                            mTmpFrames);
+                    setFrame(mTmpFrames.frame);
+                    mLastLayoutFrame.set(mTmpFrames.frame);
+                    mLastLayoutParentFrame.set(mTmpFrames.attachedFrame != null
+                            ? mTmpFrames.attachedFrame
+                            : getCompatWindowConfiguration().getBounds());
+                    mInsetsController.onBoundsChanged(bounds);
+                    registerBackCallbackOnWindow();
+                    registerSharedAnimationControllerOnWindow();
+                    if (DEBUG_LAYOUT) Log.v(mTag, "Added window " + mWindow);
+                }
+                if (addResult.returnCode < WindowManagerGlobal.ADD_OKAY) {
+                    if (com.android.window.flags.Flags.addWindowReturnPermissionDenied()) {
+                        mView = null;
+                    }
                     mAttachInfo.mRootView = null;
                     mFallbackEventHandler.setView(null);
                     unscheduleTraversals();
                     setAccessibilityFocus(null, null);
-                    switch (res) {
+                    switch (addResult.returnCode) {
                         case WindowManagerGlobal.ADD_BAD_APP_TOKEN:
                         case WindowManagerGlobal.ADD_BAD_SUBWINDOW_TOKEN:
                             throw new WindowManager.BadTokenException(
@@ -1875,9 +1981,32 @@ public final class ViewRootImpl implements ViewParent,
                                     + mWindow + " -- requested userId is not valid");
                     }
                     throw new RuntimeException(
-                            "Unable to add window -- unknown error code " + res);
+                            "Unable to add window -- unknown error code " + addResult.returnCode);
                 }
 
+                if (com.android.window.flags.Flags.addWindowReturnPermissionDenied()) {
+                    handleInsetsControlChanged(addResult.relayoutResult.insetsState,
+                            addResult.relayoutResult.activeControls);
+                    final InsetsState state = mInsetsController.getState();
+                    final Rect displayCutoutSafe = mTempRect;
+                    state.getDisplayCutoutSafe(displayCutoutSafe);
+                    final WindowConfiguration winConfig = getCompatWindowConfiguration();
+                    final Rect bounds = winConfig.getBounds();
+                    mWindowLayout.computeFrames(mWindowAttributes, state,
+                            displayCutoutSafe, bounds, winConfig.getWindowingMode(),
+                            UNSPECIFIED_LENGTH, UNSPECIFIED_LENGTH,
+                            mInsetsController.getRequestedVisibleTypes(), 1f /* compactScale */,
+                            mTmpFrames);
+                    setFrame(mTmpFrames.frame);
+                    mLastLayoutFrame.set(mTmpFrames.frame);
+                    mLastLayoutParentFrame.set(mTmpFrames.attachedFrame != null
+                            ? mTmpFrames.attachedFrame
+                            : getCompatWindowConfiguration().getBounds());
+                    mInsetsController.onBoundsChanged(bounds);
+                    registerBackCallbackOnWindow();
+                    registerSharedAnimationControllerOnWindow();
+                    if (DEBUG_LAYOUT) Log.v(mTag, "Added window " + mWindow);
+                }
                 registerListeners();
                 // We should update mAttachInfo.mDisplayState after registerDisplayListener
                 // because displayState might be changed before registerDisplayListener.
@@ -1903,8 +2032,8 @@ public final class ViewRootImpl implements ViewParent,
                 }
 
                 view.assignParent(this);
-                mAddedTouchMode = (res & WindowManagerGlobal.ADD_FLAG_IN_TOUCH_MODE) != 0;
-                mAppVisible = (res & WindowManagerGlobal.ADD_FLAG_APP_VISIBLE) != 0;
+                mAddedTouchMode = addResult.inTouchMode;
+                mAppVisible = addResult.appVisible;
 
                 if (mAccessibilityManager.isEnabled()) {
                     mAccessibilityInteractionConnectionManager.ensureConnection();
@@ -1967,15 +2096,9 @@ public final class ViewRootImpl implements ViewParent,
                 mExecutor, mHighContrastTextManager);
 
 
-        long eventsToBeRegistered =
-                (mIsSubscribeGranularDisplayEventsEnabled)
-                ? DisplayManagerGlobal.INTERNAL_EVENT_FLAG_DISPLAY_ADDED
-                        | DisplayManagerGlobal.INTERNAL_EVENT_FLAG_DISPLAY_STATE
-                        | DisplayManagerGlobal.INTERNAL_EVENT_FLAG_DISPLAY_REMOVED
-                : DisplayManagerGlobal.INTERNAL_EVENT_FLAG_DISPLAY_ADDED
-                        | DisplayManagerGlobal.INTERNAL_EVENT_FLAG_DISPLAY_BASIC_CHANGED
-                        | DisplayManagerGlobal.INTERNAL_EVENT_FLAG_DISPLAY_REFRESH_RATE
-                        | DisplayManagerGlobal.INTERNAL_EVENT_FLAG_DISPLAY_REMOVED;
+        long eventsToBeRegistered = DisplayManagerGlobal.INTERNAL_EVENT_FLAG_DISPLAY_ADDED
+                | DisplayManagerGlobal.INTERNAL_EVENT_FLAG_DISPLAY_STATE
+                | DisplayManagerGlobal.INTERNAL_EVENT_FLAG_DISPLAY_REMOVED;
         DisplayManagerGlobal
                 .getInstance()
                 .registerDisplayListener(
@@ -1988,15 +2111,13 @@ public final class ViewRootImpl implements ViewParent,
                     + " mBasePackageName=" + mBasePackageName);
         }
 
-        if (forceInvertColor()) {
-            if (mForceInvertStateChangeListener == null) {
-                mForceInvertStateChangeListener =
-                        forceInvertState -> updateForceDarkMode();
-                final UiModeManager uiModeManager = mContext.getSystemService(UiModeManager.class);
-                if (uiModeManager != null) {
-                    uiModeManager.addForceInvertStateChangeListener(mExecutor,
-                            mForceInvertStateChangeListener);
-                }
+        if (mForceInvertStateChangeListener == null) {
+            mForceInvertStateChangeListener =
+                    forceInvertState -> updateForceDarkMode();
+            final UiModeManager uiModeManager = mContext.getSystemService(UiModeManager.class);
+            if (uiModeManager != null) {
+                uiModeManager.addForceInvertStateChangeListener(mExecutor,
+                        mForceInvertStateChangeListener);
             }
         }
     }
@@ -2013,19 +2134,26 @@ public final class ViewRootImpl implements ViewParent,
                 .getInstance()
                 .unregisterDisplayListener(mDisplayListener);
 
-        if (forceInvertColor()) {
-            if (mForceInvertStateChangeListener != null) {
-                final UiModeManager uiModeManager = mContext.getSystemService(UiModeManager.class);
-                if (uiModeManager != null) {
-                    uiModeManager.removeForceInvertStateChangeListener(
-                            mForceInvertStateChangeListener);
-                }
-                mForceInvertStateChangeListener = null;
+        if (mForceInvertStateChangeListener != null) {
+            final UiModeManager uiModeManager = mContext.getSystemService(UiModeManager.class);
+            if (uiModeManager != null) {
+                uiModeManager.removeForceInvertStateChangeListener(
+                        mForceInvertStateChangeListener);
             }
+            mForceInvertStateChangeListener = null;
         }
 
         if (mExtraDisplayListenerLogging) {
             logAndTrace("Unregistered listeners");
+        }
+
+        if (mIsContentCaptureCallbackRegistered) {
+            if (mAttachInfo.getContentCaptureManager(mContext) != null) {
+                ContentCaptureSession session =
+                        mAttachInfo.mContentCaptureManager.getMainContentCaptureSession();
+                session.internalRemoveOnNodesCommitListener(mContentCapture2CommitListener);
+                mIsContentCaptureCallbackRegistered = false;
+            }
         }
     }
 
@@ -2053,9 +2181,8 @@ public final class ViewRootImpl implements ViewParent,
     /**
      * @return the width of the root view. Note that this will return {@code -1} until the first
      *         layout traversal, when the width is set.
-     *
-     * @hide
      */
+    @Hide
     public int getWidth() {
         return mWidth;
     }
@@ -2063,9 +2190,8 @@ public final class ViewRootImpl implements ViewParent,
     /**
      * @return the height of the root view. Note that this will return {@code -1} until the first
      *         layout traversal, when the height is set.
-     *
-     * @hide
      */
+    @Hide
     public int getHeight() {
         return mHeight;
     }
@@ -2085,6 +2211,8 @@ public final class ViewRootImpl implements ViewParent,
                 return;
             }
             renderer.destroyHardwareResources(mView);
+            renderer.setCornerRadiiCallback(null);
+            renderer.setWaitForBufferReleaseCallback(null);
             renderer.destroy();
         }
     }
@@ -2202,6 +2330,11 @@ public final class ViewRootImpl implements ViewParent,
                 final boolean hasSurfaceInsets = insets.left != 0 || insets.right != 0
                         || insets.top != 0 || insets.bottom != 0;
                 final boolean translucent = attrs.format != PixelFormat.OPAQUE || hasSurfaceInsets;
+
+                if (attrs.isIpcRenderingDisabled()) {
+                    mIpcRenderingEnabled = false;
+                }
+
                 final ThreadedRenderer renderer = ThreadedRenderer.create(mContext, translucent,
                         attrs.getTitle().toString(), mIpcRenderingEnabled);
                 mAttachInfo.mThreadedRenderer = renderer;
@@ -2280,9 +2413,6 @@ public final class ViewRootImpl implements ViewParent,
 
     private @ForceDarkType.ForceDarkTypeDef int determineForceInvertDarkOverride(
             boolean shouldForceInvertDark) {
-        if (!forceInvertColor()) {
-            return ForceDarkType.NONE;
-        }
         final UiModeManager uiModeManager = mContext.getSystemService(UiModeManager.class);
         if (uiModeManager == null) {
             return ForceDarkType.NONE;
@@ -2305,11 +2435,7 @@ public final class ViewRootImpl implements ViewParent,
         if (mAttachInfo.mThreadedRenderer == null) return;
         if (mAttachInfo.mThreadedRenderer.setForceDark(determineForceDarkType())) {
             // TODO: Don't require regenerating all display lists to apply this setting
-            if (forceInvertColor()) {
-                destroyAndInvalidate();
-            } else {
-                invalidateWorld(mView);
-            }
+            destroyAndInvalidate();
         }
     }
 
@@ -2384,6 +2510,9 @@ public final class ViewRootImpl implements ViewParent,
             if (shouldKeepSystemApplicationOverlay(mWindowAttributes, attrs)) {
                 attrs.privateFlags |= PRIVATE_FLAG_SYSTEM_APPLICATION_OVERLAY;
             }
+            if (mView instanceof DecorView) {
+                attrs.privateFlags |= PRIVATE_FLAG_APP_PROGRESS_GENERATION_ALLOWED;
+            }
 
             final int changes = mWindowAttributes.copyFrom(attrs);
             if ((changes & WindowManager.LayoutParams.TRANSLUCENT_FLAGS_CHANGED) != 0) {
@@ -2395,6 +2524,12 @@ public final class ViewRootImpl implements ViewParent,
                 mAttachInfo.mNeedsUpdateLightCenter = true;
             }
             if ((changes & WindowManager.LayoutParams.COLOR_MODE_CHANGED) != 0) {
+                if (com.android.graphics.hwui.flags.Flags.wideColorGamutByDefault()) {
+                    // Update color mode and HDR headroom directly since we skip window relayout
+                    // below when only the color mode has changed.
+                    updateColorModeIfNeeded(mWindowAttributes.getColorMode(),
+                            mWindowAttributes.getDesiredHdrHeadroom());
+                }
                 invalidate();
             }
             if (mWindowAttributes.packageName == null) {
@@ -2440,7 +2575,16 @@ public final class ViewRootImpl implements ViewParent,
                 requestFitSystemWindows();
             }
 
-            mWindowAttributesChanged = true;
+            if (com.android.graphics.hwui.flags.Flags.wideColorGamutByDefault()) {
+                // Color mode changes are handled entirely on the client side without needing
+                // an IPC to WindowManagerService, so avoid triggering a full relayoutWindow
+                // if only the color mode changed.
+                if ((changes & ~WindowManager.LayoutParams.COLOR_MODE_CHANGED) != 0) {
+                    mWindowAttributesChanged = true;
+                }
+            } else {
+                mWindowAttributesChanged = true;
+            }
             scheduleTraversals();
             setAccessibilityWindowAttributesIfNeeded();
         }
@@ -2448,9 +2592,6 @@ public final class ViewRootImpl implements ViewParent,
 
     private boolean shouldKeepSystemApplicationOverlay(WindowManager.LayoutParams current,
             WindowManager.LayoutParams incoming) {
-        if (!com.android.media.projection.flags.Flags.recordingOverlay()) {
-            return false;
-        }
         final boolean hasSystemApplicationOverlay =
                 (current.privateFlags & PRIVATE_FLAG_SYSTEM_APPLICATION_OVERLAY) != 0;
         if (!hasSystemApplicationOverlay) {
@@ -2570,10 +2711,19 @@ public final class ViewRootImpl implements ViewParent,
                     mTag, frameChanged, configChanged, seqId, mSeqId, syncWithBuffers,
                     displayChanged, compatScaleChanged, attachedFrameChanged));
         }
-        if (!reportDraw && !frameChanged && !configChanged && !attachedFrameChanged
-                && !displayChanged && !forceLayout
-                && !compatScaleChanged && !dragResizingChanged) {
-            return;
+        if (!reportDraw && !configChanged && !attachedFrameChanged && !displayChanged
+                && !forceLayout && !compatScaleChanged && !dragResizingChanged) {
+            if (!frameChanged) {
+                return;
+            }
+            if (com.android.window.flags.Flags.simplifyWindowMovement()
+                    && (mWinFrame.width() == frame.width()
+                            && mWinFrame.height() == frame.height())) {
+                // Only position is changed.
+                setFrame(frame);
+                maybeHandleWindowMove(frame);
+                return;
+            }
         }
 
         mPendingDragResizing = dragResizing;
@@ -2614,6 +2764,11 @@ public final class ViewRootImpl implements ViewParent,
             forceLayout(mView);
         }
         requestLayout();
+    }
+
+    void incrementSeqId() {
+        mSeqId = mLastSeqId + 1;
+        mSyncSeqId = mLastSyncSeqId + 1;
     }
 
     /** Handles messages {@link #MSG_INSETS_CONTROL_CHANGED}. */
@@ -2725,9 +2880,8 @@ public final class ViewRootImpl implements ViewParent,
      * Notify about move to a different display.
      * @param displayId The id of the display where this view root is moved to.
      * @param config Configuration of the resources on new display after move.
-     *
-     * @hide
      */
+    @Hide
     public void onMovedToDisplay(int displayId, Configuration config) {
         checkThreadCompat();
         if (mDisplay.getDisplayId() == displayId) {
@@ -2781,7 +2935,7 @@ public final class ViewRootImpl implements ViewParent,
             // usually they are system windows.
             return;
         }
-        if (mAdded && mTraversalScheduled && mAttachInfo.mHasWindowFocus) {
+        if (mAdded && isTraversalScheduled() && mAttachInfo.mHasWindowFocus) {
             try {
                 mWindowSession.pokeDrawLock(mWindow);
             } catch (RemoteException ex) {
@@ -2817,9 +2971,8 @@ public final class ViewRootImpl implements ViewParent,
 
     /**
      * Notify the when the animating insets types have changed.
-     *
-     * @hide
      */
+    @Hide
     public void updateAnimatingTypes(@InsetsType int animatingTypes,
             @Nullable ImeTracker.Token statsToken) {
         checkThreadCompat();
@@ -2857,11 +3010,16 @@ public final class ViewRootImpl implements ViewParent,
         if ((descendant.mPrivateFlags & PFLAG_DRAW_ANIMATION) != 0) {
             mIsAnimating = true;
         }
-        invalidate();
+        invalidate(descendant);
     }
 
     @UnsupportedAppUsage
     void invalidate() {
+        invalidate(null /* descendant */);
+    }
+
+    void invalidate(@Nullable View descendant) {
+        mInvalidationTracer.recordInvalidation(descendant);
         mDirty.set(0, 0, mWidth, mHeight);
         if (!mWillDrawSoon) {
             scheduleTraversals();
@@ -2881,6 +3039,32 @@ public final class ViewRootImpl implements ViewParent,
     @Override
     public void invalidateChild(View child, Rect dirty) {
         invalidateChildInParent(null, dirty);
+    }
+
+    /**
+     * Called by a child SurfaceView to notify the parent container whether
+     * transparency verification is required, and whether input should be
+     * securely dispatched if verified.
+     */
+    public void requestTransparencyVerification(@NonNull SurfaceView embedded,
+            boolean required, boolean dispatchInput) {
+        checkThread();
+        boolean changed = false;
+        if (required) {
+            Boolean prevDispatch = mTransparencyVerificationRequests.put(embedded, dispatchInput);
+            if (prevDispatch == null || prevDispatch != dispatchInput) {
+                changed = true;
+            }
+        } else {
+            Boolean prevDispatch = mTransparencyVerificationRequests.remove(embedded);
+            if (prevDispatch != null) {
+                changed = true;
+            }
+        }
+        if (changed) {
+            mTransparencyRequestsChanged = true;
+            scheduleTraversals();
+        }
     }
 
     @Override
@@ -2952,6 +3136,7 @@ public final class ViewRootImpl implements ViewParent,
                 // Make sure that relayoutWindow will be called to get valid surface because
                 // the previous surface may have been released.
                 mAppVisibilityChanged = true;
+                mNotifyRendererOfFirstFrame = true;
                 scheduleTraversals();
             } else {
                 if (renderer != null) {
@@ -3083,6 +3268,13 @@ public final class ViewRootImpl implements ViewParent,
         mBlastBufferQueue.update(mSurfaceControl, mSurfaceSize.x, mSurfaceSize.y,
                 mWindowAttributes.format);
         mBlastBufferQueue.setTransactionHangCallback(sTransactionHangCallback);
+        // Natively rendered apps do not have a threaded renderer but still benefit from
+        // being signalled on a wait for buffer release callback in order to initiate
+        // buffer stuffing recovery.
+        if (mAttachInfo.mThreadedRenderer == null) {
+            mBlastBufferQueue.setWaitForBufferReleaseCallback(
+                    mChoreographer::onWaitForBufferRelease);
+        }
 
         Surface blastSurface;
 
@@ -3215,7 +3407,7 @@ public final class ViewRootImpl implements ViewParent,
 
     // keep in sync with getHostVisibilityReason
     int getHostVisibility() {
-        return mView != null && (mAppVisible || mForceDecorViewVisibility)
+        return mView != null && mAppVisible
                 ? mView.getVisibility() : View.GONE;
     }
 
@@ -3223,8 +3415,8 @@ public final class ViewRootImpl implements ViewParent,
         if (mView == null) {
             return "mView is null";
         }
-        if (!mAppVisible && !mForceDecorViewVisibility) {
-            return "!mAppVisible && !mForceDecorViewVisibility";
+        if (!mAppVisible) {
+            return "!mAppVisible";
         }
         switch (mView.getVisibility()) {
             case View.VISIBLE: return "View.VISIBLE";
@@ -3244,9 +3436,8 @@ public final class ViewRootImpl implements ViewParent,
      * to the list and it is started just prior to starting the drawing phase of traversal.
      *
      * @param transition The LayoutTransition to be started on the next traversal.
-     *
-     * @hide
      */
+    @Hide
     public void requestTransitionStart(LayoutTransition transition) {
         checkThreadCompat();
         if (mPendingTransitions == null || !mPendingTransitions.contains(transition)) {
@@ -3263,17 +3454,33 @@ public final class ViewRootImpl implements ViewParent,
      * this knowledge to adjust the scheduling of off-thread animations
      */
     void notifyRendererOfFramePending() {
+        if (mAttachInfo.mThreadedRenderer == null) {
+            return;
+        }
+        int reason = mNotifyRendererOfFirstFrame
+                ? HardwareRenderer.CPU_LOAD_RESET_REASON_FIRST_FRAME
+                : HardwareRenderer.CPU_LOAD_RESET_REASON_OTHER;
+        mAttachInfo.mThreadedRenderer.notifyFramePending(reason);
+        mNotifyRendererOfFirstFrame = false;
+    }
+
+    void notifyRendererOfNoFrame() {
         if (mAttachInfo.mThreadedRenderer != null) {
-            mAttachInfo.mThreadedRenderer.notifyFramePending();
+            mAttachInfo.mThreadedRenderer.notifyNoFrame();
+        }
+    }
+
+    void notifyRendererOfFrameVsyncId(long vsyncId) {
+        if (mAttachInfo.mThreadedRenderer != null) {
+            mAttachInfo.mThreadedRenderer.notifyFrameVsyncId(vsyncId);
         }
     }
 
     /**
      * Notifies the HardwareRenderer of an expensive upcoming frame, to
      * allow better handling of power and scheduling requirements.
-     *
-     * @hide
      */
+    @Hide
     public void notifyRendererOfExpensiveFrame() {
         if (mAttachInfo.mThreadedRenderer != null) {
             mAttachInfo.mThreadedRenderer.notifyExpensiveFrameWithRateLimit(null);
@@ -3282,9 +3489,8 @@ public final class ViewRootImpl implements ViewParent,
 
     /**
      * Same as notifyRendererOfExpensiveFrame(), but adding {@code reason} for tracing.
-     *
-     * @hide
      */
+    @Hide
     public void notifyRendererOfExpensiveFrame(String reason) {
         if (mAttachInfo.mThreadedRenderer != null) {
             mAttachInfo.mThreadedRenderer.notifyExpensiveFrameWithRateLimit(reason);
@@ -3294,88 +3500,184 @@ public final class ViewRootImpl implements ViewParent,
     /**
      * Notifies the HardwareRenderer that upcoming frames need to increase the
      * GPU work load for speedup the rendering.
-     *
-     * @hide
      */
+    @Hide
     public void notifyRendererForGpuLoadUp(String reason) {
         if (mAttachInfo.mThreadedRenderer != null) {
             mAttachInfo.mThreadedRenderer.notifyRendererForGpuLoadUp(reason);
         }
     }
 
+    private boolean isTraversalScheduled() {
+        return !isUnset(mTraversalState.get());
+    }
+
+
+
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.R, trackingBug = 170729553)
     void scheduleTraversals() {
         checkThreadCompat();
-        if (!mTraversalScheduled) {
-            mTraversalScheduled = true;
-            // The following behavior is load-bearing for public API correctness.
-            // For example, the following code is defined to be correct and the
-            // MessageQueue sync barrier mechanism and its usage here is
-            // responsible for ensuring it:
-            //
-            //   textView.setText("Hello, world!");
-            //   textView.getHandler().post(new Runnable() {
-            //     public void run() {
-            //       // This code will run after traversals have happened
-            //       // and the TextView has been measured with its new text.
-            //       reportNewTextWidth(textView.getWidth());
-            //     }
-            //   });
-            //
-            // Any message posted after scheduling traversals (e.g. via
-            // View#requestLayout or View#invalidate) is guaranteed to run after
-            // the scheduled traversals have occurred unless the message is
-            // specifically "asynchronous" - see Message#setAsynchronous
-            postTraversalBarrier();
-            mChoreographer.postVsyncCallback(
-                    Choreographer.CALLBACK_TRAVERSAL, mTraversalCallback);
-            notifyRendererOfFramePending();
-            pokeDrawLockIfNeeded();
+        // The following behavior is load-bearing for public API correctness.
+        // For example, the following code is defined to be correct and the
+        // MessageQueue sync barrier mechanism and its usage here is
+        // responsible for ensuring it:
+        //
+        //   textView.setText("Hello, world!");
+        //   textView.getHandler().post(new Runnable() {
+        //     public void run() {
+        //       // This code will run after traversals have happened
+        //       // and the TextView has been measured with its new text.
+        //       reportNewTextWidth(textView.getWidth());
+        //     }
+        //   });
+        //
+        // Any message posted after scheduling traversals (e.g. via
+        // View#requestLayout or View#invalidate) is guaranteed to run after
+        // the scheduled traversals have occurred unless the message is
+        // specifically "asynchronous" - see Message#setAsynchronous
+        while (true) {
+            final long current = mTraversalState.get();
+            final int version = unpackVersion(current);
+            if (!isUnset(current)) {
+                // Already scheduled or in transition. Do nothing.
+                break;
+            }
+
+            // Claim the scheduling right by transitioning to SCHEDULED_NO_BARRIER.
+            // This prevents concurrent threads from posting multiple sync barriers.
+            final long transitionalState = pack(version + 1, false, true, 0);
+            if (mTraversalState.compareAndSet(current, transitionalState)) {
+                int newBarrier = -1;
+                boolean postSuccessful = false;
+                try {
+                    // Post the sync barrier to block synchronous messages in the queue.
+                    newBarrier = mQueue.postSyncBarrier();
+                    postSuccessful = true;
+                } finally {
+                    if (!postSuccessful) {
+                        // Rollback transitional state to UNSET if barrier posting fails.
+                        // Increments version to prevent ABA if another thread has raced.
+                        mTraversalState.compareAndSet(
+                                transitionalState, pack(version + 2, false, false, 0));
+                    }
+                }
+
+                // Publish the barrier token in the state machine (targetState).
+                final long targetState = pack(version + 1, true, false, newBarrier);
+                if (!mTraversalState.compareAndSet(transitionalState, targetState)) {
+                    // Cancelled in flight (unscheduleTraversals was called concurrently
+                    // and transitioned the state to UNSET with a higher version).
+                    // Clean up the barrier we just posted.
+                    removeSyncBarrier(newBarrier);
+                } else {
+                    boolean callbackSuccessful = false;
+                    try {
+                        // Request the traversal callback from Choreographer.
+                        mChoreographer.postVsyncCallback(
+                                Choreographer.CALLBACK_TRAVERSAL, mTraversalCallback);
+                        notifyRendererOfFramePending();
+                        pokeDrawLockIfNeeded();
+                        mTraversalScheduled = true;
+                        callbackSuccessful = true;
+                    } finally {
+                        if (!callbackSuccessful) {
+                            // Rollback targetState to UNSET if callback posting fails.
+                            // If successful, we also clean up the sync barrier.
+                            if (mTraversalState.compareAndSet(
+                                    targetState, pack(version + 2, false, false, 0))) {
+                                removeSyncBarrier(newBarrier);
+                            }
+                        }
+                    }
+                }
+                break;
+            }
+        }
+    }
+
+    @SuppressWarnings("unused") // Called by layoutlib's ViewRootImpl_Accessor via reflection
+    private void postTraversalBarrier() {
+        final int newBarrier = mQueue.postSyncBarrier();
+        while (true) {
+            final long current = mTraversalState.get();
+            final int version = unpackVersion(current);
+            final long targetState = pack(version + 1, true, false, newBarrier);
+            if (mTraversalState.compareAndSet(current, targetState)) {
+                if (hasBarrier(current)) {
+                    removeSyncBarrier(unpackToken(current));
+                }
+                break;
+            }
         }
     }
 
     void unscheduleTraversals() {
         checkThreadCompat();
-        if (mTraversalScheduled) {
-            mTraversalScheduled = false;
-            removeTraversalBarrier();
-            mChoreographer.removeVsyncCallback(
-                    Choreographer.CALLBACK_TRAVERSAL, mTraversalCallback);
+        while (true) {
+            final long current = mTraversalState.get();
+            final int version = unpackVersion(current);
+            if (isUnset(current)) {
+                // Already unscheduled or in transition. Do nothing.
+                break;
+            }
+            final long targetState = pack(version + 1, false, false, 0);
+            if (mTraversalState.compareAndSet(current, targetState)) {
+                if (hasBarrier(current)) {
+                    removeSyncBarrier(unpackToken(current));
+                }
+                try {
+                    mChoreographer.removeVsyncCallback(
+                            Choreographer.CALLBACK_TRAVERSAL, mTraversalCallback);
+                } catch (Throwable ignore) {}
+                mTraversalScheduled = false;
+                notifyRendererOfNoFrame();
+                break;
+            }
+        }
+    }
+
+    private void removeSyncBarrier(int barrier) {
+        if (Thread.currentThread() == mThread) {
+            // MessageQueue assumes removeSyncBarrier happens on the looper thread.
+            // If we are on the UI thread, we can remove it immediately.
+            mQueue.removeSyncBarrier(barrier);
+        } else {
+            // If we are on a background thread, defer the removal to the UI thread
+            // to prevent lost wakeup races in MessageQueue.
+            Message msg = Message.obtain(mHandler, () -> {
+                mQueue.removeSyncBarrier(barrier);
+            });
+            msg.setAsynchronous(true);
+            mHandler.sendMessageAtFrontOfQueue(msg);
         }
     }
 
     void doTraversal(long frameTimeNanos) {
-        if (mTraversalScheduled) {
+        int barrier = -1;
+        boolean hasBarrierToRemove = false;
+        while (true) {
+            final long current = mTraversalState.get();
+            final int version = unpackVersion(current);
+            if (!hasBarrier(current)) {
+                // Either UNSET or in transition
+                break;
+            }
+            final long targetState = pack(version + 1, false, false, 0);
+            if (mTraversalState.compareAndSet(current, targetState)) {
+                barrier = unpackToken(current);
+                hasBarrierToRemove = true;
+                break;
+            }
+        }
+        if (hasBarrierToRemove) {
+            removeSyncBarrier(barrier);
             mTraversalScheduled = false;
-            removeTraversalBarrier();
+            mDrawnThisTraversal = false;
+            notifyRendererOfFrameVsyncId(mChoreographer.getVsyncId());
             performTraversals(frameTimeNanos);
-        }
-    }
-
-    private void postTraversalBarrier() {
-        int newBarrier = mQueue.postSyncBarrier();
-        if (mAtomicTraversalBarrier) {
-            // Atomically set the barrier
-            final long oldBarrier = mTraversalBarrierAtomic.getAndSet(newBarrier);
-            if (oldBarrier != UNSET_TRAVERSAL_BARRIER) {
-                // We clobbered a set barrier, so it's our responsibility to remove the old one
-                mQueue.removeSyncBarrier((int) oldBarrier);
+            if (!mDrawnThisTraversal) {
+                notifyRendererOfNoFrame();
             }
-        } else {
-            mTraversalBarrier = newBarrier;
-        }
-    }
-
-    private void removeTraversalBarrier() {
-        if (mAtomicTraversalBarrier) {
-            // Atomically unset the barrier
-            final long oldBarrier = mTraversalBarrierAtomic.getAndSet(UNSET_TRAVERSAL_BARRIER);
-            if (oldBarrier != UNSET_TRAVERSAL_BARRIER) {
-                // We unset a set barrier, so it's our responsibility to remove the old one
-                mQueue.removeSyncBarrier((int) oldBarrier);
-            }
-        } else {
-            mQueue.removeSyncBarrier(mTraversalBarrier);
         }
     }
 
@@ -3772,6 +4074,28 @@ public final class ViewRootImpl implements ViewParent,
         return mLastWindowInsets;
     }
 
+    public void dispatchWindowInsetsAnimationPrepare(@NonNull WindowInsetsAnimation animation,
+            boolean isUserAnimation, boolean isResizeAnimation, boolean hasAnimationCallback) {
+        if (mView == null) {
+            return;
+        }
+        mWindowInsetsAnimationCount++;
+        final boolean isSyncedAnimation = com.android.window.flags.Flags.syncedInsetsAnimation()
+                && !isUserAnimation && !isResizeAnimation && !hasAnimationCallback;
+        if (isSyncedAnimation) {
+            mSyncedWindowInsetsAnimationCount++;
+            if (mSyncedWindowInsetsAnimationCount == 1) {
+                final JankTracker jankTracker = mView.getJankTracker();
+                if (jankTracker != null) {
+                    jankTracker.updateUiState(AppJankStats.WIDGET_CATEGORY_KEYBOARD, mTag,
+                            AppJankStats.WIDGET_STATE_NONE, AppJankStats.WIDGET_STATE_ANIMATING);
+                }
+            }
+            return;
+        }
+        mView.dispatchWindowInsetsAnimationPrepare(animation);
+    }
+
     @Nullable
     public WindowInsetsAnimation.Bounds dispatchWindowInsetsAnimationStart(
             @NonNull WindowInsetsAnimation animation,
@@ -3781,9 +4105,9 @@ public final class ViewRootImpl implements ViewParent,
             return null;
         }
         if (InsetsController.DEBUG) Log.d(mTag, "windowInsetsAnimation started");
-        mWindowInsetsAnimationCount++;
-        if (com.android.window.flags.Flags.syncedInsetsAnimation()
-                && !isUserAnimation && !isResizeAnimation && !hasAnimationCallback) {
+        final boolean isSyncedAnimation = com.android.window.flags.Flags.syncedInsetsAnimation()
+                && !isUserAnimation && !isResizeAnimation && !hasAnimationCallback;
+        if (isSyncedAnimation) {
             return null;
         }
         return mView.dispatchWindowInsetsAnimationStart(animation, bounds);
@@ -3832,7 +4156,7 @@ public final class ViewRootImpl implements ViewParent,
         } else if (mHandlesWindowInsetsAnimation) {
             mLastInsetsDuringAnimationProgress = null;
         }
-        return mWindowInsetsAnimationCount > 0
+        return mWindowInsetsAnimationCount > 0 && !runningAnimations.isEmpty()
                 ? mView.dispatchWindowInsetsAnimationProgress(insets, runningAnimations)
                 : null;
     }
@@ -3848,8 +4172,18 @@ public final class ViewRootImpl implements ViewParent,
         if (mWindowInsetsAnimationCount == 0) {
             mHandlesWindowInsetsAnimation = false;
         }
-        if (com.android.window.flags.Flags.syncedInsetsAnimation()
-                && !isUserAnimation && !isResizeAnimation && !hasAnimationCallback) {
+        final boolean isSyncedAnimation = com.android.window.flags.Flags.syncedInsetsAnimation()
+                && !isUserAnimation && !isResizeAnimation && !hasAnimationCallback;
+        if (isSyncedAnimation) {
+            mSyncedWindowInsetsAnimationCount--;
+            if (mSyncedWindowInsetsAnimationCount == 0) {
+                mLastInsetsDuringAnimationProgress = null;
+                final JankTracker jankTracker = mView.getJankTracker();
+                if (jankTracker != null) {
+                    jankTracker.updateUiState(AppJankStats.WIDGET_CATEGORY_KEYBOARD, mTag,
+                            AppJankStats.WIDGET_STATE_ANIMATING, AppJankStats.WIDGET_STATE_NONE);
+                }
+            }
             return;
         }
         mView.dispatchWindowInsetsAnimationEnd(animation);
@@ -3861,7 +4195,6 @@ public final class ViewRootImpl implements ViewParent,
      */
     @VisibleForTesting
     public boolean dispatchesApplyInsetsDuringAnimationProgress() {
-        // TODOb(b/463899193): introduce device config to disable synchronized insets animation.
         return com.android.window.flags.Flags.syncedInsetsAnimation()
                 // The synced animation might take more resources, thus disabling on low-end devices
                 && ActivityManager.isHighEndGfx()
@@ -3890,6 +4223,7 @@ public final class ViewRootImpl implements ViewParent,
                         == LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
     }
 
+    @NonNull
     public InsetsController getInsetsController() {
         return mInsetsController;
     }
@@ -3923,6 +4257,7 @@ public final class ViewRootImpl implements ViewParent,
 
     private void performTraversals(long frameTimeNanos) {
         mLastPerformTraversalsSkipDrawReason = null;
+        mInvalidationTracer.traceTraversals(getTitle());
 
         // cache mView since it is used so much below...
         final View host = mView;
@@ -3948,6 +4283,20 @@ public final class ViewRootImpl implements ViewParent,
             }
             mLastPerformTraversalsSkipDrawReason = "paused_for_sync";
             return;
+        }
+
+        final boolean syncDragResizing = com.android.window.flags.Flags.perfectEdge()
+                && (mPendingDragResizing || mDragResizing);
+        if (syncDragResizing) {
+            mForceNextWindowRelayout = true;
+            try {
+                if (!mWindowSession.prepareFrame(mWindow, mSeqId)) {
+                    mLastPerformTraversalsSkipDrawReason = "syncDragResizing";
+                    scheduleTraversals();
+                    return;
+                }
+            } catch (RemoteException e) {
+            }
         }
 
         mIsInTraversal = true;
@@ -4222,7 +4571,7 @@ public final class ViewRootImpl implements ViewParent,
 
             if (mSurfaceHolder != null) {
                 mSurfaceHolder.mSurfaceLock.lock();
-                mDrawingAllowed = true;
+                mSurfaceHolder.mDrawingAllowed = true;
             }
 
             boolean hwInitialized = false;
@@ -4279,8 +4628,6 @@ public final class ViewRootImpl implements ViewParent,
                                 == RELAYOUT_RES_SURFACE_CHANGED;
 
                 if (mSurfaceControl.isValid()) {
-                    updateOpacity(mWindowAttributes, dragResizing,
-                            surfaceControlChanged /*forceUpdate */);
                     // No need to updateDisplayDecoration if it's a new SurfaceControl and
                     // mDisplayDecorationCached is false, since that's the default for a new
                     // SurfaceControl.
@@ -4323,7 +4670,12 @@ public final class ViewRootImpl implements ViewParent,
                         !mPendingMergedConfiguration.equals(mLastReportedMergedConfiguration)
                                 || !Objects.equals(mPendingActivityWindowInfo,
                                 mLastReportedActivityWindowInfo);
-                if (mRelayoutRequested && shouldPerformConfigurationUpdate) {
+                if ((mRelayoutRequested && shouldPerformConfigurationUpdate)
+                        // Always force config update on first traversal to guarantee double
+                        // measure on startup to preserve legacy behavior.
+                        // TODO(b/472424549): Remove the condition in the next milestone.
+                        || (mFirst && com.android.window.flags.Flags.asyncRelayoutOnActivityLaunch()
+                                && mPendingMergedConfiguration.getMergedConfiguration().seq > 0)) {
                     if (DEBUG_CONFIGURATION) Log.v(mTag, "Visible with new config: "
                             + mPendingMergedConfiguration.getMergedConfiguration());
                     performConfigurationChange(new MergedConfiguration(mPendingMergedConfiguration),
@@ -4412,6 +4764,8 @@ public final class ViewRootImpl implements ViewParent,
                     }
                     // Our surface is gone
                     if (isHardwareEnabled()) {
+                        mAttachInfo.mThreadedRenderer.setCornerRadiiCallback(null);
+                        mAttachInfo.mThreadedRenderer.setWaitForBufferReleaseCallback(null);
                         mAttachInfo.mThreadedRenderer.destroy();
                     }
                 } else if ((surfaceReplaced || surfaceSizeChanged || updateSurfaceNeeded)
@@ -4434,6 +4788,15 @@ public final class ViewRootImpl implements ViewParent,
                         mLastPerformTraversalsSkipDrawReason = "oom_update_surface";
                         return;
                     }
+                }
+
+                // Update opacity after hardware accelaration is enabled to ensure transaction
+                // ordering. Otherwise, transactions updating opacity between frames may be
+                // applied with different tokens (i.e. one through BBQ and one not), resulting in
+                // nondeterministic ordering.
+                if (mSurfaceControl.isValid()) {
+                    updateOpacity(mWindowAttributes, dragResizing,
+                            surfaceControlChanged /*forceUpdate */);
                 }
 
                 if (mDragResizing != dragResizing) {
@@ -4485,7 +4848,7 @@ public final class ViewRootImpl implements ViewParent,
                 if (surfaceCreated) {
                     mSurfaceHolder.ungetCallbacks();
 
-                    mIsCreating = true;
+                    mSurfaceHolder.mIsCreating = true;
                     SurfaceHolder.Callback[] callbacks = mSurfaceHolder.getCallbacks();
                     if (callbacks != null) {
                         for (SurfaceHolder.Callback c : callbacks) {
@@ -4503,7 +4866,7 @@ public final class ViewRootImpl implements ViewParent,
                                     mWidth, mHeight);
                         }
                     }
-                    mIsCreating = false;
+                    mSurfaceHolder.mIsCreating = false;
                 }
 
                 if (surfaceDestroyed) {
@@ -4681,6 +5044,29 @@ public final class ViewRootImpl implements ViewParent,
             }
         }
 
+        if (mTransparencyRequestsChanged) {
+            SurfaceControl sc = getSurfaceControl();
+            if (sc != null && sc.isValid()) {
+                mTransparencyRequestsChanged = false;
+                final int numRequests = mTransparencyVerificationRequests.size();
+                List<SurfaceControl.TransparencyVerificationRequest> aggregatedRequests =
+                        new ArrayList<>(numRequests);
+                for (int i = 0; i < numRequests; i++) {
+                    SurfaceView embedded = mTransparencyVerificationRequests.keyAt(i);
+                    boolean dispatchInput = mTransparencyVerificationRequests.valueAt(i);
+                    SurfaceControl embeddedSc = embedded.getSurfaceControl();
+                    if (embeddedSc != null && embeddedSc.isValid()) {
+                        aggregatedRequests.add(
+                                new SurfaceControl.TransparencyVerificationRequest(
+                                        embeddedSc, dispatchInput));
+                    }
+                }
+
+                mTransaction.setSurfaceControlsToVerifyTransparency(sc, aggregatedRequests);
+                applyTransactionOnDraw(mTransaction);
+            }
+        }
+
         boolean didUseTransaction = false;
         // These callbacks will trigger SurfaceView SurfaceHolder.Callbacks and must be invoked
         // after the measure pass. If its invoked before the measure pass and the app modifies
@@ -4813,6 +5199,7 @@ public final class ViewRootImpl implements ViewParent,
                 // Boost the frame rate when the ViewRootImpl first becomes available.
                 boostFrameRate(FRAME_RATE_BOOST_TIME);
             }
+            mInitialActivityWindowInfo = null;
         }
 
         final boolean changedVisibility = (viewVisibilityChanged || mFirst) && isViewVisible;
@@ -4832,7 +5219,11 @@ public final class ViewRootImpl implements ViewParent,
             reportNextDraw("first_relayout");
         }
 
-        mCheckIfCanDraw = isSyncRequest || cancelDraw;
+        // During synced drag-resizing, IWindowSession#prepareFrame will decide if the draw should
+        // be cancelled or not at be beginning of this method. Once it decides to proceed, the draw
+        // should not be cancelled. Or, the server won't receive the expected frame, and the frame
+        // drawn by this window and the one drawn by the window decoration won't match.
+        mCheckIfCanDraw = !syncDragResizing && (isSyncRequest || cancelDraw);
 
         boolean cancelDueToPreDrawListener = mAttachInfo.mTreeObserver.dispatchOnPreDraw();
         boolean cancelAndRedraw = cancelDueToPreDrawListener
@@ -4909,9 +5300,18 @@ public final class ViewRootImpl implements ViewParent,
         mWasLastDrawCanceled = cancelAndRedraw;
         mLastTraversalWasVisible = isViewVisible;
 
-        if (mAttachInfo.mContentCaptureEvents != null ||
-            mAttachInfo.mContentCaptureInteractionEvents != null) {
+        if (mAttachInfo.mContentCaptureEvents != null
+                || mAttachInfo.mContentCaptureInteractionEvents != null) {
             notifyContentCaptureEvents();
+        }
+
+        if (!mIsContentCaptureCallbackRegistered && mAttachInfo.mContentCaptureManager != null) {
+            ContentCaptureSession session =
+                    mAttachInfo.mContentCaptureManager.getMainContentCaptureSession();
+            if (session.getContentCaptureVersion() == ContentCaptureSession.VERSION_2) {
+                session.internalAddOnNodesCommitListener(mContentCapture2CommitListener);
+            }
+            mIsContentCaptureCallbackRegistered = true;
         }
 
         mIsInTraversal = false;
@@ -4944,7 +5344,7 @@ public final class ViewRootImpl implements ViewParent,
         // We set the preferred frame rate and frame rate category at the end of performTraversals
         // when the values are applicable.
         if (mDrawnThisFrame) {
-            if (sToolkitInitialTouchBoostFlagValue && mIsTouchBoosting) {
+            if (mIsTouchBoosting) {
                 mTouchAndDrawn = true;
             }
 
@@ -4986,11 +5386,7 @@ public final class ViewRootImpl implements ViewParent,
         if (shouldEnableDvrr()) {
             boolean wasPosted;
             synchronized (mThreadedRendererViews) {
-                if (com.android.graphics.hwui.flags.Flags.animatedImageFrameRateHint()) {
-                    wasPosted = mInvalidationIdleMessagePosted || mThreadedRendererViews.size() > 0;
-                } else {
-                    wasPosted = mInvalidationIdleMessagePosted;
-                }
+                wasPosted = mInvalidationIdleMessagePosted || mThreadedRendererViews.size() > 0;
                 mInvalidationIdleMessagePosted = true;
             }
             if (!wasPosted) {
@@ -5131,10 +5527,6 @@ public final class ViewRootImpl implements ViewParent,
      * Remove sensitive content protection, when there is no visible sensitive view.
      */
     void removeSensitiveContentAppProtection() {
-        if (!sensitiveContentPrematureProtectionRemovedFix()) {
-            applySensitiveContentAppProtection(false);
-            return;
-        }
         if (DEBUG_SENSITIVE_CONTENT) {
             Log.d(TAG, "Add transaction to remove sensitive content protection, package="
                     + mContext.getPackageName() + ", token=" + getWindowToken());
@@ -5159,8 +5551,8 @@ public final class ViewRootImpl implements ViewParent,
         }
 
         final ContentCaptureManager manager = mAttachInfo.mContentCaptureManager;
-        if (manager != null && (mAttachInfo.mContentCaptureEvents != null ||
-                mAttachInfo.mContentCaptureInteractionEvents != null)) {
+        if (manager != null && (mAttachInfo.mContentCaptureEvents != null
+                || mAttachInfo.mContentCaptureInteractionEvents != null)) {
             final ContentCaptureSession session = manager.getMainContentCaptureSession();
             // Notify the interaction events first as the flush event will be sent only after the
             // content capture events.
@@ -5174,6 +5566,34 @@ public final class ViewRootImpl implements ViewParent,
         }
         mAttachInfo.mContentCaptureEvents = null;
         mAttachInfo.mContentCaptureInteractionEvents = null;
+    }
+
+    private void dispatchContentCapture2Flush() {
+        // the trigger for this function is a callback from CCAPI2. Therefore, we don't need any
+        // additional guards here to check whether CCAPI2 is enabled.
+        if (mView == null || mAttachInfo == null || mAttachInfo.mContentCaptureManager == null) {
+            return;
+        }
+
+        ArraySet<AutofillId> removeSet = mAttachInfo.mAutofillIdsToRemoveContentCapture2;
+        if (removeSet != null && !removeSet.isEmpty()) {
+            final ContentCaptureSession session =
+                    mAttachInfo.mContentCaptureManager.getMainContentCaptureSession();
+            for (AutofillId autofillId : removeSet) {
+                session.notifyNodeDisappeared(autofillId);
+            }
+            removeSet.clear();
+        }
+
+        ArraySet<View> updateSet = mAttachInfo.mViewsToUpdateContentCapture2;
+        if (updateSet != null && !updateSet.isEmpty()) {
+            ContentCaptureNodeProperties properties = mAttachInfo.getContentCaptureNodeProperties();
+            for (View view : updateSet) {
+                properties.clear();
+                view.provideContentCaptureNodeProperties(properties);
+            }
+            updateSet.clear();
+        }
     }
 
     private void notifyHolderSurfaceDestroyed() {
@@ -5238,12 +5658,14 @@ public final class ViewRootImpl implements ViewParent,
 
     private void handleWindowFocusChanged() {
         final boolean hasWindowFocus;
-        synchronized (this) {
+        final @View.FocusDirection int direction;
+        synchronized (mWindowFocusLock) {
             if (!mWindowFocusChanged) {
                 return;
             }
             mWindowFocusChanged = false;
             hasWindowFocus = mUpcomingWindowFocus;
+            direction = mUpcomingFocusDirection;
         }
         if (hasWindowFocus) {
             mInsetsController.onWindowFocusGained(
@@ -5253,7 +5675,7 @@ public final class ViewRootImpl implements ViewParent,
         }
 
         if (mAdded) {
-            dispatchFocusEvent(hasWindowFocus, false /* fakeFocus */);
+            dispatchFocusEvent(hasWindowFocus, false /* fakeFocus */, direction);
             // Note: must be done after the focus change callbacks,
             // so all of the view state is set up correctly.
             mImeFocusController.onPostWindowFocus(
@@ -5294,13 +5716,12 @@ public final class ViewRootImpl implements ViewParent,
      * Send a fake focus event for unfocused apps in split screen as some game engines wait to
      * get focus before drawing the content of the app. This will be used so that apps do not get
      * blacked out when they are resumed and do not have focus yet.
-     *
-     * @hide
      */
+    @Hide
     // TODO(b/263094829): Investigate dispatching this for onPause as well
     public void dispatchCompatFakeFocus() {
         boolean aboutToHaveFocus = false;
-        synchronized (this) {
+        synchronized (mWindowFocusLock) {
             aboutToHaveFocus = mWindowFocusChanged && mUpcomingWindowFocus;
         }
         final boolean alreadyHaveFocus = mAttachInfo.mHasWindowFocus;
@@ -5310,13 +5731,13 @@ public final class ViewRootImpl implements ViewParent,
         }
         EventLog.writeEvent(LOGTAG_INPUT_FOCUS,
                 "Giving fake focus to " + mBasePackageName, "reason=unity bug workaround");
-        dispatchFocusEvent(true /* hasWindowFocus */, true /* fakeFocus */);
+        dispatchFocusEvent(true /* hasWindowFocus */, true /* fakeFocus */, View.FOCUS_UNDEFINED);
         EventLog.writeEvent(LOGTAG_INPUT_FOCUS,
                 "Removing fake focus from " + mBasePackageName, "reason=timeout callback");
-        dispatchFocusEvent(false /* hasWindowFocus */, true /* fakeFocus */);
+        dispatchFocusEvent(false /* hasWindowFocus */, true /* fakeFocus */, View.FOCUS_UNDEFINED);
     }
 
-    private void dispatchFocusEvent(boolean hasWindowFocus, boolean fakeFocus) {
+    private void dispatchFocusEvent(boolean hasWindowFocus, boolean fakeFocus, int direction) {
         profileRendering(hasWindowFocus);
         if (hasWindowFocus && mAttachInfo.mThreadedRenderer != null && mRenderTargetIsValid) {
             mFullRedrawNeeded = true;
@@ -5349,6 +5770,9 @@ public final class ViewRootImpl implements ViewParent,
 
         if (mView != null) {
             mAttachInfo.mKeyDispatchState.reset();
+            if (hasWindowFocus && direction != View.FOCUS_UNDEFINED) {
+                mView.requestFocus(direction);
+            }
             mView.dispatchWindowFocusChanged(hasWindowFocus);
             mAttachInfo.mTreeObserver.dispatchOnWindowFocusChange(hasWindowFocus);
             if (mAttachInfo.mTooltipHost != null) {
@@ -5359,7 +5783,7 @@ public final class ViewRootImpl implements ViewParent,
 
     private void handleWindowTouchModeChanged() {
         final boolean inTouchMode;
-        synchronized (this) {
+        synchronized (mWindowFocusLock) {
             inTouchMode = mUpcomingInTouchMode;
         }
         ensureTouchModeLocally(inTouchMode);
@@ -5374,7 +5798,7 @@ public final class ViewRootImpl implements ViewParent,
     }
 
     private void fireAccessibilityFocusEventIfHasFocusedNode() {
-        if (!mAccessibilityManager.isEnabled()) {
+        if (!mAccessibilityManager.isEventTypeRelevant(AccessibilityEvent.TYPE_VIEW_FOCUSED)) {
             return;
         }
         final View focusedView = mView.findFocus();
@@ -5749,9 +6173,7 @@ public final class ViewRootImpl implements ViewParent,
         }
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     void outputDisplayList(View view) {
         view.mRenderNode.output();
     }
@@ -5782,32 +6204,6 @@ public final class ViewRootImpl implements ViewParent,
                 mChoreographer.postFrameCallback(mRenderProfiler);
             } else {
                 mRenderProfiler = null;
-            }
-        }
-    }
-
-    /**
-     * Called from draw() when DEBUG_FPS is enabled
-     */
-    private void trackFPS() {
-        // Tracks frames per second drawn. First value in a series of draws may be bogus
-        // because it down not account for the intervening idle time
-        long nowTime = System.currentTimeMillis();
-        if (mFpsStartTime < 0) {
-            mFpsStartTime = mFpsPrevTime = nowTime;
-            mFpsNumFrames = 0;
-        } else {
-            ++mFpsNumFrames;
-            String thisHash = Integer.toHexString(System.identityHashCode(this));
-            long frameTime = nowTime - mFpsPrevTime;
-            long totalTime = nowTime - mFpsStartTime;
-            Log.v(mTag, "0x" + thisHash + "\tFrame time:\t" + frameTime);
-            mFpsPrevTime = nowTime;
-            if (totalTime > 1000) {
-                float fps = (float) mFpsNumFrames * 1000 / totalTime;
-                Log.v(mTag, "0x" + thisHash + "\tFPS:\t" + fps);
-                mFpsStartTime = nowTime;
-                mFpsNumFrames = 0;
             }
         }
     }
@@ -5857,9 +6253,7 @@ public final class ViewRootImpl implements ViewParent,
         }
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public boolean isHardwareEnabled() {
         return mAttachInfo.mThreadedRenderer != null && mAttachInfo.mThreadedRenderer.isEnabled();
     }
@@ -6064,9 +6458,10 @@ public final class ViewRootImpl implements ViewParent,
         }
     }
     /**
-     * Checks (and caches) if content capture is enabled for this context.
+     * Checks (and caches) if content capture version 1 is enabled for this context.
      */
-    private boolean isContentCaptureEnabled() {
+    @VisibleForTesting
+    public boolean isContentCaptureEnabled() {
         switch (mContentCaptureEnabled) {
             case CONTENT_CAPTURE_ENABLED_TRUE:
                 return true;
@@ -6085,15 +6480,20 @@ public final class ViewRootImpl implements ViewParent,
     }
 
     /**
-     * Checks (without caching) if content capture is enabled for this context.
+     * Checks (without caching) if content version 1 is enabled for this context.
      */
     private boolean isContentCaptureReallyEnabled() {
         // First check if context supports it, so it saves a service lookup when it doesn't
-        if (mContext.getContentCaptureOptions() == null) return false;
+        ContentCaptureOptions options = mContext.getContentCaptureOptions();
+        if (options == null || options.contentCaptureVersion != ContentCaptureSession.VERSION_1) {
+            return false;
+        }
 
         final ContentCaptureManager ccm = mAttachInfo.getContentCaptureManager(mContext);
-        // Then check if it's enabled in the contex itself.
-        if (ccm == null || !ccm.isContentCaptureEnabled()) return false;
+        // Then check if it's enabled in the context itself.
+        if (ccm == null || !ccm.isContentCaptureEnabled()) {
+            return false;
+        }
 
         return true;
     }
@@ -6163,10 +6563,6 @@ public final class ViewRootImpl implements ViewParent,
         Surface surface = mSurface;
         if (!mRenderTargetIsValid) {
             return false;
-        }
-
-        if (DEBUG_FPS) {
-            trackFPS();
         }
 
         if (sToolkitMetricsForFrameRateDecisionFlagValue) {
@@ -6318,6 +6714,7 @@ public final class ViewRootImpl implements ViewParent,
 
                 long timeNs = SystemClock.uptimeNanos();
                 mAttachInfo.mThreadedRenderer.draw(mView, mAttachInfo, this);
+                mDrawnThisTraversal = true;
 
                 // Only trigger once per {@link ViewRootImpl} instance.
                 if (mRenderThreadDrawStartTimeNs == -1) {
@@ -6876,9 +7273,7 @@ public final class ViewRootImpl implements ViewParent,
         return mScrollY;
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     @UnsupportedAppUsage
     public View getAccessibilityFocusedHost() {
         return mAccessibilityFocusedHost;
@@ -6887,9 +7282,8 @@ public final class ViewRootImpl implements ViewParent,
     /**
      * Get accessibility-focused virtual view. The bounds and sourceNodeId of the returned node is
      * up-to-date while other fields may be stale.
-     *
-     * @hide
      */
+    @Hide
     @UnsupportedAppUsage
     public AccessibilityNodeInfo getAccessibilityFocusedVirtualView() {
         return mAccessibilityFocusedVirtualView;
@@ -6978,6 +7372,15 @@ public final class ViewRootImpl implements ViewParent,
             float desiredRatio) {
         if (mAttachInfo.mThreadedRenderer == null) {
             return;
+        }
+
+        if (com.android.graphics.hwui.flags.Flags.wideColorGamutByDefault()
+                && colorMode == ActivityInfo.COLOR_MODE_DEFAULT) {
+            if (mDisplay != null && mDisplay.isWideColorGamut()
+                    && mDisplay.getOverlaySupport() != null
+                    && mDisplay.getOverlaySupport().isMixedColorSpacesSupported()) {
+                colorMode = ActivityInfo.COLOR_MODE_WIDE_COLOR_GAMUT;
+            }
         }
 
         boolean isHdr = colorMode == ActivityInfo.COLOR_MODE_HDR
@@ -7162,9 +7565,12 @@ public final class ViewRootImpl implements ViewParent,
             ci.applyToConfiguration(mNoncompatDensity, overrideConfig);
         }
 
-        synchronized (sConfigCallbacks) {
-            for (int i=sConfigCallbacks.size()-1; i>=0; i--) {
-                sConfigCallbacks.get(i).onConfigurationChanged(globalConfig);
+        if (!android.view.flags.Flags.preventLocallyManagedWindowConfigLeak()
+                || !mWindowLayout.isLocallyManaged()) {
+            synchronized (sConfigCallbacks) {
+                for (int i=sConfigCallbacks.size()-1; i>=0; i--) {
+                    sConfigCallbacks.get(i).onConfigurationChanged(globalConfig);
+                }
             }
         }
 
@@ -7400,16 +7806,6 @@ public final class ViewRootImpl implements ViewParent,
                     return "MSG_REQUEST_A11Y_EMBEDDED_CONNECTION";
             }
             return super.getMessageName(message);
-        }
-
-        @Override
-        public boolean sendMessageAtTime(Message msg, long uptimeMillis) {
-            if (msg.what == MSG_REQUEST_KEYBOARD_SHORTCUTS && msg.obj == null) {
-                // Debugging for b/27963013
-                throw new NullPointerException(
-                        "Attempted to call MSG_REQUEST_KEYBOARD_SHORTCUTS with null receiver:");
-            }
-            return super.sendMessageAtTime(msg, uptimeMillis);
         }
 
         @Override
@@ -7772,6 +8168,14 @@ public final class ViewRootImpl implements ViewParent,
             mAttachInfo.mThreadedRenderer.notifyExpensiveFrame();
         }
 
+        if (canControlTouchModeApi() && !mWindowAttributes.canChangeGlobalTouchMode()) {
+            if (DBG) {
+                Log.d("touchmode",
+                        "TouchMode toggling is prevented due to canChangeGlobalTouchMode is false");
+            }
+            return false;
+        }
+
         // tell the window manager
         try {
             IWindowManager windowManager = WindowManagerGlobal.getWindowManagerService();
@@ -7793,6 +8197,14 @@ public final class ViewRootImpl implements ViewParent,
     private boolean ensureTouchModeLocally(boolean inTouchMode) {
         if (DBG) Log.d("touchmode", "ensureTouchModeLocally(" + inTouchMode + "), current "
                 + "touch mode is " + mAttachInfo.mInTouchMode);
+
+        if (canControlTouchModeApi() && !mWindowAttributes.canChangeGlobalTouchMode()) {
+            if (DBG) {
+                Log.d("touchmode",
+                        "TouchMode toggling is prevented due to canChangeGlobalTouchMode is false");
+            }
+            return false;
+        }
 
         if (mAttachInfo.mInTouchMode == inTouchMode) return false;
 
@@ -8275,6 +8687,7 @@ public final class ViewRootImpl implements ViewParent,
                 return FINISH_NOT_HANDLED;
             }
             if (topCallback != null) {
+                final KeyEvent.DispatcherState state = mAttachInfo.mKeyDispatchState;
                 switch (keyEvent.getAction()) {
                     case KeyEvent.ACTION_DOWN:
                         // ACTION_DOWN is emitted twice: once when the user presses the button,
@@ -8283,12 +8696,21 @@ public final class ViewRootImpl implements ViewParent,
                         // - 0 means the button was pressed.
                         // - 1 means the button continues to be pressed (long press).
                         if (keyEvent.getRepeatCount() == 0) {
+                            if (backKeyEventTrackDown()) {
+                                state.startTracking(keyEvent, this);
+                            }
                             dispatcher.onBackStarted(topCallback,
                                     new BackEvent(0, 0, 0f, BackEvent.EDGE_NONE), /* observerOnly */
                                     topCallback instanceof ImeBackAnimationController);
                         }
                         break;
                     case KeyEvent.ACTION_UP:
+                        if (backKeyEventTrackDown()) {
+                            state.handleUpEvent(keyEvent);
+                            if (!keyEvent.isTracking()) {
+                                break;
+                            }
+                        }
                         if (keyEvent.isCanceled()) {
                             dispatcher.onBackCancelled(topCallback);
                         } else {
@@ -8471,10 +8893,25 @@ public final class ViewRootImpl implements ViewParent,
             }
 
             if (action == MotionEvent.ACTION_DOWN) {
+                mDownX = event.getX();
+                mDownY = event.getY();
+                mNotifiedOnActionMove = false;
+
                 // Upon motion event within app window, close autofill ui.
                 AutofillManager afm = getAutofillManager();
                 if (afm != null) {
                     afm.requestHideFillUi();
+                }
+            } else if (action == MotionEvent.ACTION_MOVE && !mNotifiedOnActionMove) {
+                float dx = event.getX() - mDownX;
+                float dy = event.getY() - mDownY;
+                double distance = Math.hypot(dx, dy);
+                if (distance > mTouchSlopThreshold * mViewConfiguration.getScaledTouchSlop()) {
+                    mNotifiedOnActionMove = true;
+                    if (mAttachInfo.mThreadedRenderer != null) {
+                        mAttachInfo.mThreadedRenderer.notifyCallbackPending(
+                                HardwareRenderer.CPU_LOAD_RESET_REASON_POINTER_MOVE);
+                    }
                 }
             }
 
@@ -8491,6 +8928,7 @@ public final class ViewRootImpl implements ViewParent,
                 // Remember the touch position for possible drag-initiation.
                 mLastTouchPoint.x = event.getRawX();
                 mLastTouchPoint.y = event.getRawY();
+                mLastTouchMetaState = event.getMetaState();
                 mLastTouchSource = event.getSource();
                 mLastTouchDeviceId = event.getDeviceId();
                 mLastTouchPointerId = event.getPointerId(0);
@@ -8533,6 +8971,79 @@ public final class ViewRootImpl implements ViewParent,
         }
     }
 
+    boolean performFocusNavigation(@FocusDirection int direction) {
+        return performFocusNavigation(direction, false /* isFastScrolling */);
+    }
+
+    boolean performFocusNavigation(@FocusDirection int direction, boolean isFastScrolling) {
+        if (direction != View.FOCUS_UNDEFINED) {
+            View focused = mView.findFocus();
+            if (focused == null && mAccessibilityFocusedHost != null) {
+                focused = mAccessibilityFocusedHost;
+            }
+            if (focused != null) {
+                mAttachInfo.mNextFocusLooped = false;
+                View v = focused.focusSearch(direction);
+                if (v != null && v != focused) {
+                    if (mAttachInfo.mNextFocusLooped) {
+                        // The next focus is looped. Let's try to move the focus to the adjacent
+                        // window. Note: we still need to move the focus in this window
+                        // regardless of what moveFocusToAdjacentWindow returns, so the focus
+                        // can be looped back from the focus in the adjacent window to next
+                        // focus of this window.
+                        moveFocusToAdjacentWindow(direction);
+                    }
+
+                    // do the math the get the interesting rect
+                    // of previous focused into the coord system of
+                    // newly focused view
+                    focused.getFocusedRect(mTempRect);
+                    if (mView instanceof ViewGroup) {
+                        ((ViewGroup) mView).offsetDescendantRectToMyCoords(focused, mTempRect);
+                        ((ViewGroup) mView).offsetRectIntoDescendantCoords(v, mTempRect);
+                    }
+                    if (v.requestFocus(direction, mTempRect)) {
+                        playSoundEffect(
+                                SoundEffectConstants.getConstantForFocusDirection(direction,
+                                        isFastScrolling));
+                        return true;
+                    }
+                } else if (moveFocusToAdjacentWindow(direction)) {
+                    return true;
+                }
+
+                // Give the focused view a last chance to handle the dpad key.
+                if (mView.dispatchUnhandledMove(focused, direction)) {
+                    return true;
+                }
+            } else {
+                if (mView.restoreDefaultFocus()) {
+                    return true;
+                } else if (moveFocusToAdjacentWindow(direction)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private boolean moveFocusToAdjacentWindow(@FocusDirection int direction) {
+        final int windowingMode = getConfiguration().windowConfiguration.getWindowingMode();
+        final boolean isEmbeddedWindow = enableWindowlessWindowFocusNavigation()
+                        && mWindowSession instanceof WindowlessWindowManager;
+        if (windowingMode != WINDOWING_MODE_MULTI_WINDOW
+                && windowingMode != WINDOWING_MODE_FREEFORM
+                && !isEmbeddedWindow) {
+            return false;
+        }
+        try {
+            return mWindowSession.moveFocusToAdjacentWindow(mWindow, direction);
+        } catch (RemoteException e) {
+            Log.d(TAG, "moveFocusToAdjacentWindow: RemoteException", e);
+            return false;
+        }
+    }
+
     /**
      * Delivers post-ime input events to the view hierarchy.
      */
@@ -8570,7 +9081,7 @@ public final class ViewRootImpl implements ViewParent,
         }
 
         private boolean performFocusNavigation(KeyEvent event) {
-            @FocusDirection int direction = 0;
+            @FocusDirection int direction = View.FOCUS_UNDEFINED;
             switch (event.getKeyCode()) {
                 case KeyEvent.KEYCODE_DPAD_LEFT:
                     if (event.hasNoModifiers()) {
@@ -8600,76 +9111,11 @@ public final class ViewRootImpl implements ViewParent,
                     }
                     break;
             }
-            if (direction != 0) {
-                View focused = mView.findFocus();
-                if (focused == null
-                        && ViewRootImpl.this.mAccessibilityFocusedHost != null) {
-                    focused = ViewRootImpl.this.mAccessibilityFocusedHost;
-                }
-                if (focused != null) {
-                    mAttachInfo.mNextFocusLooped = false;
-                    View v = focused.focusSearch(direction);
-                    if (v != null && v != focused) {
-                        if (mAttachInfo.mNextFocusLooped) {
-                            // The next focus is looped. Let's try to move the focus to the adjacent
-                            // window. Note: we still need to move the focus in this window
-                            // regardless of what moveFocusToAdjacentWindow returns, so the focus
-                            // can be looped back from the focus in the adjacent window to next
-                            // focus of this window.
-                            moveFocusToAdjacentWindow(direction);
-                        }
-
-                        // do the math the get the interesting rect
-                        // of previous focused into the coord system of
-                        // newly focused view
-                        focused.getFocusedRect(mTempRect);
-                        if (mView instanceof ViewGroup) {
-                            ((ViewGroup) mView).offsetDescendantRectToMyCoords(
-                                    focused, mTempRect);
-                            ((ViewGroup) mView).offsetRectIntoDescendantCoords(
-                                    v, mTempRect);
-                        }
-                        if (v.requestFocus(direction, mTempRect)) {
-                            boolean isFastScrolling = event.getRepeatCount() > 0;
-                            playSoundEffect(
-                                    SoundEffectConstants.getConstantForFocusDirection(direction,
-                                            isFastScrolling));
-                            return true;
-                        }
-                    } else if (moveFocusToAdjacentWindow(direction)) {
-                        return true;
-                    }
-
-                    // Give the focused view a last chance to handle the dpad key.
-                    if (mView.dispatchUnhandledMove(focused, direction)) {
-                        return true;
-                    }
-                } else {
-                    if (mView.restoreDefaultFocus()) {
-                        return true;
-                    } else if (moveFocusToAdjacentWindow(direction)) {
-                        return true;
-                    }
-                }
+            if (direction != View.FOCUS_UNDEFINED) {
+                boolean isFastScrolling = event.getRepeatCount() > 0;
+                return ViewRootImpl.this.performFocusNavigation(direction, isFastScrolling);
             }
             return false;
-        }
-
-        private boolean moveFocusToAdjacentWindow(@FocusDirection int direction) {
-            final int windowingMode = getConfiguration().windowConfiguration.getWindowingMode();
-            final boolean isEmbeddedWindow = enableWindowlessWindowFocusNavigation()
-                            && mWindowSession instanceof WindowlessWindowManager;
-            if (windowingMode != WINDOWING_MODE_MULTI_WINDOW
-                    && windowingMode != WINDOWING_MODE_FREEFORM
-                    && !isEmbeddedWindow) {
-                return false;
-            }
-            try {
-                return mWindowSession.moveFocusToAdjacentWindow(mWindow, direction);
-            } catch (RemoteException e) {
-                Log.d(TAG, "moveFocusToAdjacentWindow: RemoteException", e);
-                return false;
-            }
         }
 
         private boolean performKeyboardGroupNavigation(int direction) {
@@ -8784,8 +9230,7 @@ public final class ViewRootImpl implements ViewParent,
                 mIsPressedGesture = false;
             }
             boolean handled = false;
-            if (!disableHandwritingInitiatorForIme()
-                    || mWindowAttributes.type != TYPE_INPUT_METHOD) {
+            if (mWindowAttributes.type != TYPE_INPUT_METHOD) {
                 handled = mHandwritingInitiator.onTouchEvent(event);
             }
             if (handled) {
@@ -8830,16 +9275,9 @@ public final class ViewRootImpl implements ViewParent,
              */
             if (mIsTouchBoosting && (action == MotionEvent.ACTION_UP
                     || action == MotionEvent.ACTION_CANCEL)) {
-
-                if (sToolkitInitialTouchBoostFlagValue) {
-                    mHandler.removeMessages(MSG_INITIAL_TOUCH_BOOST_TIMEOUT);
-                    mHandler.sendEmptyMessageDelayed(MSG_INITIAL_TOUCH_BOOST_TIMEOUT,
-                            FRAME_RATE_INITIAL_TOUCH_BOOST_TIME);
-                } else {
-                    mHandler.removeMessages(MSG_TOUCH_BOOST_TIMEOUT);
-                    mHandler.sendEmptyMessageDelayed(MSG_TOUCH_BOOST_TIMEOUT,
-                            FRAME_RATE_TOUCH_BOOST_TIME);
-                }
+                mHandler.removeMessages(MSG_INITIAL_TOUCH_BOOST_TIMEOUT);
+                mHandler.sendEmptyMessageDelayed(MSG_INITIAL_TOUCH_BOOST_TIMEOUT,
+                        FRAME_RATE_INITIAL_TOUCH_BOOST_TIME);
             }
             return handled ? FINISH_HANDLED : FORWARD;
         }
@@ -8911,19 +9349,82 @@ public final class ViewRootImpl implements ViewParent,
                 }
             }
 
+            final int source = event.getSource();
+            final boolean isRotary = event.isFromSource(InputDevice.SOURCE_ROTARY_ENCODER)
+                    && event.getAction() == MotionEvent.ACTION_SCROLL;
+            final boolean isHwNavEnabled = mViewConfiguration.isFocusNavigationEnabled(
+                    event.getDeviceId(), MotionEvent.AXIS_SCROLL, source);
+            final boolean allowRotaryHwNav = isRotary && isHwNavEnabled;
+            if (allowRotaryHwNav) {
+                // TODO(b/519739537): remove this source altering and use proper dispatching logic.
+                event.setSource(InputDevice.SOURCE_UNKNOWN);
+            }
+
             // Deliver the event to the view.
             if (mView.dispatchGenericMotionEvent(event)) {
                 return FINISH_HANDLED;
             }
+
+            if (allowRotaryHwNav && handleRotaryFocusNavigation(event, source)) {
+                return FINISH_HANDLED;
+            }
+
             return FORWARD;
+        }
+
+        private boolean handleRotaryFocusNavigation(MotionEvent event, int originalSource) {
+            // TODO(b/519739537): Replace this temporary solution with proper dispatching logic.
+            if (event.getSource() != InputDevice.SOURCE_UNKNOWN) {
+                return false;
+            }
+
+            float scroll = event.getAxisValue(MotionEvent.AXIS_SCROLL);
+            if (scroll == 0) {
+                return false;
+            }
+
+            long time = event.getEventTime();
+            // TODO(b/515536704): Replace timeout with specific API in 26Q4.
+            int scrollTimeoutMilli = ViewConfiguration.getKeyRepeatTimeout();
+            boolean isDirectionChanged = mAccumulatedRotaryEncoderScroll != 0
+                    && Math.signum(scroll) != Math.signum(mAccumulatedRotaryEncoderScroll);
+            boolean isScrollTimeout = mAccumulatedRotaryEncoderScroll != 0
+                    && (time - mLastRotaryEncoderEventTime > scrollTimeoutMilli);
+
+            if (isDirectionChanged || isScrollTimeout) {
+                mAccumulatedRotaryEncoderScroll = 0;
+            }
+
+            mAccumulatedRotaryEncoderScroll += scroll;
+            mLastRotaryEncoderEventTime = time;
+
+            int threshold = mViewConfiguration.getFocusTraversalThreshold(
+                    event.getDeviceId(), MotionEvent.AXIS_SCROLL, originalSource);
+            boolean isThresholdExceeded = threshold > 0
+                    && Math.abs(mAccumulatedRotaryEncoderScroll) >= threshold;
+
+            if (!isThresholdExceeded) {
+                return true;
+            }
+
+            if (isInTouchMode()) {
+                mAccumulatedRotaryEncoderScroll = 0;
+                return ensureTouchMode(false);
+            }
+
+            // TODO(b/520096728): whether reversing direction should be determined by device.
+            int direction = mAccumulatedRotaryEncoderScroll > 0
+                    ? View.FOCUS_BACKWARD : View.FOCUS_FORWARD;
+            ViewRootImpl.this.performFocusNavigation(direction, false);
+            mAccumulatedRotaryEncoderScroll = 0;
+            return true;
         }
     }
 
     /**
      * Returns whether this view is currently handling a pointer event.
-     *
-     * @hide
      */
+    @Hide
     public boolean isHandlingPointerEvent() {
         return mAttachInfo.mHandlingPointerEvent;
     }
@@ -8947,7 +9448,8 @@ public final class ViewRootImpl implements ViewParent,
             Slog.d(mTag, "updatePointerIcon called after view was removed");
             return false;
         }
-        if (x < 0 || x >= mView.getWidth() || y < 0 || y >= mView.getHeight()) {
+        if (!updatePointerIconOnOutOfBoundsEvents()
+                && (x < 0 || x >= mView.getWidth() || y < 0 || y >= mView.getHeight())) {
             // E.g. when moving window divider with mouse
             Slog.d(mTag, "updatePointerIcon called with position out of bounds");
             return false;
@@ -8955,8 +9457,7 @@ public final class ViewRootImpl implements ViewParent,
 
         PointerIcon pointerIcon = null;
         if (event.isStylusPointer() && mIsStylusPointerIconEnabled
-                && (!disableHandwritingInitiatorForIme()
-                        || mWindowAttributes.type != TYPE_INPUT_METHOD)) {
+                && mWindowAttributes.type != TYPE_INPUT_METHOD) {
             pointerIcon = mHandwritingInitiator.onResolvePointerIcon(mContext, event);
         }
         if (pointerIcon == null) {
@@ -9948,6 +10449,10 @@ public final class ViewRootImpl implements ViewParent,
         return mLastTouchSource;
     }
 
+    public int getLastTouchMetaState() {
+        return mLastTouchMetaState;
+    }
+
     public int getLastTouchDeviceId() {
         return mLastTouchDeviceId;
     }
@@ -9958,8 +10463,8 @@ public final class ViewRootImpl implements ViewParent,
 
     /**
      * Used by InputMethodManager.
-     * @hide
      */
+    @Hide
     public int getLastClickToolType() {
         return mLastClickToolType;
     }
@@ -10032,14 +10537,11 @@ public final class ViewRootImpl implements ViewParent,
     }
 
     private @Nullable AutofillManager getAutofillManager() {
-        if (android.service.autofill.Flags.useFocusedViewToGetAfmInViewRoot()) {
-            View focusedView = getFocusedViewOrNull();
-            if (focusedView == null) {
-                return getAutofillManagerFromFirstChild();
-            }
-            return focusedView.getContext().getSystemService(AutofillManager.class);
+        View focusedView = getFocusedViewOrNull();
+        if (focusedView == null) {
+            return getAutofillManagerFromFirstChild();
         }
-        return getAutofillManagerFromFirstChild();
+        return focusedView.getContext().getSystemService(AutofillManager.class);
     }
 
     private @Nullable AutofillManager getAutofillManagerFromFirstChild() {
@@ -10140,14 +10642,6 @@ public final class ViewRootImpl implements ViewParent,
     }
 
     private boolean canRelayoutAsync(StringBuilder denialReason) {
-        if (!WindowManager.useClientSurface()
-                && (mViewFrameInfo.flags & FrameInfo.FLAG_WINDOW_VISIBILITY_CHANGED) != 0) {
-            if (denialReason != null) {
-                denialReason.append("visChanged");
-            }
-            // The new surface needs to be obtained from window manager.
-            return false;
-        }
         if (mWindowAttributes.type == TYPE_APPLICATION_STARTING) {
             if (denialReason != null) {
                 denialReason.append("startingWin");
@@ -10178,6 +10672,12 @@ public final class ViewRootImpl implements ViewParent,
             // manager.
             return false;
         }
+        if (com.android.window.flags.Flags.asyncRelayoutOnActivityLaunch()
+                && mFirst && mPendingMergedConfiguration.getMergedConfiguration().seq > 0) {
+            // The local configuration matches the configuration from addToDisplayAsUser, so the
+            // first frame can use async relayout.
+            return true;
+        }
         final WindowConfiguration winConfigFromAm = getConfiguration().windowConfiguration;
         final WindowConfiguration winConfigFromWm =
                 mLastReportedMergedConfiguration.getMergedConfiguration().windowConfiguration;
@@ -10196,7 +10696,7 @@ public final class ViewRootImpl implements ViewParent,
     private int relayoutWindow(WindowManager.LayoutParams params, int viewVisibility,
             boolean insetsPending) throws RemoteException {
         int relayoutResult = 0;
-        if (WindowManager.useClientSurface() && !mWindowLayout.isLocallyManaged()) {
+        if (!mWindowLayout.isLocallyManaged()) {
             relayoutResult = updateSurfaceControl(viewVisibility);
         }
         final WindowConfiguration winConfig = getCompatWindowConfiguration();
@@ -10285,36 +10785,22 @@ public final class ViewRootImpl implements ViewParent,
         mRelayoutSeq++;
         final int seqId = NoPreloadHolder.sAlwaysSeqId ? mSeqId : mLastSyncSeqId;
         if (relayoutAsync) {
-            if (WindowManager.useClientSurface()) {
-                final SurfaceControl surfaceControl = getSurfaceControlForRelayout(viewVisibility);
-                mWindowSession.relayoutAsync2(mWindow, params,
-                        requestedWidth, requestedHeight, viewVisibility,
-                        insetsPending ? WindowManagerGlobal.RELAYOUT_INSETS_PENDING : 0,
-                        mRelayoutSeq, seqId, surfaceControl);
-                if (surfaceControl != null
-                        && (mViewFrameInfo.flags & FrameInfo.FLAG_WINDOW_VISIBILITY_CHANGED) != 0
-                        && !mWindowLayout.isLocallyManaged()) {
-                    relayoutResult |= RELAYOUT_RES_FIRST_TIME;
-                }
-            } else {
-                mWindowSession.relayoutAsync(mWindow, params,
-                        requestedWidth, requestedHeight, viewVisibility,
-                        insetsPending ? WindowManagerGlobal.RELAYOUT_INSETS_PENDING : 0,
-                        mRelayoutSeq, seqId);
+            final SurfaceControl surfaceControl = getSurfaceControlForRelayout(viewVisibility);
+            mWindowSession.relayoutAsync(mWindow, params,
+                    requestedWidth, requestedHeight, viewVisibility,
+                    insetsPending ? WindowManagerGlobal.RELAYOUT_INSETS_PENDING : 0,
+                    mRelayoutSeq, seqId, surfaceControl);
+            if (surfaceControl != null
+                    && (mViewFrameInfo.flags & FrameInfo.FLAG_WINDOW_VISIBILITY_CHANGED) != 0
+                    && !mWindowLayout.isLocallyManaged()) {
+                relayoutResult |= RELAYOUT_RES_FIRST_TIME;
             }
         } else {
-            if (WindowManager.useClientSurface()) {
-                final SurfaceControl surfaceControl = getSurfaceControlForRelayout(viewVisibility);
-                relayoutResult |= mWindowSession.relayout2(mWindow, params,
-                        requestedWidth, requestedHeight, viewVisibility,
-                        insetsPending ? WindowManagerGlobal.RELAYOUT_INSETS_PENDING : 0,
-                        mRelayoutSeq, seqId, surfaceControl, mRelayoutResult);
-            } else {
-                relayoutResult |= mWindowSession.relayout(mWindow, params,
-                        requestedWidth, requestedHeight, viewVisibility,
-                        insetsPending ? WindowManagerGlobal.RELAYOUT_INSETS_PENDING : 0,
-                        mRelayoutSeq, seqId, mRelayoutResult, mSurfaceControl);
-            }
+            final SurfaceControl surfaceControl = getSurfaceControlForRelayout(viewVisibility);
+            relayoutResult |= mWindowSession.relayout(mWindow, params,
+                    requestedWidth, requestedHeight, viewVisibility,
+                    insetsPending ? WindowManagerGlobal.RELAYOUT_INSETS_PENDING : 0,
+                    mRelayoutSeq, seqId, surfaceControl, mRelayoutResult);
             mRelayoutRequested = true;
 
             onClientWindowFramesChanged(mTmpFrames);
@@ -10346,7 +10832,7 @@ public final class ViewRootImpl implements ViewParent,
             }
             mInvCompatScale = 1f / mTmpFrames.compatScale;
             CompatibilityInfo.applyOverrideIfNeeded(mPendingMergedConfiguration, getDisplayId());
-            handleInsetsControlChanged(mTempInsets, mRelayoutResult.activeControls);
+            handleInsetsControlChanged(mRelayoutResult.insetsState, mRelayoutResult.activeControls);
         }
 
         final int transformHint = SurfaceControl.rotationToBufferTransform(
@@ -10379,17 +10865,22 @@ public final class ViewRootImpl implements ViewParent,
                 // resizing to a larger size).
                 mTransaction.setWindowCrop(mSurfaceControl,
                         mWinFrameInScreen.width(), mWinFrameInScreen.height());
+                if (com.android.window.flags.Flags.perfectEdge()) {
+                    applyTransactionOnDraw(mTransaction);
+                }
+                mIsDragResizeCropSet = true;
             } else {
                 if (!HardwareRenderer.isDrawingEnabled()) {
                     // When drawing is disabled the window layer won't have a valid buffer.
                     // Set a window crop so input can get delivered to the window.
                     mTransaction.setWindowCrop(mSurfaceControl, mSurfaceSize.x, mSurfaceSize.y)
                             .apply();
-                } else if (!mPendingDragResizing) {
+                } else if (!mPendingDragResizing && mIsDragResizeCropSet) {
                     // During the fluid resizing, the temporary crop bounds set on VRI.
                     // The clean up is necessary here since the crop would break window content
                     // if windowing mode change.
                     mTransaction.setWindowCrop(mSurfaceControl, null);
+                    mIsDragResizeCropSet = false;
                 }
             }
         }
@@ -10428,23 +10919,53 @@ public final class ViewRootImpl implements ViewParent,
     private void updateOpacity(WindowManager.LayoutParams params, boolean dragResizing,
             boolean forceUpdate) {
         boolean opaque = false;
+        boolean wouldBeOpaqueWithoutCorners = false;
 
-        if (!PixelFormat.formatHasAlpha(params.format)
-                // Don't make surface with surfaceInsets opaque as they display a
-                // translucent shadow.
-                && params.surfaceInsets.left == 0
-                && params.surfaceInsets.top == 0
-                && params.surfaceInsets.right == 0
-                && params.surfaceInsets.bottom == 0
-                // Don't make surface opaque when resizing to reduce the amount of
-                // artifacts shown in areas the app isn't drawing content to.
-                && !dragResizing
-                && mCornerRadii.isEmpty()) {
-            opaque = true;
-        }
+        if (com.android.window.flags.Flags.enableClientRoundedCornerGraphiteOpaqueHint()) {
+            if (!PixelFormat.formatHasAlpha(params.format)
+                    // Don't make surface with surfaceInsets opaque as they display a
+                    // translucent shadow.
+                    && params.surfaceInsets.left == 0
+                    && params.surfaceInsets.top == 0
+                    && params.surfaceInsets.right == 0
+                    && params.surfaceInsets.bottom == 0
+                    // Don't make surface opaque when resizing to reduce the amount of
+                    // artifacts shown in areas the app isn't drawing content to.
+                    && !dragResizing) {
+                wouldBeOpaqueWithoutCorners = true;
+                if (mCornerRadii.isEmpty()) {
+                    opaque = true;
+                }
+            }
 
-        if (!forceUpdate && mIsSurfaceOpaque == opaque) {
-            return;
+            boolean wouldBeOpaqueChanged =
+                    mIsWouldBeOpaqueWithoutCorners != wouldBeOpaqueWithoutCorners;
+
+            if (!forceUpdate && mIsSurfaceOpaque == opaque && !wouldBeOpaqueChanged) {
+                return;
+            }
+
+            mTransaction.setWouldBeOpaqueIfNotForClientRoundedCorners(
+                    mSurfaceControl, wouldBeOpaqueWithoutCorners && !mCornerRadii.isEmpty());
+            mIsWouldBeOpaqueWithoutCorners = wouldBeOpaqueWithoutCorners;
+        } else {
+            if (!PixelFormat.formatHasAlpha(params.format)
+                    // Don't make surface with surfaceInsets opaque as they display a
+                    // translucent shadow.
+                    && params.surfaceInsets.left == 0
+                    && params.surfaceInsets.top == 0
+                    && params.surfaceInsets.right == 0
+                    && params.surfaceInsets.bottom == 0
+                    // Don't make surface opaque when resizing to reduce the amount of
+                    // artifacts shown in areas the app isn't drawing content to.
+                    && !dragResizing
+                    && mCornerRadii.isEmpty()) {
+                opaque = true;
+            }
+
+            if (!forceUpdate && mIsSurfaceOpaque == opaque) {
+                return;
+            }
         }
 
         applyOpacity(opaque);
@@ -10457,6 +10978,13 @@ public final class ViewRootImpl implements ViewParent,
         }
         mTransaction.setOpaque(mSurfaceControl, opaque);
         applyTransactionOnDraw(mTransaction);
+
+        // Keep renderer opacity in sync with SurfaceControl; otherwise
+        // SkiaPipeline skips canvas->clear() and stale pixels bleed through.
+        if (renderer != null) {
+            renderer.setOpaque(opaque);
+        }
+
         mIsSurfaceOpaque = opaque;
     }
 
@@ -10554,7 +11082,7 @@ public final class ViewRootImpl implements ViewParent,
         return mUsesSyncedInsetsAnimationByDefault;
     }
 
-    /** @hide */
+    @Hide
     @VisibleForTesting
     public void setUsesSyncedInsetsAnimationByDefault(boolean allowed) {
         mUsesSyncedInsetsAnimationByDefault = allowed;
@@ -10748,10 +11276,23 @@ public final class ViewRootImpl implements ViewParent,
         writer.println(innerPrefix + "mPendingInputEventCount=" + mPendingInputEventCount);
         writer.println(innerPrefix + "mProcessInputEventsScheduled="
                 + mProcessInputEventsScheduled);
-        writer.println(innerPrefix + "mTraversalScheduled=" + mTraversalScheduled);
-        if (mTraversalScheduled) {
-            writer.println(innerPrefix + " (barrier=" + mTraversalBarrier + ")");
+        final long packed = mTraversalState.get();
+        final int version = unpackVersion(packed);
+        final boolean scheduled = !isUnset(packed);
+        writer.println(innerPrefix + "mTraversalScheduled=" + scheduled);
+        String stateStr;
+        if (isUnset(packed)) {
+            stateStr = "UNSET";
+        } else if (isScheduledNoBarrier(packed)) {
+            stateStr = "SCHEDULED_NO_BARRIER";
+        } else if (hasBarrier(packed)) {
+            stateStr = "BARRIER(" + unpackToken(packed) + ")";
+        } else {
+            stateStr = "UNKNOWN";
         }
+        writer.println(innerPrefix + "mTraversalState=" + stateStr + " (v" + version + ")");
+        writer.println(innerPrefix + "mIsInTraversal=" + mIsInTraversal);
+        writer.println(innerPrefix + "mWillDrawSoon=" + mWillDrawSoon);
         writer.println(innerPrefix + "mReportNextDraw=" + mReportNextDraw);
         if (mReportNextDraw) {
             writer.println(innerPrefix + " (reason=" + mLastReportNextDrawReason + ")");
@@ -10778,9 +11319,9 @@ public final class ViewRootImpl implements ViewParent,
         writer.println(innerPrefix + "mIsAmbientMode="  + mIsAmbientMode);
         writer.println(innerPrefix + "mUnbufferedInputSource="
                 + Integer.toHexString(mUnbufferedInputSource));
-        writer.println(innerPrefix + "mIsHardwareRendererOutputDisabled"
+        writer.println(innerPrefix + "mIsHardwareRendererOutputDisabled="
                 + mIsHardwareRendererOutputDisabled);
-        writer.println(innerPrefix + "mIsDisablingViewAnimationsRequested"
+        writer.println(innerPrefix + "mIsDisablingViewAnimationsRequested="
                 + mIsDisablingViewAnimationsRequested);
         if (mAttachInfo != null) {
             writer.print(innerPrefix + "mAttachInfo= ");
@@ -10929,7 +11470,9 @@ public final class ViewRootImpl implements ViewParent,
             }
             mRemoved = true;
             mOnBackInvokedDispatcher.detachFromWindow();
+            mSharedAnimationController.detachFromWindow();
             removeVrrMessages();
+            mImeFocusController.onWindowDismissed();
 
             if (mCachedSurfaceControl != null) {
                 mCachedSurfaceControl.release();
@@ -11020,6 +11563,8 @@ public final class ViewRootImpl implements ViewParent,
             if (mView != null) {
                 hardwareRenderer.destroyHardwareResources(mView);
             }
+            hardwareRenderer.setCornerRadiiCallback(null);
+            hardwareRenderer.setWaitForBufferReleaseCallback(null);
             hardwareRenderer.destroy();
             hardwareRenderer.setRequested(false);
 
@@ -11084,9 +11629,8 @@ public final class ViewRootImpl implements ViewParent,
      *
      * @param visible {@code true} if it became visible, {@code false} otherwise.
      * @param statsToken the token tracking the current IME request.
-     *
-     * @hide
      */
+    @Hide
     public void notifyImeVisibilityChanged(boolean visible, @NonNull ImeTracker.Token statsToken) {
         ImeTracker.forLogging().onProgress(statsToken,
                 ImeTracker.PHASE_IME_NOTIFY_IME_VISIBILITY_CHANGED);
@@ -11415,7 +11959,8 @@ public final class ViewRootImpl implements ViewParent,
             mChoreographer.postVsyncCallback(Choreographer.CALLBACK_INPUT,
                     mConsumedBatchedInputCallback);
             if (mAttachInfo.mThreadedRenderer != null) {
-                mAttachInfo.mThreadedRenderer.notifyCallbackPending();
+                mAttachInfo.mThreadedRenderer.notifyCallbackPending(
+                        HardwareRenderer.CPU_LOAD_RESET_REASON_OTHER);
             }
         }
     }
@@ -11487,10 +12032,11 @@ public final class ViewRootImpl implements ViewParent,
         }
 
         @Override
-        public void onFocusEvent(boolean hasFocus) {
+        public void onFocusEvent(boolean hasFocus, @View.FocusDirection int direction) {
             EventLog.writeEvent(LOGTAG_INPUT_FOCUS,
-                    "ViewRootImpl focus=" + hasFocus + " for " + getTitle());
-            windowFocusChanged(hasFocus);
+                    "ViewRootImpl focus=" + hasFocus + " direction=" + direction + " for "
+                            + getTitle());
+            windowFocusChanged(hasFocus, direction);
         }
 
         @Override
@@ -11504,13 +12050,15 @@ public final class ViewRootImpl implements ViewParent,
         }
 
         @Override
-        public void onDragEvent(boolean isExiting, float x, float y, int displayId) {
+        public void onDragEvent(boolean isExiting, float x, float y, int displayId, int inputSource,
+                int metaState) {
             // force DRAG_EXITED_EVENT if appropriate
             DragEvent event = DragEvent.obtain(
                     isExiting ? DragEvent.ACTION_DRAG_EXITED : DragEvent.ACTION_DRAG_LOCATION, x, y,
                     0 /* offsetX */, 0 /* offsetY */, displayId, 0 /* flags */,
-                    null/* localState */, null/* description */, null /* data */,
-                    null /* dragSurface */, null /* dragAndDropPermissions */, false /* result */);
+                    inputSource, metaState, null/* localState */,
+                    null/* description */, null /* data */, null /* dragSurface */,
+                    null /* dragAndDropPermissions */, false /* result */);
             dispatchDragEvent(event);
         }
 
@@ -11533,7 +12081,8 @@ public final class ViewRootImpl implements ViewParent,
             Trace.traceBegin(TRACE_TAG_VIEW, mTag);
             try {
                 mConsumeBatchedInputScheduled = false;
-                if (doConsumeBatchedInput(frameData.getFrameTimeNanos())) {
+                long frameTime = frameData.getFrameTimeNanos();
+                if (doConsumeBatchedInput(frameTime)) {
                     // If we consumed a batch here, we want to go ahead and schedule the
                     // consumption of batched input events on the next frame. Otherwise, we would
                     // wait until we have more input events pending and might get starved by other
@@ -11574,7 +12123,8 @@ public final class ViewRootImpl implements ViewParent,
                 postIfNeededLocked();
             }
             if (mAttachInfo.mThreadedRenderer != null) {
-                mAttachInfo.mThreadedRenderer.notifyCallbackPending();
+                mAttachInfo.mThreadedRenderer.notifyCallbackPending(
+                        HardwareRenderer.CPU_LOAD_RESET_REASON_OTHER);
             }
         }
 
@@ -11584,7 +12134,8 @@ public final class ViewRootImpl implements ViewParent,
                 postIfNeededLocked();
             }
             if (mAttachInfo.mThreadedRenderer != null) {
-                mAttachInfo.mThreadedRenderer.notifyCallbackPending();
+                mAttachInfo.mThreadedRenderer.notifyCallbackPending(
+                        HardwareRenderer.CPU_LOAD_RESET_REASON_OTHER);
             }
         }
 
@@ -11658,9 +12209,8 @@ public final class ViewRootImpl implements ViewParent,
      * it. The compat processor could also choose to produce more synthetic events in response to
      * the incoming one. Events that are not consumed by the compat processor are added to the
      * {@link ViewRootImpl}'s queue for further processing inside ViewRootImpl.
-     *
-     * @hide
      */
+    @Hide
     @VisibleForTesting
     public void processRawInputEvent(InputEvent event) {
         List<InputEvent> processedEvents = null;
@@ -11783,9 +12333,18 @@ public final class ViewRootImpl implements ViewParent,
      * Notifies this {@link ViewRootImpl} object that window focus has changed.
      */
     public void windowFocusChanged(boolean hasFocus) {
-        synchronized (this) {
+        windowFocusChanged(hasFocus, View.FOCUS_UNDEFINED);
+    }
+
+    /**
+     * Notifies this {@link ViewRootImpl} object that window focus has changed.
+     */
+    @Hide
+    public void windowFocusChanged(boolean hasFocus, @View.FocusDirection int direction) {
+        synchronized (mWindowFocusLock) {
             mWindowFocusChanged = true;
             mUpcomingWindowFocus = hasFocus;
+            mUpcomingFocusDirection = direction;
         }
         Message msg = Message.obtain();
         msg.what = MSG_WINDOW_FOCUS_CHANGED;
@@ -11796,7 +12355,7 @@ public final class ViewRootImpl implements ViewParent,
      * Notifies this {@link ViewRootImpl} object that touch mode state has changed.
      */
     public void touchModeChanged(boolean inTouchMode) {
-        synchronized (this) {
+        synchronized (mWindowFocusLock) {
             mUpcomingInTouchMode = inTouchMode;
         }
         Message msg = Message.obtain();
@@ -12283,8 +12842,8 @@ public final class ViewRootImpl implements ViewParent,
     /**
      * Checks the input event receiver for input availability.
      * May return false negatives.
-     * @hide
      */
+    @Hide
     public boolean probablyHasInput() {
         if (mInputEventReceiver == null) {
             return false;
@@ -12497,8 +13056,8 @@ public final class ViewRootImpl implements ViewParent,
      *                   sent to system to be synced. If false, VRI will not try to sync the buffer,
      *                   but only report back that a buffer was drawn.
      * @param reason A debug string indicating the reason for reporting the next draw
-     * @hide
      */
+    @Hide
     public void setReportNextDraw(boolean syncBuffer, String reason) {
         checkThreadCompat();
         mSyncBuffer = syncBuffer;
@@ -12509,6 +13068,8 @@ public final class ViewRootImpl implements ViewParent,
     void changeCanvasOpacity(boolean opaque) {
         Log.d(mTag, "changeCanvasOpacity: opaque=" + opaque);
         opaque = opaque & ((mView.mPrivateFlags & View.PFLAG_REQUEST_TRANSPARENT_REGIONS) == 0);
+        // Do not allow opaque canvas on non-opaque format windows.
+        opaque = opaque && !PixelFormat.formatHasAlpha(mWindowAttributes.format);
         if (mAttachInfo.mThreadedRenderer != null) {
             mAttachInfo.mThreadedRenderer.setOpaque(opaque);
         }
@@ -12524,7 +13085,22 @@ public final class ViewRootImpl implements ViewParent,
         return mUnhandledKeyManager.dispatch(mView, event);
     }
 
+    /**
+     * Dispatches a gesture intent event down through the window's view hierarchy.
+     * @param event The gesture intent event.
+     * @return {@code true} if the event was handled/consumed by a view in the hierarchy.
+     */
+    public boolean dispatchGestureIntentEvent(@NonNull GestureIntent event) {
+        if (mView != null) {
+            return mView.dispatchGestureIntentEvent(event);
+        }
+        return false;
+    }
+
     class TakenSurfaceHolder extends BaseSurfaceHolder {
+        boolean mIsCreating;
+        boolean mDrawingAllowed;
+
         @Override
         public boolean onAllowLockCanvas() {
             return mDrawingAllowed;
@@ -12890,6 +13466,10 @@ public final class ViewRootImpl implements ViewParent,
 
         @Override
         public void requestScrollCapture(IScrollCaptureResponseListener listener) {
+            final int callingUid = Binder.getCallingUid();
+            if (callingUid != Process.SYSTEM_UID && callingUid != Process.myUid()) {
+                return;
+            }
             final ViewRootImpl viewAncestor = mViewAncestor.get();
             if (viewAncestor != null) {
                 viewAncestor.dispatchScrollCaptureRequest(listener);
@@ -12898,8 +13478,14 @@ public final class ViewRootImpl implements ViewParent,
 
         @Override
         public void dumpWindow(ParcelFileDescriptor pfd) {
+            final int callingUid = Binder.getCallingUid();
+            if (callingUid != Process.SYSTEM_UID && callingUid != Process.myUid()) {
+                IoUtils.closeQuietly(pfd);
+                return;
+            }
             final ViewRootImpl viewAncestor = mViewAncestor.get();
             if (viewAncestor == null) {
+                IoUtils.closeQuietly(pfd);
                 return;
             }
             viewAncestor.mHandler.postAtFrontOfQueue(() -> {
@@ -13411,8 +13997,8 @@ public final class ViewRootImpl implements ViewParent,
 
     /**
      * Gets an accessibility embedded connection interface for this ViewRootImpl.
-     * @hide
      */
+    @Hide
     public IAccessibilityEmbeddedConnection getAccessibilityEmbeddedConnection() {
         if (mAccessibilityEmbeddedConnection == null) {
             mAccessibilityEmbeddedConnection = new AccessibilityEmbeddedConnection(
@@ -13423,8 +14009,8 @@ public final class ViewRootImpl implements ViewParent,
 
     /**
      * Get the token used to track this window with the accessibility manager.
-     * @hide
      */
+    @Hide
     public IBinder getAccessibilityLeashToken() {
         return mLeashToken;
     }
@@ -13458,7 +14044,8 @@ public final class ViewRootImpl implements ViewParent,
                 return;
             }
             // The accessibility may be turned off while we were waiting so check again.
-            if (mAccessibilityManager.isEnabled()) {
+            if (mAccessibilityManager.isEventTypeRelevant(
+                    AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)) {
                 mLastEventTimeMillis = SystemClock.uptimeMillis();
                 AccessibilityEvent event = AccessibilityEvent.obtain();
                 event.setEventType(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED);
@@ -13654,9 +14241,7 @@ public final class ViewRootImpl implements ViewParent,
         }
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public void setDisplayDecoration(boolean displayDecoration) {
         if (displayDecoration == mDisplayDecorationCached) return;
 
@@ -13672,19 +14257,19 @@ public final class ViewRootImpl implements ViewParent,
     }
 
     /**
-     * Sends a list of blur regions to SurfaceFlinger, tagged with a frame.
+     * Sends blur regions to SurfaceFlinger, tagged with a frame.
      *
-     * @param regionCopy List of regions
+     * @param regions ArrayList of {@link BlurRegion} objects to apply
      * @param frameNumber Frame where it should be applied (or current when using BLAST)
      */
-    public void dispatchBlurRegions(float[][] regionCopy, long frameNumber) {
+    public void dispatchBlurRegions(ArrayList<BlurRegion> regions, long frameNumber) {
         final SurfaceControl surfaceControl = getSurfaceControl();
         if (!surfaceControl.isValid()) {
             return;
         }
 
         SurfaceControl.Transaction transaction = new SurfaceControl.Transaction();
-        transaction.setBlurRegions(surfaceControl, regionCopy);
+        transaction.setBlurRegions(surfaceControl, regions);
 
         transaction.onMergeWithNextTransaction(getTitle());
         // This is only called from RT worker threads so we can assume ThreadedRenderer
@@ -13775,6 +14360,25 @@ public final class ViewRootImpl implements ViewParent,
         return mPreviousTransformHint;
     }
 
+    /**
+     * Allows input events within verified transparent regions of this embedded window
+     * to pass through from the host window when the embedded surface is composited behind
+     * its host surface.
+     */
+    public void setVerifiedRegionInputDispatchEnabled(boolean enabled) {
+        mVerifiedRegionInputDispatchEnabled = enabled;
+        if (mWindowSession instanceof WindowlessWindowManager wwm) {
+            wwm.setVerifiedRegionInputDispatchEnabled(mWindow, enabled);
+        }
+    }
+
+    /**
+     * Returns whether input is being dispatched to this embedded window through verified
+     * transparent regions.
+     */
+    public boolean isVerifiedRegionInputDispatchEnabled() {
+        return mVerifiedRegionInputDispatchEnabled;
+    }
     @Override
     public void addOnBufferTransformHintChangedListener(
             OnBufferTransformHintChangedListener listener) {
@@ -13844,6 +14448,21 @@ public final class ViewRootImpl implements ViewParent,
         }
         mOnBackInvokedDispatcher.attachToWindow(mWindowSession, mWindow, this,
                 mImeBackAnimationController);
+    }
+
+    /**
+     * Gets the {@link SharedSurfaceDispatcher} for this window.
+     */
+    @Nullable
+    public SharedSurfaceDispatcher getSharedSurfaceDispatcher() {
+        if (!com.android.window.flags.Flags.sharedSurfaceTransitionAnimation()) {
+            return null;
+        }
+        return mSharedAnimationController;
+    }
+
+    private void registerSharedAnimationControllerOnWindow() {
+        mSharedAnimationController.attachOnWindow(mWindowSession, mWindow);
     }
 
     /**
@@ -14334,6 +14953,15 @@ public final class ViewRootImpl implements ViewParent,
             return;
         }
 
+        // For MRR devices, we only allow setFrameRate votes to go through if there is no
+        // explicit category preference. If there is a category preference, then we clear the
+        // setFrameRate vote.
+        if (sToolkitDisableCategoryOnMrrFlagValue && !mDisplay.hasArrSupport()
+                && mPreferredFrameRateCategory != FRAME_RATE_CATEGORY_NO_PREFERENCE
+                && mPreferredFrameRateCategory != FRAME_RATE_CATEGORY_DEFAULT) {
+            preferredFrameRate = 0;
+        }
+
         boolean traceFrameRate = false;
         try {
             if (mLastPreferredFrameRate != preferredFrameRate || mSurfaceReplaced) {
@@ -14668,6 +15296,9 @@ public final class ViewRootImpl implements ViewParent,
     }
 
     private void removeVrrMessages() {
+        if (sCleanupInitialTouchBoostOnDetachValue) {
+            mHandler.removeMessages(MSG_INITIAL_TOUCH_BOOST_TIMEOUT);
+        }
         mHandler.removeMessages(MSG_TOUCH_BOOST_TIMEOUT);
         mHandler.removeMessages(MSG_FRAME_RATE_SETTING);
         mHandler.removeMessages(MSG_SURFACE_REPLACED_TIMEOUT);
@@ -14752,19 +15383,13 @@ public final class ViewRootImpl implements ViewParent,
         ThreadedRenderer.preInitBufferAllocator();
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public Choreographer getChoreographer() {
         return mChoreographer;
     }
 
-    private boolean useIpcRendering() {
-        if (SystemProperties.get("viewroot.ipc_rendering_packages", "")
-                        .contains(mBasePackageName)) {
-            return true;
-        }
-        return false;
+    public boolean isIpcRenderingEnabled() {
+        return mIpcRenderingEnabled;
     }
 
     public boolean isDisablingViewAnimationsRequested() {

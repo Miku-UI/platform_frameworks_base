@@ -16,6 +16,7 @@
 
 package android.view.animation;
 
+import android.annotation.Hide;
 import android.content.Context;
 import android.content.res.Resources;
 import android.content.res.Resources.Theme;
@@ -23,6 +24,7 @@ import android.content.res.TypedArray;
 import android.graphics.animation.HasNativeInterpolator;
 import android.graphics.animation.NativeInterpolator;
 import android.graphics.animation.NativeInterpolatorFactory;
+import android.ravenwood.annotation.RavenwoodKeepWholeClass;
 import android.util.AttributeSet;
 
 import com.android.internal.R;
@@ -33,6 +35,7 @@ import com.android.internal.R;
  *
  */
 @HasNativeInterpolator
+@RavenwoodKeepWholeClass
 public class CycleInterpolator extends BaseInterpolator implements NativeInterpolator {
     public CycleInterpolator(float cycles) {
         mCycles = cycles;
@@ -42,7 +45,7 @@ public class CycleInterpolator extends BaseInterpolator implements NativeInterpo
         this(context.getResources(), context.getTheme(), attrs);
     }
 
-    /** @hide */
+    @Hide
     public CycleInterpolator(Resources resources, Theme theme, AttributeSet attrs) {
         TypedArray a;
         if (theme != null) {
@@ -62,7 +65,7 @@ public class CycleInterpolator extends BaseInterpolator implements NativeInterpo
 
     private float mCycles;
 
-    /** @hide */
+    @Hide
     @Override
     public long createNativeInterpolator() {
         return NativeInterpolatorFactory.createCycleInterpolator(mCycles);

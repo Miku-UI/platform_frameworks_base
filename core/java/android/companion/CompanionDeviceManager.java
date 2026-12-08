@@ -30,11 +30,13 @@ import static android.graphics.drawable.Icon.TYPE_URI_ADAPTIVE_BITMAP;
 import android.Manifest;
 import android.annotation.CallbackExecutor;
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.PermissionManuallyEnforced;
 import android.annotation.RequiresFeature;
+import android.annotation.RequiresNoPermission;
 import android.annotation.RequiresPermission;
 import android.annotation.StringDef;
 import android.annotation.SuppressLint;
@@ -68,6 +70,7 @@ import android.os.Binder;
 import android.os.Handler;
 import android.os.OutcomeReceiver;
 import android.os.ParcelFileDescriptor;
+import android.os.ParcelUuid;
 import android.os.PersistableBundle;
 import android.os.RemoteException;
 import android.os.UserHandle;
@@ -94,6 +97,7 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.Executor;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
@@ -122,7 +126,7 @@ public final class CompanionDeviceManager {
     private static final String TAG = "CDM_CompanionDeviceManager";
     private static final int ICON_TARGET_SIZE = 24;
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = {"RESULT_"}, value = {
             RESULT_OK,
             RESULT_CANCELED,
@@ -176,37 +180,126 @@ public final class CompanionDeviceManager {
      * Requesting applications will receive the String in {@link Callback#onFailure} if the
      * association dialog is explicitly declined by the users. E.g. press the Don't allow
      * button.
-     *
-     * @hide
      */
+    @Hide
     public static final String REASON_USER_REJECTED = "user_rejected";
 
     /**
      * Requesting applications will receive the String in {@link Callback#onFailure} if there's
      * no devices found after 20 seconds.
-     *
-     * @hide
      */
+    @Hide
     public static final String REASON_DISCOVERY_TIMEOUT = "discovery_timeout";
 
     /**
      * Requesting applications will receive the String in {@link Callback#onFailure} if there's
      * an internal error.
-     *
-     * @hide
      */
+    @Hide
     public static final String REASON_INTERNAL_ERROR = "internal_error";
 
     /**
      * Requesting applications will receive the String in {@link Callback#onFailure} if the
      * association dialog is implicitly cancelled. E.g. phone is locked, switch to
      * another app or press outside the dialog.
-     *
-     * @hide
      */
+    @Hide
     public static final String REASON_CANCELED = "canceled";
 
-    /** @hide */
+    @Hide
+    @IntDef(prefix = {"ERROR_TRUST_"}, value = {
+            ERROR_TRUST_UNKNOWN,
+            ERROR_TRUST_PAIRING_TRANSPORT_NOT_ATTACHED,
+            ERROR_TRUST_PAIRING_CANCELED,
+            ERROR_TRUST_PAIRING_FAILED_TO_CREATE_PAIRING_DIALOG,
+            ERROR_TRUST_PAIRING_PIN_CODE_NOT_MATCHING,
+            ERROR_TRUST_PAIRING_ASSOCIATION_DOES_NOT_EXIST,
+            ERROR_TRUST_RESUMPTION_FAILED,
+            ERROR_TRUST_OUT_OF_BAND_PAIRING_FAILED
+    })
+    @Retention(RetentionPolicy.SOURCE)
+    public @interface TrustErrorCode {}
+
+    /** Unknown error for trust pairing. */
+    @FlaggedApi(Flags.FLAG_TRUST_PAIRING)
+    public static final int ERROR_TRUST_UNKNOWN = 0;
+
+    /** The transport was not attached for trust pairing. */
+    @FlaggedApi(Flags.FLAG_TRUST_PAIRING)
+    public static final int ERROR_TRUST_PAIRING_TRANSPORT_NOT_ATTACHED = 1;
+
+    /** The trust pairing dialog was cancelled by the user or implicitly. */
+    @FlaggedApi(Flags.FLAG_TRUST_PAIRING)
+    public static final int ERROR_TRUST_PAIRING_CANCELED = 2;
+
+    /** Failed to create or send pairing dialog for trust pairing. */
+    @FlaggedApi(Flags.FLAG_TRUST_PAIRING)
+    public static final int ERROR_TRUST_PAIRING_FAILED_TO_CREATE_PAIRING_DIALOG = 3;
+
+    /** The PIN code confirmed by the user did not match. */
+    @FlaggedApi(Flags.FLAG_TRUST_PAIRING)
+    public static final int ERROR_TRUST_PAIRING_PIN_CODE_NOT_MATCHING = 4;
+
+    /** The association does not exist. */
+    @FlaggedApi(Flags.FLAG_TRUST_PAIRING)
+    public static final int ERROR_TRUST_PAIRING_ASSOCIATION_DOES_NOT_EXIST = 5;
+
+    /**
+     * The trust resumption failed.
+     * <p>This error is returned when the system fails to resume a previous trust relationship.
+     * You can try to re-attach the transport to resume the trust relationship.
+     * <p>If re-attaching fails, you can try to re-pair the devices.
+     */
+    @FlaggedApi(Flags.FLAG_TRUST_PAIRING)
+    public static final int ERROR_TRUST_RESUMPTION_FAILED = 6;
+
+    /** The out of band pairing failed. */
+    @FlaggedApi(Flags.FLAG_TRUST_PAIRING)
+    public static final int ERROR_TRUST_OUT_OF_BAND_PAIRING_FAILED = 7;
+
+    @Hide
+    @IntDef(prefix = {"TRUST_TYPE_"}, value = {
+            TRUST_TYPE_SCREEN_AUTOMATION,
+            TRUST_TYPE_PROACTIVE_ASSISTANCE,
+            TRUST_TYPE_CROSS_DEVICE_AUTHENTICATION
+    })
+    @Retention(RetentionPolicy.SOURCE)
+    public @interface TrustType {}
+
+    /**
+     * Trust type for screen automation. E.g. allowing agents to see and interact with the screen
+     * to help you complete tasks even if the screen is off.
+     *
+     * @see #requestDeviceTrustPairing
+     */
+    @FlaggedApi(Flags.FLAG_TRUST_PAIRING)
+    public static final int TRUST_TYPE_SCREEN_AUTOMATION = 0;
+
+    /**
+     * Trust type for proactive assistance. E.g. agents can use your app's screen content to provide
+     * proactive assistance.
+     *
+     * @see #requestDeviceTrustPairing
+     */
+    @FlaggedApi(Flags.FLAG_TRUST_PAIRING)
+    public static final int TRUST_TYPE_PROACTIVE_ASSISTANCE = 1;
+
+    /**
+     * Trust type for platform-level cross-device authentication.
+     *
+     * <p>This trust type is used for features where one device can authenticate another, typically
+     * based on proximity. For example, allowing a trusted watch to unlock a companion phone.
+     *
+     * <p>When this trust type is requested and granted during Companion Device Manager (CDM) trust
+     * pairing, the platform utilizes the established secure channel to facilitate these
+     * authentication flows.
+     *
+     * @see #requestDeviceTrustPairing
+     */
+    @FlaggedApi(Flags.FLAG_TRUST_PAIRING)
+    public static final int TRUST_TYPE_CROSS_DEVICE_AUTHENTICATION = 2;
+
+    @Hide
     @IntDef(flag = true, prefix = { "FLAG_" }, value = {
             FLAG_CALL_METADATA,
             FLAG_TASK_CONTINUITY,
@@ -244,7 +337,6 @@ public final class CompanionDeviceManager {
      * Used by {@link #enableSystemDataSyncForTypes(int, int)}}.
      * Synchronize copied content across devices for Universal Clipboard.
      * Disabled by default.
-     * @hide
      */
     @SystemApi
     @FlaggedApi(Flags.FLAG_ENABLE_DATA_SYNC)
@@ -261,19 +353,19 @@ public final class CompanionDeviceManager {
 
     /**
      * The feature name for task continuity manager.
-     * @hide
      */
+    @Hide
     @FlaggedApi(Flags.FLAG_ENABLE_DATA_SYNC)
     public static final String FEATURE_TASK_CONTINUITY = "task_continuity_manager";
 
     /**
      * The feature name for the CrossDeviceSync.
-     * @hide
      */
+    @Hide
     @FlaggedApi(Flags.FLAG_ENABLE_DATA_SYNC)
     public static final String FEATURE_CROSS_DEVICE_SYNC = "cross_device_sync";
 
-    /** @hide */
+    @Hide
     @StringDef(prefix = { "FEATURE_" }, value = {
             FEATURE_TASK_CONTINUITY,
             FEATURE_CROSS_DEVICE_SYNC,
@@ -305,104 +397,271 @@ public final class CompanionDeviceManager {
      */
     public static final String EXTRA_ASSOCIATION = "android.companion.extra.ASSOCIATION";
 
-    /** @hide */
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(prefix = "MESSAGE_", value = {MESSAGE_ONEWAY_PCC, MESSAGE_REQUEST_PING,
             MESSAGE_ONEWAY_PING, MESSAGE_REQUEST_REMOTE_AUTHENTICATION,
             MESSAGE_REQUEST_CONTEXT_SYNC, MESSAGE_ONEWAY_TASK_CONTINUITY,
             MESSAGE_REQUEST_PERMISSION_RESTORE, MESSAGE_REQUEST_METADATA_UPDATE,
-            MESSAGE_REQUEST_TRUSTED_DEVICE, MESSAGE_ONEWAY_TO_WEARABLE})
+            MESSAGE_REQUEST_TRUSTED_DEVICE, MESSAGE_ONEWAY_TO_WEARABLE,
+            MESSAGE_ONEWAY_INITIATE_CROSS_DEVICE_AUTHENTICATION,
+            MESSAGE_ONEWAY_COMPUTER_CONTROL_CROSS_DEVICE_PAYLOAD,
+            MESSAGE_REQUEST_TRUST_PAIRING,
+            MESSAGE_ONEWAY_CROSS_DEVICE_TRUST,
+            MESSAGE_ONEWAY_CROSS_DEVICE_TRUST_OOB_RANGING})
     public @interface MessageType {}
 
 
     /**
      * Message header assigned to PCC (Private Compute Core) messages.
-     *
-     * @hide
      */
     @FlaggedApi(Flags.FLAG_TRUSTED_DEVICES)
     @SystemApi
     @RequiresPermission(ACCESS_COMPANION_MESSAGE_PCC)
     public static final int MESSAGE_ONEWAY_PCC = 0x43806767; // +PCC
+
     /**
      * Test message type without a designated callback.
-     *
-     * @hide
      */
+    @Hide
     @RequiresPermission(USE_COMPANION_TRANSPORTS)
     public static final int MESSAGE_REQUEST_PING = 0x63807378; // ?PIN
+
     /**
      * Test message type without a response.
-     *
-     * @hide
      */
+    @Hide
     @RequiresPermission(USE_COMPANION_TRANSPORTS)
     public static final int MESSAGE_ONEWAY_PING = 0x43807378; // +PIN
+
     /**
      * Message header assigned to the remote authentication handshakes.
-     *
-     * @hide
      */
+    @Hide
     @RequiresPermission(USE_COMPANION_TRANSPORTS)
     public static final int MESSAGE_REQUEST_REMOTE_AUTHENTICATION = 0x63827765; // ?RMA
+
+    /**
+     * Message header assigned to the initiate cross-device authentication requests.
+     */
+    @Hide
+    @RequiresPermission(USE_COMPANION_TRANSPORTS)
+    public static final int
+            MESSAGE_ONEWAY_INITIATE_CROSS_DEVICE_AUTHENTICATION = 0x43494441; // +IDA
+
+    /**
+     * Message header assigned to computer control cross-device payloads.
+     */
+    @Hide
+    @RequiresPermission(USE_COMPANION_TRANSPORTS)
+    public static final int
+            MESSAGE_ONEWAY_COMPUTER_CONTROL_CROSS_DEVICE_PAYLOAD = 0x43434350; // +CCP
+
     /**
      * Message header assigned to the telecom context sync metadata.
-     *
-     * @hide
      */
+    @Hide
     @RequiresPermission(USE_COMPANION_TRANSPORTS)
     public static final int MESSAGE_REQUEST_CONTEXT_SYNC = 0x63678883; // ?CXS
+
     /**
      * Message header assigned to task continuity messages.
-     *
-     * @hide
      */
+    @Hide
     @RequiresPermission(USE_COMPANION_TRANSPORTS)
     public static final int MESSAGE_ONEWAY_TASK_CONTINUITY = 0x43678884; // +TSK
+
+    /**
+     * Message channel assigned to Cross-Device Trust OOB Ranging bytes.
+     * This message handle expects to be used for high frequency OOB ranging negotiation messages.
+     */
+    @Hide
+    @RequiresPermission(USE_COMPANION_TRANSPORTS)
+    public static final int MESSAGE_ONEWAY_CROSS_DEVICE_TRUST_OOB_RANGING = 0x43544F52; // +TOR
+
+    /**
+     * Message channel assigned to Cross-Device Trust payloads.
+     */
+    @Hide
+    @RequiresPermission(USE_COMPANION_TRANSPORTS)
+    public static final int MESSAGE_ONEWAY_CROSS_DEVICE_TRUST = 0x43678886; // +CDT
+
     /**
      * Message header assigned to the permission restore request.
-     *
-     * @hide
      */
+    @Hide
     @RequiresPermission(USE_COMPANION_TRANSPORTS)
     public static final int MESSAGE_REQUEST_PERMISSION_RESTORE = 0x63826983; // ?RES
+
     /**
      * Message header assigned to local metadata update broadcast message.
      * CDM will automatically broadcast the metadata update to paired devices. This symbol serves
      * as a reference to prevent message type conflicts and should not be used by external services.
-     *
-     * @hide
      */
+    @Hide
     @RequiresPermission(USE_COMPANION_TRANSPORTS)
     public static final int MESSAGE_REQUEST_METADATA_UPDATE = 0x63776885; // ?MDU
+
     /**
      * Message header assigned to the trusted devices verification request.
-     *
-     * @hide
      */
+    @Hide
     public static final int MESSAGE_REQUEST_TRUSTED_DEVICE = 0x63846886; // ?TDV
+
     /**
      * Message header assigned to the one-way message sent from the wearable device.
-     *
-     * @hide
      */
+    @Hide
     @RequiresPermission(USE_COMPANION_TRANSPORTS)
     public static final int MESSAGE_ONEWAY_FROM_WEARABLE = 0x43708287; // +FRW
+
     /**
      * Message header assigned to the one-way message sent to the wearable device.
-     *
-     * @hide
      */
+    @Hide
     @RequiresPermission(USE_COMPANION_TRANSPORTS)
     public static final int MESSAGE_ONEWAY_TO_WEARABLE = 0x43847987; // +TOW
 
     /**
      * Message header assigned to the one-way message sent to the CrossDeviceSync system app.
-     *
-     * @hide
      */
+    @Hide
     @RequiresPermission(USE_COMPANION_TRANSPORTS)
     public static final int MESSAGE_ONEWAY_CROSS_DEVICE_SYNC = 0x43676883; // +CDS
+
+    /**
+     * Message header assigned to the trust pairing request.
+     */
+    @Hide
+    @RequiresPermission(USE_COMPANION_TRANSPORTS)
+    public static final int MESSAGE_REQUEST_TRUST_PAIRING = 0x63847282; // ?TRP
+
+    /**
+     * Message header assigned to the trust resumption request.
+     */
+    @Hide
+    @RequiresPermission(USE_COMPANION_TRANSPORTS)
+    public static final int MESSAGE_REQUEST_TRUST_RESUMPTION = 0x63848283; // ?TRS
+
+    /** Attestation level not set. */
+    @Hide
+    @RequiresPermission(USE_COMPANION_TRANSPORTS)
+    public static final int ATTESTATION_LEVEL_NOT_SET = 0;
+
+    /**
+     * Weak attestations are software-based and are not bound to a device nor an application. Due to
+     * the high risk of extraction, It should always be used together with other forms of
+     * authentication.
+     */
+    @Hide
+    @RequiresPermission(USE_COMPANION_TRANSPORTS)
+    public static final int ATTESTATION_LEVEL_WEAK = 10;
+
+    /**
+     * Strong attestations are hardware-backed and bound to the hardware. There is no known way to
+     * spoof the attestation without compromising a device hardware-backed key.
+     */
+    @Hide
+    @RequiresPermission(USE_COMPANION_TRANSPORTS)
+    public static final int ATTESTATION_LEVEL_STRONG = 30;
+
+    @Hide
+    @IntDef(
+            prefix = {"ATTESTATION_LEVEL_"},
+            value = {ATTESTATION_LEVEL_NOT_SET, ATTESTATION_LEVEL_WEAK, ATTESTATION_LEVEL_STRONG})
+    @Retention(RetentionPolicy.SOURCE)
+    public @interface AttestationLevel {}
+
+    @Hide
+    @IntDef(prefix = {"PROTOCOL_"}, value = {
+            PROTOCOL_ANY,
+            PROTOCOL_BT,
+            PROTOCOL_BLE,
+            PROTOCOL_SELF_MANAGED_APPEARED,
+            PROTOCOL_SELF_MANAGED_NEARBY,
+    })
+    @Retention(RetentionPolicy.SOURCE)
+    public @interface PresenceProtocol {}
+
+    /**
+     * Checks presence across any supported protocol.
+     *
+     * <p>A device is considered present under this protocol if it is actively connected via
+     * Classic Bluetooth ({@link #PROTOCOL_BT}), in range via Bluetooth Low Energy
+     * ({@link #PROTOCOL_BLE}), reported as appeared or nearby by a self-managed companion app
+     * ({@link #PROTOCOL_SELF_MANAGED_APPEARED} or {@link #PROTOCOL_SELF_MANAGED_NEARBY}),
+     * or simulated as present for testing purposes.
+     *
+     * @see #startObservingDevicePresence(ObservingDevicePresenceRequest)
+     * @see #notifyDevicePresence(int, DevicePresenceEvent)
+     * @see #isDevicePresent(int, int)
+     */
+    @Hide
+    public static final int PROTOCOL_ANY = 0;
+
+    /**
+     * Checks presence via Classic Bluetooth (BR/EDR) connection.
+     *
+     * <p>A device is considered present under this protocol if the companion device has an
+     * active Bluetooth ACL connection with the local device and has established an association.
+     *
+     * @see DevicePresenceEvent#EVENT_BT_CONNECTED
+     * @see #startObservingDevicePresence(ObservingDevicePresenceRequest)
+     * @see #isDevicePresent(int, int)
+     */
+    @Hide
+    public static final int PROTOCOL_BT = 1;
+
+    /**
+     * Checks presence via Bluetooth Low Energy (BLE) scanning.
+     *
+     * <p>A device is considered present under this protocol if the companion device has been
+     * discovered via BLE advertisement scans and is currently within range.
+     *
+     * @see DevicePresenceEvent#EVENT_BLE_APPEARED
+     * @see #startObservingDevicePresence(ObservingDevicePresenceRequest)
+     * @see #isDevicePresent(int, int)
+     */
+    @Hide
+    public static final int PROTOCOL_BLE = 2;
+
+    /**
+     * Checks presence for self-managed companion devices that have reported "appeared".
+     *
+     * <p>A self-managed companion application manages its own device connectivity and explicitly
+     * reports presence events
+     * via {@link #notifyDevicePresence(int, DevicePresenceEvent)}. A device is considered present
+     * under this protocol when the application has reported
+     * {@link DevicePresenceEvent#EVENT_SELF_MANAGED_APPEARED}.
+     */
+    @Hide
+    public static final int PROTOCOL_SELF_MANAGED_APPEARED = 3;
+
+    /**
+     * Checks presence for self-managed companion devices that have reported "nearby".
+     *
+     * <p>A self-managed companion application can report proximity status independently from
+     * active connection state via {@link #notifyDevicePresence(int, DevicePresenceEvent)}. A device
+     * is considered present under this protocol when the application has reported
+     * {@link DevicePresenceEvent#EVENT_SELF_MANAGED_NEARBY}.
+     */
+    @Hide
+    public static final int PROTOCOL_SELF_MANAGED_NEARBY = 4;
+
+    /**
+     * Return the minimum attestation level required for the given message type.
+     *
+     * @param messageType the message type
+     * @return the minimum {@link AttestationLevel} required
+     */
+    @Hide
+    @AttestationLevel
+    public static int getMinAttestationLevel(@MessageType int messageType) {
+        return switch (messageType) {
+            case MESSAGE_ONEWAY_TASK_CONTINUITY -> ATTESTATION_LEVEL_WEAK;
+            default -> ATTESTATION_LEVEL_STRONG;
+        };
+    }
 
     /**
      * Callback for applications to receive updates about and the outcome of
@@ -526,6 +785,61 @@ public final class CompanionDeviceManager {
         public void onFailure(@ResultCode int errorCode, @Nullable CharSequence error) {}
     }
 
+    /**
+     * Callback for applications to receive updates about and the outcome of
+     * {@link #requestDeviceTrustPairing}
+     */
+    @FlaggedApi(Flags.FLAG_TRUST_PAIRING)
+    public abstract static class TrustPairingCallback {
+
+        /**
+         * Invoked when a trust pairing confirmation is required. This can happen when the
+         * pairing was initiated by the local device.
+         * The application is expected to launch the provided {@code intentSender} to
+         * display the user confirmation dialog.
+         *
+         * @param intentSender an {@link IntentSender} which applications should use to launch
+         *                     the UI for the user to confirm the trust pairing.
+         */
+        public abstract void onTrustPairingPending(@NonNull IntentSender intentSender);
+
+        /**
+         * Invoked when the trust pairing is canceled by the remote device. The application is
+         * expected to launch the provided {@code cancelIntentSender} to cancel the trust
+         * pairing.
+         *
+         * @param associationInfo contains details of the association.
+         * @param cancelIntentSender an {@link IntentSender} which applications should launch
+         *                           in order to cancel the trust pairing dialog.
+         */
+        public abstract void onTrustPairingCanceledFromRemote(
+                @NonNull AssociationInfo associationInfo, @NonNull IntentSender cancelIntentSender);
+
+        /**
+         * Invoked when the device is trusted.
+         *
+         * @param associationInfo contains details of the newly-trusted association.
+         */
+        public abstract void onDeviceTrusted(@NonNull AssociationInfo associationInfo);
+
+        /**
+         * Invoked if the trust pairing could not be created or explicitly failed.
+         *
+         * @param errorCode One of:
+         *                  <ul>
+         *                  <li>{@link CompanionDeviceManager#ERROR_TRUST_UNKNOWN}
+         *                  <li>{@link CompanionDeviceManager#ERROR_TRUST_PAIRING_TRANSPORT_NOT_ATTACHED}
+         *                  <li>{@link CompanionDeviceManager#ERROR_TRUST_PAIRING_CANCELED}
+         *                  <li>{@link CompanionDeviceManager#ERROR_TRUST_PAIRING_FAILED_TO_CREATE_PAIRING_DIALOG}
+         *                  <li>{@link CompanionDeviceManager#ERROR_TRUST_PAIRING_PIN_CODE_NOT_MATCHING}
+         *                  <li>{@link CompanionDeviceManager#ERROR_TRUST_PAIRING_ASSOCIATION_DOES_NOT_EXIST}
+         *                  <li>{@link CompanionDeviceManager#ERROR_TRUST_OUT_OF_BAND_PAIRING_FAILED}
+         *                  </ul>
+         */
+        public abstract void onFailure(@TrustErrorCode int errorCode);
+    }
+
+
     private final ICompanionDeviceManager mService;
     private final Context mContext;
 
@@ -548,7 +862,7 @@ public final class CompanionDeviceManager {
     @GuardedBy("mTransports")
     private final SparseArray<Transport> mTransports = new SparseArray<>();
 
-    /** @hide */
+    @Hide
     public CompanionDeviceManager(
             @Nullable ICompanionDeviceManager service, @NonNull Context context) {
         mService = service;
@@ -575,6 +889,11 @@ public final class CompanionDeviceManager {
      * recommended to do when an association is no longer relevant to avoid unnecessary battery
      * and/or data drain resulting from special privileges that the association provides</p>
      *
+     * <p>If this API is used to associate with a Bluetooth device, initiating Bluetooth bonding
+     * (e.g. via {@link BluetoothDevice#createBond()}) within 10 minutes of the association being
+     * approved allows the device to skip the Bluetooth pairing confirmation dialog (if its
+     * pairing variant is {@link BluetoothDevice#PAIRING_VARIANT_CONSENT}).</p>
+     *
      * <p>Calling this API requires a uses-feature
      * {@link PackageManager#FEATURE_COMPANION_DEVICE_SETUP} declaration in the manifest</p>
      **
@@ -586,6 +905,7 @@ public final class CompanionDeviceManager {
      * @see #getMyAssociations()
      * @see #disassociate(int)
      * @see #associate(AssociationRequest, Executor, Callback)
+     * @see BluetoothDevice#createBond()
      */
     @UserHandleAware
     @RequiresPermission(anyOf = {
@@ -646,6 +966,11 @@ public final class CompanionDeviceManager {
      * to cancel your own Bluetooth discovery before calling this api, otherwise the callback
      * may fail to return the desired device.</p>
      *
+     * <p>If this API is used to associate with a Bluetooth device, initiating Bluetooth bonding
+     * (e.g. via {@link BluetoothDevice#createBond()}) within 10 minutes of the association being
+     * approved allows the device to skip the Bluetooth pairing confirmation dialog (if its
+     * pairing variant is {@link BluetoothDevice#PAIRING_VARIANT_CONSENT}).</p>
+     *
      * <p>Calling this API requires a uses-feature
      * {@link PackageManager#FEATURE_COMPANION_DEVICE_SETUP} declaration in the manifest</p>
      **
@@ -657,6 +982,7 @@ public final class CompanionDeviceManager {
      * @see #getMyAssociations()
      * @see #disassociate(int)
      * @see BluetoothAdapter#cancelDiscovery()
+     * @see BluetoothDevice#createBond()
      */
     @UserHandleAware
     @RequiresPermission(anyOf = {
@@ -808,9 +1134,7 @@ public final class CompanionDeviceManager {
         }
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public void enablePermissionsSync(int associationId) {
         if (mService == null) {
             Log.w(TAG, "CompanionDeviceManager service is not available.");
@@ -824,9 +1148,7 @@ public final class CompanionDeviceManager {
         }
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public void disablePermissionsSync(int associationId) {
         if (mService == null) {
             Log.w(TAG, "CompanionDeviceManager service is not available.");
@@ -840,9 +1162,7 @@ public final class CompanionDeviceManager {
         }
     }
 
-    /**
-     * @hide
-     */
+    @Hide
     public PermissionSyncRequest getPermissionSyncRequest(int associationId) {
         if (mService == null) {
             Log.w(TAG, "CompanionDeviceManager service is not available.");
@@ -1044,8 +1364,6 @@ public final class CompanionDeviceManager {
      * @param user the user handle that currently hosts the package being queried for a companion
      *             device association
      * @return whether a corresponding association record exists
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(android.Manifest.permission.MANAGE_COMPANION_DEVICES)
@@ -1075,7 +1393,6 @@ public final class CompanionDeviceManager {
      * @return the associations list
      * @see #addOnAssociationsChangedListener(Executor, OnAssociationsChangedListener)
      * @see #removeOnAssociationsChangedListener(OnAssociationsChangedListener)
-     * @hide
      */
     @SystemApi
     @UserHandleAware
@@ -1087,9 +1404,8 @@ public final class CompanionDeviceManager {
 
     /**
      * Per-user version of {@link #getAllAssociations()}.
-     *
-     * @hide
      */
+    @Hide
     @RequiresPermission(android.Manifest.permission.MANAGE_COMPANION_DEVICES)
     @NonNull
     public List<AssociationInfo> getAllAssociations(@UserIdInt int userId) {
@@ -1116,7 +1432,6 @@ public final class CompanionDeviceManager {
      * @see #addOnAssociationsChangedListener(Executor, OnAssociationsChangedListener)
      * @see #removeOnAssociationsChangedListener(OnAssociationsChangedListener)
      * @see #attachSystemDataTransport(int, InputStream, OutputStream)
-     * @hide
      */
     @FlaggedApi(Flags.FLAG_TRUSTED_DEVICES)
     @SystemApi
@@ -1139,8 +1454,6 @@ public final class CompanionDeviceManager {
 
     /**
      * Listener for any changes to {@link AssociationInfo}.
-     *
-     * @hide
      */
     @SystemApi
     public interface OnAssociationsChangedListener {
@@ -1157,7 +1470,6 @@ public final class CompanionDeviceManager {
      * Register listener for any changes to {@link AssociationInfo}.
      *
      * @see #getAllAssociations()
-     * @hide
      */
     @SystemApi
     @UserHandleAware
@@ -1170,9 +1482,8 @@ public final class CompanionDeviceManager {
     /**
      * Per-user version of
      * {@link #addOnAssociationsChangedListener(Executor, OnAssociationsChangedListener)}.
-     *
-     * @hide
      */
+    @Hide
     @RequiresPermission(android.Manifest.permission.MANAGE_COMPANION_DEVICES)
     public void addOnAssociationsChangedListener(
             @NonNull Executor executor, @NonNull OnAssociationsChangedListener listener,
@@ -1198,7 +1509,6 @@ public final class CompanionDeviceManager {
      * Unregister listener for any changes to {@link AssociationInfo}.
      *
      * @see #getAllAssociations()
-     * @hide
      */
     @SystemApi
     @UserHandleAware
@@ -1235,8 +1545,8 @@ public final class CompanionDeviceManager {
      * @param listener Called when a transport is attached or detached. Contains the updated list of
      *                 associations which have connected transports.
      * @see com.android.server.companion.transport.Transport
-     * @hide
      */
+    @Hide
     @RequiresPermission(USE_COMPANION_TRANSPORTS)
     public void addOnTransportsChangedListener(
             @NonNull @CallbackExecutor Executor executor,
@@ -1262,9 +1572,8 @@ public final class CompanionDeviceManager {
      * Removes the registered listener for any changes to the list of attached transports.
      *
      * @see com.android.server.companion.transport.Transport
-     *
-     * @hide
      */
+    @Hide
     @RequiresPermission(USE_COMPANION_TRANSPORTS)
     public void removeOnTransportsChangedListener(
             @NonNull Consumer<List<AssociationInfo>> listener) {
@@ -1294,8 +1603,8 @@ public final class CompanionDeviceManager {
      * Returns the list of all associations with transports that are currently attached.
      *
      * @return the list of associations
-     * @hide
      */
+    @Hide
     @RequiresPermission(USE_COMPANION_TRANSPORTS)
     public List<AssociationInfo> getAllAssociationsWithTransports() {
         if (mService == null) {
@@ -1321,8 +1630,6 @@ public final class CompanionDeviceManager {
      *
      * @see #attachSystemDataTransport(int, InputStream, OutputStream)
      * @see #associate(AssociationRequest, Executor, Callback)
-     *
-     * @hide
      */
     @FlaggedApi(Flags.FLAG_TRUSTED_DEVICES)
     @SystemApi
@@ -1347,7 +1654,6 @@ public final class CompanionDeviceManager {
      * @param messageType Message type to be subscribed to.
      * @param listener Called when a message is received. Contains the association ID of the message
      *                 sender and the message payload as a byte array.
-     * @hide
      */
     @FlaggedApi(Flags.FLAG_TRUSTED_DEVICES)
     @SystemApi
@@ -1377,8 +1683,6 @@ public final class CompanionDeviceManager {
 
     /**
      * Removes the registered listener for received messages of given type.
-     *
-     * @hide
      */
     @FlaggedApi(Flags.FLAG_TRUSTED_DEVICES)
     @SystemApi
@@ -1418,8 +1722,8 @@ public final class CompanionDeviceManager {
      * @param executor The executor which will be used to invoke the listener.
      * @param listener Called when a transport reports an event.
      * @see com.android.server.companion.transport.Transport
-     * @hide
      */
+    @Hide
     @RequiresPermission(USE_COMPANION_TRANSPORTS)
     public void addOnTransportEventListener(
             @NonNull @CallbackExecutor Executor executor,
@@ -1448,8 +1752,8 @@ public final class CompanionDeviceManager {
     /**
      * Removes the registered listener for transport events.
      * @see com.android.server.companion.transport.Transport
-     * @hide
      */
+    @Hide
     @RequiresPermission(USE_COMPANION_TRANSPORTS)
     public void removeOnTransportEventListener(int associationId,
             @NonNull Consumer<Integer> listener) {
@@ -1490,8 +1794,8 @@ public final class CompanionDeviceManager {
      *                    identify and manage the listener.
      * @param executor The executor on which to deliver the callback.
      * @param listener The listener that will receive the events.
-     * @hide
      */
+    @Hide
     @FlaggedApi(Flags.FLAG_ENABLE_DATA_SYNC)
     @RequiresPermission(android.Manifest.permission.USE_COMPANION_TRANSPORTS)
     public void setOnDevicePresenceEventListener(
@@ -1529,8 +1833,8 @@ public final class CompanionDeviceManager {
      * @param serviceName The unique name that was used to {@link #setOnDevicePresenceEventListener(
      *                    int[], String, Executor, Consumer)
      *                    register the listener}.
-     * @hide
      */
+    @Hide
     @FlaggedApi(Flags.FLAG_ENABLE_DATA_SYNC)
     @RequiresPermission(android.Manifest.permission.USE_COMPANION_TRANSPORTS)
     public void removeOnDevicePresenceEventListener(@NonNull String serviceName) {
@@ -1563,8 +1867,6 @@ public final class CompanionDeviceManager {
      *                    identify and manage the listener.
      * @param executor The executor on which to deliver the callback.
      * @param listener The listener that will receive the action results.
-     *
-     * @hide
      */
     @SystemApi
     @FlaggedApi(Flags.FLAG_ENABLE_DATA_SYNC)
@@ -1609,7 +1911,6 @@ public final class CompanionDeviceManager {
      *                    BiConsumer)
      *                    register the listener}.
      * @see #setOnActionResultListener(int[], String, Executor, BiConsumer)
-     * @hide
      */
     @SystemApi
     @FlaggedApi(Flags.FLAG_ENABLE_DATA_SYNC)
@@ -1640,7 +1941,6 @@ public final class CompanionDeviceManager {
      * @param user the user handle that currently hosts the package being queried for a companion
      *             device association
      * @return true if it was recently associated and we can bypass the dialog, false otherwise
-     * @hide
      */
     @SystemApi
     @RequiresPermission(android.Manifest.permission.MANAGE_COMPANION_DEVICES)
@@ -1891,9 +2191,8 @@ public final class CompanionDeviceManager {
      *
      * @throws DeviceNotAssociatedException if the given device was not previously associated with
      * this app
-     *
-     * @hide
      */
+    @Hide
     @Deprecated
     @RequiresPermission(android.Manifest.permission.DELIVER_COMPANION_MESSAGES)
     public void dispatchMessage(int messageId, int associationId, @NonNull byte[] message)
@@ -1968,13 +2267,75 @@ public final class CompanionDeviceManager {
     }
 
     /**
+     * Request the system to initiate a trusted pairing process for the given association. This
+     * process is required to enable certain features that demand a higher level of trust between
+     * the devices.
+     *
+     * <p>The outcome of the pairing process will be delivered via the provided
+     * {@link TrustPairingCallback}. The callback will first receive
+     * {@link TrustPairingCallback#onTrustPairingPending(IntentSender)} with an {@link IntentSender}
+     * to launch a user confirmation dialog. Upon user confirmation and successful pairing,
+     * {@link TrustPairingCallback#onDeviceTrusted(AssociationInfo)} will be invoked. If the
+     * process fails or is canceled, {@link TrustPairingCallback#onFailure(int)} or
+     * {@link TrustPairingCallback#onTrustPairingCanceledFromRemote(AssociationInfo, IntentSender)}
+     * will be called.</p>
+     *
+     * @param associationId the unique {@link AssociationInfo#getId ID} assigned to the
+     *                      Association recorded by CompanionDeviceManager
+     * @param requestOobPairing request for out-of-band pairing
+     * @param trustTypes list of trust types to be enabled that require trust pairing
+     *                   (or an empty array if no trust types are requested)
+     * @param executor the executor to use for the callback
+     * @param callback the callback to be invoked for the pairing process
+     */
+    @FlaggedApi(Flags.FLAG_TRUST_PAIRING)
+    public void requestDeviceTrustPairing(
+            int associationId,
+            @Nullable OutOfBandPairingRequest requestOobPairing,
+            @NonNull @TrustType int[] trustTypes,
+            @NonNull Executor executor,
+            @NonNull TrustPairingCallback callback) {
+        if (mService == null) {
+            Log.w(TAG, "CompanionDeviceManager service is not available.");
+            return;
+        }
+        Objects.requireNonNull(trustTypes, "Trust types cannot be null");
+        Objects.requireNonNull(executor, "Executor cannot be null");
+        Objects.requireNonNull(callback, "Callback cannot be null");
+
+        try {
+            mService.requestDeviceTrustPairing(
+                    associationId, requestOobPairing, trustTypes,
+                    new TrustPairingCallbackProxy(executor, callback));
+        } catch (RemoteException e) {
+            throw e.rethrowFromSystemServer();
+        }
+    }
+
+    /**
+     * Update the association info.
+     *
+     * @param association the association info to update
+     */
+    @Hide
+    public void updateAssociation(@NonNull AssociationInfo association) {
+        if (mService == null) {
+            Log.w(TAG, "CompanionDeviceManager service is not available.");
+            return;
+        }
+        try {
+            mService.updateAssociation(association);
+        } catch (RemoteException e) {
+            throw e.rethrowFromSystemServer();
+        }
+    }
+
+    /**
      * Associates given device with given app for the given user directly, without UI prompt.
      *
      * @param packageName package name of the companion app
      * @param macAddress mac address of the device to associate
      * @param certificate The SHA256 digest of the companion app's signing certificate
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(android.Manifest.permission.ASSOCIATE_COMPANION_DEVICES)
@@ -2011,7 +2372,6 @@ public final class CompanionDeviceManager {
      * recorded by CompanionDeviceManager
      *
      * @deprecated use {@link #notifyDevicePresence(int, DevicePresenceEvent)} instead.
-     * @hide
      */
     @SystemApi
     @RequiresPermission(android.Manifest.permission.REQUEST_COMPANION_SELF_MANAGED)
@@ -2040,7 +2400,6 @@ public final class CompanionDeviceManager {
      * recorded by CompanionDeviceManager
      *
      * @deprecated use {@link #notifyDevicePresence(int, DevicePresenceEvent)} instead.
-     * @hide
      */
     @SystemApi
     @RequiresPermission(android.Manifest.permission.REQUEST_COMPANION_SELF_MANAGED)
@@ -2071,8 +2430,6 @@ public final class CompanionDeviceManager {
      * @param associationId the unique {@link AssociationInfo#getId ID} assigned to the Association
      * recorded by CompanionDeviceManager
      * @param event for device presence
-     *
-     * @hide
      */
     @SystemApi
     @RequiresPermission(android.Manifest.permission.REQUEST_COMPANION_SELF_MANAGED)
@@ -2157,8 +2514,6 @@ public final class CompanionDeviceManager {
 
         try {
             PendingIntent pendingIntent = mService.buildPermissionTransferUserConsentIntent(
-                    mContext.getOpPackageName(),
-                    mContext.getUserId(),
                     associationId);
             if (pendingIntent == null) {
                 return null;
@@ -2198,8 +2553,7 @@ public final class CompanionDeviceManager {
         }
 
         try {
-            return mService.isPermissionTransferUserConsented(mContext.getOpPackageName(),
-                    mContext.getUserId(), associationId);
+            return mService.isPermissionTransferUserConsented(associationId);
         } catch (RemoteException e) {
             ExceptionUtils.propagateIfInstanceOf(e.getCause(), DeviceNotAssociatedException.class);
             throw e.rethrowFromSystemServer();
@@ -2218,8 +2572,8 @@ public final class CompanionDeviceManager {
      *                      of the companion device recorded by CompanionDeviceManager
      * @throws DeviceNotAssociatedException Exception if the companion device is not associated
      * @deprecated Use {@link #startSystemDataTransfer(int, Executor, OutcomeReceiver)} instead.
-     * @hide
      */
+    @Hide
     @Deprecated
     @UserHandleAware
     public void startSystemDataTransfer(int associationId) throws DeviceNotAssociatedException {
@@ -2229,8 +2583,7 @@ public final class CompanionDeviceManager {
         }
 
         try {
-            mService.startSystemDataTransfer(mContext.getOpPackageName(), mContext.getUserId(),
-                    associationId, null);
+            mService.startSystemDataTransfer(associationId, null);
         } catch (RemoteException e) {
             ExceptionUtils.propagateIfInstanceOf(e.getCause(), DeviceNotAssociatedException.class);
             throw e.rethrowFromSystemServer();
@@ -2266,7 +2619,7 @@ public final class CompanionDeviceManager {
         }
 
         try {
-            mService.startSystemDataTransfer(mContext.getOpPackageName(), mContext.getUserId(),
+            mService.startSystemDataTransfer(
                     associationId, new SystemDataTransferCallbackProxy(executor, result));
         } catch (RemoteException e) {
             ExceptionUtils.propagateIfInstanceOf(e.getCause(), DeviceNotAssociatedException.class);
@@ -2278,8 +2631,8 @@ public final class CompanionDeviceManager {
      * Checks whether the calling companion application is currently bound.
      *
      * @return true if application is bound, false otherwise
-     * @hide
      */
+    @Hide
     @UserHandleAware
     public boolean isCompanionApplicationBound() {
         if (mService == null) {
@@ -2302,7 +2655,6 @@ public final class CompanionDeviceManager {
      * DO NOT USE outside of testing.
      *
      * @param override 0 for default, 1 for raw, 2 for secure.
-     * @hide
      */
     @TestApi
     @SuppressLint("UnflaggedApi")
@@ -2358,6 +2710,9 @@ public final class CompanionDeviceManager {
      * key will be obsoleted. Therefore, the returned {@link DeviceId} is the one that contains
      * the newly assigned key and should be used for subsequent operations.
      *
+     * <p>Calling this method also refreshes the association's
+     * {@link AssociationInfo#getAssociationToken()}.
+     *
      * <p>This device id also helps the system uniquely identify your device for efficient device
      * management and prevents duplicate entries.
      *
@@ -2368,6 +2723,7 @@ public final class CompanionDeviceManager {
      * @param deviceId to be used as device identifier to represent the associated device.
      *
      * @see AssociationInfo#getDeviceId()
+     * @see AssociationInfo#getAssociationToken()
      */
     @FlaggedApi(Flags.FLAG_ASSOCIATION_VERIFICATION)
     @Nullable
@@ -2391,7 +2747,6 @@ public final class CompanionDeviceManager {
      * @param deviceId A device id represents a device identifier managed by the companion app.
      *
      * @see #createAndSetDeviceId(int, DeviceId)
-     * @hide
      */
     @FlaggedApi(Flags.FLAG_ASSOCIATION_VERIFICATION)
     @UserHandleAware
@@ -2405,9 +2760,8 @@ public final class CompanionDeviceManager {
     /**
      * Per-user variant of {@link CompanionDeviceManager#getAssociationByDeviceId(DeviceId)}
      * for internal system use.
-     *
-     * @hide
      */
+    @Hide
     @RequiresPermission(Manifest.permission.ACCESS_COMPANION_INFO)
     @Nullable
     public AssociationInfo getAssociationByDeviceId(@UserIdInt int userId,
@@ -2422,6 +2776,36 @@ public final class CompanionDeviceManager {
     }
 
     /**
+     * Returns the association with the given association token for internal system use.
+     *
+     * @param associationToken the association token of the association.
+     */
+    @Hide
+    @RequiresPermission(Manifest.permission.ACCESS_COMPANION_INFO)
+    @Nullable
+    public AssociationInfo getAssociationByAssociationToken(@NonNull UUID associationToken) {
+        return getAssociationByAssociationToken(mContext.getUserId(), associationToken);
+    }
+
+    /**
+     * Per-user variant of {@link CompanionDeviceManager#getAssociationByAssociationToken(UUID)}
+     * for internal system use.
+     */
+    @Hide
+    @RequiresPermission(Manifest.permission.ACCESS_COMPANION_INFO)
+    @Nullable
+    public AssociationInfo getAssociationByAssociationToken(@UserIdInt int userId,
+            @NonNull UUID associationToken) {
+        Objects.requireNonNull(associationToken, "associationToken cannot be null.");
+
+        try {
+            return mService.getAssociationByAssociationToken(userId, new ParcelUuid(associationToken));
+        } catch (RemoteException e) {
+            throw e.rethrowFromSystemServer();
+        }
+    }
+
+    /**
      * Sets the metadata for this device. If the metadata for the feature is already set, then
      * it will be overwritten. The client feature service can use this metadata to store
      * feature-relevant data to be shared with associated devices.
@@ -2429,9 +2813,8 @@ public final class CompanionDeviceManager {
      * @param userId The user id of the user for which this metadata is set.
      * @param feature The feature name for this metadata.
      * @param value The bundle containing feature-relevant metadata.
-     *
-     * @hide
      */
+    @Hide
     @FlaggedApi(Flags.FLAG_ENABLE_DATA_SYNC)
     @RequiresPermission(android.Manifest.permission.MANAGE_COMPANION_DEVICES)
     public void setLocalMetadata(@UserIdInt int userId, @NonNull @FeatureName String feature,
@@ -2456,9 +2839,8 @@ public final class CompanionDeviceManager {
      * Queries the locally stored device metadata.
      *
      * @param userId The user id of the user whose metadata is being queried.
-     *
-     * @hide
      */
+    @Hide
     @FlaggedApi(Flags.FLAG_ENABLE_DATA_SYNC)
     @RequiresPermission(android.Manifest.permission.MANAGE_COMPANION_DEVICES)
     @NonNull
@@ -2527,7 +2909,6 @@ public final class CompanionDeviceManager {
      * @param associationIds The array of association IDs to target with this action.
      *
      * @see #setOnActionResultListener(int[], String, Executor, BiConsumer)
-     * @hide
      */
     @SystemApi
     @FlaggedApi(Flags.FLAG_ENABLE_DATA_SYNC)
@@ -2607,7 +2988,6 @@ public final class CompanionDeviceManager {
      * the requests.
      *
      * @param allowList A list of service component names to allow, or {@code null} to disable.
-     * @hide
      */
     @TestApi
     @FlaggedApi(Flags.FLAG_ENABLE_DATA_SYNC)
@@ -2630,8 +3010,8 @@ public final class CompanionDeviceManager {
      *
      * @param associationId id of the device association
      * @return {@code true} if the device is present, {@code false} otherwise.
-     * @hide
      */
+    @Hide
     @RequiresPermission("android.Manifest.permission.MANAGE_COMPANION_DEVICES")
     public boolean isDevicePresent(int associationId) {
         if (mService == null) {
@@ -2641,6 +3021,32 @@ public final class CompanionDeviceManager {
 
         try {
             return mService.isDevicePresent(associationId);
+        } catch (RemoteException e) {
+            throw e.rethrowFromSystemServer();
+        }
+    }
+
+    /**
+     * Checks if a device is present for a given association id matching the specified protocol.
+     *
+     * <p>Caller must be system UID.
+     *
+     * @param associationId id of the device association
+     * @param protocol protocol to check (e.g. {@link #PROTOCOL_BT}, {@link #PROTOCOL_BLE})
+     * @return {@code true} if the device is present via the specified protocol,
+     *         {@code false} otherwise.
+     * @see #startObservingDevicePresence(ObservingDevicePresenceRequest)
+     * @see #notifyDevicePresence(int, DevicePresenceEvent)
+     */
+    @Hide
+    public boolean isDevicePresent(int associationId, @PresenceProtocol int protocol) {
+        if (mService == null) {
+            Log.w(TAG, "CompanionDeviceManager service is not available.");
+            return false;
+        }
+
+        try {
+            return mService.isDevicePresentByProtocol(associationId, protocol);
         } catch (RemoteException e) {
             throw e.rethrowFromSystemServer();
         }
@@ -2696,6 +3102,39 @@ public final class CompanionDeviceManager {
         }
     }
 
+    private static class TrustPairingCallbackProxy extends ITrustPairingCallback.Stub {
+        private final Executor mExecutor;
+        private final TrustPairingCallback mCallback;
+
+        TrustPairingCallbackProxy(@NonNull Executor executor,
+                @NonNull TrustPairingCallback callback) {
+            mExecutor = executor;
+            mCallback = callback;
+        }
+
+        @Override
+        public void onTrustPairingPending(IntentSender intentSender) {
+            mExecutor.execute(() -> mCallback.onTrustPairingPending(intentSender));
+        }
+
+        @Override
+        public void onTrustPairingCanceledFromRemote(AssociationInfo association,
+                IntentSender cancelIntentSender) {
+            mExecutor.execute(() -> mCallback.onTrustPairingCanceledFromRemote(association,
+                    cancelIntentSender));
+        }
+
+        @Override
+        public void onDeviceTrusted(AssociationInfo association) {
+            mExecutor.execute(() -> mCallback.onDeviceTrusted(association));
+        }
+
+        @Override
+        public void onFailure(@TrustErrorCode int errorCode) {
+            mExecutor.execute(() -> mCallback.onFailure(errorCode));
+        }
+    }
+
     private static class OnAssociationsChangedListenerProxy
             extends IOnAssociationsChangedListener.Stub {
         private final Executor mExecutor;
@@ -2725,6 +3164,7 @@ public final class CompanionDeviceManager {
         }
 
         @Override
+        @RequiresNoPermission
         public void onTransportsChanged(@NonNull List<AssociationInfo> associations) {
             mExecutor.execute(() -> mListener.accept(associations));
         }
@@ -2759,6 +3199,7 @@ public final class CompanionDeviceManager {
         }
 
         @Override
+        @RequiresNoPermission
         public void onTransportEvent(int eventCode) {
             mExecutor.execute(() -> mListener.accept(eventCode));
         }
@@ -2869,6 +3310,9 @@ public final class CompanionDeviceManager {
                 } catch (IOException e) {
                     if (!mStopped) {
                         Log.w(TAG, "Trouble during outgoing transport", e);
+                    }
+                } finally {
+                    if (!mStopped) {
                         stop();
                     }
                 }
@@ -2879,6 +3323,9 @@ public final class CompanionDeviceManager {
                 } catch (IOException e) {
                     if (!mStopped) {
                         Log.w(TAG, "Trouble during incoming transport", e);
+                    }
+                } finally {
+                    if (!mStopped) {
                         stop();
                     }
                 }

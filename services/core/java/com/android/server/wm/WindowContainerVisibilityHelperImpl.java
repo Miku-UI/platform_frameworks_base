@@ -57,8 +57,8 @@ final class WindowContainerVisibilityHelperImpl implements WindowContainerVisibi
             return TASK_FRAGMENT_VISIBILITY_INVISIBLE;
         }
 
-        if (Flags.enablePresentationStopsTopTaskBugfix() && current.mWmService
-                .mPresentationController.shouldOccludeActivities(current.getDisplayId())) {
+        if (current.mWmService.mPresentationController.shouldOccludeActivities(
+                current.getDisplayId())) {
             return TASK_FRAGMENT_VISIBILITY_INVISIBLE;
         }
 
@@ -134,7 +134,8 @@ final class WindowContainerVisibilityHelperImpl implements WindowContainerVisibi
             }
 
             // Must fill the parent to affect visibility.
-            boolean affectsSiblingVisibility = other.fillsParentBounds();
+            boolean affectsSiblingVisibility = other.asActivityRecord() != null
+                    || other.matchParentBounds();
             // It also must have filling content itself, to prevent empty or only partially
             // occluding containers from affecting visibility.
             affectsSiblingVisibility &= other.hasFillingContent();
@@ -218,7 +219,8 @@ final class WindowContainerVisibilityHelperImpl implements WindowContainerVisibi
                 // parent.
                 return false;
             }
-            if (child.fillsParentBounds() && child.hasFillingContent()) {
+            if ((child.asActivityRecord() != null || child.matchParentBounds())
+                    && child.hasFillingContent()) {
                 // At least one child fills this container and has content filling itself.
                 return true;
             }
@@ -235,14 +237,15 @@ final class WindowContainerVisibilityHelperImpl implements WindowContainerVisibi
                         if (adjacentVisibilityHelper.occludesParent()) {
                             return true;
                         } else {
-                            if (Flags.partialTranslucentActivityEmbedding() && i == 0
-                                    && current.asTask() != null && current.asTask().isLeafTask()
-                                    && adjacentVisibilityHelper.containsOccludingTaskFragment()) {
-                                // For adjacent TFs in leaf Task (Activity Embedding), if any of the
-                                // adjacent TFs is occluding while there is no other sibling below,
-                                // treating them as occluding.
-                                // We do this because a partial translucent Activity Embedding task
-                                // in general provide a bad UX.
+                            if ((Flags.treatLeafTaskWithAdjacentTfAsOccluding() || i == 0)
+                                    && current.asTask() != null
+                                    && current.asTask().isLeafTask()
+                                    && adjacentVisibilityHelper
+                                            .containsOccludingTaskFragment()) {
+                                // For adjacent TFs in leaf Task (Activity Embedding), if any of
+                                // the adjacent TFs is occluding, treating them as occluding.
+                                // We do this because a partial translucent Activity Embedding
+                                // task in general provide a bad UX.
                                 return true;
                             }
                             adjacentVisibilityHelper = null;
@@ -427,14 +430,13 @@ final class WindowContainerVisibilityHelperImpl implements WindowContainerVisibi
                                 // return early if the adjacent TFs are opaque.
                                 return true;
                             } else {
-                                if (Flags.partialTranslucentActivityEmbedding() && i == 0
+                                if ((Flags.treatLeafTaskWithAdjacentTfAsOccluding() || i == 0)
                                         && container.asTask() != null
                                         && container.asTask().isLeafTask()
                                         && adjacentVisibilityHelper
                                         .containsOccludingTaskFragment()) {
                                     // For adjacent TFs in leaf Task (Activity Embedding), if any of
-                                    // the adjacent TFs is opaque while there is no other sibling
-                                    // below, treating them as opaque.
+                                    // the adjacent TFs is opaque, treating them as opaque.
                                     // We do this because a partial translucent Activity Embedding
                                     // task in general provide a bad UX.
                                     return true;
@@ -563,7 +565,7 @@ final class WindowContainerVisibilityHelperImpl implements WindowContainerVisibi
             final Rect bounds = tf.getBounds();
             for (int i = mTranslucentTaskFragments.size() - 1; i >= 0; i--) {
                 final TaskFragment taskFragment = mTranslucentTaskFragments.valueAt(i);
-                if (bounds.intersect(taskFragment.getBounds())) {
+                if (Rect.intersects(bounds, taskFragment.getBounds())) {
                     return true;
                 }
             }

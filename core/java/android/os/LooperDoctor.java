@@ -16,6 +16,8 @@
 
 package android.os;
 
+import android.annotation.Hide;
+import android.annotation.NonNull;
 import android.util.Log;
 
 import com.android.internal.dev.perfetto.sdk.PerfettoTrace;
@@ -23,6 +25,8 @@ import com.android.internal.dev.perfetto.sdk.PerfettoTrace;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.LockSupport;
 
 /**
@@ -45,9 +49,9 @@ import java.util.concurrent.locks.LockSupport;
  * <li><b>Actionable Diagnostics:</b> Integrates directly with Perfetto to emit trace triggers
  * and callstacks, providing immediate, actionable trace data rather than unactionable log spam.
  * </li></ul>
- *
- * @hide
  */
+@Hide
+@android.ravenwood.annotation.RavenwoodKeepWholeClass
 public final class LooperDoctor {
     private static final String TAG = "LooperDoctor";
     private static final boolean DEBUG = false;
@@ -56,8 +60,11 @@ public final class LooperDoctor {
         try {
             MethodHandles.Lookup l = MethodHandles.lookup();
             sMaxQueueLength = l.findVarHandle(LooperDoctor.class, "mMaxQueueLength", long.class);
-            sThreadRef = l.findStaticVarHandle(LooperDoctor.class, "sThreadRefValue",
-                    LooperDoctorThread.class);
+            // TODO(b/531073835): Revert this hack once the compiler bug is fixed.
+            // sThreadRef = l.findStaticVarHandle(LooperDoctor.class, "sThreadRefValue",
+            //        LooperDoctorThread.class);
+            sLastTriggerTimeMs = l.findVarHandle(LooperDoctor.class, "mLastTriggerTimeMs",
+                    long.class);
         } catch (ReflectiveOperationException e) {
             throw new ExceptionInInitializerError(e);
         }
@@ -77,6 +84,12 @@ public final class LooperDoctor {
         return (long) sMaxQueueLength.getOpaque(this);
     }
 
+    // Minimum interval between triggers.
+    private final long mMinTriggerIntervalMs;
+    @SuppressWarnings("UnusedVariable") // Accessed via sLastTriggerTimeMs VarHandle
+    private volatile long mLastTriggerTimeMs = 0;
+    private static final VarHandle sLastTriggerTimeMs;
+
     // Maximum amount of time we allow a handler to run before we consider it
     // to have timed out.
     private final long mMaxHandlerRuntimeMs;
@@ -87,17 +100,20 @@ public final class LooperDoctor {
     private static final long MESSAGE_DEADLINE_MS_DEFAULT = 5_000;
     private static final long MAX_QUEUE_LENGTH_DEFAULT = 1_000;
     private static final long MAX_HANDLER_RUNTIME_MS_DEFAULT = 500;
+    private static final long MIN_TRIGGER_INTERVAL_MS_DEFAULT = 6 * 60 * 60 * 1000L; // 6 hours
 
     private LooperDoctor(Builder builder) {
         mLateMessageThresholdMs = builder.mLateMessageThresholdMs;
         mMaxQueueLength = builder.mMaxQueueLength;
         mMaxHandlerRuntimeMs = builder.mMaxHandlerRuntimeMs;
+        mMinTriggerIntervalMs = builder.mMinTriggerIntervalMs;
     }
 
     public static class Builder {
         private long mLateMessageThresholdMs = MESSAGE_DEADLINE_MS_DEFAULT;
         private long mMaxQueueLength = MAX_QUEUE_LENGTH_DEFAULT;
         private long mMaxHandlerRuntimeMs = MAX_HANDLER_RUNTIME_MS_DEFAULT;
+        private long mMinTriggerIntervalMs = MIN_TRIGGER_INTERVAL_MS_DEFAULT;
 
         /**
          * How late a Message can be before we trigger data collection.
@@ -132,11 +148,35 @@ public final class LooperDoctor {
         }
 
         /**
+         * Minimum interval between triggers. Set to 0 to disable throttling.
+         */
+        public Builder setMinTriggerIntervalMs(long intervalMs) {
+            if (intervalMs >= 0) {
+                mMinTriggerIntervalMs = intervalMs;
+            }
+            return this;
+        }
+
+        /**
          * Allocate the Looper Doctor with the requested config, or defaults if no config
          * specified.
          */
         public LooperDoctor build() {
             return new LooperDoctor(this);
+        }
+    }
+
+    private static final LooperDoctor sLooperDoctor = new LooperDoctor.Builder().build();
+
+    /**
+     * Convenience function to install LooperDoctor on the Looper of a HandlerThread.
+     *
+     * @param thread The HandlerThread whose Looper we should install
+     *                a LooperDoctor onto.
+     */
+    public static void install(@NonNull HandlerThread thread) {
+        if (Flags.messageQueueMonitoringEnabled()) {
+            thread.getLooper().setLooperDoctor(sLooperDoctor);
         }
     }
 
@@ -161,7 +201,7 @@ public final class LooperDoctor {
      */
     public LooperDoctorAlarm notifyLooperStartedLooping(Thread looperThread) {
         maybeStartLooperDoctorThread();
-        return LooperDoctorThread.addAlarm(looperThread);
+        return LooperDoctorThread.addAlarm(this, looperThread);
     }
 
     // Leave the LooperDoctor Thread running for now.
@@ -206,8 +246,12 @@ public final class LooperDoctor {
             deadline = msg.enqueueTime;
         }
         if (now - deadline > mLateMessageThresholdMs) {
-            PerfettoTrace.activateTrigger(LOOPER_DOCTOR_TRIGGER_LATE_MESSAGE,
-                    PERFETTO_TRIGGER_WAIT_MS);
+            if (checkAndSetTriggerTime(now)) {
+                if (isMqTracingEnabled()) {
+                    PerfettoTrace.activateTrigger(LOOPER_DOCTOR_TRIGGER_LATE_MESSAGE,
+                            PERFETTO_TRIGGER_WAIT_MS);
+                }
+            }
         }
     }
 
@@ -219,8 +263,13 @@ public final class LooperDoctor {
     public void checkMessageQueueLength(long count) {
         long maxQueueLength = (long) sMaxQueueLength.getOpaque(this);
         if (count > maxQueueLength) {
-            PerfettoTrace.activateTrigger(LOOPER_DOCTOR_TRIGGER_QUEUE_LENGTH,
-                    PERFETTO_TRIGGER_WAIT_MS);
+            long now = SystemClock.uptimeMillis();
+            if (checkAndSetTriggerTime(now)) {
+                if (isMqTracingEnabled()) {
+                    PerfettoTrace.activateTrigger(LOOPER_DOCTOR_TRIGGER_QUEUE_LENGTH,
+                            PERFETTO_TRIGGER_WAIT_MS);
+                }
+            }
             // This is to keep from re-alerting on the same threshold breach.
             // We use cmpxchg to make sure concurrent threads don't multiply
             // this value multiple times. Error checking of the cmpxchg is not
@@ -231,10 +280,27 @@ public final class LooperDoctor {
         }
     }
 
+    private boolean checkAndSetTriggerTime(long now) {
+        long minInterval = mMinTriggerIntervalMs;
+        if (minInterval <= 0) {
+            return true;
+        }
+        while (true) {
+            long lastTrigger = (long) sLastTriggerTimeMs.getVolatile(this);
+            if (lastTrigger != 0 && now - lastTrigger < minInterval) {
+                return false;
+            }
+            if (sLastTriggerTimeMs.compareAndSet(this, lastTrigger, now)) {
+                return true;
+            }
+        }
+    }
+
     public static class LooperDoctorAlarm {
         public static final VarHandle sWhen;
         public volatile long mWhen = LooperDoctorThread.WAKEUP_NEVER;
         public Thread mLooperThread = null;
+        public LooperDoctor mDoctor = null;
 
         static {
             try {
@@ -253,7 +319,7 @@ public final class LooperDoctor {
      * @param alarm The LooperDoctorAlarm returned from startMonitorThread()
      */
     public void startMessageTimer(LooperDoctorAlarm alarm) {
-        LooperDoctorThread doctorThread = sThreadRefValue;
+        LooperDoctorThread doctorThread = sThreadRefValue.get();
         if (doctorThread == null) {
             // Thread not allocated yet, should be a rare case
             return;
@@ -303,21 +369,23 @@ public final class LooperDoctor {
         static final String THREAD_NAME = "LooperDoctorThread";
 
         static final CopyOnWriteArrayList<LooperDoctorAlarm> sList = new CopyOnWriteArrayList<>();
-        static final VarHandle sAlarmThreadCount;
-        static volatile long sAlarmThreadCountValue;
+        // TODO(b/531073835): Revert this hack once the compiler bug is fixed.
+        // static final VarHandle sAlarmThreadCount;
+        // static volatile long sAlarmThreadCountValue;
+        static final AtomicLong sAlarmThreadCountValue = new AtomicLong(0);
         static final long WAKEUP_NEVER = Long.MAX_VALUE;
         volatile long mNextWakeup = WAKEUP_NEVER;
         volatile boolean mShutdown = false;
 
-        static {
-            try {
-                MethodHandles.Lookup l = MethodHandles.lookup();
-                sAlarmThreadCount = l.findStaticVarHandle(LooperDoctor.LooperDoctorThread.class,
-                        "sAlarmThreadCountValue", long.class);
-            } catch (ReflectiveOperationException e) {
-                throw new ExceptionInInitializerError(e);
-            }
-        }
+        // static {
+        //     try {
+        //         MethodHandles.Lookup l = MethodHandles.lookup();
+        //         sAlarmThreadCount = l.findStaticVarHandle(LooperDoctor.LooperDoctorThread.class,
+        //                 "sAlarmThreadCountValue", long.class);
+        //     } catch (ReflectiveOperationException e) {
+        //         throw new ExceptionInInitializerError(e);
+        //     }
+        // }
 
         LooperDoctorThread() {
             super(THREAD_NAME);
@@ -341,12 +409,17 @@ public final class LooperDoctor {
                         continue;
                     }
                     if (alarmWhen <= now) {
-                        PerfettoTrace.activateTrigger(LOOPER_DOCTOR_TRIGGER_LATE_HANDLER,
-                                PERFETTO_TRIGGER_WAIT_MS);
-                        PerfettoTrace.expensiveDebugCallStack(PerfettoCategories.MQ_CATEGORY,
-                                LOOPER_DOCTOR_EVENT_LATE_HANDLER,
-                                alarm.mLooperThread.getStackTrace()).emit();
-
+                        LooperDoctor doctor = alarm.mDoctor;
+                        if (doctor != null && isMqTracingEnabled()) {
+                            if (doctor.checkAndSetTriggerTime(now)) {
+                                PerfettoTrace.expensiveDebugCallStack(
+                                        PerfettoCategories.MQ_CATEGORY,
+                                        LOOPER_DOCTOR_EVENT_LATE_HANDLER,
+                                        alarm.mLooperThread.getStackTrace()).emit();
+                                PerfettoTrace.activateTrigger(LOOPER_DOCTOR_TRIGGER_LATE_HANDLER,
+                                        PERFETTO_TRIGGER_WAIT_MS);
+                            }
+                        }
                         // cmpxchg in case we race with the looper
                         // If this fails we can expect a new alarm was set.
                         // If we need to recheck this value the setter will have unparked our
@@ -377,8 +450,9 @@ public final class LooperDoctor {
             }
         }
 
-        private static LooperDoctorAlarm addAlarm(Thread looperThread) {
+        private static LooperDoctorAlarm addAlarm(LooperDoctor doctor, Thread looperThread) {
             LooperDoctorAlarm alarm = new LooperDoctorAlarm();
+            alarm.mDoctor = doctor;
             alarm.mLooperThread = looperThread;
             LooperDoctorThread.sList.add(alarm);
             return alarm;
@@ -394,8 +468,10 @@ public final class LooperDoctor {
      * Must eventually call maybeStopLooperDoctorThread() to release the reference.
      */
     private void maybeStartLooperDoctorThread() {
-        long count = (long) LooperDoctorThread.sAlarmThreadCount
-                .getAndAddAcquire(1L);
+        // TODO(b/531073835): Revert this hack once the compiler bug is fixed.
+        // long count = (long) LooperDoctorThread.sAlarmThreadCount
+        //         .getAndAddAcquire(1L);
+        long count = LooperDoctorThread.sAlarmThreadCountValue.getAndAdd(1L);
         if (count == 0) {
             // First ref starts the thread
             // New refs are fine to race as we are careful to check for nullness of sThreadRef in
@@ -410,7 +486,7 @@ public final class LooperDoctor {
             }
 
             LooperDoctorThread thread = new LooperDoctorThread();
-            sThreadRefValue = thread;
+            sThreadRefValue.set(thread);
             thread.start();
         }
     }
@@ -422,9 +498,11 @@ public final class LooperDoctor {
     private void maybeStopLooperDoctorThread() {
         // Keep a copy of sThreadRef because if the count goes to zero it can be clobbered
         // by the next caller of maybeStartLooperDoctorThread()
-        LooperDoctorThread thread = sThreadRefValue;
-        long count = (long) LooperDoctorThread.sAlarmThreadCount
-                .getAndAdd(-1L);
+        LooperDoctorThread thread = sThreadRefValue.get();
+        // TODO(b/531073835): Revert this hack once the compiler bug is fixed.
+        // long count = (long) LooperDoctorThread.sAlarmThreadCount
+        //         .getAndAdd(-1L);
+        long count = LooperDoctorThread.sAlarmThreadCountValue.getAndAdd(-1L);
 
         if (count == 1) {
             // Last ref stops the thread.
@@ -437,7 +515,7 @@ public final class LooperDoctor {
             // Swap out the reference for a null pointer so this can be gc'd
             // We don't care if this fails as it means another (starting) thread already made
             // the reference unreachable by overwriting it with a fresh thread.
-            sThreadRef.compareAndExchange(thread, (LooperDoctorThread) null);
+            sThreadRefValue.compareAndSet(thread, null);
 
             thread.mShutdown = true;
             LockSupport.unpark(thread);
@@ -449,6 +527,13 @@ public final class LooperDoctor {
         }
     }
 
-    private static final VarHandle sThreadRef;
-    private static volatile LooperDoctorThread sThreadRefValue;
+    private static boolean isMqTracingEnabled() {
+        return PerfettoCategories.MQ_CATEGORY.isEnabled();
+    }
+
+    // TODO(b/531073835): Revert this hack once the compiler bug is fixed.
+    // private static final VarHandle sThreadRef;
+    // private static volatile LooperDoctorThread sThreadRefValue;
+    private static final AtomicReference<LooperDoctorThread> sThreadRefValue =
+            new AtomicReference<>(null);
 }

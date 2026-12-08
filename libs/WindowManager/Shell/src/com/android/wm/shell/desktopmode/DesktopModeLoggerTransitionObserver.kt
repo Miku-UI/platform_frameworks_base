@@ -20,6 +20,8 @@ import android.app.ActivityManager.RunningTaskInfo
 import android.app.ActivityTaskManager.INVALID_TASK_ID
 import android.app.TaskInfo
 import android.app.WindowConfiguration.WINDOWING_MODE_FREEFORM
+import android.content.Context
+import android.os.Handler
 import android.os.IBinder
 import android.os.SystemProperties
 import android.os.Trace
@@ -27,7 +29,6 @@ import android.util.SparseArray
 import android.view.SurfaceControl
 import android.view.WindowManager
 import android.view.WindowManager.TRANSIT_OPEN
-import android.window.DesktopExperienceFlags
 import android.window.TransitionInfo
 import android.window.TransitionInfo.FLAG_MOVED_TO_TOP
 import androidx.annotation.VisibleForTesting
@@ -38,24 +39,21 @@ import androidx.core.util.isNotEmpty
 import androidx.core.util.plus
 import androidx.core.util.putAll
 import androidx.core.util.size
+import com.android.internal.jank.Cuj.CUJ_DESKTOP_MODE_ENTER_MODE_KEYBOARD_SHORTCUT
+import com.android.internal.jank.Cuj.CUJ_DESKTOP_MODE_EXIT_MODE_KEYBOARD_SHORTCUT
+import com.android.internal.jank.InteractionJankMonitor
 import com.android.internal.protolog.ProtoLog
-import com.android.wm.shell.desktopmode.DesktopModeEventLogger.Companion.EnterReason
-import com.android.wm.shell.desktopmode.DesktopModeEventLogger.Companion.ExitReason
 import com.android.wm.shell.desktopmode.DesktopModeEventLogger.Companion.FocusReason
 import com.android.wm.shell.desktopmode.DesktopModeEventLogger.Companion.MinimizeReason
 import com.android.wm.shell.desktopmode.DesktopModeEventLogger.Companion.TaskUpdate
 import com.android.wm.shell.desktopmode.DesktopModeEventLogger.Companion.UnminimizeReason
-import com.android.wm.shell.desktopmode.DesktopModeTransitionTypes.TRANSIT_DESKTOP_MODE_END_DRAG_TO_DESKTOP
 import com.android.wm.shell.desktopmode.DesktopModeTransitionTypes.TRANSIT_DESKTOP_MODE_TASK_LIMIT_MINIMIZE
-import com.android.wm.shell.desktopmode.DesktopModeTransitionTypes.TRANSIT_ENTER_DESKTOP_FROM_APP_HANDLE_MENU_BUTTON
 import com.android.wm.shell.desktopmode.DesktopModeTransitionTypes.TRANSIT_ENTER_DESKTOP_FROM_KEYBOARD_SHORTCUT
-import com.android.wm.shell.desktopmode.DesktopModeTransitionTypes.TRANSIT_ENTER_DESKTOP_FROM_OVERVIEW_TASK_MENU
-import com.android.wm.shell.desktopmode.DesktopModeTransitionTypes.TRANSIT_EXIT_DESKTOP_MODE_HANDLE_MENU_BUTTON
 import com.android.wm.shell.desktopmode.DesktopModeTransitionTypes.TRANSIT_EXIT_DESKTOP_MODE_KEYBOARD_SHORTCUT
-import com.android.wm.shell.desktopmode.DesktopModeTransitionTypes.TRANSIT_EXIT_DESKTOP_MODE_TASK_DRAG
 import com.android.wm.shell.desktopmode.multidesks.DesksOrganizer
 import com.android.wm.shell.protolog.ShellProtoLogGroup.WM_SHELL_DESKTOP_MODE
 import com.android.wm.shell.shared.TransitionUtil
+import com.android.wm.shell.shared.annotations.ShellMainThread
 import com.android.wm.shell.shared.desktopmode.DesktopState
 import com.android.wm.shell.sysui.ShellInit
 import com.android.wm.shell.transition.Transitions
@@ -68,11 +66,14 @@ import kotlin.jvm.optionals.getOrNull
  * and other transitions that originate both within and outside shell.
  */
 class DesktopModeLoggerTransitionObserver(
+    private val context: Context,
     shellInit: ShellInit,
     private val desktopModeEventLogger: DesktopModeEventLogger,
     private val desktopTasksLimiter: Optional<DesktopTasksLimiter>,
     desktopState: DesktopState,
     private val desksOrganizer: DesksOrganizer,
+    @ShellMainThread private val mainHandler: Handler,
+    private val interactionJankMonitor: InteractionJankMonitor,
 ) : Transitions.TransitionObserver {
 
     init {
@@ -91,13 +92,12 @@ class DesktopModeLoggerTransitionObserver(
     // Caching whether the previous transition was exit to overview.
     private var wasPreviousTransitionExitToOverview: Boolean = false
 
-    // Caching whether the previous transition was exit due to screen off. This helps check if a
-    // following enter reason could be Screen On
-    private var wasPreviousTransitionExitByScreenOff: Boolean = false
-
     private var focusedFreeformTask: TaskInfo? = null
 
     @VisibleForTesting var isSessionActive: Boolean = false
+
+    // Caching the started keyboard CUJ on transition ready so we can end it on transition finish.
+    private val ongoingKeyboardShortcutCuj = mutableMapOf<IBinder, Int>()
 
     fun onInit() {
         SystemProperties.set(
@@ -158,16 +158,89 @@ class DesktopModeLoggerTransitionObserver(
             postTransitionVisibleFreeformTasks = postTransitionVisibleFreeformTasks,
             newFocusedFreeformTask = getNewFocusedFreeformTask(info),
         )
+        startKeyboardShortcutModeChangeJankCuj(info, transition)
         desktopModeEventLogger.logSessionExitIfNeeded()
         wasPreviousTransitionExitToOverview = info.isExitToRecentsTransition()
     }
 
     override fun onTransitionStarting(transition: IBinder) {}
 
-    override fun onTransitionMerged(merged: IBinder, playing: IBinder) {}
+    override fun onTransitionMerged(merged: IBinder, playing: IBinder) {
+        mergeKeyboardShortcutJankCuj(merged, playing)
+    }
 
     override fun onTransitionFinished(transition: IBinder, aborted: Boolean) {
         desktopModeEventLogger.logSessionExitIfNeeded()
+        endKeyboardShortcutJankCuj(transition, aborted)
+    }
+
+    private fun startKeyboardShortcutModeChangeJankCuj(info: TransitionInfo, transition: IBinder) {
+        val isEnter =
+            when (info.type) {
+                TRANSIT_ENTER_DESKTOP_FROM_KEYBOARD_SHORTCUT -> true
+                TRANSIT_EXIT_DESKTOP_MODE_KEYBOARD_SHORTCUT -> false
+                else -> return
+            }
+
+        val changedDeskIds =
+            info.changes
+                .filter { change -> desksOrganizer.isDeskChange(change) }
+                .mapNotNull { change -> change.taskInfo?.taskId }
+
+        if (changedDeskIds.isEmpty()) {
+            return
+        }
+
+        val taskChange =
+            info.changes.find { change ->
+                val deskAtEnd = desksOrganizer.getDeskAtEnd(change)
+                val enteringAndInDesk = isEnter && deskAtEnd in changedDeskIds
+                val exitingAndNotInDesk = !isEnter && deskAtEnd == null
+                (change.taskInfo?.isVisibleRequested == true) &&
+                    (enteringAndInDesk || exitingAndNotInDesk)
+            }
+
+        if (taskChange == null) {
+            return
+        }
+
+        val cuj =
+            if (isEnter) CUJ_DESKTOP_MODE_ENTER_MODE_KEYBOARD_SHORTCUT
+            else CUJ_DESKTOP_MODE_EXIT_MODE_KEYBOARD_SHORTCUT
+
+        val success =
+            interactionJankMonitor.begin(
+                InteractionJankMonitor.Configuration.Builder.withSurface(
+                    cuj,
+                    context,
+                    taskChange.leash,
+                    mainHandler,
+                )
+            )
+        if (success) ongoingKeyboardShortcutCuj[transition] = cuj
+    }
+
+    private fun mergeKeyboardShortcutJankCuj(merged: IBinder, playing: IBinder) {
+        val mergedCuj = ongoingKeyboardShortcutCuj.remove(merged) ?: return
+
+        val playingCuj = ongoingKeyboardShortcutCuj[playing]
+        if (playingCuj == null) {
+            ongoingKeyboardShortcutCuj[playing] = mergedCuj
+            return
+        }
+
+        if (playingCuj != mergedCuj) {
+            interactionJankMonitor.cancel(mergedCuj)
+        }
+    }
+
+    private fun endKeyboardShortcutJankCuj(transition: IBinder, aborted: Boolean) {
+        val cuj = ongoingKeyboardShortcutCuj.remove(transition) ?: return
+        if (aborted) {
+            interactionJankMonitor.cancel(cuj)
+        } else {
+            interactionJankMonitor.end(cuj)
+        }
     }
 
     fun onTaskVanished(taskInfo: RunningTaskInfo) {
@@ -400,18 +473,20 @@ class DesktopModeLoggerTransitionObserver(
         if (transitionInfo?.type == TRANSIT_DESKTOP_MODE_TASK_LIMIT_MINIMIZE) {
             return MinimizeReason.TASK_LIMIT
         }
-        val minimizingTask =
-            transition?.let { desktopTasksLimiter.getOrNull()?.getMinimizingTask(transition) }
-        if (minimizingTask?.taskId == taskInfo.taskId) {
+        val minimizingTask = transition?.let {
+            desktopTasksLimiter.getOrNull()?.getMinimizingTask(transition)
+        }
+        if (minimizingTask?.taskIds?.any { it == taskInfo.taskId } ?: false) {
             return minimizingTask.minimizeReason
         }
         return null
     }
 
     private fun getUnminimizeReason(transition: IBinder?, taskInfo: TaskInfo): UnminimizeReason? {
-        val unminimizingTask =
-            transition?.let { desktopTasksLimiter.getOrNull()?.getUnminimizingTask(transition) }
-        if (unminimizingTask?.taskId == taskInfo.taskId) {
+        val unminimizingTask = transition?.let {
+            desktopTasksLimiter.getOrNull()?.getUnminimizingTask(transition)
+        }
+        if (unminimizingTask?.taskIds?.any { it == taskInfo.taskId } ?: false) {
             return unminimizingTask.unminimizeReason
         }
         return null
@@ -450,81 +525,6 @@ class DesktopModeLoggerTransitionObserver(
             focusReason = focusChangedReason,
         )
     }
-
-    /** Get [EnterReason] for this session enter */
-    private fun getEnterReason(transitionInfo: TransitionInfo?): EnterReason {
-        val enterReason =
-            when {
-                transitionInfo?.type == WindowManager.TRANSIT_WAKE
-                // If there is a screen lock, desktop window entry is after dismissing keyguard
-                ||
-                    (transitionInfo?.type == WindowManager.TRANSIT_TO_BACK &&
-                        wasPreviousTransitionExitByScreenOff) -> EnterReason.SCREEN_ON
-                transitionInfo?.type == TRANSIT_DESKTOP_MODE_END_DRAG_TO_DESKTOP ->
-                    EnterReason.APP_HANDLE_DRAG
-                transitionInfo?.type == TRANSIT_ENTER_DESKTOP_FROM_APP_HANDLE_MENU_BUTTON ->
-                    EnterReason.APP_HANDLE_MENU_BUTTON
-                transitionInfo?.type == TRANSIT_ENTER_DESKTOP_FROM_OVERVIEW_TASK_MENU ->
-                    EnterReason.OVERVIEW_TASK_MENU
-                transitionInfo?.type == TRANSIT_ENTER_DESKTOP_FROM_KEYBOARD_SHORTCUT ->
-                    EnterReason.KEYBOARD_SHORTCUT_ENTER
-                // NOTE: the below condition also applies for EnterReason quickswitch
-                transitionInfo?.type == WindowManager.TRANSIT_TO_FRONT -> EnterReason.OVERVIEW
-                // Enter desktop mode from cancelled recents has no transition. Enter is detected on
-                // the
-                // next transition involving freeform windows.
-                // TODO(b/346564416): Modify logging for cancelled recents once it transition is
-                //  changed. Also see how to account to time difference between actual enter time
-                // and
-                //  time of this log. Also account for the missed session when exit happens just
-                // after
-                //  a cancelled recents.
-                wasPreviousTransitionExitToOverview -> EnterReason.OVERVIEW
-                transitionInfo?.type == WindowManager.TRANSIT_OPEN ->
-                    EnterReason.APP_FREEFORM_INTENT
-                else -> {
-                    ProtoLog.w(
-                        WM_SHELL_DESKTOP_MODE,
-                        "Unknown enter reason for transition type: %s",
-                        transitionInfo?.type ?: "null",
-                    )
-                    EnterReason.UNKNOWN_ENTER
-                }
-            }
-        wasPreviousTransitionExitByScreenOff = false
-        return enterReason
-    }
-
-    /** Get [ExitReason] for this session exit */
-    private fun getExitReason(transitionInfo: TransitionInfo?): ExitReason =
-        when {
-            transitionInfo?.type == WindowManager.TRANSIT_SLEEP -> {
-                wasPreviousTransitionExitByScreenOff = true
-                ExitReason.SCREEN_OFF
-            }
-            // TODO(b/384490301): differentiate back gesture / button exit from clicking the close
-            // button located in the window top corner.
-            transitionInfo?.type == WindowManager.TRANSIT_TO_BACK -> ExitReason.TASK_MOVED_TO_BACK
-            transitionInfo?.type == WindowManager.TRANSIT_CLOSE -> ExitReason.TASK_FINISHED
-            transitionInfo?.type == TRANSIT_EXIT_DESKTOP_MODE_TASK_DRAG -> ExitReason.DRAG_TO_EXIT
-            transitionInfo?.type == TRANSIT_EXIT_DESKTOP_MODE_HANDLE_MENU_BUTTON ->
-                ExitReason.APP_HANDLE_MENU_BUTTON_EXIT
-
-            transitionInfo?.type == TRANSIT_EXIT_DESKTOP_MODE_KEYBOARD_SHORTCUT ->
-                ExitReason.KEYBOARD_SHORTCUT_EXIT
-
-            transitionInfo?.isExitToRecentsTransition() == true ->
-                ExitReason.RETURN_HOME_OR_OVERVIEW
-            transitionInfo?.type == Transitions.TRANSIT_MINIMIZE -> ExitReason.TASK_MINIMIZED
-            else -> {
-                ProtoLog.w(
-                    WM_SHELL_DESKTOP_MODE,
-                    "Unknown exit reason for transition type: %s",
-                    transitionInfo?.type ?: "null",
-                )
-                ExitReason.UNKNOWN_EXIT
-            }
-        }
 
     /** Adds task to the saved copy of freeform taskId, transition change. Only used for testing. */
     @VisibleForTesting

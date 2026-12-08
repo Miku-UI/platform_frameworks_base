@@ -16,6 +16,7 @@
 
 package android.telephony.ims.stub;
 
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.IntRange;
 import android.annotation.NonNull;
@@ -43,7 +44,6 @@ import java.util.concurrent.Executor;
  * using the vendor ImsService.
  * <p>
  * See RCC.07 for more details on UCE as well as how UCE should be implemented.
- * @hide
  */
 @SystemApi
 public class RcsCapabilityExchangeImplBase {
@@ -105,7 +105,7 @@ public class RcsCapabilityExchangeImplBase {
      */
     public static final int COMMAND_CODE_NO_CHANGE = 10;
 
-    /**@hide*/
+    @Hide
     @Retention(RetentionPolicy.SOURCE)
     @IntDef(prefix = "COMMAND_CODE_", value = {
             COMMAND_CODE_SERVICE_UNKNOWN,

@@ -17,7 +17,12 @@ package com.android.settingslib.media;
 
 import static com.android.settingslib.media.LocalMediaManager.MediaDeviceState.STATE_SELECTED;
 
+import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothDevice;
+import android.content.BroadcastReceiver;
 import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.media.AudioAttributes;
 import android.media.AudioDeviceAttributes;
 import android.media.AudioDeviceCallback;
@@ -73,78 +78,57 @@ public final class InputRouteManager {
     private final Collection<InputDeviceCallback> mCallbacks = new CopyOnWriteArrayList<>();
     private final Object mCallbackLock = new Object();
 
+    private final BroadcastReceiver mBluetoothReceiver =
+            new BroadcastReceiver() {
+                @Override
+                public void onReceive(Context context, Intent intent) {
+                    String action = intent.getAction();
+                    if (BluetoothDevice.ACTION_ALIAS_CHANGED.equals(action)) {
+                        Slog.v(TAG, "Received ACTION_ALIAS_CHANGED");
+                        dispatchInputDeviceListUpdate();
+                    }
+                }
+            };
+
     @VisibleForTesting
     final AudioDeviceCallback mAudioDeviceCallback =
             new AudioDeviceCallback() {
                 @Override
                 public void onAudioDevicesAdded(@NonNull AudioDeviceInfo[] addedDevices) {
                     Slog.v(TAG, "onAudioDevicesAdded");
-                    applyDefaultSelectedTypeToAllPresets();
-
-                    // Activate the last hot plugged valid input device, to match the output device
-                    // behavior.
-                    AudioDeviceAttributes deviceAttributesToActivate = mSelectedDeviceAttributes;
-                    for (AudioDeviceInfo info : addedDevices) {
+                    for (AudioDeviceInfo deviceInfo : addedDevices) {
                         Slog.v(TAG,
                                 "onAudioDevicesAdded: enumerating"
-                                + ": type=" + info.getType()
-                                + ", name=" + info.getProductName()
-                                + ", isSource=" + info.isSource()
-                                + ", isSink=" + info.isSink());
-
-                        if (!info.isSource()) {
-                            continue;
-                        }
-
-                        @AudioDeviceType int type = info.getType();
-                        String addr = info.getAddress();
-                        // Since onAudioDevicesAdded is called not only when new device is hot
-                        // plugged, but also when the switcher dialog is opened, make sure to check
-                        // against existing device list and only activate if the device does not
-                        // exist previously.
-                        if (InputMediaDevice.isSupportedInputDevice(type)
-                                && findDeviceByTypeAndAddress(type, addr) == null) {
-                            Slog.v(TAG,
-                                    "onAudioDevicesAdded: updated type=" + type + ", addr=" + addr);
-                            deviceAttributesToActivate = createInputDeviceAttributes(type, addr);
-                        }
+                                + ": type=" + deviceInfo.getType()
+                                + ", name=" + deviceInfo.getProductName()
+                                + ", isSource=" + deviceInfo.isSource()
+                                + ", isSink=" + deviceInfo.isSink());
                     }
-
-                    // Only activate if we find a different valid input device. e.g. if none of the
-                    // addedDevices is supported input device, we don't need to activate anything.
-                    if (!mSelectedDeviceAttributes.equals(deviceAttributesToActivate)) {
-                        mSelectedDeviceAttributes = deviceAttributesToActivate;
-                        setPreferredDeviceForAllPresets(deviceAttributesToActivate);
-                    }
+                    // Process input device list updates on any device add/rm event.
+                    // For wired duplex accessories (e.g., USB headsets), race conditions in
+                    // ALSA/AudioService teardown mean onAudioDevicesRemoved probabilistically
+                    // reports only isSink without delivering a separate isSource callback.
+                    mSelectedDeviceAttributes = retrieveDefaultSelectedInputDeviceAttrs();
+                    dispatchInputDeviceListUpdate();
                 }
 
                 @Override
                 public void onAudioDevicesRemoved(@NonNull AudioDeviceInfo[] removedDevices) {
-                    for (AudioDeviceInfo info : removedDevices) {
+                    Slog.v(TAG, "onAudioDevicesRemoved");
+                    for (AudioDeviceInfo deviceInfo : removedDevices) {
                         Slog.v(TAG,
                                 "onAudioDevicesRemoved: enumerating"
-                                + ": type=" + info.getType()
-                                + ", name=" + info.getProductName()
-                                + ", isSource=" + info.isSource()
-                                + ", isSink=" + info.isSink());
-
-                        if (!info.isSource()) {
-                            continue;
-                        }
-
-                        @AudioDeviceType int type = info.getType();
-                        String addr = info.getAddress();
-                        // Only when the selected input got removed, apply default as fallback.
-                        if (InputMediaDevice.isSupportedInputDevice(type)
-                                && (mSelectedDeviceAttributes.getType() == type)
-                                && (mSelectedDeviceAttributes.getAddress().equals(addr))) {
-                            Slog.v(TAG,
-                                    "selected input is removed: updated type="
-                                    + type + ", addr=" + addr);
-                            applyDefaultSelectedTypeToAllPresets();
-                            break;
-                        }
+                                + ": type=" + deviceInfo.getType()
+                                + ", name=" + deviceInfo.getProductName()
+                                + ", isSource=" + deviceInfo.isSource()
+                                + ", isSink=" + deviceInfo.isSink());
                     }
+                    // Process input device list updates on any device add/rm event.
+                    // For wired duplex accessories (e.g., USB headsets), race conditions in
+                    // ALSA/AudioService teardown mean onAudioDevicesRemoved probabilistically
+                    // reports only isSink without delivering a separate isSource callback.
+                    mSelectedDeviceAttributes = retrieveDefaultSelectedInputDeviceAttrs();
+                    dispatchInputDeviceListUpdate();
                 }
             };
 
@@ -163,7 +147,21 @@ public final class InputRouteManager {
                 new HandlerExecutor(handler),
                 this::onPreferredDevicesForCapturePresetChangedListener);
 
-        applyDefaultSelectedTypeToAllPresets();
+        IntentFilter filter = new IntentFilter(BluetoothDevice.ACTION_ALIAS_CHANGED);
+        mContext.registerReceiver(mBluetoothReceiver, filter, null, handler);
+
+        mSelectedDeviceAttributes = retrieveDefaultSelectedInputDeviceAttrs();
+    }
+
+    /**
+     * Unregisters all callbacks and listeners. Should be called when this manager is no longer
+     * needed.
+     */
+    public void destroy() {
+        mAudioManager.unregisterAudioDeviceCallback(mAudioDeviceCallback);
+        mAudioManager.removeOnPreferredDevicesForCapturePresetChangedListener(
+                this::onPreferredDevicesForCapturePresetChangedListener);
+        mContext.unregisterReceiver(mBluetoothReceiver);
     }
 
     @VisibleForTesting
@@ -207,12 +205,6 @@ public final class InputRouteManager {
         return null;
     }
 
-    private void applyDefaultSelectedTypeToAllPresets() {
-        AudioDeviceAttributes deviceAttributes = retrieveDefaultSelectedInputDeviceAttrs();
-
-        mSelectedDeviceAttributes = deviceAttributes;
-        setPreferredDeviceForAllPresets(deviceAttributes);
-    }
 
     private AudioDeviceAttributes createInputDeviceAttributes(@AudioDeviceType int type,
             String address) {
@@ -258,7 +250,7 @@ public final class InputRouteManager {
                             getCurrentInputGain(),
                             isInputGainFixed(),
                             isSelected,
-                            getProductNameFromAudioDeviceInfo(info));
+                            getDeviceName(info));
             if (mediaDevice != null) {
                 if (isSelected) {
                     mInfoMediaManager.setDeviceState(mediaDevice, STATE_SELECTED);
@@ -302,6 +294,21 @@ public final class InputRouteManager {
         return productNameString;
     }
 
+    /**
+     * Selects an input device by its unique ID.
+     *
+     * @param deviceId The unique ID of the device to select.
+     */
+    public void selectDeviceById(@NonNull String deviceId) {
+        for (MediaDevice device : mInputMediaDevices) {
+            if (TextUtils.equals(device.getId(), deviceId)) {
+                selectDevice(device);
+                return;
+            }
+        }
+        Slog.w(TAG, "selectDeviceById: Device not found: " + deviceId);
+    }
+
     public void selectDevice(@NonNull MediaDevice device) {
         if (!(device instanceof InputMediaDevice inputMediaDevice)) {
             Slog.w(TAG, "This device is not an InputMediaDevice: " + device.getName());
@@ -329,20 +336,28 @@ public final class InputRouteManager {
                 + ", addr=" + mSelectedDeviceAttributes.getAddress());
         dispatchInputDeviceListUpdate();
         try {
-            setPreferredDeviceForAllPresets(mSelectedDeviceAttributes);
+            // The input routing via system setting takes effect on all capture presets.
+            for (int preset : PRESETS) {
+                mAudioManager.setPreferredDeviceForCapturePreset(preset, mSelectedDeviceAttributes);
+            }
+            if (isBluetoothInputDevice(mSelectedDeviceAttributes.getType())) {
+                // Route HOTWORD to built-in mic to avoid holding Bluetooth SCO connection open
+                // continuously, which would degrade audio quality (forcing HFP) and drain battery.
+                AudioDeviceAttributes builtinMic = createInputDeviceAttributes(
+                        AudioDeviceInfo.TYPE_BUILTIN_MIC, /* address= */ "bottom");
+                mAudioManager.setPreferredDeviceForCapturePreset(
+                        MediaRecorder.AudioSource.HOTWORD, builtinMic);
+            } else {
+                mAudioManager.setPreferredDeviceForCapturePreset(
+                        MediaRecorder.AudioSource.HOTWORD, mSelectedDeviceAttributes);
+            }
+
         } catch (IllegalArgumentException e) {
             Slog.e(
                     TAG,
                     "Illegal argument exception while setPreferredDeviceForAllPreset: "
                             + device.getName(),
                     e);
-        }
-    }
-
-    private void setPreferredDeviceForAllPresets(@NonNull AudioDeviceAttributes deviceAttributes) {
-        // The input routing via system setting takes effect on all capture presets.
-        for (@MediaRecorder.Source int preset : PRESETS) {
-            mAudioManager.setPreferredDeviceForCapturePreset(preset, deviceAttributes);
         }
     }
 
@@ -361,6 +376,34 @@ public final class InputRouteManager {
     public boolean isInputGainFixed() {
         // TODO (b/357123335): use real input gain implementation.
         return true;
+    }
+
+    private static boolean isBluetoothInputDevice(@AudioDeviceType int type) {
+        return type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+                || type == AudioDeviceInfo.TYPE_BLE_HEADSET
+                || type == AudioDeviceInfo.TYPE_BLE_HEARING_AID;
+    }
+
+    @Nullable
+    private String getDeviceName(AudioDeviceInfo info) {
+        if (isBluetoothInputDevice(info.getType())) {
+            String address = info.getAddress();
+            if (!TextUtils.isEmpty(address)) {
+                BluetoothAdapter btAdapter = BluetoothAdapter.getDefaultAdapter();
+                if (btAdapter != null) {
+                    try {
+                        BluetoothDevice btDevice = btAdapter.getRemoteDevice(address);
+                        String alias = btDevice.getAlias();
+                        if (!TextUtils.isEmpty(alias)) {
+                            return alias;
+                        }
+                    } catch (IllegalArgumentException e) {
+                        Slog.w(TAG, "Failed to get BT device for " + address, e);
+                    }
+                }
+            }
+        }
+        return getProductNameFromAudioDeviceInfo(info);
     }
 
     /** Callback for listening to input device changes. */

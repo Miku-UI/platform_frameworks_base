@@ -25,10 +25,10 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
@@ -46,15 +46,14 @@ import android.content.rollback.RollbackManager;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.MessageQueue;
-import android.os.SystemProperties;
-import android.platform.test.annotations.EnableFlags;
 import android.platform.test.flag.junit.SetFlagsRule;
 import android.util.SparseArray;
 
 import androidx.test.platform.app.InstrumentationRegistry;
 import androidx.test.runner.AndroidJUnit4;
 
-import com.android.dx.mockito.inline.extended.ExtendedMockito;
+import com.android.modules.utils.testing.ExtendedMockitoRule;
+import com.android.modules.utils.testing.TestableSystemProperties;
 import com.android.server.PackageWatchdog;
 import com.android.server.SystemConfig;
 import com.android.server.crashrecovery.CrashRecoveryUtils;
@@ -69,8 +68,6 @@ import org.junit.runner.RunWith;
 import org.mockito.Answers;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
-import org.mockito.MockitoSession;
-import org.mockito.quality.Strictness;
 import org.mockito.stubbing.Answer;
 
 import java.io.File;
@@ -78,7 +75,6 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.HashMap;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -108,8 +104,12 @@ public class RollbackPackageHealthObserverTest {
 
     @Rule
     public final SetFlagsRule mSetFlagsRule = new SetFlagsRule();
-    private HashMap<String, String> mSystemSettingsMap;
-    private MockitoSession mSession;
+    @Rule
+    public final ExtendedMockitoRule mockitoRule = new ExtendedMockitoRule.Builder(this)
+            .spyStatic(Environment.class)
+            .spyStatic(PackageWatchdog.class)
+            .addStaticMockFixtures(TestableSystemProperties::new)
+            .build();
     private static final String APP_A = "com.package.a";
     private static final String APP_B = "com.package.b";
     private static final String APP_C = "com.package.c";
@@ -127,37 +127,9 @@ public class RollbackPackageHealthObserverTest {
 
     @Before
     public void setup() {
-        mSession = ExtendedMockito.mockitoSession()
-                .initMocks(this)
-                .strictness(Strictness.LENIENT)
-                .spyStatic(Environment.class)
-                .spyStatic(PackageWatchdog.class)
-                .spyStatic(SystemProperties.class)
-                .startMocking();
-        mSystemSettingsMap = new HashMap<>();
-
         // Mock PackageWatchdog
         doAnswer((Answer<PackageWatchdog>) invocationOnMock -> mMockPackageWatchdog)
                 .when(() -> PackageWatchdog.getInstance(mMockContext));
-
-        // Mock SystemProperties setter and various getters
-        doAnswer((Answer<Void>) invocationOnMock -> {
-                    String key = invocationOnMock.getArgument(0);
-                    String value = invocationOnMock.getArgument(1);
-
-                    mSystemSettingsMap.put(key, value);
-                    return null;
-                }
-        ).when(() -> SystemProperties.set(anyString(), anyString()));
-
-        doAnswer((Answer<Boolean>) invocationOnMock -> {
-                    String key = invocationOnMock.getArgument(0);
-                    boolean defaultValue = invocationOnMock.getArgument(1);
-
-                    String storedValue = mSystemSettingsMap.get(key);
-                    return storedValue == null ? defaultValue : Boolean.parseBoolean(storedValue);
-                }
-        ).when(() -> SystemProperties.getBoolean(anyString(), anyBoolean()));
 
         try {
             when(mMockPackageManager.getPackageInfo(anyString(), anyInt())).then(inv -> {
@@ -181,12 +153,12 @@ public class RollbackPackageHealthObserverTest {
                 }
         ).when(() -> Environment.getDataDirectory());
 
-        SystemProperties.set(PROP_DISABLE_HIGH_IMPACT_ROLLBACK_FLAG, Boolean.toString(false));
+        TestableSystemProperties.set(PROP_DISABLE_HIGH_IMPACT_ROLLBACK_FLAG,
+                Boolean.toString(false));
     }
 
     @After
     public void tearDown() throws Exception {
-        mSession.finishMocking();
         deleteRollbackTimestampsTempFile();
     }
 
@@ -251,9 +223,14 @@ public class RollbackPackageHealthObserverTest {
     }
 
     @Test
-    public void testMayObservePackage_withoutAnyRollback() {
+    public void testMayObservePackage_withoutAnyRollback()
+            throws PackageManager.NameNotFoundException {
         RollbackPackageHealthObserver observer =
                 spy(new RollbackPackageHealthObserver(mMockContext));
+        ApplicationInfo info = new ApplicationInfo();
+        info.flags = ApplicationInfo.FLAG_PERSISTENT | ApplicationInfo.FLAG_SYSTEM;
+        when(mMockContext.getPackageManager()).thenReturn(mMockPackageManager);
+        when(mMockPackageManager.getApplicationInfo(APP_A, 0)).thenReturn(info);
         when(mMockContext.getSystemService(RollbackManager.class)).thenReturn(mRollbackManager);
         when(mRollbackManager.getAvailableRollbacks()).thenReturn(List.of());
         assertFalse(observer.mayObservePackage(APP_A));
@@ -280,12 +257,26 @@ public class RollbackPackageHealthObserverTest {
         RollbackPackageHealthObserver observer =
                 spy(new RollbackPackageHealthObserver(mMockContext));
         when(mMockContext.getSystemService(RollbackManager.class)).thenReturn(mRollbackManager);
-        when(mRollbackManager.getAvailableRollbacks()).thenReturn(List.of(mRollbackInfo));
-        when(mRollbackInfo.getPackages()).thenReturn(List.of(mPackageRollbackInfo));
         when(mMockContext.getPackageManager()).thenReturn(mMockPackageManager);
         when(mMockPackageManager.getApplicationInfo(APP_A, 0))
                 .thenThrow(new PackageManager.NameNotFoundException());
         assertFalse(observer.mayObservePackage(APP_A));
+        verify(mRollbackManager, never()).getAvailableRollbacks();
+    }
+
+    @Test
+    public void testMayObservePackage_forNonPersistentApp_doesNotQueryRollbackManager()
+            throws PackageManager.NameNotFoundException {
+        RollbackPackageHealthObserver observer =
+                spy(new RollbackPackageHealthObserver(mMockContext));
+        when(mMockContext.getSystemService(RollbackManager.class)).thenReturn(mRollbackManager);
+        when(mMockContext.getPackageManager()).thenReturn(mMockPackageManager);
+        ApplicationInfo info = new ApplicationInfo();
+        info.flags = 0; // Not persistent or system
+        when(mMockPackageManager.getApplicationInfo(APP_A, 0)).thenReturn(info);
+
+        assertFalse(observer.mayObservePackage(APP_A));
+        verify(mRollbackManager, never()).getAvailableRollbacks();
     }
 
     /**
@@ -527,6 +518,9 @@ public class RollbackPackageHealthObserverTest {
                 List.of(rollbackInfo1, rollbackInfo2));
         when(mMockContext.getPackageManager()).thenReturn(mMockPackageManager);
         when(mMockPackageManager.getModuleInfo(any(), eq(0))).thenReturn(null);
+        ApplicationInfo appCInfo = new ApplicationInfo();
+        appCInfo.flags = ApplicationInfo.FLAG_PERSISTENT | ApplicationInfo.FLAG_SYSTEM;
+        when(mMockPackageManager.getApplicationInfo(anyString(), anyInt())).thenReturn(appCInfo);
 
         observer.onExecuteHealthCheckMitigation(failedPackage,
                 PackageWatchdog.FAILURE_REASON_APP_CRASH, 1);
@@ -575,6 +569,9 @@ public class RollbackPackageHealthObserverTest {
                 List.of(rollbackInfo1, rollbackInfo2));
         when(mMockContext.getPackageManager()).thenReturn(mMockPackageManager);
         when(mMockPackageManager.getModuleInfo(any(), eq(0))).thenReturn(null);
+        ApplicationInfo appBInfo = new ApplicationInfo();
+        appBInfo.flags = ApplicationInfo.FLAG_PERSISTENT | ApplicationInfo.FLAG_SYSTEM;
+        when(mMockPackageManager.getApplicationInfo(anyString(), anyInt())).thenReturn(appBInfo);
 
         Instant expired =
                 Instant.now().minusMillis(DEFAULT_ROLLBACK_AVAILABILITY_DURATION_MILLIS)
@@ -628,6 +625,9 @@ public class RollbackPackageHealthObserverTest {
                 List.of(rollbackInfo1, rollbackInfo2));
         when(mMockContext.getPackageManager()).thenReturn(mMockPackageManager);
         when(mMockPackageManager.getModuleInfo(any(), eq(0))).thenReturn(null);
+        ApplicationInfo appCInfo2 = new ApplicationInfo();
+        appCInfo2.flags = ApplicationInfo.FLAG_PERSISTENT | ApplicationInfo.FLAG_SYSTEM;
+        when(mMockPackageManager.getApplicationInfo(anyString(), anyInt())).thenReturn(appCInfo2);
 
         observer.onExecuteHealthCheckMitigation(failedPackage,
                 PackageWatchdog.FAILURE_REASON_APP_CRASH, 1);
@@ -727,7 +727,8 @@ public class RollbackPackageHealthObserverTest {
     @Test
     public void onBootLoop_impactLevelHighDisableHighImpactRollback_onePackage()
             throws PackageManager.NameNotFoundException {
-        SystemProperties.set(PROP_DISABLE_HIGH_IMPACT_ROLLBACK_FLAG, Boolean.toString(true));
+        TestableSystemProperties.set(PROP_DISABLE_HIGH_IMPACT_ROLLBACK_FLAG,
+                Boolean.toString(true));
         VersionedPackage appAFrom = new VersionedPackage(APP_A, VERSION_CODE_2);
         VersionedPackage appATo = new VersionedPackage(APP_A, VERSION_CODE);
         PackageRollbackInfo packageRollbackInfo = new PackageRollbackInfo(appAFrom, appATo,
@@ -970,6 +971,9 @@ public class RollbackPackageHealthObserverTest {
                 List.of(rollbackInfo1, rollbackInfo2));
         when(mMockContext.getPackageManager()).thenReturn(mMockPackageManager);
         when(mMockPackageManager.getModuleInfo(any(), eq(0))).thenReturn(null);
+        ApplicationInfo appCInfo3 = new ApplicationInfo();
+        appCInfo3.flags = ApplicationInfo.FLAG_PERSISTENT | ApplicationInfo.FLAG_SYSTEM;
+        when(mMockPackageManager.getApplicationInfo(anyString(), anyInt())).thenReturn(appCInfo3);
 
         observer.onExecuteHealthCheckMitigation(failedPackage,
                 PackageWatchdog.FAILURE_REASON_APP_CRASH, 1);
@@ -1064,7 +1068,8 @@ public class RollbackPackageHealthObserverTest {
     @Test
     public void executeBootLoopMitigation_impactLevelHighKillSwitchTrue_rollbackHigh()
             throws PackageManager.NameNotFoundException {
-        SystemProperties.set(PROP_DISABLE_HIGH_IMPACT_ROLLBACK_FLAG, Boolean.toString(true));
+        TestableSystemProperties.set(PROP_DISABLE_HIGH_IMPACT_ROLLBACK_FLAG,
+                Boolean.toString(true));
         int rollbackId1 = 1;
         VersionedPackage appBFrom = new VersionedPackage(APP_B, VERSION_CODE_2);
         VersionedPackage appBTo = new VersionedPackage(APP_B, VERSION_CODE);

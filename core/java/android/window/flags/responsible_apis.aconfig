@@ -21,38 +21,10 @@ flag {
 }
 
 flag {
-    name: "bal_cover_intent_sender"
-    namespace: "responsible_apis"
-    description: "Cover IntentSender API in addition to PendingIntent."
-    bug: "405995292"
-}
-
-flag {
     name: "bal_dont_add_bal_token_in_set_allow_bg_activity_starts"
     namespace: "responsible_apis"
     description: "Do not add the BAL token in setAllowBgActivityStarts."
     bug: "447255745"
-}
-
-flag {
-    name: "bal_dont_bring_existing_background_task_stack_to_fg"
-    namespace: "responsible_apis"
-    description: "When starting a PendingIntent with ONLY creator privileges, don't bring the existing task stack to foreground"
-    bug: "296478675"
-}
-
-flag {
-    name: "bal_ignore_callback"
-    namespace: "responsible_apis"
-    description: "Do not use the callback to check if a token is valid."
-    bug: "447255745"
-}
-
-flag {
-    name: "bal_reduce_grace_period"
-    namespace: "responsible_apis"
-    description: "Changes to reduce or ideally remove the grace period exemption."
-    bug: "362575865"
 }
 
 flag {
@@ -63,10 +35,13 @@ flag {
 }
 
 flag {
-    name: "bal_respect_app_switch_state_when_check_bound_by_foreground_uid"
+    name: "bal_restrict_companion_bal"
     namespace: "responsible_apis"
-    description: "Prevent BAL based on it is bound by foreground Uid but the app switch is stopped."
-    bug: "283801068"
+    description: "Restrict companion apps from launching activities from the background."
+    bug: "525133623"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
 }
 
 flag {
@@ -84,5 +59,15 @@ flag {
     bug: "324089586"
     is_fixed_read_only: true
     is_exported: true
+}
+
+flag {
+    name: "bal_use_common_allowlisted_component_logic"
+    namespace: "responsible_apis"
+    description: "Use same logic to determine allowlisted components for both caller and real caller."
+    bug: "492076535"
+    metadata {
+        purpose: PURPOSE_BUGFIX
+    }
 }
 # keep-sorted end

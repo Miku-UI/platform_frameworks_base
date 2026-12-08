@@ -35,6 +35,7 @@ import static android.hardware.usb.UsbPortStatus.POWER_BRICK_STATUS_DISCONNECTED
 import static android.hardware.usb.UsbPortStatus.POWER_BRICK_STATUS_UNKNOWN;
 import static android.hardware.usb.InternalUsbDataSignalDisableReason.USB_DISABLE_REASON_APM;
 
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.app.ActivityManager;
 import android.app.KeyguardManager;
@@ -102,14 +103,13 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * AAPM Feature for managing and protecting USB data signal from attacks.
- *
- * @hide
  */
+@Hide
 public class UsbDataAdvancedProtectionHook extends AdvancedProtectionHook {
     private static final String TAG = "AdvancedProtectionUsb";
 
     private static final String APM_USB_FEATURE_NOTIF_CHANNEL = "APM_USB_SERVICE_NOTIF_CHANNEL";
-    private static final String CHANNEL_NAME = "ApmUsbProtectionUiNotificationChannel";
+    private static final String CHANNEL_NAME = "Advanced Protection USB";
     private static final String USB_DATA_PROTECTION_ENABLE_SYSTEM_PROPERTY =
             "ro.usb.data_protection.disable_when_locked.supported";
     private static final String USB_DATA_PROTECTION_REPLUG_REQUIRED_UPON_ENABLE_SYSTEM_PROPERTY =
@@ -604,8 +604,11 @@ public class UsbDataAdvancedProtectionHook extends AdvancedProtectionHook {
     }
 
     private boolean deviceHaveAndroidAutoConnection() {
-        if (mUsbManager.getAccessoryList() == null) return false;
-        for (UsbAccessory accessory : mUsbManager.getAccessoryList()) {
+        UsbAccessory[] accessoryList = mUsbManager.getAccessoryList();
+        if (accessoryList == null) {
+            return false;
+        }
+        for (UsbAccessory accessory : accessoryList) {
             // https://docs.partner.android.com/auto/resources/huig/huig_next/huig_head_next#R03-242
             if (accessory.getManufacturer().equals("Android")
                     && accessory.getModel().equals("Android Auto")) {

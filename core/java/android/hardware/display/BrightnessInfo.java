@@ -16,6 +16,7 @@
 
 package android.hardware.display;
 
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.os.Parcel;
 import android.os.Parcelable;
@@ -27,8 +28,8 @@ import java.lang.annotation.RetentionPolicy;
  * Data about the current brightness state.
  *
  * @see android.view.Display.getBrightnessInfo()
- * @hide
  */
+@Hide
 public final class BrightnessInfo implements Parcelable {
 
     @IntDef(prefix = {"HIGH_BRIGHTNESS_MODE_"}, value = {
@@ -246,4 +247,17 @@ public final class BrightnessInfo implements Parcelable {
         isBrightnessOverrideByWindow = source.readBoolean();
     }
 
+    @Override
+    public String toString() {
+        return "BrightnessInfo{"
+                + "brightness=" + brightness
+                + ", adjustedBrightness=" + adjustedBrightness
+                + ", brightnessMinimum=" + brightnessMinimum
+                + ", brightnessMaximum=" + brightnessMaximum
+                + ", highBrightnessMode=" + hbmToString(highBrightnessMode)
+                + ", highBrightnessTransitionPoint=" + highBrightnessTransitionPoint
+                + ", brightnessMaxReason=" + briMaxReasonToString(brightnessMaxReason)
+                + ", isBrightnessOverrideByWindow=" + isBrightnessOverrideByWindow
+                + '}';
+    }
 }

@@ -19,6 +19,7 @@ import static android.annotation.RestrictedForEnvironment.ENVIRONMENT_SDK_RUNTIM
 import static android.content.Intent.LOCAL_FLAG_FROM_SYSTEM;
 
 import android.Manifest;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
@@ -101,7 +102,7 @@ public class ShortcutManager {
      */
     public static final int FLAG_MATCH_CACHED = 1 << 3;
 
-    /** @hide */
+    @Hide
     @IntDef(flag = true, prefix = { "FLAG_MATCH_" }, value = {
             FLAG_MATCH_MANIFEST,
             FLAG_MATCH_DYNAMIC,
@@ -115,17 +116,12 @@ public class ShortcutManager {
     @UnsupportedAppUsage(maxTargetSdk = Build.VERSION_CODES.P, trackingBug = 115609023)
     private final IShortcutService mService;
 
-    /**
-     * @hide
-     */
+    @Hide
     public ShortcutManager(Context context, IShortcutService service) {
         mContext = context;
         mService = service;
     }
 
-    /**
-     * @hide
-     */
     @TestApi
     public ShortcutManager(Context context) {
         this(context, IShortcutService.Stub.asInterface(
@@ -351,8 +347,9 @@ public class ShortcutManager {
     }
 
     /**
-     * @hide old signature, kept for unit testing.
+     * old signature, kept for unit testing.
      */
+    @Hide
     public void disableShortcuts(@NonNull List<String> shortcutIds, int disabledMessageResId) {
         try {
             mService.disableShortcuts(mContext.getPackageName(), shortcutIds,
@@ -364,8 +361,9 @@ public class ShortcutManager {
     }
 
     /**
-     * @hide old signature, kept for unit testing.
+     * old signature, kept for unit testing.
      */
+    @Hide
     public void disableShortcuts(@NonNull List<String> shortcutIds, String disabledMessage) {
         disableShortcuts(shortcutIds, (CharSequence) disabledMessage);
     }
@@ -409,8 +407,9 @@ public class ShortcutManager {
 
 
     /**
-     * @hide old signature, kept for unit testing.
+     * old signature, kept for unit testing.
      */
+    @Hide
     public int getMaxShortcutCountForActivity() {
         return getMaxShortcutCountPerActivity();
     }
@@ -433,9 +432,8 @@ public class ShortcutManager {
      * before the rate limit counter is reset.
      *
      * @see #getRateLimitResetTime()
-     *
-     * @hide
      */
+    @Hide
     public int getRemainingCallCount() {
         try {
             return mService.getRemainingCallCount(mContext.getPackageName(), injectMyUserId());
@@ -449,9 +447,8 @@ public class ShortcutManager {
      *
      * @see #getRemainingCallCount()
      * @see System#currentTimeMillis()
-     *
-     * @hide
      */
+    @Hide
     public long getRateLimitResetTime() {
         try {
             return mService.getRateLimitResetTime(mContext.getPackageName(), injectMyUserId());
@@ -529,8 +526,15 @@ public class ShortcutManager {
     }
 
     /**
-     * Return {@code TRUE} if the app is running on a device whose default launcher supports
+     * Returns {@code true} if the app is running on a device whose default launcher supports
      * {@link #requestPinShortcut(ShortcutInfo, IntentSender)}.
+     *
+     * <p>Returns {@code false} if the default launcher does not support pinning, or if App Lock
+     * is currently enabled for the calling app. App Lock is a feature that allows users to
+     * require authentication before opening apps (see
+     * {@link android.content.pm.PackageManager#getEnableAppLockIntentForPackage}). Applications
+     * should re-query this method when returning to the foreground (e.g. in
+     * {@link android.app.Activity#onResume()}) to update shortcut pinning UI.
      *
      * <p>The return value may change in subsequent calls if the user changes the default launcher
      * app.
@@ -583,10 +587,12 @@ public class ShortcutManager {
      *    <a href="/guide/topics/ui/shortcuts/creating-shortcuts.html#pinned">
      *    Creating pinned shortcuts</a>.
      *
-     * @return {@code TRUE} if the launcher supports this feature.  Note the API will return without
-     *    waiting for the user to respond, so getting {@code TRUE} from this API does *not* mean
-     *    the shortcut was pinned successfully. {@code FALSE} if the launcher doesn't support this
+     * @return {@code true} if the launcher supports this feature.  Note the API will return without
+     *    waiting for the user to respond, so getting {@code true} from this API does *not* mean
+     *    the shortcut was pinned successfully. {@code false} if the launcher doesn't support this
      *    feature or if calling app belongs to a user-profile with items restricted on home screen.
+     *    If App Lock is enabled for the calling app, shortcut pinning requests will be rejected and
+     *    this method will return {@code false}.
      *
      * @see #isRequestPinShortcutSupported()
      * @see IntentSender
@@ -644,9 +650,8 @@ public class ShortcutManager {
      * even when technically it's not.  This method resets the throttling for this package.
      * For example, when the user sends an "inline reply" on a notification, the system UI will
      * call it.
-     *
-     * @hide
      */
+    @Hide
     public void onApplicationActive(@NonNull String packageName, @UserIdInt int userId) {
         try {
             mService.onApplicationActive(packageName, userId);
@@ -655,7 +660,10 @@ public class ShortcutManager {
         }
     }
 
-    /** @hide injection point */
+    /**
+     * injection point
+     */
+    @Hide
     @VisibleForTesting
     protected int injectMyUserId() {
         return mContext.getUserId();
@@ -667,7 +675,6 @@ public class ShortcutManager {
      *
      * @param filter IntentFilter that will be used to retrieve the matching {@link ShortcutInfo}s.
      * @return List of {@link ShareShortcutInfo}s that match the given IntentFilter.
-     * @hide
      */
     @WorkerThread
     @NonNull
@@ -684,17 +691,13 @@ public class ShortcutManager {
 
     /**
      * Represents the result of a query return by {@link #getShareTargets(IntentFilter)}.
-     *
-     * @hide
      */
     @SystemApi
     public static final class ShareShortcutInfo implements Parcelable {
         private final ShortcutInfo mShortcutInfo;
         private final ComponentName mTargetComponent;
 
-        /**
-         * @hide
-         */
+        @Hide
         public ShareShortcutInfo(@NonNull ShortcutInfo shortcutInfo,
                 @NonNull ComponentName targetComponent) {
             if (shortcutInfo == null) {
@@ -752,7 +755,6 @@ public class ShortcutManager {
      *
      * @param packageName Package to check for share targets.
      * @return True if the package has any share target definitions, False otherwise.
-     * @hide
      */
     @SystemApi
     public boolean hasShareTargets(@NonNull String packageName) {

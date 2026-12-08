@@ -19,6 +19,7 @@
     xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
     <string name="title_unknown_source_blocked" msgid="50770689337399043">"Потребна е дозвола"</string>
     <string name="title_install_blocked" msgid="8292546042865448054">"Инсталирањето е блокирано"</string>
+    <string name="title_three_button_unknown_source" msgid="958180097614673619">"Да му се дозволи на изворот &lt;b&gt;<xliff:g id="SOURCE_NAME">%1$s</xliff:g>&lt;/b&gt; да инсталира апликации?"</string>
     <string name="title_install_staging" msgid="6207460764383813714">"Се подготвува апликацијата…"</string>
     <string name="title_install" msgid="6806728682404990326">"Да се инсталира апликацијава?"</string>
     <string name="title_installing" msgid="3738380766257176010">"Се инсталира…"</string>
@@ -55,6 +56,19 @@
     <string name="title_restore_error_installer_disabled" msgid="6955341343521073762">"Оневозможено: <xliff:g id="INSTALLER_NAME">%1$s</xliff:g>"</string>
     <string name="title_restore_error_installer_absent" msgid="4650702260526161948">"<xliff:g id="INSTALLER_NAME">%1$s</xliff:g> не е инсталирана"</string>
     <string name="title_restore_error_generic" msgid="3675732737839176301">"Нешто тргна наопаку"</string>
+    <string name="title_registered_app_store_confirmation" msgid="504903973530142795">"Да се инсталира продавницава за апликации?"</string>
+    <string name="title_registered_app_store_update_confirmation" msgid="7271222209682821565">"Да се ажурира продавницава за апликации?"</string>
+    <string name="registered_app_store_registered" msgid="8421438933011653044">"Оваа продавница за апликации е регистрирана со Android"</string>
+    <string name="registered_app_store_perm_install_manage" msgid="1873319984220304793">"Ако ја инсталирате продавницава, ќе ѝ дозволите да инсталира и да управува со апликациите на вашиот уред"</string>
+    <string name="registered_app_store_perm_install_manage_update" msgid="8336580917488544568">"Продавницава може да инсталира и да управува со апликациите на вашиот уред"</string>
+    <string name="registered_app_store_reviews_managed" msgid="3857180408850168093">"Програмерот, <xliff:g id="DEVELOPER_NAME">%1$s</xliff:g>, управува со сите рецензии, преземања и ажурирања на апликациите"</string>
+    <string name="registered_app_store_reviews_managed_no_dev_name" msgid="4001549741780811645">"Програмерот на продавницата управува со сите рецензии, преземања и ажурирања на апликациите"</string>
+    <string name="see_store_terms_policies_support" msgid="887353135466976802">"Погледнете ги условите, правилата и поддршката на продавницата"</string>
+    <string name="registered_app_store_about_registered_stores" msgid="7586805527851175987"><annotation id="link">"Дознајте повеќе"</annotation>" за регистрираните продавници за апликации"</string>
+    <string name="title_store_installed" msgid="381818133713397157">"Продавницата е инсталирана"</string>
+    <string name="title_store_updated" msgid="5988721477410113270">"Продавницата е ажурирана"</string>
+    <string name="title_store_failed_not_installed" msgid="7138285309393543632">"Продавницата не е инсталирана"</string>
+    <string name="title_store_failed_not_updated" msgid="7028276721710630968">"Продавницата не е ажурирана"</string>
     <string name="message_update_owner_change" product="tablet" msgid="721928859405955082">"Апликацијава обично добива ажурирања од &lt;b&gt;<xliff:g id="EXISTING_UPDATE_OWNER">%1$s</xliff:g>&lt;/b&gt;. Со ажурирање од друг извор, може да добивате идни ажурирања од кој било извор на вашиот таблет. Функционалноста на апликацијата може да се промени."</string>
     <string name="message_update_owner_change" product="tv" msgid="7398850682198100493">"Апликацијава обично добива ажурирања од &lt;b&gt;<xliff:g id="EXISTING_UPDATE_OWNER">%1$s</xliff:g>&lt;/b&gt;. Со ажурирање од друг извор, може да добивате идни ажурирања од кој било извор на вашиот телевизор. Функционалноста на апликацијата може да се промени."</string>
     <string name="message_update_owner_change" product="default" msgid="8415571223941666411">"Апликацијава обично добива ажурирања од &lt;b&gt;<xliff:g id="EXISTING_UPDATE_OWNER">%1$s</xliff:g>&lt;/b&gt;. Со ажурирање од друг извор, може да добивате идни ажурирања од кој било извор на вашиот телефон. Функционалноста на апликацијата може да се промени."</string>
@@ -62,6 +76,10 @@
     <string name="message_external_source_blocked" product="tv" msgid="1394622045008552842">"За ваша безбедност, телевизорот нема дозвола за инсталирање непознати апликации од изворов во моментов. Ова може да го промените во „Поставки“."</string>
     <string name="message_external_source_blocked" product="watch" msgid="1532513823566863443">"За ваша безбедност, часовникот нема дозвола за инсталирање непознати апликации од изворов во моментов. Ова може да го промените во „Поставки“."</string>
     <string name="message_external_source_blocked" product="default" msgid="2781541659935183726">"За ваша безбедност, телефонот нема дозвола за инсталирање непознати апликации од изворов во моментов. Ова може да го промените во „Поставки“."</string>
+    <string name="message_three_button_unknown_source" product="default" msgid="5022996913479592411">"Вашиот уред во моментов не е конфигуриран да инсталира апликации од изворов. Ако му дозволите на изворов да инсталира апликации, може да ги изложите уредот и податоците на ризик. Може да управувате со дозволава во <xliff:g id="SETTINGS_LINK">%1$s</xliff:g>."</string>
+    <string name="message_three_button_unknown_source" product="tv" msgid="2585622159874000595">"Вашиот телевизор во моментов не е конфигуриран да инсталира апликации од изворов. Ако му дозволите на изворов да инсталира апликации, може да ги изложите уредот и податоците на ризик. Може да управувате со дозволава во <xliff:g id="SETTINGS_LINK">%1$s</xliff:g>."</string>
+    <string name="message_three_button_unknown_source" product="watch" msgid="2978261904238081367">"Вашиот часовник во моментов не е конфигуриран да инсталира апликации од изворов. Ако му дозволите на изворов да инсталира апликации, може да ги изложите уредот и податоците на ризик. Може да управувате со дозволава во <xliff:g id="SETTINGS_LINK">%1$s</xliff:g>."</string>
+    <string name="message_three_button_unknown_source" product="tablet" msgid="3724113402647536783">"Вашиот таблет во моментов не е конфигуриран да инсталира апликации од изворов. Ако му дозволите на изворов да инсталира апликации, може да ги изложите уредот и податоците на ризик. Може да управувате со дозволава во <xliff:g id="SETTINGS_LINK">%1$s</xliff:g>."</string>
     <string name="message_anonymous_source_warning" product="default" msgid="4012873091955414109">"Телефонот и личните податоци се поподложни на напади од непознати апликации. Ако ја инсталирате апликацијава, се согласувате дека вие сте одговорни за каква било штета на телефонот или загуба на податоци поради нејзиното користење."</string>
     <string name="message_anonymous_source_warning" product="tablet" msgid="5167072167473447125">"Таблетот и личните податоци се поподложни на напади од непознати апликации. Ако ја инсталирате апликацијава, се согласувате дека вие сте одговорни за каква било штета на таблетот или загуба на податоци поради нејзиното користење."</string>
     <string name="message_anonymous_source_warning" product="tv" msgid="6827454085562760175">"Телевизорот и личните податоци се поподложни на напади од непознати апликации. Ако ја инсталирате апликацијава, се согласувате дека вие сте одговорни за каква било штета на телевизорот или загуба на податоци поради нејзиното користење."</string>
@@ -127,6 +145,10 @@
     <string name="button_restore" msgid="4388317532933866637">"Врати"</string>
     <string name="button_uninstall_updates_system_app" msgid="5510230756003755497">"Деинсталирај ажурирања"</string>
     <string name="button_settings" msgid="3837571366246132287">"Поставки"</string>
+    <string name="button_settings_inline" msgid="9012788593689803568">"поставки"</string>
     <string name="button_retry" msgid="6736082260813816198">"Обидете се повторно"</string>
+    <string name="button_always_allow" msgid="3401056283520589832">"Секогаш дозволувај"</string>
+    <string name="button_allow_once" msgid="3024677838600258707">"Само овој пат"</string>
+    <string name="button_dont_allow" msgid="1666555952354189008">"Не дозволувај"</string>
     <string name="string_cloned_app_label" msgid="3596634458716024562">"Клон на <xliff:g id="PACKAGE_LABEL">%1$s</xliff:g>"</string>
 </resources>

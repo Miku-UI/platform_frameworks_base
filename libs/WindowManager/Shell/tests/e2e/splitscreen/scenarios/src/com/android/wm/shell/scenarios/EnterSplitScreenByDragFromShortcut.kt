@@ -48,24 +48,24 @@ constructor(val rotation: Rotation = Rotation.ROTATION_0) {
 
     @Before
     fun setup() {
-        Assume.assumeTrue(tapl.isTablet)
+        Assume.assumeTrue(tapl.launcherProcessInfo.isLargeScreen)
 
-        tapl.goHome()
+        device.pressHome()
         SplitScreenUtils.createShortcutOnHotseatIfNotExist(tapl, secondaryApp.appName)
         primaryApp.launchViaIntent(wmHelper)
         ChangeDisplayOrientationRule.setRotation(rotation)
 
         // TODO: b/349075982 - Remove once launcher rotation and checks are stable.
         tapl.expectedRotationCheckEnabled = false
-        tapl.setEnableRotation(true)
+        tapl.launcherProcessInfo.setEnableRotation(true)
         tapl.setExpectedRotation(rotation.value)
 
-        tapl.enableBlockTimeout(true)
+        tapl.launcherProcessInfo.enableBlockTimeout(true)
     }
 
     @Test
     open fun enterSplitScreenByDragFromShortcut() {
-        tapl.showTaskbarIfHidden()
+        tapl.launcherProcessInfo.showTaskbarIfHidden()
         tapl.launchedAppState.taskbar
             .getAppIcon(secondaryApp.appName)
             .openDeepShortcutMenu()
@@ -83,9 +83,10 @@ constructor(val rotation: Rotation = Rotation.ROTATION_0) {
     }
 
     @After
-    fun teardwon() {
+    fun teardown() {
         primaryApp.exit(wmHelper)
         secondaryApp.exit(wmHelper)
-        tapl.enableBlockTimeout(false)
+        SplitScreenUtils.cleanUpShortcutOnHotseat(tapl, secondaryApp.appName)
+        tapl.launcherProcessInfo.enableBlockTimeout(false)
     }
 }

@@ -26,8 +26,10 @@ import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.fonts.FontStyle;
 import android.net.Uri;
 import android.os.Build;
+import android.platform.test.annotations.EnableFlags;
 import android.platform.test.flag.junit.SetFlagsRule;
 import android.provider.Settings;
 import android.provider.SettingsStringUtil;
@@ -80,6 +82,14 @@ public class SettingsHelperRestoreTest {
                 Settings.Secure.ACCESSIBILITY_BUTTON_TARGETS, null);
         Settings.Secure.putString(mContentResolver,
                 Settings.Secure.ACCESSIBILITY_SHORTCUT_TARGET_SERVICE, null);
+        Settings.Secure.putString(mContentResolver,
+                Settings.Secure.ACCESSIBILITY_COLOR_CORRECTION_PROMPT_STATUS, null);
+        Settings.Secure.putInt(mContentResolver,
+                Settings.Secure.ACCESSIBILITY_DISPLAY_DALTONIZER_ENABLED, 0);
+        Settings.Secure.putInt(mContentResolver,
+                Settings.Secure.ACCESSIBILITY_COLOR_FILTER_ENABLED, 0);
+        Settings.Secure.putString(mContentResolver,
+                Settings.Secure.ACCESSIBILITY_COLOR_FILTER, null);
     }
 
     @Test
@@ -340,5 +350,229 @@ public class SettingsHelperRestoreTest {
         assertThat(intentReceived.getIntExtra(
                 Intent.EXTRA_SETTING_RESTORED_FROM_SDK_INT, /* defaultValue= */ 0))
                 .isEqualTo(Build.VERSION.SDK_INT);
+    }
+
+    @Test
+    @EnableFlags(com.android.server.accessibility.Flags
+            .FLAG_BOLD_TEXT_RETAINED_FROM_SUW_AFTER_RESTORE)
+    public void restoreFontWeight_alreadyConfigured_doesNotRestore() throws Exception {
+        int configuredValue = FontStyle.FONT_WEIGHT_BOLD - FontStyle.FONT_WEIGHT_NORMAL;
+        String settingName = Settings.Secure.FONT_WEIGHT_ADJUSTMENT;
+        Settings.Secure.putInt(mContentResolver, settingName, configuredValue);
+
+        mSettingsHelper.restoreValue(
+                mInterceptingContext,
+                mContentResolver,
+                new ContentValues(2),
+                Settings.Secure.getUriFor(settingName),
+                settingName,
+                String.valueOf(0),
+                Build.VERSION.SDK_INT);
+
+        assertEquals(
+                configuredValue,
+                Settings.Secure.getInt(mContentResolver, settingName));
+    }
+
+    @Test
+    @EnableFlags(com.android.graphics.surfaceflinger.flags.Flags
+            .FLAG_IMPROVE_COLOR_CORRECTION_NON_DESKTOP)
+    public void restoreColorCorrection_enabledToEnabled_noBroadcastAndUpdatesPromptStatus()
+            throws ExecutionException, InterruptedException {
+        // No need the migration prompt anymore, since users are already using color correction with
+        // the new algorithm.
+        verifyRestoreColorCorrection(
+                /* currentEnabled= */ 1,
+                /* restoredValue= */ "1",
+                /* restoredPromptStatus= */ null,
+                /* restoredFromSdk= */ Build.VERSION_CODES.BAKLAVA,
+                /* expectedEnabled= */ 1,
+                /* expectedBroadcast= */ false,
+                /* expectedPromptStatus= */
+                Settings.Secure.ACCESSIBILITY_COLOR_CORRECTION_PROMPT_STATUS_UNNECESSARY);
+    }
+
+    @Test
+    @EnableFlags(com.android.graphics.surfaceflinger.flags.Flags
+            .FLAG_IMPROVE_COLOR_CORRECTION_NON_DESKTOP)
+    public void restoreColorCorrection_disabledToEnabled_beforeCinnamonBun_sendsBroadcast()
+            throws ExecutionException, InterruptedException {
+        // It's expected that we send the broadcast and keep the prompt status UNKNOWN, so that the
+        // receiver could get the UNKNOWN to show the notification and update the status to SHOWN.
+        verifyRestoreColorCorrection(
+                /* currentEnabled= */ 0,
+                /* restoredValue= */ "1",
+                /* restoredPromptStatus= */ null,
+                /* restoredFromSdk= */ Build.VERSION_CODES.BAKLAVA,
+                /* expectedEnabled= */ 1,
+                /* expectedBroadcast= */ true,
+                /* expectedPromptStatus= */
+                Settings.Secure.ACCESSIBILITY_COLOR_CORRECTION_PROMPT_STATUS_UNKNOWN);
+    }
+
+    @Test
+    @EnableFlags(com.android.graphics.surfaceflinger.flags.Flags
+            .FLAG_IMPROVE_COLOR_CORRECTION_NON_DESKTOP)
+    public void restoreColorCorrection_disabledToEnabled_cinnamonBun_noBroadcast()
+            throws ExecutionException, InterruptedException {
+        // No need the migration prompt anymore, since users already used color correction with the
+        // new algorithm.
+        verifyRestoreColorCorrection(
+                /* currentEnabled= */ 0,
+                /* restoredValue= */ "1",
+                /* restoredPromptStatus= */ null,
+                /* restoredFromSdk= */ Build.VERSION_CODES.CINNAMON_BUN,
+                /* expectedEnabled= */ 1,
+                /* expectedBroadcast= */ false,
+                /* expectedPromptStatus= */
+                Settings.Secure.ACCESSIBILITY_COLOR_CORRECTION_PROMPT_STATUS_UNNECESSARY);
+    }
+
+    @Test
+    @EnableFlags(com.android.graphics.surfaceflinger.flags.Flags
+            .FLAG_IMPROVE_COLOR_CORRECTION_NON_DESKTOP)
+    public void restoreColorCorrection_disabledToEnabled_afterCinnamonBun_noBroadcast()
+            throws ExecutionException, InterruptedException {
+        // No need the migration prompt anymore, since users already used color correction with the
+        // new algorithm.
+        verifyRestoreColorCorrection(
+                /* currentEnabled= */ 0,
+                /* restoredValue= */ "1",
+                /* restoredPromptStatus= */ null,
+                /* restoredFromSdk= */ (Build.VERSION_CODES.CINNAMON_BUN + 1),
+                /* expectedEnabled= */ 1,
+                /* expectedBroadcast= */ false,
+                /* expectedPromptStatus= */
+                Settings.Secure.ACCESSIBILITY_COLOR_CORRECTION_PROMPT_STATUS_UNNECESSARY);
+    }
+
+    @Test
+    @EnableFlags(com.android.graphics.surfaceflinger.flags.Flags
+            .FLAG_IMPROVE_COLOR_CORRECTION_NON_DESKTOP)
+    public void restoreColorCorrection_disabledToEnabled_alreadyPrompted_noBroadcast()
+            throws ExecutionException, InterruptedException {
+        final int shown = Settings.Secure.ACCESSIBILITY_COLOR_CORRECTION_PROMPT_STATUS_SHOWN;
+        verifyRestoreColorCorrection(
+                /* currentEnabled= */ 0,
+                /* restoredValue= */ "1",
+                /* restoredPromptStatus= */ shown,
+                /* restoredFromSdk= */ Build.VERSION_CODES.BAKLAVA,
+                /* expectedEnabled= */ 1,
+                /* expectedBroadcast= */ false,
+                /* expectedPromptStatus= */ shown);
+    }
+
+    @Test
+    @EnableFlags(com.android.graphics.surfaceflinger.flags.Flags
+            .FLAG_IMPROVE_COLOR_CORRECTION_NON_DESKTOP)
+    public void restoreColorCorrection_disabledToDisabled_noBroadcastAndKeepsPromptStatus()
+            throws ExecutionException, InterruptedException {
+        final int unknown = Settings.Secure.ACCESSIBILITY_COLOR_CORRECTION_PROMPT_STATUS_UNKNOWN;
+        verifyRestoreColorCorrection(
+                /* currentEnabled= */ 0,
+                /* restoredValue= */ "0",
+                /* restoredPromptStatus= */ unknown,
+                /* restoredFromSdk= */ Build.VERSION_CODES.BAKLAVA,
+                /* expectedEnabled= */ 0,
+                /* expectedBroadcast= */ false,
+                /* expectedPromptStatus= */ unknown);
+    }
+
+    @Test
+    @EnableFlags(com.android.graphics.surfaceflinger.flags.Flags
+            .FLAG_IMPROVE_COLOR_CORRECTION_NON_DESKTOP)
+    public void restoreColorCorrection_invalidRestoredValue_noBroadcast()
+            throws ExecutionException, InterruptedException {
+        // We expect the prompt status to be UNKNOWN because Settings.Secure.getInt returns the
+        // fallback value UNKNOWN when null settings.
+        verifyRestoreColorCorrection(
+                /* currentEnabled= */ 0,
+                /* restoredValue= */ "invalid_value",
+                /* restoredPromptStatus= */ null,
+                /* restoredFromSdk= */ Build.VERSION_CODES.BAKLAVA,
+                /* expectedEnabled= */ 0,
+                /* expectedBroadcast= */ false,
+                /* expectedPromptStatus= */
+                Settings.Secure.ACCESSIBILITY_COLOR_CORRECTION_PROMPT_STATUS_UNKNOWN);
+    }
+
+    private void verifyRestoreColorCorrection(
+            int currentEnabled,
+            String restoredValue,
+            Integer restoredPromptStatus,
+            int restoredFromSdk,
+            int expectedEnabled,
+            boolean expectedBroadcast,
+            int expectedPromptStatus)
+            throws ExecutionException, InterruptedException {
+        BroadcastInterceptingContext.FutureIntent futureIntent =
+                mInterceptingContext.nextBroadcastIntent(
+                        SettingsHelper.COLOR_CORRECTION_RESTORED_BROADCAST_ACTION);
+        String settingName = Settings.Secure.ACCESSIBILITY_DISPLAY_DALTONIZER_ENABLED;
+        Settings.Secure.putInt(mContentResolver, settingName, currentEnabled);
+
+        if (restoredPromptStatus == null) {
+            Settings.Secure.putString(mContentResolver,
+                    Settings.Secure.ACCESSIBILITY_COLOR_CORRECTION_PROMPT_STATUS,
+                    null);
+        } else {
+            Settings.Secure.putInt(mContentResolver,
+                    Settings.Secure.ACCESSIBILITY_COLOR_CORRECTION_PROMPT_STATUS,
+                    restoredPromptStatus);
+        }
+
+        mSettingsHelper.restoreValue(
+                mInterceptingContext,
+                mContentResolver,
+                new ContentValues(2),
+                Settings.Secure.getUriFor(settingName),
+                settingName,
+                restoredValue,
+                restoredFromSdk);
+
+        if (expectedBroadcast) {
+            Intent intentReceived = futureIntent.get();
+            assertThat(intentReceived).isNotNull();
+            assertThat(intentReceived.getPackage()).isNotNull();
+        } else {
+            futureIntent.assertNotReceived();
+        }
+        assertThat(Settings.Secure.getInt(mContentResolver, settingName, 0))
+                .isEqualTo(expectedEnabled);
+        assertThat(Settings.Secure.getInt(mContentResolver,
+                Settings.Secure.ACCESSIBILITY_COLOR_CORRECTION_PROMPT_STATUS,
+                Settings.Secure.ACCESSIBILITY_COLOR_CORRECTION_PROMPT_STATUS_UNKNOWN))
+                .isEqualTo(expectedPromptStatus);
+    }
+
+    @Test
+    @EnableFlags(android.view.accessibility.Flags.FLAG_ENABLE_COLOR_FILTER)
+    public void restoreAccessibilityColorFilterEnabled() {
+        String settingName = Settings.Secure.ACCESSIBILITY_COLOR_FILTER_ENABLED;
+        mSettingsHelper.restoreValue(
+                mInterceptingContext,
+                mContentResolver,
+                new ContentValues(2),
+                Settings.Secure.getUriFor(settingName),
+                settingName,
+                String.valueOf(1),
+                Build.VERSION_CODES.CUR_DEVELOPMENT);
+        assertThat(Settings.Secure.getInt(mContentResolver, settingName, 0)).isEqualTo(1);
+    }
+
+    @Test
+    @EnableFlags(android.view.accessibility.Flags.FLAG_ENABLE_COLOR_FILTER)
+    public void restoreAccessibilityColorFilter() {
+        String settingName = Settings.Secure.ACCESSIBILITY_COLOR_FILTER;
+        mSettingsHelper.restoreValue(
+                mInterceptingContext,
+                mContentResolver,
+                new ContentValues(2),
+                Settings.Secure.getUriFor(settingName),
+                settingName,
+                String.valueOf(111111),
+                Build.VERSION_CODES.CUR_DEVELOPMENT);
+        assertThat(Settings.Secure.getString(mContentResolver, settingName))
+                .isEqualTo(String.valueOf(111111));
     }
 }

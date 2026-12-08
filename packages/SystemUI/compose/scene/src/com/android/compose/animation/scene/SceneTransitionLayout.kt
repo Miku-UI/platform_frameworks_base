@@ -27,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -45,9 +46,10 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import com.android.compose.animation.scene.debug.StlDebugConfig
 import com.android.compose.animation.scene.debug.StlDebugConfig.DEBUG_STL
-import com.android.compose.animation.scene.debug.generateDefaultStlDebugName
+import com.android.compose.animation.scene.debug.rememberDefaultStlDebugName
 import com.android.compose.gesture.NestedScrollableBound
 import com.android.compose.modifiers.skipToLookaheadSize
+import com.android.tunable.LocalTunableRegistry
 
 /**
  * [SceneTransitionLayout] is a container that automatically animates its content whenever its state
@@ -75,7 +77,7 @@ fun SceneTransitionLayout(
     @FloatRange(from = 0.0, to = 0.5) transitionInterceptionThreshold: Float = 0.05f,
     // TODO(b/240432457) Remove this once test utils can access the internal STLForTesting().
     implicitTestTags: Boolean = false,
-    debugName: String = generateDefaultStlDebugName(),
+    debugName: String = rememberDefaultStlDebugName(),
     builder: SceneTransitionLayoutScope<ContentScope>.() -> Unit,
 ) {
     SceneTransitionLayoutForTesting(
@@ -325,8 +327,9 @@ interface BaseContentScope : ElementStateScope {
      * Return the alpha of [this] element in this content, given the current transition state and
      * transition transformations (e.g. fade).
      *
-     * Important: This should *not* be read during composition and should instead be read during
-     * layout, drawing or in a LaunchedEffect.
+     * Important: Only reads during draw will be up-to-date and are recommended. This should *not*
+     * be read during composition. Results of reads within Effects will be delayed by one frame and
+     * reads during layout *might* be delayed by one frame.
      */
     fun ElementKey.currentAlpha(): Float?
 
@@ -334,10 +337,38 @@ interface BaseContentScope : ElementStateScope {
      * Return the drawing scale of [this] element in this content, given the current transition
      * state and transition transformations (e.g. drawScale).
      *
-     * Important: This should *not* be read during composition and should instead be read during
-     * layout, drawing or in a LaunchedEffect.
+     * Important: Only reads during draw will be up-to-date and are recommended. This should *not*
+     * be read during composition. Results of reads within Effects will be delayed by one frame and
+     * reads during layout *might* be delayed by one frame.
      */
     fun ElementKey.currentScale(): Scale?
+
+    /**
+     * Return the offset of [this] element in this content relative to the top-left corner of the
+     * [SceneTransitionLayout], given the current transition state and transition transformations
+     * (e.g. translate).
+     *
+     * To convert this offset to global screen coordinates (position in window), you can add the
+     * position of the [SceneTransitionLayout] in the window:
+     * ```kotlin
+     * val globalOffset = stlLayoutCoordinates.positionInWindow() + currentOffset
+     * ```
+     *
+     * Important: Only reads during draw will be up-to-date and are recommended. This should *not*
+     * be read during composition. Results of reads within Effects will be delayed by one frame and
+     * reads during layout *might* be delayed by one frame.
+     */
+    fun ElementKey.currentOffset(): Offset?
+
+    /**
+     * Return the size of [this] element in this content, given the current transition state and
+     * transition transformations.
+     *
+     * Important: Only reads during draw will be up-to-date and are recommended. This should *not*
+     * be read during composition. Results of reads within Effects will be delayed by one frame and
+     * reads during layout *might* be delayed by one frame.
+     */
+    fun ElementKey.currentSize(): IntSize?
 }
 
 @Stable
@@ -850,7 +881,7 @@ internal fun SceneTransitionLayoutForTesting(
     ancestors: List<Ancestor> = remember { emptyList() },
     lookaheadScope: LookaheadScope? = null,
     implicitTestTags: Boolean = true,
-    debugName: String = generateDefaultStlDebugName(),
+    debugName: String = rememberDefaultStlDebugName(),
     builder: SceneTransitionLayoutScope<InternalContentScope>.() -> Unit,
 ) {
     val density = LocalDensity.current
@@ -859,6 +890,7 @@ internal fun SceneTransitionLayoutForTesting(
     val defaultEffectFactory = checkNotNull(LocalOverscrollFactory.current)
     val animationScope = rememberCoroutineScope()
     val decayAnimationSpec = rememberSplineBasedDecay<Float>()
+    val tunableRegistry = LocalTunableRegistry.current
     val mutableState =
         when (state) {
             is HoistedSceneTransitionLayoutStateImpl -> {
@@ -869,7 +901,7 @@ internal fun SceneTransitionLayoutForTesting(
                     "transitions should be passed to rememberMutableSceneTransitionLayoutState() " +
                         "when the state is created during composition"
                 }
-
+                state.debugName = "${debugName}state"
                 state
             }
             is NestedSceneTransitionLayoutState ->
@@ -897,12 +929,11 @@ internal fun SceneTransitionLayoutForTesting(
                 lookaheadScope = lookaheadScope,
                 defaultEffectFactory = defaultEffectFactory,
                 debugName = debugName,
+                tunableRegistry = tunableRegistry,
             )
             .also { onLayoutImpl?.invoke(it) }
     }
 
-    // TODO(b/317014852): Move this into the SideEffect {} again once STLImpl.scenes is not a
-    // SnapshotStateMap anymore.
     layoutImpl.updateContents(builder, layoutDirection, defaultEffectFactory)
 
     SideEffect {
@@ -937,9 +968,14 @@ internal fun SceneTransitionLayoutForTesting(
         layoutImpl.swipeDetector = swipeDetector
         layoutImpl.transitionInterceptionThreshold = transitionInterceptionThreshold
         layoutImpl.decayAnimationSpec = decayAnimationSpec
+        layoutImpl.tunableRegistry = tunableRegistry
     }
 
     layoutImpl.Content(modifier)
+
+    if (Flags.redesignElementState()) {
+        DisposableEffect(layoutImpl) { onDispose { layoutImpl.removeFromParent() } }
+    }
 
     if (DEBUG_STL) {
         val context = LocalContext.current.applicationContext

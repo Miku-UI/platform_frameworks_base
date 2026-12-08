@@ -20,6 +20,7 @@ import android.annotation.IntDef;
 import android.annotation.Nullable;
 import android.content.Context;
 import android.graphics.Rect;
+import android.os.LocaleList;
 import android.view.MenuItem;
 import android.view.View;
 import android.view.selectiontoolbar.SelectionToolbarManager;
@@ -105,14 +106,26 @@ public interface FloatingToolbarPopup {
             @Nullable PopupWindow.OnDismissListener onDismiss);
 
     /**
+     * Sets the selected text range.
+     */
+    default void selectText(CharSequence text, int start, int end, LocaleList locales) {}
+
+    /**
+     * Clears the selected text range.
+     */
+    default void clearTextSelection() {}
+
+    /**
      * Returns {@link RemoteFloatingToolbarPopup} implementation if the system selection toolbar
      * enabled, otherwise returns {@link LocalFloatingToolbarPopup} implementation.
      */
     static FloatingToolbarPopup createInstance(Context context, View parent) {
-        boolean enabled = SelectionToolbarManager.isRemoteSelectionToolbarEnabled(context);
-        return enabled
-                ? new RemoteFloatingToolbarPopup(context, parent)
-                : new LocalFloatingToolbarPopup(context, parent);
+        if (SelectionToolbarManager.isRemoteSelectionToolbarSessionEnabled()) {
+            return new RemoteFloatingToolbarPopup2(context, parent);
+        } else if (SelectionToolbarManager.isRemoteSelectionToolbarEnabled(context)) {
+            return new RemoteFloatingToolbarPopup(context, parent);
+        } else {
+            return new LocalFloatingToolbarPopup(context, parent);
+        }
     }
-
 }

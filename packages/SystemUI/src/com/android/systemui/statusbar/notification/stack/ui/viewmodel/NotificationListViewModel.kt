@@ -18,10 +18,12 @@ package com.android.systemui.statusbar.notification.stack.ui.viewmodel
 
 import android.annotation.SuppressLint
 import android.graphics.RectF
+import android.multiuser.Flags.hsuDisableNotifications
 import com.android.systemui.dagger.qualifiers.Background
 import com.android.systemui.dump.DumpManager
 import com.android.systemui.media.controls.domain.pipeline.interactor.MediaCarouselInteractor
-import com.android.systemui.scene.domain.interactor.SceneInteractor
+import com.android.systemui.notifications.visualalerts.headsup.shared.HeadsUpRowKey
+import com.android.systemui.scene.domain.interactor.LegacySceneInteractor
 import com.android.systemui.scene.shared.flag.SceneContainerFlag
 import com.android.systemui.scene.shared.model.Overlays
 import com.android.systemui.shade.domain.interactor.ShadeInteractor
@@ -31,12 +33,13 @@ import com.android.systemui.shade.shared.model.ShadeMode
 import com.android.systemui.statusbar.domain.interactor.RemoteInputInteractor
 import com.android.systemui.statusbar.notification.domain.interactor.ActiveNotificationsInteractor
 import com.android.systemui.statusbar.notification.domain.interactor.HeadsUpNotificationInteractor
-import com.android.systemui.statusbar.notification.emptyshade.ui.viewmodel.EmptyShadeViewModel
+import com.android.systemui.statusbar.notification.emptyshade.ui.viewmodel.EmptyShadeFlowViewModel
 import com.android.systemui.statusbar.notification.footer.ui.viewmodel.FooterViewModel
-import com.android.systemui.statusbar.notification.shared.HeadsUpRowKey
+import com.android.systemui.statusbar.notification.shared.EmptyShadeInCompose
 import com.android.systemui.statusbar.notification.shelf.ui.viewmodel.NotificationShelfViewModel
 import com.android.systemui.statusbar.notification.stack.domain.interactor.NotificationStackInteractor
 import com.android.systemui.statusbar.policy.domain.interactor.UserSetupInteractor
+import com.android.systemui.user.domain.interactor.SelectedUserInteractor
 import com.android.systemui.util.kotlin.FlowDumperImpl
 import com.android.systemui.util.kotlin.combine
 import com.android.systemui.util.kotlin.sample
@@ -67,11 +70,12 @@ constructor(
     val hideListViewModel: HideListViewModel,
     val shadeStatusBarComponentsInteractor: ShadeStatusBarComponentsInteractor,
     val footerViewModelFactory: FooterViewModel.Factory,
-    val emptyShadeViewModelFactory: EmptyShadeViewModel.Factory,
+    val emptyShadeViewModelFactory: EmptyShadeFlowViewModel.Factory,
     val bundleOnboarding: BundleOnboardingViewModel,
+    val highlightOnboarding: HighlightOnboardingViewModel,
     val summarizationOnboarding: SummarizationOnboardingViewModel,
     val logger: NotificationLoggerViewModel,
-    val sceneInteractor: SceneInteractor,
+    val sceneInteractor: LegacySceneInteractor,
     activeNotificationsInteractor: ActiveNotificationsInteractor,
     notificationStackInteractor: NotificationStackInteractor,
     private val headsUpNotificationInteractor: HeadsUpNotificationInteractor,
@@ -80,6 +84,7 @@ constructor(
     shadeInteractor: ShadeInteractor,
     shadeModeInteractor: ShadeModeInteractor,
     userSetupInteractor: UserSetupInteractor,
+    selectedUserInteractor: SelectedUserInteractor,
     @Background bgDispatcher: CoroutineDispatcher,
     dumpManager: DumpManager,
 ) : FlowDumperImpl(dumpManager) {
@@ -114,12 +119,14 @@ constructor(
         combine(
                 activeNotificationsInteractor.areAnyNotificationsPresent,
                 mediaCarouselInteractor.hasActiveMedia,
-                shadeInteractor.qsExpansion
+                shadeInteractor.qsExpansionFlow
                     .map { it >= QS_EXPANSION_THRESHOLD }
                     .distinctUntilChanged(),
-                shadeModeInteractor.shadeMode,
+                shadeModeInteractor.shadeModeFlow,
                 notificationStackInteractor.isShowingOnLockscreen,
             ) { hasNotifications, hasMedia, qsExpandedEnough, shadeMode, isShowingOnLockscreen ->
+                EmptyShadeInCompose.assertInLegacyMode()
+
                 val dualShade = shadeMode is ShadeMode.Dual
                 val singleShade = shadeMode is ShadeMode.Single
                 when {
@@ -173,7 +180,7 @@ constructor(
         // When the shade is closed, the footer is still present in the list, but not visible.
         // This prevents the footer from being shown when a HUN is present, while still allowing
         // the footer to be counted as part of the shade for measurements.
-        shadeInteractor.shadeExpansion
+        shadeInteractor.shadeExpansionFlow
             .map { it == 0f }
             .distinctUntilChanged()
             .dumpWhileCollecting("shouldHideFooterView")
@@ -256,22 +263,28 @@ constructor(
             flowOf(AnimatedValue.NotAnimating(false))
         } else {
             combine(
-                    shadeModeInteractor.shadeMode,
+                    shadeModeInteractor.shadeModeFlow,
                     activeNotificationsInteractor.areAnyNotificationsPresent,
                     userSetupInteractor.isUserSetUp,
                     notificationStackInteractor.isShowingOnLockscreen,
                     shadeInteractor.isQsFullscreen,
                     remoteInputInteractor.isRemoteInputActive,
+                    selectedUserInteractor.isCurrentUserHeadlessSystemUser,
                 ) {
                     shadeMode,
                     hasNotifications,
                     isUserSetUp,
                     isShowingOnLockscreen,
                     qsFullScreen,
-                    isRemoteInputActive ->
+                    isRemoteInputActive,
+                    isCurrentUserHeadlessSystemUser ->
                     val dualShade = shadeMode is ShadeMode.Dual
                     val singleShade = shadeMode is ShadeMode.Single
                     when {
+                        // Hide the footer when hsuDisableNotifications is enabled and it is
+                        // currently the HSU.
+                        hsuDisableNotifications() && isCurrentUserHeadlessSystemUser ->
+                            VisibilityChange.DISAPPEAR_WITH_ANIMATION
                         // Hide the footer when there are no notifications, unless it's Dual Shade.
                         !dualShade && !hasNotifications -> VisibilityChange.DISAPPEAR_WITH_ANIMATION
                         // Hide the footer until the user setup is complete, to prevent access
@@ -381,6 +394,25 @@ constructor(
         }
     }
 
+    /** Whether the user is swiping on a heads up row. */
+    val isTrackingHeadsUp: Flow<Boolean> by lazy {
+        if (SceneContainerFlag.isUnexpectedlyInLegacyMode()) {
+            flowOf(false)
+        } else {
+            headsUpNotificationInteractor.isTrackingHeadsUp.dumpWhileCollecting("isTrackingHeadsUp")
+        }
+    }
+
+    val topHeadsUpRowIfPinned: Flow<HeadsUpRowKey?> by lazy {
+        if (SceneContainerFlag.isUnexpectedlyInLegacyMode()) {
+            flowOf(null)
+        } else {
+            headsUpNotificationInteractor.topHeadsUpRowIfPinned.dumpWhileCollecting(
+                "topHeadsUpRowIfPinned"
+            )
+        }
+    }
+
     /**
      * A list of keys and on-screen bounds for the visible status bar chips.
      *
@@ -401,6 +433,9 @@ constructor(
         HeadsUpRowViewModel(headsUpNotificationInteractor.headsUpRow(key))
 
     fun elementKeyFor(key: HeadsUpRowKey): Any = headsUpNotificationInteractor.elementKeyFor(key)
+
+    fun notificationKey(key: HeadsUpRowKey): Any =
+        headsUpNotificationInteractor.notificationKey(key)
 
     fun setHeadsUpAnimatingAway(animatingAway: Boolean) {
         headsUpNotificationInteractor.setHeadsUpAnimatingAway(animatingAway)

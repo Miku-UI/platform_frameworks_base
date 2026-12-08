@@ -46,15 +46,17 @@
     <string name="usb_accessory_confirm_prompt" msgid="5728408382798643421">"برای استفاده از <xliff:g id="USB_ACCESSORY">%2$s</xliff:g>، <xliff:g id="APPLICATION">%1$s</xliff:g> باز شود؟"</string>
     <string name="usb_accessory_uri_prompt" msgid="6756649383432542382">"‏هیچ برنامه نصب شده‌ای با این وسیله جانبی USB کار نمی‌کند. در <xliff:g id="URL">%1$s</xliff:g> دربارهٔ این وسیله جانبی اطلاعات بیشتری کسب کنید"</string>
     <string name="title_usb_accessory" msgid="1236358027511638648">"‏لوازم جانبی USB"</string>
-    <string name="usb_device_dialog_always_allow_button" msgid="7426535342650638393">"همیشه اجازه بده"</string>
+    <string name="usb_device_dialog_always_allow_button" msgid="7426535342650638393">"همیشه اجازه دادن"</string>
     <string name="usb_device_dialog_allow_only_this_time_button" msgid="3653881633944232491">"فقط این بار"</string>
     <string name="usb_device_dialog_cancel_button" msgid="9050554648474787233">"لغو"</string>
+    <string name="usb_device_name_unknown_with_manufacturer_name" msgid="6217499089650554523">"دستگاه نامشخص از <xliff:g id="MANUFACTURER_NAME">%1$s</xliff:g>"</string>
+    <string name="usb_device_name_unknown_with_vendor_id_and_product_id" msgid="7020244994973618665">"دستگاه نامشخص ‪[<xliff:g id="VENDOR_ID">%1$04X</xliff:g>:<xliff:g id="PRODUCT_ID">%2$04X</xliff:g>]"</string>
     <string name="label_view" msgid="6815442985276363364">"مشاهده"</string>
     <string name="always_use_device" msgid="210535878779644679">"همیشه هنگام اتصال <xliff:g id="USB_DEVICE">%2$s</xliff:g>، <xliff:g id="APPLICATION">%1$s</xliff:g> باز شود"</string>
     <string name="always_use_accessory" msgid="1977225429341838444">"همیشه هنگام اتصال <xliff:g id="USB_ACCESSORY">%2$s</xliff:g>، <xliff:g id="APPLICATION">%1$s</xliff:g> باز شود"</string>
     <string name="usb_debugging_title" msgid="8274884945238642726">"‏اشکال‌زدایی USB مجاز است؟"</string>
     <string name="usb_debugging_message" msgid="5794616114463921773">"‏اثر انگشت کلید RSA رایانه: \n<xliff:g id="FINGERPRINT">%1$s</xliff:g>"</string>
-    <string name="usb_debugging_always" msgid="4003121804294739548">"از این رایانه همیشه اجازه داشتن"</string>
+    <string name="usb_debugging_always" msgid="4003121804294739548">"از این رایانه همیشه اجازه دادن"</string>
     <string name="usb_debugging_allow" msgid="1722643858015321328">"اجازه دادن"</string>
     <string name="usb_debugging_secondary_user_title" msgid="7843050591380107998">"‏اشکال‌زدایی USB مجاز نیست"</string>
     <string name="usb_debugging_secondary_user_message" msgid="1888835696965417845">"‏کاربری که درحال‌حاضر به سیستم این دستگاه وارد شده است نمی‌تواند اشکال‌زدایی USB را روشن کند. برای استفاده از این ویژگی، به کاربر سرپرست تغییر وضعیت دهید."</string>
@@ -66,16 +68,50 @@
     <string name="usb_authorization_message_multi_untrusted" msgid="85055448435495205">"دستگاه‌های زیر به <xliff:g id="NAME">%1$s</xliff:g> شما متصل شدند. این دستگاه‌ها فقط پس‌از ورود به سیستم مطمئن خواهند بود."</string>
     <string name="usb_authorization_unknown_device" msgid="1107933381080189970">"محصول ناشناس (<xliff:g id="VENDOR_ID">%1$04X</xliff:g>:<xliff:g id="PRODUCT_ID">%2$04X</xliff:g>)"</string>
     <string name="usb_authorization_allow" msgid="5517449937301874244">"اجازه دادن"</string>
-    <string name="usb_authorization_deny" msgid="8156333001876101456">"اجازه داده نشود"</string>
+    <string name="usb_authorization_deny" msgid="8156333001876101456">"اجازه ندادن"</string>
+    <string name="usb_known_interface_unspecified" msgid="1035089173262791037">"دستگاه کلاس «نامشخص»"</string>
+    <string name="usb_known_interface_audio" msgid="513319181059262602">"دستگاه کلاس «صوتی»"</string>
+    <string name="usb_known_interface_communications" msgid="5666035798319947284">"دستگاه کلاس «ارتباطات»"</string>
+    <string name="usb_known_interface_hid" msgid="2939700204485346562">"دستگاه کلاس «ورودی»"</string>
+    <string name="usb_known_interface_keyboard" msgid="5233117754558201363">"صفحه‌کلید"</string>
+    <string name="usb_known_interface_mouse" msgid="5497238500175192487">"موشواره"</string>
+    <string name="usb_known_interface_physical" msgid="1313092240350103477">"دستگاه کلاس «فیزیکی»"</string>
+    <string name="usb_known_interface_image" msgid="2225247216983311819">"دستگاه کلاس «تصویری»"</string>
+    <string name="usb_known_interface_printer" msgid="2612224689542248259">"دستگاه کلاس «چاپگر»"</string>
+    <string name="usb_known_interface_storage" msgid="5201972020241555996">"دستگاه کلاس «ذخیره انبوه»"</string>
+    <string name="usb_known_interface_hub" msgid="7837920030152283928">"‏دستگاه کلاس Hub"</string>
+    <string name="usb_known_interface_cdc_data" msgid="4357287067665831523">"‏دستگاه کلاس CDC-Data"</string>
+    <string name="usb_known_interface_smart_card" msgid="594754611248260464">"دستگاه کلاس «کارت هوشمند»"</string>
+    <string name="usb_known_interface_content_security" msgid="6815729357024820544">"دستگاه کلاس «امنیت محتوا»"</string>
+    <string name="usb_known_interface_video" msgid="360033620618698953">"دستگاه کلاس «ویدیویی»"</string>
+    <string name="usb_known_interface_webcam" msgid="4930845898428577277">"وب‌کم"</string>
+    <string name="usb_known_interface_personal_healthcare" msgid="213370761006758629">"دستگاه کلاس «بهداشت شخصی»"</string>
+    <string name="usb_known_interface_audio_video" msgid="6854923290961152660">"دستگاه کلاس «صوتی/ ویدیویی»"</string>
+    <string name="usb_known_interface_billboard" msgid="4534985275144384707">"دستگاه کلاس «بیلبورد»"</string>
+    <string name="usb_known_interface_type_c_bridge" msgid="5390386202297080931">"‏دستگاه کلاس «پل USB نوع C»"</string>
+    <string name="usb_known_interface_i3c" msgid="6988226247116701003">"‏دستگاه کلاس «دستگاه I3C»"</string>
+    <string name="usb_known_interface_diagnostic" msgid="4626208918783965837">"دستگاه کلاس «دستگاه تشخیص خرابی»"</string>
+    <string name="usb_known_interface_wireless_controller" msgid="7403868014520758210">"دستگاه کلاس «کنترل‌کننده بی‌سیم»"</string>
+    <string name="usb_known_interface_miscellaneous" msgid="6297504170097922093">"دستگاه کلاس «متفرقه»"</string>
+    <string name="usb_known_interface_application_specific" msgid="9041950000169723101">"دستگاه کلاس «مختص برنامه»"</string>
+    <string name="usb_known_interface_vendor_specific" msgid="8067816310377439334">"دستگاه کلاس «مختص ارائه‌کننده»"</string>
+    <string name="usb_known_interface_composite" msgid="3532275482255609853">"‏دستگاه «چندمنظوره USB»"</string>
+    <string name="usb_known_interface_generic" msgid="9023884745644860121">"‏دستگاه USB"</string>
+    <string name="usb_untrusted_info_single" msgid="252845414413170903">"‏اگر روی «اجازه دادن» کلیک کنید، ظرف ۶۰ ثانیه به سیستم وارد شوید تا این دستگاه USB کاملاً مورداعتماد قرار بگیرد. اگر این کار را نکنید، باید اتصال آن را قطع و دوباره وصل کنید."</string>
+    <string name="usb_untrusted_info_multi" msgid="1537014761386733972">"‏اگر روی «اجازه دادن» کلیک می‌کنید، ظرف ۶۰ ثانیه به سیستم وارد شوید تا این دستگاه‌های USB کاملاً مورداعتماد قرار بگیرند. اگر این کار را نکنید، باید اتصال آن‌ها را قطع و دوباره وصل کنید."</string>
+    <string name="hid_permission_dialog_title" msgid="2664231493894747045">"به «<xliff:g id="APP_NAME">%1$s</xliff:g>» اجازه می‌دهید به دستگاه میانای انسانی دسترسی داشته باشد؟"</string>
+    <string name="hid_permission_dialog_message" msgid="5712410833213763837">"‫«<xliff:g id="APP_NAME">%1$s</xliff:g>» به دسترسی مستقیم به دستگاه میانای انسانی زیر نیاز دارد. مطمئن شوید که به این برنامه اعتماد دارید. توجه داشته باشید که به‌طور هم‌زمان فقط یک برنامه می‌تواند به دستگاه میانای انسانی شما دسترسی داشته باشد."</string>
+    <string name="hid_permission_dialog_deny" msgid="6343428946430584059">"رد کردن"</string>
+    <string name="hid_permission_dialog_only_this_time" msgid="3385646393434879665">"فقط این بار"</string>
+    <string name="hid_permission_dialog_always_allow" msgid="1379749020775636064">"همیشه اجازه دادن"</string>
     <string name="hdmi_cec_set_menu_language_title" msgid="1259765420091503742">"آیا می‌خواهید زبان سیستم به <xliff:g id="LANGUAGE">%1$s</xliff:g> تغییر کند؟"</string>
     <string name="hdmi_cec_set_menu_language_description" msgid="8176716678074126619">"دستگاه دیگری درخواست کرده است زبان سیستم تغییر کند"</string>
     <string name="hdmi_cec_set_menu_language_accept" msgid="2513689457281009578">"تغییر زبان"</string>
     <string name="hdmi_cec_set_menu_language_decline" msgid="7650721096558646011">"حفظ زبان فعلی"</string>
     <string name="share_wifi_button_text" msgid="1285273973812029240">"‏هم‌رسانی کردن Wi‑Fi"</string>
-    <string name="add_network_button_text" msgid="4046392140897987570">"افزودن شبکه"</string>
     <string name="wifi_debugging_title" msgid="7300007687492186076">"اشکال‌زدایی بی‌سیم در این شبکه مجاز شود؟"</string>
     <string name="wifi_debugging_message" msgid="5461204211731802995">"‏نام شبکه (SSID)\n<xliff:g id="SSID_0">%1$s</xliff:g>\n\nنشانی Wi‑Fi (BSSID)‎\n<xliff:g id="BSSID_1">%2$s</xliff:g>"</string>
-    <string name="wifi_debugging_always" msgid="2968383799517975155">"در این شبکه همیشه اجازه داشتن"</string>
+    <string name="wifi_debugging_always" msgid="2968383799517975155">"در این شبکه همیشه اجازه دادن"</string>
     <string name="wifi_debugging_allow" msgid="4573224609684957886">"اجازه دادن"</string>
     <string name="wifi_debugging_secondary_user_title" msgid="2493201475880517725">"اشکال‌زدایی بی‌سیم مجاز نیست"</string>
     <string name="wifi_debugging_secondary_user_message" msgid="9085779370142222881">"کاربری که درحال‌حاضر به سیستم این دستگاه وارد شده است نمی‌تواند اشکال‌زدایی بی‌سیم را روشن کند. برای استفاده از این ویژگی، به کاربر سرپرست تغییر وضعیت دهید."</string>
@@ -102,17 +138,16 @@
     <string name="screenshot_failed_to_save_text" msgid="7232739948999195960">"نماگرفت ذخیره نمی‌شود"</string>
     <string name="screenshot_failed_to_capture_text" msgid="7818288545874407451">"برنامه یا سازمان شما اجازه نمی‌دهند نماگرفت بگیرید."</string>
     <string name="screenshot_blocked_by_admin" msgid="5486757604822795797">"سرپرست فناوری اطلاعات گرفتن نماگرفت را مسدود کرده است"</string>
-    <string name="screenshot_copy_label" msgid="3551237076438128722">"کپی کردن"</string>
-    <string name="screenshot_copy_description" msgid="2890150686381938858">"دکمه کپی کردن نماگرفت در بریده‌دان"</string>
+    <string name="screenshot_copy_description" msgid="2857172429942249976">"کپی کردن نماگرفت در بریده‌دان"</string>
+    <string name="screenshot_copied_label" msgid="8377141745994076903">"نماگرفت کپی شد"</string>
     <string name="screenshot_edit_label" msgid="8754981973544133050">"ویرایش"</string>
-    <string name="screenshot_edit_description" msgid="7802378587672433507">"دکمه ویرایش نماگرفت"</string>
-    <string name="screenshot_share_label" msgid="1653061117238861559">"هم‌رسانی"</string>
-    <string name="screenshot_share_description" msgid="2654362001720033972">"دکمه هم‌رسانی نماگرفت"</string>
+    <string name="screenshot_edit_description" msgid="3333092254706788906">"ویرایش نماگرفت"</string>
+    <string name="screenshot_window_title" msgid="6928680903770799009">"پیش‌نمایش نماگرفت"</string>
+    <string name="screenshot_share_description" msgid="2861628935812656612">"هم‌رسانی نماگرفت"</string>
     <string name="screenshot_scroll_label" msgid="2930198809899329367">"ضبط محتوای بیشتر"</string>
     <string name="screenshot_dismiss_description" msgid="4702341245899508786">"رد کردن نماگرفت"</string>
     <string name="screenshot_dismiss_work_profile" msgid="3101530842987697045">"بستن پیام نمایه کاری"</string>
-    <string name="screenshot_open_in_folder_label" msgid="7030308792263959983">"مشاهده"</string>
-    <string name="screenshot_open_in_folder_description" msgid="2181459418652236210">"‏دکمه مشاهده نماگرفت در Files"</string>
+    <string name="screenshot_open_in_folder_description" msgid="6414208224523034449">"‏مشاهده نماگرفت در Files"</string>
     <string name="screenshot_preview_description" msgid="7606510140714080474">"پیش‌نمایش نماگرفت"</string>
     <string name="screenshot_top_boundary_pct" msgid="2520148599096479332">"مرز بالا <xliff:g id="PERCENT">%1$d</xliff:g> درصد"</string>
     <string name="screenshot_bottom_boundary_pct" msgid="3880821519814946478">"مرز پایین <xliff:g id="PERCENT">%1$d</xliff:g> درصد"</string>
@@ -134,6 +169,10 @@
     <string name="screenrecord_permission_dialog_option_text_single_app" msgid="1996450687814647583">"ضبط یک برنامه"</string>
     <string name="screenrecord_permission_dialog_option_text_entire_screen" msgid="4882406311415082016">"ضبط کردن این صفحه"</string>
     <string name="screenrecord_permission_dialog_option_text_entire_screen_for_display" msgid="4169494703993148253">"‏ضبط کردن %s"</string>
+    <string name="screenrecord_permission_dialog_warning_entire_screen_with_app" msgid="5148175832511031492">"‫«<xliff:g id="APPNAME">%1$s</xliff:g>» می‌خواهد محتوای صفحه‌نمایش شما را ضبط کند. هنگام ضبط کردن کل صفحه‌نمایش، هر چیزی در صفحه‌نمایش نمایان باشد ضبط می‌شود. بنابراین مراقب اطلاعاتی مثل گذرواژه‌ها، جزئیات پرداخت، پیام‌ها، عکس‌ها، و فایل‌های صوتی و تصویری باشید."</string>
+    <string name="screenrecord_permission_dialog_warning_single_app_with_app" msgid="7847961218812063009">"‫«<xliff:g id="APPNAME">%1$s</xliff:g>» می‌خواهد محتوای صفحه‌نمایش شما را ضبط کند. هنگام ضبط کردن برنامه، هر چیزی در آن برنامه نمایان باشد ضبط می‌شود. بنابراین مراقب اطلاعاتی مثل گذرواژه‌ها، جزئیات پرداخت، پیام‌ها، عکس‌ها، و فایل‌های صوتی و تصویری باشید."</string>
+    <string name="screenrecord_permission_dialog_warning_entire_screen_with_app_and_uri" msgid="3016891806689878585">"‫<xliff:g id="APPNAME_0">%1$s</xliff:g> می‌خواهد محتوای صفحه‌نمایش شما را ضبط کند. هنگام ضبط کردن کل صفحه‌نمایش، هر چیزی در صفحه‌نمایش نمایان باشد ضبط می‌شود. بنابراین مراقب اطلاعاتی مثل گذرواژه‌ها، جزئیات پرداخت، پیام‌ها، عکس‌ها، و فایل‌های صوتی و تصویری باشید. ‫<xliff:g id="APPNAME_1">%2$s</xliff:g> فایل ضبط صفحه‌نمایش شما را ذخیره و مدیریت خواهد کرد."</string>
+    <string name="screenrecord_permission_dialog_warning_single_app_with_app_and_uri" msgid="7406925576523064356">"‫<xliff:g id="APPNAME_0">%1$s</xliff:g> می‌خواهد محتوای صفحه‌نمایش شما را ضبط کند. هنگام ضبط کردن برنامه، هر چیزی در آن برنامه نمایان باشد ضبط می‌شود. بنابراین مراقب اطلاعاتی مثل گذرواژه‌ها، جزئیات پرداخت، پیام‌ها، عکس‌ها، و فایل‌های صوتی و تصویری باشید. ‫<xliff:g id="APPNAME_1">%2$s</xliff:g> فایل ضبط صفحه‌نمایش شما را ذخیره و مدیریت خواهد کرد."</string>
     <string name="screenrecord_permission_dialog_warning_entire_screen" msgid="1321758636709366068">"وقتی کل صفحه‌نمایش را ضبط می‌کنید، هر چیزی که در صفحه‌نمایش نشان داده شود ضبط خواهد شد. درنتیجه مراقب چیزهایی مثل گذرواژه‌ها، جزئیات پرداخت، پیام‌ها، عکس‌ها، و صدا و تصویر باشید."</string>
     <string name="screenrecord_permission_dialog_warning_single_app" msgid="3738199712880063924">"وقتی برنامه‌ای را ضبط می‌کنید، هر چیزی که در آن برنامه نشان داده شود یا پخش شود ضبط خواهد شد. درنتیجه مراقب چیزهایی مثل گذرواژه‌ها، جزئیات پرداخت، پیام‌ها، عکس‌ها، و صدا و تصویر باشید."</string>
     <string name="screenrecord_permission_dialog_continue_entire_screen" msgid="5557974446773486600">"ضبط صفحه‌نمایش"</string>
@@ -163,10 +202,11 @@
     <string name="screen_record_single_app" msgid="7355880948574569290">"برنامه واحد"</string>
     <string name="screen_record_single_app_hint" msgid="8404332826093639170">"برنامه برای ضبط"</string>
     <string name="screen_record_single_app_no_recents" msgid="1023249803854209330">"برنامه واحد (برای انتخاب کردن، برنامه ای را باز کنید)"</string>
-    <string name="screen_record_record_device_audio_label" msgid="5363057443124085198">"ضبط صدای دستگاه"</string>
-    <string name="screen_record_record_microphone_label" msgid="4685753707185662381">"ضبط میکروفون"</string>
+    <string name="screen_record_record_device_audio_label" msgid="5363057443124085198">"ضبط کردن صوت دستگاه"</string>
+    <string name="screen_record_record_microphone_label" msgid="4685753707185662381">"ضبط کردن میکروفون"</string>
     <string name="screen_record_record_audio_during_recording_warning" msgid="1240590393919102946">"تغییر تنظیمات صدا حین ضبط ممکن نیست"</string>
     <string name="screen_record_should_show_camera_label" msgid="159628971484931357">"نشان دادن دوربین سلفی"</string>
+    <string name="screen_record_camera_background_color_enabled" msgid="4227763970477913160">"نشان دادن پس‌زمینه دوربین"</string>
     <string name="screen_record_should_show_touches_label" msgid="2203962566795833783">"نشان دادن نقاط لمس"</string>
     <string name="screen_record_capture_target_choose_app" msgid="3524481083640900931">"برنامه‌ای را برای ضبط کردن انتخاب کنید"</string>
     <string name="screen_record_accessibility_label_show_next" msgid="6733148530962728100">"نمایش بعدی"</string>
@@ -179,7 +219,6 @@
     <string name="screen_record_undo" msgid="7942716736019800870">"واگرد"</string>
     <string name="screen_record_take_another" msgid="5877933424208100617">"جدید"</string>
     <string name="screen_record_edit" msgid="8733014191240769309">"ویرایش"</string>
-    <string name="screen_record_delete" msgid="1023421937978254537">"حذف"</string>
     <string name="screen_record_delete_dialog_title" msgid="5868561491974057044">"این ضبط حذف شود؟"</string>
     <string name="screen_record_delete_dialog_content" msgid="2610040845214024496">"حذف این ضبط موجب حذف دائم فایل ویدیویی از دستگاه می‌شود."</string>
     <string name="screen_record_play" msgid="4732544724679889445">"پخش کردن"</string>
@@ -188,6 +227,10 @@
     <string name="screen_record_unmute" msgid="2207912659365156472">"صدادار کردن"</string>
     <string name="screen_record_video_preview_elapsed_time_a11y_template" formatted="false" msgid="969599623785875798">"<xliff:g id="ELAPSED_TIME">%1$s</xliff:g> از <xliff:g id="DURATION">%2$s</xliff:g>"</string>
     <string name="screen_record_selfie_hint" msgid="7176948583444196453">"برای تنظیم کردن سلفی، نیشگون بگیرید، بکشید، و تک‌ضرب بزنید"</string>
+    <string name="screen_record_tooltip_adjust_title" msgid="5800607567922829849">"برای میزان کردن، بکشید و نیشگون بگیرید"</string>
+    <string name="screen_record_tooltip_adjust_message" msgid="7570659925842885309">"برای تغییر دادن موقعیت، بکشید و برای تغییر اندازه سلفی، نیشگون بگیرید."</string>
+    <string name="screen_record_tooltip_change_shape_title" msgid="2266883979351528733">"برای تغییر شکل دادن، تک‌ضرب بزنید"</string>
+    <string name="screen_record_tooltip_change_shape_message" msgid="4173771264113094692">"برای تغییر شکل دادن پس‌زمینه، روی سلفی‌تان تک‌ضرب بزنید."</string>
     <string name="screen_capture_blocked_by_admin" msgid="1751756953683506644">"سرپرست فناوری اطلاعاتتان ضبط صفحه‌نمایش را مسدود کرده است"</string>
     <string name="screen_capture_fullscreen_screenshot_button" msgid="3173749413928507877">"گرفتن نماگرفت از کل صفحه"</string>
     <string name="screen_capture_fullscreen_record_button" msgid="5697594296042198690">"ضبط کردن کل صفحه‌نمایش"</string>
@@ -205,8 +248,11 @@
     <string name="screen_share_no_select_display_thumbnail" msgid="4351422134286332559">"انتخاب نمایشگر برای هم‌رسانی"</string>
     <string name="screen_share_audio_sharing_text" msgid="7829391478284315787">"هم‌رسانی صدا"</string>
     <string name="screen_share_app_window_sharing_title" msgid="2063554880747318383">"هم‌رسانی پنجره برنامه"</string>
+    <string name="screen_share_app_window_sharing_title_with_hint" msgid="1247855540622401923">"هم‌رسانی کردن پنجره برنامه با <xliff:g id="APP_NAME">%1$s</xliff:g>"</string>
     <string name="screen_share_tab_sharing_title" msgid="1178046793832072728">"هم‌رسانی کردن زبانه"</string>
+    <string name="screen_share_tab_sharing_title_with_hint" msgid="2360537125593420651">"هم‌رسانی کردن زبانه با <xliff:g id="APP_NAME">%1$s</xliff:g>"</string>
     <string name="screen_share_entire_screen_sharing_title" msgid="9093580141248337998">"هم‌رسانی کل صفحه‌نمایش"</string>
+    <string name="screen_share_entire_screen_sharing_title_with_hint" msgid="5299475821206029589">"هم‌رسانی کردن کل صفحه‌نمایش با <xliff:g id="APP_NAME">%1$s</xliff:g>"</string>
     <string name="screen_share_disclaimer_app_sharing" msgid="1839029004749224549">"وقتی برنامه‌ای را هم‌رسانی می‌کنید، هر چیزی که در آن برنامه نمایش داده شود یا پخش شود برای <xliff:g id="APP_NAME">%1$s</xliff:g> قابل‌مشاهده خواهد بود. بنابراین درخصوص اطلاعات حساس احتیاط کنید."</string>
     <string name="screen_share_disclaimer_tab_sharing" msgid="3811486274577713101">"وقتی زبانه‌ای را هم‌رسانی می‌کنید، هر آنچه در آن زبانه باشد برای <xliff:g id="APP_NAME">%1$s</xliff:g> قابل‌مشاهده است. پس درباره اطلاعات حساس دقت کنید."</string>
     <string name="screen_share_disclaimer_full_screen_sharing" msgid="5173795016606926338">"وقتی کل صفحه‌نمایش را هم‌رسانی می‌کنید، هر چیزی که روی صفحه‌نمایش شما وجود داشته باشد برای <xliff:g id="APP_NAME">%1$s</xliff:g> قابل‌مشاهده خواهد بود. بنابراین درخصوص اطلاعات حساس احتیاط کنید."</string>
@@ -218,19 +264,6 @@
     <string name="screen_share_a11y_stopped_sharing_app" msgid="6928492106881188404">"هم‌رسانی برنامه <xliff:g id="APP_NAME">%1$s</xliff:g> متوقف شد. صفحه‌نمایش با کسی هم‌رسانی نشد."</string>
     <string name="screen_share_a11y_stopped_sharing_tab" msgid="5929089339684027985">"هم‌رسانی برگه <xliff:g id="TAB_TITLE">%1$s</xliff:g> متوقف شد. صفحه‌نمایش با کسی هم‌رسانی نشد."</string>
     <string name="screen_share_a11y_stopped_sharing_display" msgid="121502117308433983">"هم‌رسانی نمایشگر <xliff:g id="DISPLAY_NAME">%1$s</xliff:g> متوقف شد. صفحه‌نمایش با کسی هم‌رسانی نشد."</string>
-    <string name="screen_share_a11y_close_button" msgid="8017115316741874857">"‏دکمه «بستن». برای بستن کادر گفتگوی پیش‌هم‌رسانی، کلید Enter را فشار دهید."</string>
-    <string name="screen_share_a11y_tab_button_unselected" msgid="5363622532939787310">"‏کلید جهش هم‌رسانی. انتخاب‌نشده. برای هم‌رسانی زبانه، کلید Enter را فشار دهید."</string>
-    <string name="screen_share_a11y_tab_button_selected" msgid="3969246191128243157">"هم‌رسانی زبانه. برای بررسی زبانه‌های دردسترس، پیمایش کنید."</string>
-    <string name="screen_share_a11y_app_button_unselected" msgid="4539549394242556282">"‏دکمه هم‌رسانی برنامه. انتخاب‌نشده. برای هم‌رسانی برنامه، کلید Enter را فشار دهید."</string>
-    <string name="screen_share_a11y_app_button_selected" msgid="4891977117777987696">"هم‌رسانی برنامه. برای بررسی برنامه‌های دردسترس، پیمایش کنید."</string>
-    <string name="screen_share_a11y_fullscreen_button_unselected" msgid="2492516552817892989">"‏دکمه تمام‌صفحه انتخاب‌نشده. برای هم‌رسانی تمام‌صفحه، کلید Enter را فشار دهید."</string>
-    <string name="screen_share_a11y_fullscreen_button_selected" msgid="4428416497634907009">"هم‌رسانی تمام‌صفحه. برای بررسی نمایشگرهای دردسترس، پیمایش کنید."</string>
-    <string name="screen_share_a11y_share_button_off" msgid="2004866083045967602">"دکمه هم‌رسانی خاموش. برنامه، زبانه، یا نمایشگر را برای هم‌رسانی انتخاب کنید."</string>
-    <string name="screen_share_a11y_share_button_on" msgid="1311279200212158833">"‏هم‌رسانی روشن است. ‫<xliff:g id="ITEM">%1$s</xliff:g> انتخاب شد. برای شروع هم‌رسانی، کلید Enter را فشار دهید."</string>
-    <string name="screen_share_a11y_item_unselected" msgid="7479321583507874795">"‏<xliff:g id="ITEM_NAME">%1$s</xliff:g>انتخاب‌نشده برای انتخاب کردن، کلید Enter را فشار دهید."</string>
-    <string name="screen_share_a11y_item_selected" msgid="2538971376128528640">"‫<xliff:g id="ITEM_NAME">%1$s</xliff:g> انتخاب شد. برای شروع هم‌رسانی، به دکمه هم‌رسانی پیمایش کنید."</string>
-    <string name="screen_share_a11y_tab_audio_on" msgid="7240792268381508075">"صدای کلید جهش روشن است"</string>
-    <string name="screen_share_a11y_tab_audio_off" msgid="8545238601433952854">"صدای کلید جهش خاموش است"</string>
     <string name="screen_capture_toolbar_app_window_button_screenshot_a11y" msgid="1357560392667941303">"گرفتن نماگرفت از پنجره"</string>
     <string name="screen_capture_toolbar_app_window_button_record_a11y" msgid="8984966592912823394">"ضبط کردن پنجره"</string>
     <string name="screen_capture_toolbar_region_button_screenshot_a11y" msgid="2102262602357521192">"گرفتن نماگرفت از ناحیه انتخاب شده"</string>
@@ -242,6 +275,10 @@
     <string name="screen_capture_post_recording_shelf_folder_button_a11y" msgid="4217075254383938093">"باز کردن ضبط صفحه در مدیر فایل"</string>
     <string name="screen_capture_post_recording_shelf_delete_button_a11y" msgid="8519897681775354217">"حذف ضبط صفحه‌نمایش"</string>
     <string name="screen_capture_post_recording_shelf_thumbnail_a11y" msgid="4764732838982357845">"باز کردن ضبط‌کن صفحه‌نمایش در برنامه مشاهده"</string>
+    <string name="screenshot_delete_description" msgid="6845188997168251451">"حذف نماگرفت"</string>
+    <string name="screenshot_delete_dialog_title" msgid="1188666525283994612">"این نماگرفت حذف شود؟"</string>
+    <string name="screenshot_delete_dialog_content" msgid="280984635646204060">"حذف این نماگرفت موجب حذف دائم فایل تصویری از دستگاه خواهد شد."</string>
+    <string name="screenshot_deleted" msgid="1965217053242827255">"نماگرفت حذف شد"</string>
     <string name="screen_capture_show_clicks_and_keys" msgid="2151690554364148717">"نمایش کلیک‌ها و کلیدها"</string>
     <string name="screen_capture_device_audio" msgid="1537290197773737349">"صدای دستگاه"</string>
     <string name="screen_capture_microphone_audio" msgid="1698835678818747741">"میکروفون"</string>
@@ -276,17 +313,21 @@
     <string name="issuerecord_title" msgid="286627115110121849">"ضبط‌کننده مشکل"</string>
     <string name="issuerecord_background_processing_label" msgid="1666840264959336876">"درحال پردازش کردن ضبط مشکل"</string>
     <string name="issuerecord_channel_description" msgid="6142326363431474632">"اعلان جاری مربوط به جلسه جمع‌آوری مشکل"</string>
+    <string name="issuerecord_channel_name" msgid="7830269103125537238">"ضبط مشکل"</string>
     <string name="issuerecord_ongoing_screen_only" msgid="6248206059935015722">"درحال ضبط کردن مشکل"</string>
     <string name="issuerecord_share_label" msgid="3992657993619876199">"هم‌رسانی"</string>
+    <string name="issuerecord_stop_label" msgid="4593361841524698365">"متوقف کردن"</string>
     <string name="issuerecord_save_title" msgid="4161043023696751591">"ضبط مشکل ذخیره شد"</string>
     <string name="issuerecord_save_text" msgid="1205985304551521495">"برای مشاهده تک‌ضرب بزنید"</string>
     <string name="issuerecord_save_error" msgid="6913040083446722726">"هنگام ذخیره کردن ضبط مشکل، خطایی پیش آمد"</string>
     <string name="issuerecord_start_error" msgid="3402782952722871190">"هنگام شروع ضبط مشکل، خطایی پیش آمد"</string>
+    <string name="issuerecord_trace_only_title" msgid="1003179172530595027">"درحال ضبط ردیابی سیستم"</string>
+    <string name="issuerecord_trace_only_text" msgid="7313083086564747669">"ضبط مشکل درجریان است"</string>
     <string name="immersive_cling_title" msgid="8372056499315585941">"درحال مشاهده در حالت تمام‌صفحه"</string>
     <string name="immersive_cling_description" msgid="2717426731830851921">"برای خروج، از بالای صفحه تند به پایین بکشید"</string>
     <string name="immersive_cling_positive" msgid="3076681691468978568">"متوجهم"</string>
     <string name="accessibility_back" msgid="6530104400086152611">"برگشتن"</string>
-    <string name="accessibility_home" msgid="5430449841237966217">"صفحهٔ اصلی"</string>
+    <string name="accessibility_home" msgid="5430449841237966217">"صفحه اصلی"</string>
     <string name="accessibility_menu" msgid="2701163794470513040">"منو"</string>
     <string name="accessibility_accessibility_button" msgid="4089042473497107709">"دسترس‌پذیری"</string>
     <string name="accessibility_rotate_button" msgid="1238584767612362586">"چرخاندن صفحه"</string>
@@ -302,8 +343,12 @@
     <string name="accessibility_scanning_face" msgid="3093828357921541387">"درحال اسکن کردن چهره"</string>
     <string name="accessibility_send_smart_reply" msgid="8885032190442015141">"ارسال"</string>
     <string name="cancel" msgid="1089011503403416730">"لغو"</string>
+    <string name="delete" msgid="935459247708791140">"حذف"</string>
     <string name="biometric_dialog_logo" msgid="7681107853070774595">"نشان‌واره برنامه"</string>
     <string name="biometric_dialog_confirm" msgid="2005978443007344895">"تأیید کردن"</string>
+    <string name="biometric_dialog_confirm_payment" msgid="2140838990824416421">"برای پرداخت، تأیید کنید"</string>
+    <string name="biometric_dialog_confirm_login" msgid="2589295406230415990">"برای ورود به سیستم، تأیید کنید"</string>
+    <string name="biometric_dialog_delayed_auth_button" msgid="7830858746823680469">"ادامه اصالت‌سنجی"</string>
     <string name="biometric_dialog_try_again" msgid="8575345628117768844">"امتحان مجدد"</string>
     <string name="biometric_dialog_empty_space_description" msgid="3330555462071453396">"برای لغو راستی‌آزمایی تک‌ضرب بزنید"</string>
     <string name="biometric_dialog_face_icon_description_idle" msgid="4351777022315116816">"لطفاً دوباره امتحان کنید"</string>
@@ -316,11 +361,11 @@
     <string name="biometric_dialog_authenticated" msgid="7337147327545272484">"راستی‌آزمایی‌شده"</string>
     <string name="biometric_dialog_cancel_authentication" msgid="981316588773442637">"لغو اصالت‌سنجی"</string>
     <string name="biometric_dialog_content_view_more_options_button" msgid="2663810393874865475">"گزینه‌های بیشتر"</string>
-    <string name="biometric_dialog_fallback_title" msgid="2337887849267443214">"درستی‌سنجی با روش دیگر"</string>
-    <string name="biometric_dialog_fallback_button" msgid="7808939083554391449">"درستی‌سنجی با روشی دیگر"</string>
-    <string name="biometric_dialog_manage_identity_check" msgid="6283423571297422689">"مدیریت «احراز هویت»"</string>
-    <string name="biometric_dialog_identity_check_footer_link_text" msgid="5445804502968287214">"درباره «احراز هویت» بیشتر بدانید"</string>
-    <string name="biometric_dialog_identity_check_footer" msgid="4176895548458429932">"‏«احراز هویت» روشن است و فقط با اثر انگشت یا چهره شما را تایید می‌کند. %1$s"</string>
+    <string name="biometric_dialog_fallback_title" msgid="2337887849267443214">"درستی‌سنجی به روشی دیگر"</string>
+    <string name="biometric_dialog_fallback_button" msgid="7808939083554391449">"درستی‌سنجی به روشی دیگر"</string>
+    <string name="biometric_dialog_manage_identity_check" msgid="6283423571297422689">"مدیریت «بررسی هویت»"</string>
+    <string name="biometric_dialog_identity_check_footer_link_text" msgid="5445804502968287214">"درباره «بررسی هویت» بیشتر بدانید"</string>
+    <string name="biometric_dialog_identity_check_footer" msgid="4176895548458429932">"‏«بررسی هویت» روشن است و فقط با اثر انگشت یا چهره شما را درستی‌سنجی می‌کند. %1$s"</string>
     <string name="biometric_dialog_identity_check_watch_ranging" msgid="2994378079915744485">"درحال ارزیابی مخاطرات…"</string>
     <string name="biometric_dialog_unavailable" msgid="8242160331783709764">"دردسترس نیست"</string>
     <string name="biometric_dialog_use_pin" msgid="8385294115283000709">"استفاده از پین"</string>
@@ -337,6 +382,7 @@
     <string name="biometric_dialog_wrong_password" msgid="69477929306843790">"گذرواژه اشتباه است"</string>
     <string name="biometric_dialog_credential_too_many_attempts" msgid="3083141271737748716">"تلاش‌های نادرست بسیاری انجام شده است.\nپس از <xliff:g id="NUMBER">%d</xliff:g> ثانیه دوباره امتحان کنید."</string>
     <string name="work_challenge_emergency_button_text" msgid="8946588434515599288">"اضطراری"</string>
+    <string name="forget_password" msgid="1637384486265447431">"گذرواژه را فراموش کرده‌اید؟"</string>
     <string name="biometric_dialog_credential_attempts_before_wipe" msgid="6751859711975516999">"دوباره امتحان کنید. تلاش <xliff:g id="ATTEMPTS_0">%1$d</xliff:g> از <xliff:g id="MAX_ATTEMPTS">%2$d</xliff:g>."</string>
     <string name="biometric_dialog_last_attempt_before_wipe_dialog_title" msgid="2874250099278693477">"داده‌هایتان حذف خواهد شد"</string>
     <string name="biometric_dialog_last_pattern_attempt_before_wipe_device" msgid="6562299244825817598">"اگر در تلاش بعدی الگوی نادرستی وارد کنید، داده‌های این دستگاه حذف خواهد شد."</string>
@@ -354,10 +400,10 @@
     <string name="fingerprint_re_enroll_notification_title" msgid="4539432429683916604">"راه‌اندازی مجدد «قفل‌گشایی با اثر انگشت»"</string>
     <string name="fingerprint_re_enroll_notification_name" msgid="630798657797645704">"قفل‌گشایی با اثر انگشت"</string>
     <string name="fingerprint_re_enroll_dialog_title" msgid="3526033128113925780">"راه‌اندازی «قفل‌گشایی با اثر انگشت»"</string>
-    <string name="fingerprint_re_enroll_dialog_content" msgid="4866561176695984879">"برای راه‌اندازی مجدد «قفل‌گشایی با اثر انگشت»، تصاویر و مدل‌های فعلی اثر انگشتتان حذف خواهد شد.\n\nبعداز حذف آن‌ها، اگر بخواهید برای قفل‌گشایی تلفن یا تأیید هویت از اثر انگشتتان استفاده کنید، باید «قفل‌گشایی با اثر انگشت» را دوباره راه‌اندازی کنید."</string>
-    <string name="fingerprint_re_enroll_dialog_content_singular" msgid="3083663339787381218">"برای راه‌اندازی مجدد «قفل‌گشایی با اثر انگشت»، تصاویر و مدل‌های فعلی اثر انگشتتان حذف خواهد شد.\n\nبعداز حذف آن‌ها، اگر بخواهید برای قفل‌گشایی تلفن یا تأیید هویت از اثر انگشتتان استفاده کنید، باید «قفل‌گشایی با اثر انگشت» را دوباره راه‌اندازی کنید."</string>
     <string name="fingerprint_reenroll_failure_dialog_content" msgid="4733768492747300666">"«قفل‌گشایی با اثر انگشت» راه‌اندازی نشد. برای امتحان مجدد، به «تنظیمات» بروید."</string>
     <string name="fingerprint_dialog_touch_sensor" msgid="2817887108047658975">"حسگر اثر انگشت را لمس کنید"</string>
+    <string name="fingerprint_dialog_touch_sensor_payment" msgid="6283116638544233322">"برای پرداخت، حسگر اثر انگشت را لمس کنید"</string>
+    <string name="fingerprint_dialog_touch_sensor_login" msgid="7200264694221217370">"برای ورود به سیستم، حسگر اثر انگشت را لمس کنید"</string>
     <string name="fingerprint_dialog_authenticated_confirmation" msgid="1603899612957562862">"برای ادامه، نماد قفل‌گشایی را فشار دهید"</string>
     <string name="fingerprint_dialog_use_fingerprint_instead" msgid="5542430577183894219">"چهره شناسایی نشد، از اثر انگشت استفاده کنید."</string>
     <!-- no translation found for keyguard_face_failed_use_fp (7140293906176164263) -->
@@ -380,7 +426,7 @@
     <string name="accessibility_add_device_to_group_with_name" msgid="1042306202917036858">"افزودن <xliff:g id="DEVICE_NAME">%s</xliff:g> به گروه."</string>
     <string name="accessibility_remove_device_from_group_with_name" msgid="5582015497111561027">"برداشتن <xliff:g id="DEVICE_NAME">%s</xliff:g> از گروه."</string>
     <string name="accessibility_open_application" msgid="1749126077501259712">"برنامه را باز می‌کند."</string>
-    <string name="accessibility_not_connected" msgid="4061305616351042142">"متصل نیست."</string>
+    <string name="accessibility_not_connected" msgid="4061305616351042142">"متصل نشده."</string>
     <string name="data_connection_roaming" msgid="375650836665414797">"فراگردی"</string>
     <string name="cell_data_off" msgid="4886198950247099526">"خاموش"</string>
     <string name="accessibility_airplane_mode" msgid="1899529214045998505">"حالت هواپیما."</string>
@@ -417,6 +463,9 @@
     <string name="accessibility_camera_in_use" msgid="1090160655874262911">"دوربین درحال استفاده است"</string>
     <string name="accessibility_microphone_in_use" msgid="1921058214238108340">"میکروفون درحال استفاده است"</string>
     <string name="accessibility_camera_and_microphone_in_use" msgid="1250516397875447442">"دوربین و میکروفون درحال استفاده‌اند"</string>
+    <string name="accessibility_camera_and_screen_sharing_in_use" msgid="3687871954619380131">"دوربین درحال استفاده است. هم‌رسانی صفحه‌نمایش روشن است."</string>
+    <string name="accessibility_microphone_and_screen_sharing_in_use" msgid="199347125954793363">"میکروفون درحال استفاده است. هم‌رسانی صفحه‌نمایش روشن است."</string>
+    <string name="accessibility_camera_microphone_and_screen_sharing_in_use" msgid="8195583347121834595">"دوربین و میکروفون درحال استفاده هستند. هم‌رسانی صفحه‌نمایش روشن است."</string>
     <string name="data_usage_disabled_dialog_mobile_title" msgid="2286843518689837719">"داده تلفن همراه موقتاً متوقف شده است"</string>
     <string name="data_usage_disabled_dialog_title" msgid="9131615296036724838">"داده موقتاً متوقف شده است"</string>
     <string name="data_usage_disabled_dialog" msgid="7933201635215099780">"به حدمجاز داده‌ای که تنظیم کردید رسیده است. دیگر از داده تلفن همراه استفاده نمی‌کنید.\n\n درصورت ازسرگیری، ممکن است هزینه‌های مصرف داده اعمال شود."</string>
@@ -427,7 +476,10 @@
     <string name="accessibility_notification_bell" msgid="7149451526721220526">"اعلان‌ها"</string>
     <string name="accessibility_status_bar_assistant_icon" msgid="1174898709836451013">"دستیار"</string>
     <string name="accessibility_status_bar_input_method_indicator" msgid="4911669064186093506">"صفحه‌کلید"</string>
+    <string name="select_input_method" msgid="1137838146207658135">"انتخاب روش ورودی"</string>
     <string name="input_method_switcher_title_large_screen" msgid="8490419050265486980">"صفحه‌کلید"</string>
+    <string name="input_method_switcher_settings_button" msgid="3914735499665986147">"تنظیمات"</string>
+    <string name="input_method_language_settings" msgid="2531170493765267496">"تنظیمات زبان"</string>
     <string name="input_method_switcher_select_item" msgid="5370389660346295303">"انتخاب کردن"</string>
     <string name="input_method_switcher_dismiss" msgid="6026386403345712616">"بستن"</string>
     <string name="notification_group_overflow_indicator" msgid="7605120293801012648">"+ <xliff:g id="NUMBER">%s</xliff:g>"</string>
@@ -468,9 +520,19 @@
     <string name="quick_settings_bluetooth_secondary_label_hearing_aids" msgid="5553051568867097111">"سمعک"</string>
     <string name="quick_settings_bluetooth_secondary_label_transient" msgid="3882884317600669650">"روشن کردن…"</string>
     <string name="quick_settings_rotation_unlocked_label" msgid="2359922767950346112">"چرخش خودکار"</string>
+    <string name="quick_settings_wireless_connected_displays_label" msgid="6483211943039412666">"نمایشگرهای خارجی"</string>
+    <string name="quick_settings_wireless_connected_displays_description" msgid="4641197746815627967">"نمایشگری برای گسترش صفحه‌نمایش انتخاب کنید"</string>
+    <string name="quick_settings_wireless_connected_displays_button_done" msgid="4203486387213492416">"تمام"</string>
+    <string name="quick_settings_wireless_connected_displays_button_settings" msgid="8454422423185795168">"تنظیمات"</string>
+    <string name="wireless_display_suggested" msgid="1234011226912740958">"پیشنهادشده"</string>
+    <string name="wireless_display_other" msgid="8856981060628327822">"نمایشگرها"</string>
+    <string name="wireless_display_extending" msgid="2464931324766676242">"درحال گسترش دادن"</string>
+    <string name="wireless_display_connecting" msgid="915330261293218426">"درحال متصل شدن"</string>
+    <string name="wireless_display_failed" msgid="5151811181829282378">"اتصال ناموفق بود"</string>
     <string name="accessibility_quick_settings_rotation" msgid="4800050198392260738">"چرخش خودکار صفحه‌نمایش"</string>
     <string name="quick_settings_location_label" msgid="2621868789013389163">"مکان"</string>
     <string name="quick_settings_camera_label" msgid="5612076679385269339">"دسترسی به دوربین"</string>
+    <string name="quick_settings_camera_tile_label" msgid="5812354432333446833">"دوربین"</string>
     <string name="quick_settings_mic_label" msgid="8392773746295266375">"دسترسی به میکروفون"</string>
     <string name="quick_settings_camera_mic_available" msgid="1453719768420394314">"دردسترس"</string>
     <string name="quick_settings_camera_mic_blocked" msgid="4710884905006788281">"مسدود"</string>
@@ -490,12 +552,14 @@
     <string name="quick_settings_cast_detail_subtitle" msgid="6406833630052788623">"درحال جستجوی دستگاه‌ها…"</string>
     <string name="quick_settings_cast_no_network" msgid="3863016850468559522">"‏اتصال Wi-Fi یا اترنت وجود ندارد"</string>
     <string name="quick_settings_cast_disconnect" msgid="4836025217838730930">"قطع اتصال"</string>
+    <string name="quick_settings_audio_tile_detail_title" msgid="6372896496645656134">"صوتی"</string>
     <string name="quick_settings_audio_current_input" msgid="8219735427828862612">"میکروفون فعلی:"</string>
     <string name="quick_settings_audio_output_section_title" msgid="3448300919285193209">"خروجی"</string>
     <string name="quick_settings_audio_input_section_title" msgid="9203723659866975215">"ورودی"</string>
     <string name="quick_settings_audio_input_disclaimer_text" msgid="442891508001590727">"صدای میکروفون به‌طور خودکار تنظیم خواهد شد"</string>
     <string name="quick_settings_audio_effects_section_title" msgid="6770520531879816578">"جلوه‌ها"</string>
     <string name="quick_settings_brightness_dialog_title" msgid="4980669966716685588">"روشنایی"</string>
+    <string name="brightness_dialog_title" msgid="4825333776724111824">"کادر گفتگوی روشنایی"</string>
     <string name="quick_settings_inversion_label" msgid="3501527749494755688">"وارونگی رنگ"</string>
     <string name="quick_settings_color_correction_label" msgid="5636617913560474664">"تصحیح رنگ"</string>
     <string name="quick_settings_font_scaling_label" msgid="5289001009876936768">"اندازه قلم"</string>
@@ -509,6 +573,7 @@
     <string name="quick_settings_hotspot_secondary_label_transient" msgid="7585604088079160564">"روشن کردن…"</string>
     <string name="quick_settings_hotspot_secondary_label_data_saver_enabled" msgid="1280433136266439372">"صرفه‌جویی داده روشن است"</string>
     <string name="quick_settings_hotspot_secondary_label_num_devices" msgid="7536823087501239457">"{count,plural, =1{# دستگاه}one{# دستگاه}other{# دستگاه}}"</string>
+    <string name="quick_settings_hotspot_unlock_to_enable" msgid="2787560235687464552">"قفل دستگاه باز شد. برای فعال کردن «نقطه اتصال»، دوباره تک‌ضرب بزنید."</string>
     <string name="quick_settings_flashlight_label" msgid="4904634272006284185">"چراغ قوه"</string>
     <string name="quick_settings_flashlight_camera_in_use" msgid="4820591564526512571">"دوربین درحال استفاده"</string>
     <string name="flashlight_dialog_title" msgid="4232742718579701241">"شدت نور چراغ‌قوه"</string>
@@ -547,6 +612,7 @@
     <string name="qs_record_issue_start" msgid="2979831312582567056">"شروع"</string>
     <string name="qs_record_issue_stop" msgid="3531747965741982657">"ایست"</string>
     <string name="qs_record_issue_bug_report" msgid="8229031766918650079">"گزارش اشکال"</string>
+    <string name="qs_record_issue_input_events" msgid="8074666631205535896">"ضبط کردن ورودی لمسی، موشواره، و صفحه‌کلید"</string>
     <string name="qs_record_issue_dropdown_header" msgid="5995983175678658329">"کدام بخش تجربه استفاده از دستگاه تحت‌تأثیر قرار گرفت؟"</string>
     <string name="qs_record_issue_dropdown_prompt" msgid="2526949919167046219">"انتخاب نوع مشکل"</string>
     <string name="qs_record_issue_dropdown_screenrecord" msgid="6396141928484257626">"ضبط صفحه‌نمایش"</string>
@@ -585,7 +651,8 @@
     <string name="hearing_devices_tools_label" msgid="1929081464316074476">"ابزارها"</string>
     <string name="quick_settings_hearing_devices_live_caption_title" msgid="1054814050932225451">"زیرنویس زنده ناشنوایان"</string>
     <string name="hearing_devices_settings_button" msgid="999474385481812222">"تنظیمات"</string>
-    <string name="quick_settings_notes_label" msgid="1028004078001002623">"یادداشت"</string>
+    <string name="quick_settings_notes_label" msgid="8459086971777442403">"یادداشت‌ها"</string>
+    <string name="quick_settings_keyboard_label" msgid="3559130909503363329">"صفحه‌کلید"</string>
     <string name="sensor_privacy_start_use_mic_dialog_title" msgid="563796653825944944">"میکروفون دستگاه لغو انسداد شود؟"</string>
     <string name="sensor_privacy_start_use_camera_dialog_title" msgid="8807639852654305227">"دوربین دستگاه لغو انسداد شود؟"</string>
     <string name="sensor_privacy_start_use_mic_camera_dialog_title" msgid="4316471859905020023">"دوربین و میکروفون دستگاه لغو انسداد شود؟"</string>
@@ -688,6 +755,8 @@
     <string name="accessibility_action_label_select_widget" msgid="8897281501387398191">"انتخاب ابزاره"</string>
     <string name="accessibility_action_label_remove_widget" msgid="3373779447448758070">"برداشتن ابزاره"</string>
     <string name="accessibility_action_label_place_widget" msgid="1914197458644168978">"جای‌گذاری ابزاره انتخاب‌شده"</string>
+    <string name="communal_floating_edit_menu_move_previous" msgid="2339935675302047879">"انتقال ابزاره به جایگاه قبلی"</string>
+    <string name="communal_floating_edit_menu_move_next" msgid="3527518858333573393">"انتقال ابزاره به جایگاه بعدی"</string>
     <string name="communal_widget_picker_title" msgid="1953369090475731663">"ابزاره‌های صفحه قفل"</string>
     <string name="communal_widget_picker_description" msgid="6927728582371632782">"همه می‌توانند ابزاره‌ها را در صفحه قفل شما ببینند، حتی اگر دستگاهتان قفل باشد."</string>
     <string name="accessibility_action_label_unselect_widget" msgid="1041811747619468698">"لغو انتخاب ابزاره"</string>
@@ -706,12 +775,11 @@
     <string name="hub_onboarding_bottom_sheet_text" msgid="8589816797970240544">"در حین شارژ، به ابزاره‌ها و محافظ‌های صفحه‌نمایش دلخواهتان دسترسی داشته باشید."</string>
     <string name="hub_onboarding_bottom_sheet_action_button" msgid="6161983690157872829">"بیایید شروع کنیم"</string>
     <string name="glanceable_hub_to_dream_button_tooltip" msgid="9018287673822335829">"نمایش محافظ‌های صفحه‌نمایش دلخواه درحین شارژ"</string>
-    <string name="dream_switcher_select_dream_title" msgid="2784437029616150736">"انتخاب «رؤیا»"</string>
-    <string name="dream_switcher_choose_screensaver" msgid="3073471555365511227">"محافظ صفحه‌نمایشی انتخاب کنید"</string>
+    <string name="dream_switcher_choose_screensaver" msgid="5619350468982740772">"انتخاب محافظ صفحه‌نمایش"</string>
     <string name="dream_switcher_edit_button_text" msgid="2152516873780618659">"ویرایش <xliff:g id="DREAM_NAME">%1$s</xliff:g>"</string>
     <string name="dream_switcher_go_to_app_button_text" msgid="6043693674135654080">"رفتن به <xliff:g id="APP_NAME">%1$s</xliff:g>"</string>
-    <string name="dream_switcher_more_screensavers" msgid="6672017768044989604">"سایر محافظ‌های صفحه‌نمایش"</string>
-    <string name="dreams_switcher_accessibility_action" msgid="2910870945341642369">"باز کردن منو انتخاب رؤیا"</string>
+    <string name="dream_switcher_more_screensavers" msgid="7010250121178116609">"محافظ‌های صفحه‌نمایش بیشتر"</string>
+    <string name="dreams_switcher_accessibility_action" msgid="8974522217487019772">"باز کردن منو انتخاب محافظ صفحه"</string>
     <string name="accessibility_multi_user_switch_switcher" msgid="5330448341251092660">"تعویض کاربر"</string>
     <string name="accessibility_multi_user_list_switcher" msgid="8574105376229857407">"منو پایین‌پر"</string>
     <string name="guest_exit_guest_dialog_message" msgid="8183450985628495709">"همه برنامه‌ها و داده‌های این جلسه حذف خواهد شد."</string>
@@ -847,6 +915,7 @@
     <string name="volume_odi_captions_hint_disable" msgid="2518846326748183407">"غیرفعال کردن"</string>
     <string name="sound_settings" msgid="8874581353127418308">"صدا و لرزش"</string>
     <string name="volume_panel_dialog_settings_button" msgid="2513228491513390310">"تنظیمات"</string>
+    <string name="volume_settings" msgid="827026192222493520">"تنظیمات میزان صدا"</string>
     <string name="volume_panel_captioning_title" msgid="5984936949147684357">"زیرنویس زنده ناشنوایان"</string>
     <string name="csd_lowered_title" product="default" msgid="2464112924151691129">"صدا به سطح ایمن‌تر کاهش یافت"</string>
     <string name="csd_system_lowered_text" product="default" msgid="1250251883692996888">"صدای هدفون برای مدتی طولانی‌تر از حد توصیه‌شده بلند بوده است"</string>
@@ -879,7 +948,7 @@
     <string name="stream_accessibility" msgid="3873610336741987152">"دسترس‌پذیری"</string>
     <string name="stream_assistant" msgid="2163992770504149386">"دستیار"</string>
     <string name="volume_ringer_status_normal" msgid="1339039682222461143">"زنگ زدن"</string>
-    <string name="volume_ringer_status_vibrate" msgid="6970078708957857825">"لرزش"</string>
+    <string name="volume_ringer_status_vibrate" msgid="6970078708957857825">"لرزیدن"</string>
     <string name="volume_ringer_status_silent" msgid="3691324657849880883">"صامت"</string>
     <string name="media_device_cast" msgid="4786241789687569892">"ارسال محتوا"</string>
     <string name="stream_notification_unavailable" msgid="4313854556205836435">"دردسترس نیست، چون زنگ بی‌صدا شده است"</string>
@@ -903,7 +972,7 @@
     <string name="volume_ringer_drawer_closed_content_description" msgid="4737792429808781745">"<xliff:g id="VOLUME_RINGER_STATUS">%1$s</xliff:g>، برای تغییر حالت زنگ تک‌ضرب بزنید"</string>
     <string name="volume_ringer_hint_mute" msgid="4263821214125126614">"صامت کردن"</string>
     <string name="volume_ringer_hint_unmute" msgid="6119086890306456976">"صدادار کردن"</string>
-    <string name="volume_ringer_hint_vibrate" msgid="6211609047099337509">"لرزش"</string>
+    <string name="volume_ringer_hint_vibrate" msgid="6211609047099337509">"لرزیدن"</string>
     <string name="volume_dialog_title" msgid="6502703403483577940">"‏%s کنترل‌های میزان صدا"</string>
     <string name="volume_dialog_ringer_guidance_ring" msgid="9143194270463146858">"تماس‌ها و اعلان‌ها زنگ می‌خورند (<xliff:g id="VOLUME_LEVEL">%1$s</xliff:g>)"</string>
     <string name="volume_dialog_guest_device_volume_description" msgid="9147246287155716705">"میزان صدای دستگاه مهمان"</string>
@@ -913,9 +982,9 @@
     <string name="volume_panel_hint_mute" msgid="2153922288568199077">"‏صامت کردن %s"</string>
     <string name="volume_panel_hint_unmute" msgid="4831850937582282340">"‏صدادار کردن %s"</string>
     <string name="volume_panel_hint_muted" msgid="1124844870181285320">"بی‌صدا شد"</string>
-    <string name="volume_panel_hint_vibrate" msgid="4136223145435914132">"لرزش"</string>
+    <string name="volume_panel_hint_vibrate" msgid="4136223145435914132">"لرزیدن"</string>
     <string name="media_output_label_title" msgid="872824698593182505">"درحال پخش <xliff:g id="LABEL">%s</xliff:g> در"</string>
-    <string name="media_output_title_without_playing" msgid="3825663683169305013">"صدا کجا پخش خواهد شد:"</string>
+    <string name="media_output_title_without_playing" msgid="4106955540804904707">"رسانه اینجا پخش می‌شود"</string>
     <string name="media_output_title_ongoing_call" msgid="208426888064112006">"تماس برقرار است"</string>
     <string name="system_ui_tuner" msgid="1471348823289954729">"تنظیم‌کننده واسط کاربری سیستم"</string>
     <string name="status_bar" msgid="4357390266055077437">"نوار وضعیت"</string>
@@ -926,8 +995,7 @@
     <string name="status_bar_alarm" msgid="87160847643623352">"زنگ"</string>
     <string name="active_mode_content_description" msgid="1627555562186515927">"<xliff:g id="MODENAME">%1$s</xliff:g> روشن است"</string>
     <string name="wallet_title" msgid="5369767670735827105">"کیف پول"</string>
-    <string name="wallet_empty_state_label" msgid="7776761245237530394">"برای خرید سریع‌تر و امن‌تر با تلفن، راه‌اندازی کنید"</string>
-    <string name="wallet_app_button_label" msgid="7123784239111190992">"نمایش همه"</string>
+    <string name="wallet_app_button_label" msgid="7123784239111190992">"نشان دادن همه"</string>
     <string name="wallet_secondary_label_no_card" msgid="8488069304491125713">"برای باز کردن تک‌ضرب بزنید"</string>
     <string name="wallet_secondary_label_updating" msgid="5726130686114928551">"درحال به‌روزرسانی"</string>
     <string name="wallet_secondary_label_device_locked" msgid="5175862019125370506">"برای استفاده، قفل را باز کنید"</string>
@@ -952,6 +1020,7 @@
     <string name="satellite_emergency_only_carrier_text" msgid="9103913890116841786">"فقط تماس اضطراری یا درخواست کمک اضطراری"</string>
     <string name="satellite_network_title_text" msgid="1483004114819442028">"شبکه‌های ماهواره‌ای"</string>
     <string name="accessibility_phone_string_format" msgid="7798841417881811812">"‫<xliff:g id="CARRIER_NAME">%1$s</xliff:g>، <xliff:g id="SIGNAL_STRENGTH_DESCRIPTION">%2$s</xliff:g>."</string>
+    <string name="accessibility_cellular" msgid="7720894046853363130">"شبکه همراه"</string>
     <string name="accessibility_no_signal" msgid="7052827511409250167">"سیگنال وجود ندارد"</string>
     <string name="accessibility_one_bar" msgid="5342012847647834506">"یک خط"</string>
     <string name="accessibility_two_bars" msgid="122628483354508429">"دو خط"</string>
@@ -960,7 +1029,7 @@
     <string name="accessibility_signal_full" msgid="1519655809806462972">"سیگنال کامل"</string>
     <string name="accessibility_managed_profile" msgid="4703836746209377356">"نمایه کاری"</string>
     <string name="tuner_warning_title" msgid="7721976098452135267">"برای بعضی افراد سرگرم‌کننده است اما نه برای همه"</string>
-    <string name="tuner_warning" msgid="1861736288458481650">"‏«تنظیم‌کننده واسط کاربری سیستم» روش‌های بیشتری برای تنظیم دقیق و سفارشی کردن واسط کاربری Android در اختیار شما قرار می‌دهد. ممکن است این ویژگی‌های آزمایشی تغییر کنند، خراب شوند یا در نسخه‌های آینده جود نداشته باشند. با احتیاط ادامه دهید."</string>
+    <string name="tuner_warning" msgid="1861736288458481650">"‏«میزان‌گر میانای کاربر سیستم» روش‌های بیشتری برای تنظیم دقیق و سفارشی کردن واسط کاربری Android دراختیار شما قرار می‌دهد. ممکن است این ویژگی‌های آزمایشی تغییر کنند، خراب شوند یا در نسخه‌های آینده جود نداشته باشند. بااحتیاط ادامه دهید."</string>
     <string name="tuner_persistent_warning" msgid="230466285569307806">"ممکن است این قابلیت‌های آزمایشی تغییر کنند، خراب شوند یا در نسخه‌های آینده وجود نداشته باشد. بااحتیاط ادامه دهید."</string>
     <string name="got_it" msgid="477119182261892069">"متوجه شدم"</string>
     <string name="tuner_toast" msgid="3812684836514766951">"تبریک! «تنظیم‌کننده واسط کاربری سیستم» به «تنظیمات» اضافه شد"</string>
@@ -972,34 +1041,36 @@
     <string name="enable_bluetooth_confirmation_ok" msgid="2866408183324184876">"روشن کردن"</string>
     <string name="rotation_lock_camera_rotation_on" msgid="789434807790534274">"روشن - براساس چهره"</string>
     <string name="notification_guts_bundle_title" msgid="5252530007273079591">"بی‌صدا و بسته‌ای"</string>
-    <string name="notification_guts_single_bundle_notif_title" msgid="5397951402211886396">"استفاده کردن از سازمان‌دهنده اعلان‌ها"</string>
+    <string name="notification_guts_single_bundle_notif_title" msgid="5397951402211886396">"استفاده از «سازمان‌دهنده اعلان‌ها»"</string>
     <string name="notification_guts_bundle_summary" msgid="3971530802237393600">"برای <xliff:g id="APP_NAME">%1$s</xliff:g>"</string>
-    <string name="notification_guts_promotions_summary" msgid="1565750619813325885">"حراج‌ها، ویژگی‌های جدید، و…"</string>
+    <string name="notification_guts_promotions_summary" msgid="1565750619813325885">"حراج‌ها، ویژگی‌های جدید، و غیره"</string>
     <string name="notification_guts_news_summary" msgid="638697931043407835">"برترین داستان‌ها، سرمقاله‌ها، و…"</string>
-    <string name="notification_guts_social_summary" msgid="3749147631983977040">"پسندیدن‌ها، پست‌ها، و…"</string>
-    <string name="notification_guts_recs_summary" msgid="8391881843238947007">"خبرنامه‌ها، رسانه‌های توصیه‌شده، و…"</string>
+    <string name="notification_guts_social_summary" msgid="3749147631983977040">"پسندیدن‌ها، پست‌ها، و غیره"</string>
+    <string name="notification_guts_recs_summary" msgid="8391881843238947007">"خبرنامه‌ها، رسانه‌های توصیه‌شده، و غیره"</string>
     <string name="notification_onboarding_summaries_turn_on" msgid="3831339570984683297">"روشن کردن در «تنظیمات»"</string>
     <string name="notification_onboarding_summaries_message" msgid="6061524903176459064">"اکنون می‌توان مکالمه‌های طولانی‌تر را خلاصه کرد تا خلاصه‌ای سریع به شما ارائه شود"</string>
     <string name="notification_onboarding_summaries_message_with_apps" msgid="5320980333818238465">"اکنون دستگاه و برنامه‌هایتان می‌توانند مکالمه‌های طولانی‌تر را خلاصه کنند تا خلاصه‌ای سریع به شما ارائه شود"</string>
     <string name="notification_onboarding_bundles_message" msgid="4612908213178622912">"«سازمان‌دهنده اعلان‌ها» می‌تواند اعلان‌های دارای اولویت کمتر را بسته‌بندی و بی‌صدا کند. دسته‌های بیشتر در «تنظیمات» اضافه کنید."</string>
+    <string name="notification_onboarding_highlights_message" msgid="5851876442209920274">"اعلان‌های اولویت بالا برجسته می‌شوند."</string>
     <string name="notification_bundle_header_counter" msgid="5515532701569242265">"{count,plural, =1{‫# اعلان}one{‫# اعلان}other{‫# اعلان}}"</string>
     <string name="notification_bundle_header_joined_description" msgid="4517556837418088139">"‫<xliff:g id="NAME">%1$s</xliff:g>،‏ <xliff:g id="NUM_NOTIFICATIONS">%2$s</xliff:g>"</string>
     <string name="inline_done_button" msgid="6043094985588909584">"تمام"</string>
     <string name="inline_ok_button" msgid="603075490581280343">"اعمال"</string>
     <string name="inline_turn_off_notifications" msgid="2653064779176881329">"خاموش کردن"</string>
-    <string name="bridged_source_device" msgid="2233591993331607836">"دستگاه منبع"</string>
-    <string name="inline_bridged_open_associated_device_settings" msgid="6885442224230065508">"باز کردن تنظیمات <xliff:g id="DEVICE_TYPE">%1$s</xliff:g>"</string>
+    <string name="bridged_by_header_subtext" msgid="1545832586801138027">"همگام‌سازی‌شده توسط <xliff:g id="BRIDGING_APP">%1$s</xliff:g>"</string>
+    <string name="bridged_source_device" msgid="5874764742374714062">"تلفن"</string>
+    <string name="inline_bridged_open_device_settings" msgid="4776714441756475597">"تنظیمات"</string>
     <string name="notification_silence_title" msgid="8608090968400832335">"بی‌صدا"</string>
     <string name="notification_alert_title" msgid="3656229781017543655">"پیش‌فرض"</string>
     <string name="notification_automatic_title" msgid="3745465364578762652">"خودکار"</string>
-    <string name="notification_bridged_title" msgid="4213554380230273828">"این اعلان از <xliff:g id="DEVICE_TYPE">%1$s</xliff:g> شما است"</string>
+    <string name="notification_bridged_title" msgid="4714558108207991174">"این اعلان همگام‌سازی شده است"</string>
     <string name="notification_channel_summary_low" msgid="4860617986908931158">"بدون صدا یا لرزش"</string>
     <string name="notification_conversation_summary_low" msgid="3855696451919728790">"«بدون صدا یا لرزش» همچنان در بخش مکالمه نشان داده می‌شود"</string>
     <string name="notification_channel_summary_default" msgid="777294388712200605">"بسته به تنظیمات دستگاه ممکن است زنگ بزند یا بلرزد"</string>
     <string name="notification_channel_summary_default_with_bubbles" msgid="3482483084451555344">"بسته به تنظیمات دستگاه ممکن است زنگ بزند یا بلرزد. مکالمه‌های <xliff:g id="APP_NAME">%1$s</xliff:g> به‌طور پیش‌فرض در حبابک نشان داده می‌شوند."</string>
     <string name="notification_channel_summary_automatic" msgid="5813109268050235275">"سیستم را تنظیم کنید که تشخیص دهد اعلان صدا و لرزش داشته باشد یا نه"</string>
     <string name="notification_channel_summary_automatic_alerted" msgid="954166812246932240">"‏&lt;b&gt;وضعیت:&lt;/b&gt; به «پیش‌فرض» ارتقا یافت"</string>
-    <string name="notification_channel_summary_bridged" msgid="6837698421232117637">"می‌توانید تنظیمات و اولویت اعلان‌های همگام‌سازی‌شده را در <xliff:g id="DEVICE_NAME">%1$s</xliff:g> تعدیل کنید"</string>
+    <string name="notification_channel_summary_bridged" msgid="3822133173709429984">"می‌توانید اعلان‌های <xliff:g id="DEVICE_TYPE">%1$s</xliff:g> را در «تنظیمات» مدیریت کنید"</string>
     <string name="notification_channel_summary_automatic_silenced" msgid="7403004439649872047">"‏&lt;b&gt;وضعیت:&lt;/b&gt; به «بی‌صدا» تنزل یافت"</string>
     <string name="notification_channel_summary_automatic_promoted" msgid="1301710305149590426">"‏&lt;b&gt;وضعیت:&lt;/b&gt; در رده‌بندی بالاتری قرار گرفت"</string>
     <string name="notification_channel_summary_automatic_demoted" msgid="1831303964660807700">"‏&lt;b&gt;وضعیت:&lt;/b&gt; در رده‌بندی پایین‌تری قرار گرفت"</string>
@@ -1042,11 +1113,15 @@
     <string name="snoozed_for_time" msgid="7586689374860469469">"<xliff:g id="TIME_AMOUNT">%1$s</xliff:g> به تعویق افتاد"</string>
     <string name="snoozeHourOptions" msgid="2332819756222425558">"{count,plural, =1{# ساعت}=2{# ساعت}one{# ساعت}other{# ساعت}}"</string>
     <string name="snoozeMinuteOptions" msgid="2222082405822030979">"{count,plural, =1{# دقیقه}one{# دقیقه}other{# دقیقه}}"</string>
-    <string name="notification_promoted_ongoing_long_click" msgid="7199288520206554592">"برای باز کردن منو تنزل"</string>
+    <string name="notification_heads_up_hide_action" msgid="6112721241465211235">"پنهان کردن"</string>
+    <string name="notification_promoted_ongoing_long_click" msgid="3990917152060198541">"باز کردن منو تنزل"</string>
+    <string name="notification_system_highlight_rule_app_summary" msgid="5339566386702910253">"برجسته کردن اعلان‌های زمان‌محور از «<xliff:g id="APP_NAME">%1$s</xliff:g>»"</string>
     <string name="battery_detail_switch_title" msgid="6940976502957380405">"بهینه‌سازی باتری"</string>
     <string name="keyboard_key_button_template" msgid="8005673627272051429">"دکمه <xliff:g id="NAME">%1$s</xliff:g>"</string>
     <string name="keyboard_key_home" msgid="3734400625170020657">"ابتدا"</string>
     <string name="keyboard_key_back" msgid="4185420465469481999">"برگشتن"</string>
+    <string name="keyboard_key_brightness_up" msgid="1235009735967325237">"افزایش روشنایی"</string>
+    <string name="keyboard_key_brightness_down" msgid="8349888216115897833">"کاهش روشنایی"</string>
     <string name="keyboard_key_tab" msgid="4592772350906496730">"Tab"</string>
     <string name="keyboard_key_space" msgid="6980847564173394012">"فاصله"</string>
     <string name="keyboard_key_enter" msgid="8633362970109751646">"Enter"</string>
@@ -1064,6 +1139,7 @@
     <string name="keyboard_key_move_home" msgid="3496502501803911971">"ابتدا"</string>
     <string name="keyboard_key_move_end" msgid="99190401463834854">"End"</string>
     <string name="keyboard_key_insert" msgid="4621692715704410493">"Insert"</string>
+    <string name="keyboard_key_quick_insert" msgid="5154869362046553868">"درج سریع"</string>
     <string name="keyboard_key_num_lock" msgid="7209960042043090548">"Num Lock"</string>
     <string name="keyboard_key_numpad_template" msgid="7316338238459991821">"صفحه‌کلید عددی <xliff:g id="NAME">%1$s</xliff:g>"</string>
     <string name="notif_inline_reply_remove_attachment_description" msgid="7954075334095405429">"برداشتن پیوست"</string>
@@ -1091,39 +1167,47 @@
     <string name="group_system_access_quick_settings_panel" msgid="1844771096582064926">"مشاهده تنظیمات فوری"</string>
     <string name="group_system_full_screenshot" msgid="5742204844232667785">"گرفتن نماگرفت"</string>
     <string name="group_system_partial_screenshot" msgid="2114314797127648010">"گرفتن نماگرفت جزئی"</string>
-    <string name="group_system_access_system_app_shortcuts" msgid="8562482996626694026">"نمایش میان‌برها"</string>
+    <string name="group_system_access_system_app_shortcuts" msgid="8562482996626694026">"نشان دادن میان‌برها"</string>
     <string name="group_system_go_back" msgid="2730322046244918816">"برگشتن"</string>
     <string name="group_system_access_home_screen" msgid="4130366993484706483">"رفتن به صفحه اصلی"</string>
     <string name="group_system_overview_open_apps" msgid="5659958952937994104">"مشاهده برنامه‌های اخیر"</string>
     <string name="group_system_cycle_forward" msgid="5478663965957647805">"چرخش به جلو در برنامه‌های اخیر"</string>
     <string name="group_system_cycle_back" msgid="8194102916946802902">"چرخش به عقب در برنامه‌های اخیر"</string>
+    <string name="group_system_cycle_sysui_focus" msgid="6420133300692580552">"جابه‌جا کردن کانون بین پنجره‌های سیستم"</string>
+    <string name="group_system_cycle_sysui_focus_reverse" msgid="8247517585102532107">"جابه‌جا کردن کانون بین پنجره‌های سیستم به‌ترتیب معکوس"</string>
     <string name="group_system_access_all_apps_search" msgid="1553588630154197469">"باز کردن فهرست برنامه‌ها"</string>
     <string name="group_system_access_system_settings" msgid="8731721963449070017">"باز کردن تنظیمات"</string>
     <string name="group_system_access_google_assistant" msgid="3769929488906534254">"باز کردن دستیار دیجیتال"</string>
     <string name="group_system_access_contextual_search" msgid="525635757621336007">"جستجوی بافتاری"</string>
-    <string name="group_system_access_contextual_cursor" msgid="200587108400598774">"مکان‌نمای بافت‌محور"</string>
+    <string name="group_system_access_contextual_cursor" msgid="1326407815108422772">"اشاره‌گر جادویی"</string>
     <string name="group_system_lock_screen" msgid="7391191300363416543">"قفل صفحه"</string>
     <string name="group_system_quick_memo" msgid="3764560265935722903">"یادداشت‌برداری"</string>
+    <string name="group_system_access_help" msgid="664792259883782368">"باز کردن راهنما"</string>
     <string name="keyboard_shortcut_group_system_multitasking" msgid="6967816258924795558">"چندوظیفگی"</string>
-    <string name="system_multitasking_rhs" msgid="8779289852395243004">"استفاده از صفحهٔ دونیمه با قرار گرفتن برنامه در سمت راست"</string>
-    <string name="system_multitasking_lhs" msgid="7348595296208696452">"استفاده از صفحهٔ دونیمه با قرار گرفتن برنامه در سمت چپ"</string>
+    <string name="system_multitasking_rhs" msgid="8779289852395243004">"استفاده از صفحه دونیمه با برنامه در سمت راست"</string>
+    <string name="system_multitasking_lhs" msgid="7348595296208696452">"استفاده از صفحه دونیمه با برنامه در سمت چپ"</string>
     <string name="system_multitasking_full_screen" msgid="4221409316059910349">"استفاده از حالت تمام‌صفحه"</string>
     <string name="system_multitasking_desktop_view" msgid="8871367687089347180">"استفاده از پردازش پنجره‌ای رایانه"</string>
     <string name="system_multitasking_splitscreen_focus_rhs" msgid="3838578650313318508">"رفتن به برنامه سمت راست یا پایین درحین استفاده از صفحهٔ دونیمه"</string>
     <string name="system_multitasking_splitscreen_focus_lhs" msgid="3164261844398662518">"رفتن به برنامه سمت چپ یا بالا درحین استفاده از صفحهٔ دونیمه"</string>
     <string name="system_multitasking_replace" msgid="7410071959803642125">"درحین صفحهٔ دونیمه: برنامه‌ای را با دیگری جابه‌جا می‌کند"</string>
-    <string name="system_multitasking_move_to_next_display" msgid="6169737557526976997">"جابه‌جا کردن پنجره فعال بین نمایشگرها"</string>
+    <string name="system_multitasking_move_to_next_display" msgid="6169737557526976997">"حرکت دادن پنجره فعال در بین نمایشگرها"</string>
     <string name="system_desktop_mode_snap_left_window" msgid="8636204689945162298">"بردن پنجره به چپ"</string>
     <string name="system_desktop_mode_snap_right_window" msgid="2162560187639411929">"بردن پنجره به راست"</string>
     <string name="system_desktop_mode_toggle_maximize_window" msgid="4084100093691768239">"به‌حداکثر رساندن اندازه پنجره"</string>
     <string name="system_desktop_mode_minimize_window" msgid="1248714536732927092">"به‌حداقل رساندن اندازه پنجره"</string>
     <string name="system_desktop_mode_close_window" msgid="3072490692608682536">"بستن پنجره فعلی"</string>
+    <string name="system_desktop_mode_toggle_peek" msgid="5839068563595760279">"نمایش موقت/ بازگردانی نمای پیشین میزکار"</string>
     <string name="system_multiple_desktop_mode_switch_between_desks" msgid="6093884593003003708">"حرکت کردن بین میزهای کار"</string>
+    <string name="system_multiple_desktop_mode_move_window_between_desks" msgid="6010887016872041396">"جابه‌جا کردن پنجره فعال بین میزهای کار"</string>
     <string name="keyboard_shortcut_group_input" msgid="6888282716546625610">"ورودی"</string>
+    <string name="group_input_make_keyboard_brighter" msgid="4941465076004910118">"زیاد کردن نور صفحه‌کلید"</string>
+    <string name="group_input_dim_keyboard" msgid="3401082821962057718">"کم‌نور کردن صفحه‌کلید"</string>
     <string name="input_switch_input_language_next" msgid="3782155659868227855">"رفتن به زبان بعدی"</string>
     <string name="input_switch_input_language_previous" msgid="6043341362202336623">"رفتن به زبان قبلی"</string>
+    <string name="input_toggle_caps_lock" msgid="6151823895808463168">"‏فعال/غیرفعال کردن Caps Lock"</string>
     <string name="input_access_emoji" msgid="8105642858900406351">"دسترسی به اموجی"</string>
-    <string name="input_access_voice_typing" msgid="7291201476395326141">"دسترسی به تایپ صوتی"</string>
+    <string name="input_access_voice_typing" msgid="7291201476395326141">"دست‌یابی به تایپ صوتی"</string>
     <string name="keyboard_shortcut_group_applications" msgid="7386239431100651266">"برنامه‌ها"</string>
     <string name="keyboard_shortcut_group_applications_assist" msgid="6772492350416591448">"دستیار"</string>
     <string name="keyboard_shortcut_group_applications_browser" msgid="2776211137869809251">"مرورگر"</string>
@@ -1180,12 +1264,15 @@
     <string name="right_keycode" msgid="2480715509844798438">"کدکلید راست"</string>
     <string name="left_icon" msgid="5036278531966897006">"نماد چپ"</string>
     <string name="right_icon" msgid="1103955040645237425">"نماد راست"</string>
-    <string name="select_to_rearrange_tiles" msgid="6166153534235179148">"کاشی‌ها را برای تغییر ترتیب و اندازه انتخاب کنید"</string>
-    <string name="tap_to_remove_tiles" msgid="76564688376603718">"برای برداشتن کاشی‌ها، تک‌ضرب بزنید"</string>
-    <string name="resize_and_reorder_tiles" msgid="5530933353774871231">"تغییر اندازه و ترتیب چیدمان"</string>
+    <string name="select_to_rearrange_tiles" msgid="6166153534235179148">"کاشی‌ها را برای بازآرایی و تغییر اندازه انتخاب کنید"</string>
+    <string name="drag_to_reorder" msgid="7513498847205344152">"برای تغییر ترتیب چیدمان، بکشید"</string>
     <string name="qs_edit_edit_tab" msgid="467315123555871860">"ویرایش"</string>
     <string name="qs_edit_layout_tab" msgid="1935366846617681520">"چیدمان"</string>
+    <string name="qs_layout_media_player" msgid="4124860926864492767">"پخش‌کننده رسانه"</string>
+    <string name="qs_layout_tiles_grid" msgid="7184365388752998376">"جدول کاشی‌ها"</string>
+    <string name="qs_layout_brightness" msgid="3700981025322140301">"لغزنده روشنایی"</string>
     <string name="tap_to_position_tile" msgid="6282815817773342757">"برای قرار دادن کاشی، تک‌ضرب بزنید"</string>
+    <string name="tap_to_position_component" msgid="713673021513203550">"برای جای‌گذاری عنصر، تک‌ضرب بزنید"</string>
     <string name="qs_edit_tiles" msgid="2105215324060865035">"ویرایش کردن کاشی‌ها"</string>
     <string name="qs_edit_mode_tooltip" msgid="4164112885539479781">"تغییر اندازه کاشی‌های «تنظیمات فوری»"</string>
     <string name="qs_edit_settings" msgid="3243175290660574156">"تنظیمات"</string>
@@ -1197,20 +1284,24 @@
     <item msgid="6135970080453877218">"این نماد نشان داده نشود"</item>
   </string-array>
   <string-array name="battery_options">
-    <item msgid="7714004721411852551">"همیشه درصد نشان داده شود"</item>
+    <item msgid="7714004721411852551">"همیشه نشان دادن درصد"</item>
     <item msgid="3805744470661798712">"هنگام شارژ شدن درصد نشان داده شود (پیش‌فرض)"</item>
     <item msgid="8619482474544321778">"این نماد نشان داده نشود"</item>
   </string-array>
     <string name="tuner_low_priority" msgid="8412666814123009820">"نمایش نمادهای اعلان کم‌اهمیت"</string>
     <string name="other" msgid="429768510980739978">"غیره"</string>
-    <string name="accessibility_qs_edit_toggle_tile_size_action" msgid="1485194410119733586">"تغییر اندازه کاشی"</string>
+    <string name="accessibility_qs_edit_increase_tile_size_action" msgid="7566373343979592592">"افزایش اندازه کاشی <xliff:g id="TILE_NAME">%1$s</xliff:g>"</string>
+    <string name="accessibility_qs_edit_decrease_tile_size_action" msgid="8553058613933810721">"کاهش اندازه کاشی <xliff:g id="TILE_NAME">%1$s</xliff:g>"</string>
     <string name="accessibility_qs_edit_remove_tile_action" msgid="4811778796933958616">"برداشتن کاشی"</string>
     <string name="accessibility_qs_edit_place_tile_action" msgid="7073332873378207231">"جای‌گذاری کاشی"</string>
-    <string name="accessibility_qs_edit_toggle_placement_mode" msgid="3870429389210569610">"روشن/خاموش کردن حالت جای‌گذاری"</string>
-    <string name="accessibility_qs_edit_toggle_selection" msgid="2201248304072372239">"تغییر وضعیت انتخاب"</string>
+    <string name="accessibility_qs_edit_enable_placement_mode" msgid="7162728850745918891">"فعال کردن حالت جای‌گذاری"</string>
+    <string name="accessibility_qs_edit_disable_placement_mode" msgid="2454554223022746972">"غیرفعال کردن حالت جای‌گذاری"</string>
+    <string name="accessibility_qs_edit_select" msgid="2916639572606867094">"انتخاب"</string>
+    <string name="accessibility_qs_edit_unselect" msgid="4830444825484475432">"لغو انتخاب"</string>
     <string name="accessibility_qs_edit_named_tile_add_action" msgid="7929752125913967625">"افزودن <xliff:g id="NAME">%1$s</xliff:g> به آخرین جایگاه"</string>
-    <string name="accessibility_qs_edit_position" msgid="4509277359815711830">"موقعیت <xliff:g id="POSITION">%1$d</xliff:g>"</string>
     <string name="accessibility_qs_edit_tile_already_added" msgid="5900071201690226752">"کاشی قبلاً اضافه شده است"</string>
+    <string name="accessibility_qs_edit_tile_size_small" msgid="6044407378417466819">"کوچک"</string>
+    <string name="accessibility_qs_edit_tile_size_large" msgid="5637240749829558554">"بزرگ"</string>
     <string name="accessibility_qs_edit_tile_added" msgid="9067146040380836334">"کاشی اضافه شد"</string>
     <string name="accessibility_qs_edit_tile_removed" msgid="1175925632436612036">"کاشی حذف شد"</string>
     <string name="accessibility_desc_quick_settings_edit" msgid="741658939453595297">"ویرایشگر تنظیمات سریع."</string>
@@ -1231,9 +1322,17 @@
     <string name="accessibility_key_gesture_dialog_content" msgid="2409946187069273612"><annotation id="action_key_icon">"نماد"</annotation>" «<xliff:g id="ID_1">^1</xliff:g>» و <xliff:g id="ID_2">^2</xliff:g> و <xliff:g id="ID_3">^3</xliff:g> میان‌بر صفحه‌کلید برای استفاده از <xliff:g id="ID_4">^4</xliff:g> است. <xliff:g id="ID_5">^5</xliff:g>"</string>
     <string name="accessibility_key_gesture_dialog_screen_reader_tts" msgid="6466269887128043486">"برای فعال کردن <xliff:g id="ID_4">%4$s</xliff:g>، دوباره «<xliff:g id="ID_1">%1$s</xliff:g>» و <xliff:g id="ID_2">%2$s</xliff:g> و <xliff:g id="ID_3">%3$s</xliff:g> را فشار دهید"</string>
     <string name="accessibility_key_gesture_shortcut_not_yet_enabled_dialog_title" msgid="5331043821287212071">"میان‌بر صفحه‌کلید <xliff:g id="ID_1">%1$s</xliff:g> روشن شود؟"</string>
-    <string name="accessibility_key_gesture_shortcut_not_yet_enabled_negative_button_text" msgid="6711239406914231612">"روشن نشود"</string>
+    <string name="accessibility_key_gesture_shortcut_not_yet_enabled_negative_button_text" msgid="6711239406914231612">"روشن نکردن"</string>
     <string name="accessibility_key_gesture_shortcut_not_yet_enabled_positive_button_text" msgid="7748487028569821131">"میان‌بر روشن شود"</string>
     <string name="accessibility_key_gesture_color_inversion_dialog_content" msgid="8831745570619953566"><annotation id="action_key_icon">"نماد"</annotation>" «<xliff:g id="ID_1">^1</xliff:g>» و <xliff:g id="ID_2">^2</xliff:g> و <xliff:g id="ID_3">^3</xliff:g> میان‌بر صفحه‌کلید برای استفاده از «وارونگی رنگ» است. «وارونگی رنگ» صفحه‌های روشن را تیره می‌کند. این ویژگی صفحه‌های تیره را نیز روشن می‌کند."</string>
+    <string name="accessibility_key_gesture_bounce_keys_dialog_title" msgid="6314878740633331319">"میان‌بر صفحه‌کلید «کلیدهای ضدتکرار» روشن شود؟"</string>
+    <string name="accessibility_key_gesture_bounce_keys_dialog_content" msgid="3498858106659924491">"<xliff:g id="ID_1">^1</xliff:g> "<annotation id="action_key_icon">"نماد"</annotation>" و <xliff:g id="ID_2">^2</xliff:g> و <xliff:g id="ID_3">^3</xliff:g> میان‌بر صفحه‌کلید برای استفاده از «کلیدهای ضدتکرار» است. این ویژگی به دستگاهتان امکان می‌دهد فشردن‌های تکراری و سریع یک کلید را نادیده بگیرد."</string>
+    <string name="accessibility_key_gesture_mouse_keys_dialog_title" msgid="3734761081171883978">"میان‌بر صفحه‌کلید «کلیدهای موشواره» روشن شود؟"</string>
+    <string name="accessibility_key_gesture_mouse_keys_dialog_content" msgid="188026797657205192"><annotation id="action_key_icon">"نماد"</annotation>" <xliff:g id="ID_1">^1</xliff:g> و <xliff:g id="ID_2">^2</xliff:g> و <xliff:g id="ID_3">^3</xliff:g> میان‌بر صفحه‌کلید برای استفاده از «کلیدهای موشواره» است. با این کار می‌توانید از صفحه‌کلید برای کنترل مکان‌نما استفاده کنید."</string>
+    <string name="accessibility_key_gesture_sticky_keys_dialog_title" msgid="1488513678205948291">"میان‌بر صفحه‌کلید «کلیدهای چسبان» روشن شود؟"</string>
+    <string name="accessibility_key_gesture_sticky_keys_dialog_content" msgid="7107944831326234201"><annotation id="action_key_icon">"نماد"</annotation>" <xliff:g id="ID_1">^1</xliff:g> و <xliff:g id="ID_2">^2</xliff:g> و <xliff:g id="ID_3">^3</xliff:g> میان‌بر صفحه‌کلید برای استفاده از «کلیدهای چسبان» است. با این کار می‌توانید به‌جای اینکه چند کلید را هم‌زمان پایین نگه دارید، هربار یک کلید را برای استفاده از میان‌برها فشار دهید."</string>
+    <string name="accessibility_key_gesture_slow_keys_dialog_title" msgid="3725197302349066499">"میان‌بر صفحه‌کلید «کلیدهای تأخیری» روشن شود؟"</string>
+    <string name="accessibility_key_gesture_slow_keys_dialog_content" msgid="5173667066960930243"><annotation id="action_key_icon">"نماد"</annotation>" <xliff:g id="ID_1">^1</xliff:g> و <xliff:g id="ID_2">^2</xliff:g> و <xliff:g id="ID_3">^3</xliff:g> میان‌بر صفحه‌کلید برای استفاده از «کلیدهای تأخیری» است. با این کار می‌توانید مدت‌زمان لازم برای فشردن و نگه داشتن کلید برای ثبت شدن را تغییر دهید."</string>
     <string name="accessibility_key_gesture_magnification_dialog_title" msgid="5770691510738701250">"<xliff:g id="ID_1">%1$s</xliff:g> میان‌بر صفحه‌کلید فعال شد"</string>
     <string name="accessibility_key_gesture_magnification_dialog_content" msgid="1647246652170256645"><annotation id="action_key_icon">"نماد"</annotation>" «<xliff:g id="ID_1">^1</xliff:g>» و <xliff:g id="ID_2">^2</xliff:g> و <xliff:g id="ID_3">^3</xliff:g> میان‌بر صفحه‌کلید برای استفاده از <xliff:g id="ID_4">^4</xliff:g> است که یک ویژگی دسترس‌پذیری است. به شما امکان می‌دهد صفحه‌نمایش را به‌سرعت زوم‌پیش کنید تا محتوا درشت‌تر نمایش داده شود. پس‌از روشن شدن درشت‌نمایی، "<annotation id="action_key_icon">"نماد"</annotation>" «<xliff:g id="ID_5">^1</xliff:g>» و <xliff:g id="ID_6">^2</xliff:g> و «+» یا «-» را برای میزان کردن بزرگ‌نمایی فشار دهید."</string>
     <string name="accessibility_key_gesture_magnification_dialog_negative_button_text" msgid="8393469413785600834">"خاموش کردن میان‌بر"</string>
@@ -1321,7 +1420,7 @@
     <string name="slice_permission_text_2" msgid="6758906940360746983">"- می‌تواند در <xliff:g id="APP">%1$s</xliff:g> اقدام انجام دهد"</string>
     <string name="slice_permission_checkbox" msgid="4242888137592298523">"به <xliff:g id="APP">%1$s</xliff:g> اجازه داده شود تکه‌هایی از برنامه‌ها نشان دهد"</string>
     <string name="slice_permission_allow" msgid="6340449521277951123">"اجازه دادن"</string>
-    <string name="slice_permission_deny" msgid="6870256451658176895">"مجاز نبودن"</string>
+    <string name="slice_permission_deny" msgid="6870256451658176895">"رد کردن"</string>
     <string name="auto_saver_title" msgid="6873691178754086596">"برای زمان‌بندی «بهینه‌سازی باتری» تک‌ضرب بزنید"</string>
     <string name="auto_saver_text" msgid="3214960308353838764">"وقتی باتری روبه‌اتمام است، بهینه‌سازی باتری را روشن کنید"</string>
     <string name="no_auto_saver_action" msgid="7467924389609773835">"نه متشکرم"</string>
@@ -1412,15 +1511,15 @@
     <string name="accessibility_control_favorite_position" msgid="54220258048929221">"به «موارد دلخواه» اضافه شد، جایگاه <xliff:g id="NUMBER">%d</xliff:g>"</string>
     <string name="accessibility_control_not_favorite" msgid="1291760269563092359">"حذف‌شده از موارد دلخواه"</string>
     <string name="accessibility_control_change_favorite" msgid="2943178027582253261">"افزودن به موارد دلخواه"</string>
-    <string name="accessibility_control_change_unfavorite" msgid="6997408061750740327">"حذف کردن از موارد دلخواه"</string>
+    <string name="accessibility_control_change_unfavorite" msgid="6997408061750740327">"حذف از موارد دلخواه"</string>
     <string name="accessibility_control_move" msgid="8980344493796647792">"انتقال به موقعیت <xliff:g id="NUMBER">%d</xliff:g>"</string>
     <string name="controls_favorite_default_title" msgid="967742178688938137">"کنترل‌ها"</string>
     <string name="controls_favorite_subtitle" msgid="5818709315630850796">"کنترل‌های دستگاه را برای دسترسی سریع انتخاب کنید"</string>
-    <string name="controls_favorite_rearrange" msgid="5616952398043063519">"برای تغییر دادن ترتیب کنترل‌ها، آن‌ها را نگه دارید و بکشید"</string>
+    <string name="controls_favorite_rearrange" msgid="5616952398043063519">"برای بازآرایی کنترل‌ها، آن‌ها را نگه دارید و بکشید"</string>
     <string name="controls_favorite_removed" msgid="5276978408529217272">"همه کنترل‌ها برداشته شده‌اند"</string>
     <string name="controls_favorite_toast_no_changes" msgid="7094494210840877931">"تغییرات ذخیره نشد"</string>
     <string name="controls_favorite_see_other_apps" msgid="7709087332255283460">"دیدن برنامه‌های دیگر"</string>
-    <string name="controls_favorite_rearrange_button" msgid="2942788904364641185">"مرتب‌سازی مجدد"</string>
+    <string name="controls_favorite_rearrange_button" msgid="2942788904364641185">"بازآرایی"</string>
     <string name="controls_favorite_add_controls" msgid="1221420435546694004">"افزودن کنترل‌ها"</string>
     <string name="controls_favorite_back_to_editing" msgid="184125114090062713">"برگشتن به ویرایش"</string>
     <string name="controls_favorite_load_error" msgid="5126216176144877419">"کنترل‌ها بار نشدند. برنامه <xliff:g id="APP">%s</xliff:g> را بررسی کنید تا مطمئن شوید تنظیمات برنامه تغییر نکرده باشد."</string>
@@ -1432,9 +1531,7 @@
     <string name="controls_dialog_message" msgid="342066938390663844">"پیشنهاد <xliff:g id="APP">%s</xliff:g>"</string>
     <string name="controls_tile_locked" msgid="731547768182831938">"دستگاه قفل است"</string>
     <string name="controls_settings_show_controls_dialog_title" msgid="3357852503553809554">"امکان دیدن و کنترل دستگاه‌ها از صفحه قفل وجود داشته باشد؟"</string>
-    <string name="controls_settings_show_controls_dialog_message" msgid="7666211700524587969">"می‌توانید کنترل‌هایی برای دستگاه‌های خارجی به صفحه قفل اضافه کنید.\n\nبرنامه دستگاهتان ممکن است به شما اجازه دهد بعضی‌از دستگاه‌ها را بدون باز کردن قفل تلفن یا رایانه لوحی‌تان کنترل کنید.\n\nهر زمان‌که بخواهید می‌توانید در «تنظیمات» تغییراتی اعمال کنید."</string>
     <string name="controls_settings_trivial_controls_dialog_title" msgid="7593188157655036677">"امکان کنترل دستگاه‌ها از صفحه قفل وجود داشته باشد؟"</string>
-    <string name="controls_settings_trivial_controls_dialog_message" msgid="397178734990952575">"می‌توانید بعضی‌از دستگاه‌ها را بدون باز کردن قفل تلفن یا رایانه لوحی‌تان کنترل کنید. برنامه دستگاهتان تعیین می‌کند که کدام دستگاه‌ها را می‌توان با این روش کنترل کرد."</string>
     <string name="controls_settings_dialog_neutral_button" msgid="4514446354793124140">"نه متشکرم"</string>
     <string name="controls_settings_dialog_positive_button" msgid="436070672551674863">"بله"</string>
     <string name="controls_pin_use_alphanumeric" msgid="8478371861023048414">"پین شامل حروف یا نماد است"</string>
@@ -1445,12 +1542,14 @@
     <string name="controls_confirmation_message" msgid="7744104992609594859">"تأیید تغییر مربوط به <xliff:g id="DEVICE">%s</xliff:g>"</string>
     <string name="controls_structure_tooltip" msgid="4355922222944447867">"برای دیدن موارد بیشتر، تند بکشید"</string>
     <string name="retry_face" msgid="416380073082560186">"امتحان مجدد اصالت‌سنجی با چهره"</string>
+    <string name="retry_unlock_with_face_button" msgid="7210964487752702257">"امتحان مجدد باز کردن قفل با چهره"</string>
     <string name="controls_seeding_in_progress" msgid="3033855341410264148">"درحال بار کردن توصیه‌ها"</string>
     <string name="controls_media_title" msgid="1746947284862928133">"رسانه"</string>
     <string name="controls_media_close_session" msgid="4780485355795635052">"این کنترل رسانه برای <xliff:g id="APP_NAME">%1$s</xliff:g> پنهان شود؟"</string>
     <string name="controls_media_active_session" msgid="3146882316024153337">"جلسه رسانه کنونی نمی‌تواند پنهان شود."</string>
     <string name="controls_media_dismiss_button" msgid="4485675693008031646">"پنهان کردن"</string>
-    <string name="controls_media_settings_button" msgid="5815790345117172504">"تنظیمات"</string>
+    <string name="controls_media_settings_button" msgid="2655026936750090374">"تنظیمات رسانه"</string>
+    <string name="controls_media_playing_item_description_no_artist" msgid="7818195975843677755">"‫<xliff:g id="SONG_NAME">%1$s</xliff:g> از <xliff:g id="APP_LABEL">%2$s</xliff:g> پخش می‌شود"</string>
     <string name="controls_media_playing_item_description" msgid="4531853311504359098">"<xliff:g id="SONG_NAME">%1$s</xliff:g> از <xliff:g id="ARTIST_NAME">%2$s</xliff:g> ازطریق <xliff:g id="APP_LABEL">%3$s</xliff:g> پخش می‌شود"</string>
     <string name="controls_media_seekbar_description" msgid="4389621713616214611">"<xliff:g id="ELAPSED_TIME">%1$s</xliff:g> از <xliff:g id="TOTAL_TIME">%2$s</xliff:g>"</string>
     <string name="controls_media_empty_title" msgid="8296102892421573325">"‫<xliff:g id="APP_NAME">%1$s</xliff:g> درحال اجرا است"</string>
@@ -1461,7 +1560,6 @@
     <string name="controls_media_button_connecting" msgid="3138354625847598095">"درحال اتصال"</string>
     <string name="controls_media_output_chip" msgid="324952606619594635">"باز کردن تنظیمات برونداد"</string>
     <string name="media_transfer_undo" msgid="1895606387620728736">"واگرد"</string>
-    <string name="media_move_closer_to_start_cast" msgid="2673104707465013176">"برای پخش در <xliff:g id="DEVICENAME">%1$s</xliff:g> به دستگاه نزدیک‌تر شوید"</string>
     <string name="media_move_closer_to_end_cast" msgid="7302555909119374738">"برای پخش در اینجا، به <xliff:g id="DEVICENAME">%1$s</xliff:g> نزدیک‌تر شوید"</string>
     <string name="media_transfer_playing_different_device" msgid="7186806382609785610">"درحال پخش در <xliff:g id="DEVICENAME">%1$s</xliff:g>"</string>
     <string name="media_transfer_failed" msgid="7955354964610603723">"مشکلی پیش آمد. دوباره امتحان کنید."</string>
@@ -1483,17 +1581,19 @@
     <string name="media_output_dialog_group" msgid="5571251347877452212">"گروه"</string>
     <string name="media_output_item_connected_state" msgid="297439499870755458">"متصل‌شده"</string>
     <string name="media_output_dialog_connect_failed" msgid="3080972621975339387">"عوض نمی‌شود. برای تلاش مجدد تک‌ضرب بزنید."</string>
-    <string name="media_output_dialog_button_connect_device" msgid="2819038239946643550">"متصل کردن دستگاه"</string>
+    <string name="media_output_dialog_button_connect_device" msgid="3653730007129332485">"متصل کردن دستگاه"</string>
     <string name="media_output_dialog_unknown_launch_app_name" msgid="1084899329829371336">"برنامه ناشناس"</string>
     <string name="media_output_dialog_button_stop_casting" msgid="6581379537930199189">"توقف پخش محتوا"</string>
     <string name="media_output_dialog_accessibility_title" msgid="4681741064190167888">"دستگاه‌های دردسترس برای خروجی صوتی."</string>
+    <string name="media_input_dialog_accessibility_title" msgid="3550797072128388384">"دستگاه‌های دردسترس برای ورودی صوتی."</string>
+    <string name="media_output_and_input_dialog_accessibility_title" msgid="5624231345766281467">"دستگاه‌های دردسترس برای ورودی و خروجی صوتی."</string>
     <string name="media_output_dialog_accessibility_seekbar" msgid="5332843993805568978">"میزان صدا"</string>
     <string name="media_output_dialog_volume_percentage" msgid="1613984910585111798">"‎%%<xliff:g id="PERCENTAGE">%1$d</xliff:g>"</string>
     <string name="media_output_dialog_missing_permissions_warning" msgid="4312830846174995199">"برای دیدن دستگاه‌های بیشتر، شاید لازم باشد به «<xliff:g id="MEDIA_APP_NAME">%1$s</xliff:g>» اجازه‌ها را بدهید"</string>
     <string name="media_output_dialog_warning_button_fix" msgid="3650735180540135181">"باز کردن «<xliff:g id="MEDIA_APP_NAME">%1$s</xliff:g>»"</string>
     <string name="media_output_group_title_connected_speakers" msgid="3413876972919684479">"بلندگوهای متصل‌شده"</string>
     <string name="media_output_group_title_speakers_and_displays" msgid="7169712332365659820">"بلندگوها و نمایشگرها"</string>
-    <string name="media_output_group_title_suggested" msgid="5097061363820410332">"پیشنهادی"</string>
+    <string name="media_output_group_title_suggested" msgid="5097061363820410332">"پیشنهادشده"</string>
     <string name="media_input_group_title" msgid="2057057473860783021">"ورودی"</string>
     <string name="media_output_group_title" msgid="6789001895863332576">"برونداد"</string>
     <string name="media_output_dialog_button_stop_sharing" msgid="5043482739689716185">"توقف هم‌رسانی"</string>
@@ -1541,7 +1641,9 @@
     <string name="battery_state_unknown_notification_text" msgid="13720937839460899">"برای اطلاعات بیشتر تک‌ضرب بزنید"</string>
     <string name="qs_alarm_tile_no_alarm" msgid="4826472008616807923">"هشداری تنظیم نشده"</string>
     <string name="accessibility_bouncer" msgid="5896923685673320070">"وارد کردن قفل صفحه"</string>
-    <string name="accessibility_side_fingerprint_indicator_label" msgid="1673807833352363712">"حسگر اثر انگشت را لمس کنید. این حسگر همان دکمه کوچک‌تر در کنار تلفن است"</string>
+    <string name="accessibility_keyguard_enter_pin" msgid="3796294539450879766">"وارد کردن پین"</string>
+    <string name="accessibility_keyguard_enter_password" msgid="8116290189185963440">"وارد کردن گذرواژه"</string>
+    <string name="accessibility_keyguard_enter_pattern" msgid="7640644466858596869">"وارد کردن الگو"</string>
     <string name="accessibility_fingerprint_label" msgid="5255731221854153660">"حسگر اثرانگشت"</string>
     <string name="accessibility_authenticate_hint" msgid="798914151813205721">"اصالت‌سنجی کردن"</string>
     <string name="accessibility_enter_hint" msgid="2617864063504824834">"وارد شدن به دستگاه"</string>
@@ -1553,6 +1655,9 @@
     <string name="ongoing_notification_extra_content_description" msgid="2098752668861351265">"درحال انجام"</string>
     <string name="status_bar_chip_custom_a11y_action_expand_notification" msgid="3937742348749607401">"ازهم بازکردن اعلان"</string>
     <string name="status_bar_chip_custom_a11y_action_collapse_notification" msgid="8413156834916891757">"جمع کردن اعلان"</string>
+    <string name="summarization_icon_content_description" msgid="7303504040115961257">"اعلان خلاصه‌شده:"</string>
+    <string name="headline_previous_content_description" msgid="2518528055715555507">"تراشه قبلی"</string>
+    <string name="headline_next_content_description" msgid="6355168597466861298">"تراشه بعدی"</string>
     <string name="mobile_data_settings_title" msgid="3955246641380064901">"داده تلفن همراه"</string>
     <string name="mobile_data_connection_active" msgid="944490013299018227">"متصل است"</string>
     <string name="mobile_data_temp_connection_active" msgid="4590222725908806824">"موقتاً متصل است"</string>
@@ -1571,6 +1676,7 @@
     <string name="to_switch_networks_disconnect_ethernet" msgid="6698111101156951955">"برای تغییر شبکه، اترنت را قطع کنید"</string>
     <string name="wifi_scan_notify_message" msgid="3753839537448621794">"‏برای بهبود تجربه استفاده از دستگاه، برنامه‌ها و سرویس‌ها همچنان می‌توانند در هر زمانی شبکه‌های Wi-Fi را اسکن کنند؛ حتی وقتی که Wi-Fi خاموش باشد. می‌توانید این مورد را در تنظیمات اسکن کردن Wi‑Fi تغییر دهید. "<annotation id="link">"تغییر"</annotation></string>
     <string name="turn_off_airplane_mode" msgid="8425587763226548579">"خاموش کردن حالت هواپیما"</string>
+    <string name="accessibility_forget_wifi" msgid="6035748234395712568">"‏شبکه Wi-Fi فراموش می‌شود"</string>
     <string name="qs_tile_request_dialog_text" msgid="3501359944139877694">"<xliff:g id="APPNAME">%1$s</xliff:g> می‌خواهد کاشی زیر را به «تنظیمات فوری» اضافه کند"</string>
     <string name="qs_tile_request_dialog_text_with_size" msgid="732578771040573291">"‫<xliff:g id="APPNAME">%1$s</xliff:g> می‌خواهد کاشی‌ای به «تنظیمات فوری» اضافه کند. برای ادامه دادن، اندازه کاشی را انتخاب کنید."</string>
     <string name="qs_tile_request_dialog_add" msgid="4888460910694986304">"کاشی اضافه شود"</string>
@@ -1611,11 +1717,9 @@
     <string name="dream_overlay_status_bar_mic_off" msgid="8366534415013819396">"میکروفون خاموش است"</string>
     <string name="dream_overlay_status_bar_notification_indicator" msgid="8091389255691081711">"{count,plural, =1{# اعلان}one{# اعلان}other{# اعلان}}"</string>
     <string name="dream_overlay_weather_complication_desc" msgid="824503662089783824">"<xliff:g id="WEATHER_CONDITION">%1$s</xliff:g>، <xliff:g id="TEMPERATURE">%2$s</xliff:g>"</string>
-    <string name="note_task_button_label" msgid="230135078402003532">"یادداشت‌برداری"</string>
-    <string name="note_task_shortcut_long_label" msgid="7729325091147319409">"یادداشت‌برداری، <xliff:g id="NOTE_TAKING_APP">%1$s</xliff:g>"</string>
+    <string name="note_task_button_label" msgid="875414117783880108">"یادداشت‌ها"</string>
+    <string name="note_task_shortcut_long_label" msgid="843921002869139313">"یادداشت‌ها، <xliff:g id="NOTE_TAKING_APP">%1$s</xliff:g>"</string>
     <string name="audio_sharing_description" msgid="8849060142768870004">"درحال هم‌رسانی صوتی"</string>
-    <string name="dream_time_complication_12_hr_time_format" msgid="4691197486690291529">"h:mm"</string>
-    <string name="dream_time_complication_24_hr_time_format" msgid="6248280719733640813">"kk:mm"</string>
     <string name="log_access_confirmation_title" msgid="4843557604739943395">"به <xliff:g id="LOG_ACCESS_APP_NAME">%s</xliff:g> اجازه می‌دهید به همه گزارش‌های دستگاه دسترسی داشته باشد؟"</string>
     <string name="log_access_confirmation_allow" msgid="752147861593202968">"مجاز کردن دسترسی یک‌باره"</string>
     <string name="log_access_confirmation_deny" msgid="2389461495803585795">"اجازه ندادن"</string>
@@ -1629,6 +1733,16 @@
     <string name="home_quick_affordance_unavailable_configure_the_app" msgid="604424593994493281">"• حداقل یک دستگاه یا پانل دستگاه دردسترس است"</string>
     <string name="notes_app_quick_affordance_unavailable_explanation" msgid="4796955161600178530">"برای استفاده از میان‌بر یادداشت‌برداری، برنامه یادداشت پیش‌فرضی را انتخاب کنید"</string>
     <string name="keyguard_affordance_enablement_dialog_notes_app_action" msgid="6821710209675089470">"انتخاب برنامه"</string>
+    <string name="app_launch_quick_affordance_default_name" msgid="7652737307720982505">"‏میان‌بر برنامه %1$d"</string>
+    <string name="app_launch_quick_affordance_setup_name" msgid="1251665329650024359">"افزودن مورد جدید"</string>
+    <string name="app_launch_quick_affordance_setup_enablement_title" msgid="4145354717918956711">"تعداد میان‌برها بسیار زیاد است"</string>
+    <string name="app_launch_quick_affordance_setup_enablement_explanation_limit" msgid="6679254948023336479">"‏می‌توانید حداکثر %1$d میان‌بر صفحه قفل داشته باشید. برای افزودن میان‌بر جدید، ابتدا یکی از میان‌برهای موجود را فشار دهید و نگه دارید تا حذف شود."</string>
+    <string name="app_launch_quick_affordance_delete_title" msgid="3227093643426963348">"میان‌بر حذف شود؟"</string>
+    <string name="app_launch_quick_affordance_delete_description_with_label" msgid="2704482555485922415">"‏مطمئنید می‌خواهید «%1$s» را حذف کنید؟"</string>
+    <string name="app_launch_quick_affordance_delete_description" msgid="8648403235903050884">"مطمئنید می‌خواهید این میان‌بر را حذف کنید؟"</string>
+    <string name="notes_lockscreen_shortcut_consent_description" msgid="2787449229722485041">"برنامه‌های یادداشت نصب‌شده ممکن است دسترسی به یادداشت‌های موجودتان در صفحه قفل را مجاز کنند"</string>
+    <string name="notes_lockscreen_shortcut_consent_action" msgid="299991920014656447">"تأیید"</string>
+    <string name="notes_lockscreen_shortcut_consent_title" msgid="7066012441247561816">"یادداشت‌ها در صفحه قفل"</string>
     <string name="keyguard_affordance_press_too_short" msgid="8145437175134998864">"میان‌بر را لمس کنید و نگه دارید"</string>
     <string name="rear_display_bottom_sheet_cancel" msgid="3461468855493357248">"لغو کردن"</string>
     <string name="rear_display_bottom_sheet_confirm" msgid="1507591562761552899">"صفحه‌ها اکنون جابه‌جا می‌شود"</string>
@@ -1638,8 +1752,8 @@
     <string name="rear_display_unfolded_bottom_sheet_description" msgid="7229961336309960201">"برای وضوح بیشتر، تلفن را بچرخانید"</string>
     <string name="rear_display_accessibility_folded_animation" msgid="1538121649587978179">"دستگاه تاشو درحال باز شدن"</string>
     <string name="rear_display_accessibility_unfolded_animation" msgid="1946153682258289040">"دستگاه تاشو درحال چرخش به اطراف"</string>
-    <string name="rear_display_unfolded_front_screen_on" msgid="5946436677205643170">"صفحه‌نمایش جلو روشن شد"</string>
-    <string name="rear_display_unfolded_front_screen_on_slide_to_cancel" msgid="1455192420423012859">"برای استفاده از صفحه‌نمایش داخلی، بلغزانید"</string>
+    <string name="rear_display_unfolded_front_screen_on" msgid="7700299606027672130">"برای استفاده از صفحه‌نمایش جلو، تلفن را بچرخانید"</string>
+    <string name="rear_display_unfolded_front_screen_on_slide_to_cancel" msgid="1334625380144688412">"برای خروج و استفاده از صفحه‌نمایش داخلی، تند بکشید"</string>
     <string name="quick_settings_rotation_posture_folded" msgid="2430280856312528289">"تاشده"</string>
     <string name="quick_settings_rotation_posture_unfolded" msgid="6372316273574167114">"تانشده"</string>
     <string name="rotation_tile_with_posture_secondary_label_template" msgid="7648496484163318886">"%1$s / %2$s"</string>
@@ -1666,14 +1780,14 @@
     <string name="set_default_notes_app_toast_content" msgid="2812374329662610753">"برنامه پیش‌فرض یادداشت را در «تنظیمات» تنظیم کنید"</string>
     <string name="install_app" msgid="5066668100199613936">"نصب برنامه"</string>
     <string name="dismissible_keyguard_swipe" msgid="8377597870094949432">"برای ادامه دادن، تند به‌بالا بکشید"</string>
-    <string name="connected_display_dialog_start_mirroring" msgid="6237895789920854982">"روی نمایشگر خارجی قرینه‌سازی شود؟"</string>
-    <string name="connected_display_dialog_dual_display_stop_warning" msgid="4174707498892447947">"نمایشگر داخلی شما قرینه‌سازی می‌شود. نمایشگر جلو خاموش می‌شود."</string>
-    <string name="mirror_display" msgid="2515262008898122928">"قرینه‌سازی نمایشگر"</string>
+    <string name="connected_display_dialog_start_mirroring" msgid="6237895789920854982">"روی نمایشگر خارجی آینه‌سازی شود؟"</string>
+    <string name="connected_display_dialog_dual_display_stop_warning" msgid="4174707498892447947">"نمایشگر داخلی شما آینه‌سازی می‌شود. نمایشگر جلو خاموش می‌شود."</string>
+    <string name="mirror_display" msgid="2515262008898122928">"آینه‌سازی نمایشگر"</string>
     <string name="dismiss_dialog" msgid="2195508495854675882">"بستن"</string>
     <string name="connected_display_dialog_title" msgid="307028192512988669">"اتصال به نمایشگر خارجی"</string>
-    <string name="remember_choice" msgid="2063510191006325221">"دیگر از من پرسیده نشود"</string>
+    <string name="remember_choice" msgid="2063510191006325221">"دیگر نپرسیدن از من"</string>
     <string name="start_desktop_mode" msgid="5459815912537830841">"رایانه"</string>
-    <string name="start_mirroring" msgid="3611044878130481882">"قرینه‌سازی"</string>
+    <string name="start_mirroring" msgid="3611044878130481882">"آینه‌سازی"</string>
     <string name="connected_display_icon_desc" msgid="6373560639989971997">"نمایشگر متصل شد"</string>
     <string name="connected_display_connection_text" msgid="6787771675124372815">"متصل‌شده به نمایشگر خارجی"</string>
     <string name="connected_display_removal_text" msgid="8270253839172935318">"اتصال نمایشگر خارجی قطع شد"</string>
@@ -1724,6 +1838,10 @@
     <string name="shortcut_helper_key_combinations_or_separator" msgid="7082902112102125540">"یا"</string>
     <string name="shortcut_helper_key_combinations_and_conjunction" msgid="6138186504075880224">"و"</string>
     <string name="shortcut_helper_key_combinations_forward_slash" msgid="1238652537199346970">"کج‌خط روبه جلو"</string>
+    <string name="shortcut_helper_key_combinations_left_square_bracket" msgid="5311293681198181564">"قلاب سمت چپ"</string>
+    <string name="shortcut_helper_key_combinations_right_square_bracket" msgid="374260657416135537">"قلاب سمت راست"</string>
+    <string name="shortcut_helper_key_combinations_period" msgid="4814427998273785901">"نقطه"</string>
+    <string name="shortcut_helper_key_combinations_minus" msgid="9052886009386758045">"منها"</string>
     <string name="shortcut_helper_content_description_drag_handle" msgid="5092426406009848110">"دستگیره کشاندن"</string>
     <string name="shortcut_helper_keyboard_settings_buttons_label" msgid="6720967595915985259">"تنظیمات صفحه‌کلید"</string>
     <string name="shortcut_helper_customize_dialog_set_shortcut_button_label" msgid="4754492225010429382">"تنظیم میان‌بر"</string>
@@ -1819,15 +1937,16 @@
     <string name="qs_edit_mode_reset_dialog_title" msgid="5344853290033761627">"همه کاشی‌ها بازنشانی شوند؟"</string>
     <string name="qs_edit_mode_reset_dialog_content" msgid="7474773130622653653">"همه کاشی‌های «تنظیمات فوری» به تنظیمات اصلی دستگاه بازنشانی خواهند شد"</string>
     <string name="ambientcue_first_time_edu_title" msgid="4786708463521594957">"دریافت کردن پیشنهادهای مفید"</string>
-    <string name="ambientcue_first_time_edu_text" msgid="7541905631076606020">"ما از هوش مصنوعی استفاده می‌کنیم تا به‌طور پیش‌نگرانه اطلاعات و کنش‌هایی مربوط به کاری که در صفحه‌نمایش انجام می‌دهید پیشنهاد دهیم"</string>
+    <string name="ambientcue_first_time_edu_text" msgid="7541905631076606020">"ما از هوشواره استفاده می‌کنیم تا به‌طور پیش‌نگرانه اطلاعات و کنش‌هایی مربوط به کاری که در صفحه‌نمایش انجام می‌دهید پیشنهاد دهیم"</string>
     <string name="ambientcue_first_time_edu_icon_description" msgid="1776865320146246305">"نماد"</string>
     <string name="ambientcue_long_press_edu_text" msgid="8424250358721947938">"لمس کنید و نگه دارید تا نحوه تولید پیشنهادها را ببینید"</string>
     <string name="demote_explain_text" msgid="3942301497888762295">"‫<xliff:g id="APPLICATION">%1$s</xliff:g> دیگر «به‌روزرسانی‌های زنده» را نشان نخواهد داد. هروقت خواستید می‌توانید آن را در «تنظیمات» تغییر دهید."</string>
     <string name="volume_slider_disabled_message_template" msgid="1305088816797803460">"<xliff:g id="STREAM_NAME">%1$s</xliff:g>، <xliff:g id="DISABLED_MESSAGE">%2$s</xliff:g>"</string>
     <string name="underlay_close_button_content_description" msgid="6518481455548869894">"بستن"</string>
     <string name="ambient_cue_icon_content_description" msgid="1403264595520777373">"نماد پیشنهادهای محیطی"</string>
-    <string name="dual_shade_educational_tooltip_notifs" msgid="7666159428113013319">"برای باز کردن «اعلان‌ها»، از بالا سمت چپ تند بکشید"</string>
-    <string name="dual_shade_educational_tooltip_qs" msgid="3842355853737057332">"برای باز کردن «تنظیمات فوری»، از بالا سمت راست تند بکشید"</string>
+    <string name="dual_shade_educational_tooltip_notifs" msgid="7666159428113013319">"برای باز کردن «اعلان‌ها»، از بالا سمت راست تند بکشید"</string>
+    <string name="dual_shade_educational_tooltip_qs" msgid="3842355853737057332">"برای باز کردن «تنظیمات فوری»، از بالا سمت چپ تند بکشید"</string>
+    <string name="bouncer_username_fallback" msgid="7823159498553611743">"(نام کاربری)"</string>
     <string name="back_button_on_bouncer" msgid="809134628434396761">"برگشتن"</string>
     <string name="sign_in_button_on_bouncer" msgid="3595960142516902559">"ورود به سیستم"</string>
     <string name="accessibility_button_on_bouncer_description" msgid="9186344135931507168">"دسترس‌پذیری"</string>
@@ -1835,7 +1954,6 @@
     <string name="pager_dots_next_content_description" msgid="613943992626163120">"بعدی"</string>
     <string name="accessibility_pager_dots_navigate_to_next_page_action" msgid="7662720613169169465">"پیمایش کردن به صفحه بعد"</string>
     <string name="accessibility_close_overlay_action" msgid="3581095146209387670">"برگشتن"</string>
-    <string name="accessibility_close_overlay_box_description" msgid="8399871568780893724">"برگشتن"</string>
     <string name="ambient_cue_autofill_action" msgid="9213025887835308128">"تکمیل خودکار"</string>
     <string name="ambient_cue_expand_action" msgid="6803711089932959312">"ازهم باز کردن"</string>
     <string name="location_button_text_precise_location" msgid="4441259889842542799">"مکان دقیق"</string>
@@ -1858,6 +1976,10 @@
     <string name="privacy_chip_camera_in_use" msgid="5163494654848590528">"دوربین درحال استفاده است"</string>
     <string name="privacy_chip_mic_in_use" msgid="1586091297556363367">"میکروفون درحال استفاده است"</string>
     <string name="privacy_chip_camera_mic_in_use" msgid="5179267787210197484">"دوربین و میکروفون درحال استفاده‌اند"</string>
+    <string name="privacy_chip_screen_in_use" msgid="1014950582087177837">"صفحه‌نمایش درحال هم‌رسانی است"</string>
+    <string name="privacy_chip_camera_screen_in_use" msgid="1499162705276057446">"دوربین درحال استفاده است، صفحه‌نمایش درحال هم‌رسانی است"</string>
+    <string name="privacy_chip_mic_screen_in_use" msgid="5396462996100512505">"میکروفون درحال استفاده است، صفحه‌نمایش درحال هم‌رسانی است"</string>
+    <string name="privacy_chip_camera_mic_screen_in_use" msgid="5167448954675085263">"دوربین و میکروفون درحال استفاده‌اند، صفحه‌نمایش درحال هم‌رسانی است"</string>
     <string name="av_camera_portrait_touch_up" msgid="5191856296212427203">"رتوش چهره"</string>
     <string name="av_mic_label" msgid="5427348054144789879">"میکروفون"</string>
     <string name="av_camera_label" msgid="7719772172590702343">"دوربین"</string>
@@ -1869,21 +1991,38 @@
     <string name="av_camera_face_retouch" msgid="45890971969486224">"رتوش چهره"</string>
     <string name="av_camera_framing" msgid="2948988841290208034">"قاب‌بندی دوربین"</string>
     <string name="av_studio_mic" msgid="1815195630183143501">"میکروفون استودیویی"</string>
+    <string name="av_noise_cancellation" msgid="4893760405892140510">"حذف نوفه زمینه"</string>
+    <string name="av_studio_quality_mic" msgid="3498380026463145924">"میکروفون با کیفیت استودیویی"</string>
+    <string name="av_directional_audio_isolation" msgid="7848846108565298373">"جداسازی صوت جهت‌دار"</string>
     <string name="av_studio_look" msgid="631085505786989852">"ظاهر استودیویی"</string>
     <string name="av_studio_look_effects" msgid="4105109585851068415">"‏‫%d جلوه"</string>
     <string name="av_blur" msgid="405131343487260171">"محو کردن"</string>
     <string name="av_live_captions" msgid="802763867449401889">"زیرنویس زنده برای ناشنوایان"</string>
+    <string name="av_effects_mic_warning" msgid="2976735276728015527">"برخی‌از جلوه‌ها ممکن است با میکروفون شما کار نکنند."</string>
     <string name="av_drill_in_return_to_main" msgid="5273814393426741827">"برگشتن"</string>
-    <string name="accessibility_hearing_device_battery_level" msgid="1032601787487328432">"‏باتری %s"</string>
-    <string name="accessibility_hearing_device_left_right_battery_level" msgid="5327672450604052979">"‏باتری چپ %1$s    باتری راست %2$s"</string>
-    <string name="accessibility_hearing_device_left_battery_level" msgid="327961080394238636">"‏باتری چپ %1$s"</string>
-    <string name="accessibility_hearing_device_right_battery_level" msgid="7598843215226414563">"‏باتری R‏ %1$s"</string>
-    <string name="accessibility_hearing_device_notification_channel_name" msgid="7365020777623709400">"وضعیت سمعک"</string>
+    <string name="accessibility_hearing_device_battery_level" msgid="3183977983693131333">"‏باتری: ‎<xliff:g id="BATTERY_PERCENTAGE">%s</xliff:g>"</string>
+    <string name="accessibility_hearing_device_left_right_battery_level" msgid="8797965076958421047">"‏چپ: ‎<xliff:g id="LEFT_BATTERY_PERCENTAGE">%1$s</xliff:g> • راست: ‎<xliff:g id="RIGHT_BATTERY_PERCENTAGE">%2$s</xliff:g>"</string>
+    <string name="accessibility_hearing_device_left_battery_level" msgid="7359479985998865443">"‏باتری چپ: ‎<xliff:g id="BATTERY_PERCENTAGE">%s</xliff:g>"</string>
+    <string name="accessibility_hearing_device_right_battery_level" msgid="1446512407898715752">"‏باتری راست: ‎<xliff:g id="BATTERY_PERCENTAGE">%s</xliff:g>"</string>
+    <string name="accessibility_hearing_device_notification_channel_name" msgid="5647645780274414478">"کنترل سمعک"</string>
+    <string name="accessibility_hearing_device_preset_change" msgid="4110766860269871750">"تغییر پیش‌تنظیم‌ها"</string>
+    <string name="accessibility_hearing_device_preset_left" msgid="3142614537651358181">"پیش‌تنظیم‌های چپ"</string>
+    <string name="accessibility_hearing_device_preset_right" msgid="8654603669603433427">"پیش‌تنظیم راست"</string>
+    <string name="accessibility_hearing_device_preset_change_feedback" msgid="5761447854030384829">"پیش‌تنظیم: <xliff:g id="PRESET_NAME">%s</xliff:g>"</string>
+    <string name="accessibility_hearing_device_preset_left_feedback" msgid="1571183892973339890">"پیش‌تنظیم چپ: <xliff:g id="PRESET_NAME">%s</xliff:g>"</string>
+    <string name="accessibility_hearing_device_preset_right_feedback" msgid="3391284021924029981">"پیش‌تنظیم راست: <xliff:g id="PRESET_NAME">%s</xliff:g>"</string>
+    <string name="accessibility_hearing_device_ambient_down" msgid="8839197833974267687">"کاهش صدای محیطی"</string>
+    <string name="accessibility_hearing_device_ambient_up" msgid="4479422517860199455">"افزایش صدای محیطی"</string>
+    <string name="accessibility_hearing_device_ambient_left" msgid="3768985938519432233">"سمت چپ"</string>
+    <string name="accessibility_hearing_device_ambient_right" msgid="4754534291302971726">"سمت راست"</string>
+    <string name="accessibility_hearing_device_ambient_change_feedback" msgid="1574841452613412805">"‏میزان صدای محیطی: ‎<xliff:g id="VOLUME_LEVEL">%d</xliff:g>%%"</string>
+    <string name="accessibility_hearing_device_ambient_left_feedback" msgid="5289214478296948579">"‏میزان صدای محیطی چپ: ‎<xliff:g id="VOLUME_LEVEL">%d</xliff:g>%%"</string>
+    <string name="accessibility_hearing_device_ambient_right_feedback" msgid="7962900597674530427">"‏میزان صدای محیطی راست: ‎<xliff:g id="VOLUME_LEVEL">%d</xliff:g>%%"</string>
     <string name="more_options_edit" msgid="6337988646114341329">"ویرایش"</string>
-    <string name="more_options_move" msgid="2226159413422979066">"انتقال"</string>
+    <string name="more_options_move" msgid="2226159413422979066">"حرکت دادن"</string>
     <string name="more_options_remove_all" msgid="194855000797536179">"برداشتن همه"</string>
     <string name="floating_menu_more_options_label" msgid="7859269790323628599">"گزینه‌های بیشتر"</string>
-    <string name="dream_setup_title" msgid="7996530071414508238">"راه‌اندازی محافظ صفحه‌نمایش"</string>
+    <string name="dream_setup_title" msgid="7996530071414508238">"راه‌اندازی کردن محافظ صفحه‌نمایش"</string>
     <string name="dream_setup_button_not_now" msgid="8028385323668620805">"حالا نه"</string>
     <string name="dream_setup_button_setup" msgid="4755361016017554826">"راه‌اندازی"</string>
     <string name="ace_attribution_dialog_settings_label" msgid="8898211593287114433">"تنظیمات"</string>
@@ -1893,4 +2032,15 @@
     <string name="ace_attribution_settings_button_accessibility_description" msgid="8426163772933746374">"دکمه تنظیمات"</string>
     <string name="ace_attribution_thumbs_up_button_accessibility_description" msgid="3561722934830934360">"دکمه بازخورد رأی موافق"</string>
     <string name="ace_attribution_thumbs_down_button_accessibility_description" msgid="5471283747650437662">"دکمه بازخورد رأی مخالف"</string>
+    <string name="personal_context_consent_title" msgid="8204302645857972746">"‏به &lt;b&gt;<xliff:g id="APP_NAME">%1$s</xliff:g>&lt;/b&gt; اجازه می‌دهید از &lt;b&gt;«دستیاری پیش‌کنشی»&lt;/b&gt; استفاده کند؟"</string>
+    <string name="personal_context_consent_message" msgid="3877121845826495797">"برای نمایش پیشنهادهای شخصی‌سازی‌شده در زمان مناسب، <xliff:g id="APP_NAME">%1$s</xliff:g> باید از «دستیاری پیش‌کنشی» استفاده کند که می‌تواند به اطلاعاتی مثل موارد زیر دسترسی داشته باشد:"</string>
+    <string name="personal_context_consent_screen_content" msgid="3918869534909493043">"چیزهایی که در صفحه‌نمایشتان است"</string>
+    <string name="personal_context_consent_notifications" msgid="1951858263441500361">"اعلان‌ها"</string>
+    <string name="personal_context_consent_location" msgid="138222235708695382">"مکان"</string>
+    <string name="personal_context_consent_allow_all" msgid="30620145545680418">"اجازه دادن"</string>
+    <string name="personal_context_consent_dont_allow" msgid="4810117582403661286">"اجازه ندادن"</string>
+    <string name="personal_context_feedback_title" msgid="2570402262733213823">"‏بازخورد به &lt;b&gt;<xliff:g id="APP_NAME">%1$s</xliff:g>&lt;/b&gt; ارسال شود؟"</string>
+    <string name="personal_context_feedback_message" msgid="722362607133060455">"آیا می‌خواهید درباره این پیشنهاد بازخوردی با <xliff:g id="APP_NAME">%1$s</xliff:g> هم‌رسانی کنید؟"</string>
+    <string name="personal_context_feedback_send" msgid="1221592971952195234">"ارسال بازخورد"</string>
+    <string name="personal_context_feedback_dont_send" msgid="5525747135560216451">"ارسال نشود"</string>
 </resources>

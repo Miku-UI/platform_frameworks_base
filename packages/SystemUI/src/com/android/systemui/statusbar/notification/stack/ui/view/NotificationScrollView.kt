@@ -20,6 +20,7 @@ import android.view.View
 import com.android.systemui.notifications.ui.YSpace
 import com.android.systemui.notifications.ui.composable.SwipeToExpandCallback
 import com.android.systemui.statusbar.notification.stack.shared.model.AccessibilityScrollEvent
+import com.android.systemui.statusbar.notification.stack.shared.model.NotificationShadeChildType
 import com.android.systemui.statusbar.notification.stack.shared.model.ShadeScrimShape
 import com.android.systemui.statusbar.notification.stack.shared.model.ShadeScrollState
 import com.android.systemui.statusbar.notification.stack.ui.viewmodel.NotificationScrollViewModel.HeightSuppressionState
@@ -56,8 +57,11 @@ interface NotificationScrollView {
     /** Max alpha for this view */
     fun setMaxAlpha(alpha: Float)
 
-    /** Sets whether the Split Shade layout is enabled. */
-    fun setSplitShade(enabled: Boolean)
+    /** Sets whether the full-width shade layout is enabled. */
+    fun setFullWidthShade(enabled: Boolean)
+
+    /** Sets whether accordion expansion should be used during shade gesture. */
+    fun setUseAccordionExpansion(useAccordion: Boolean)
 
     /** Alpha set on the placeholder composable. */
     fun setPlaceholderAlpha(alpha: Float)
@@ -102,7 +106,7 @@ interface NotificationScrollView {
     fun setScrollState(scrollState: ShadeScrollState)
 
     /** Set a consumer for synthetic scroll events */
-    fun setSyntheticScrollConsumer(consumer: Consumer<Float>?)
+    fun setSyntheticScrollEventConsumer(consumer: Consumer<Float>?)
 
     /** Set a consumer for accessibility actions to be handled by the placeholder. */
     fun setAccessibilityScrollEventConsumer(consumer: Consumer<AccessibilityScrollEvent>?)
@@ -125,9 +129,6 @@ interface NotificationScrollView {
     /** sets the current QS expand fraction */
     fun setQsExpandFraction(expandFraction: Float)
 
-    /** sets the current expand fraction when expanding from lockscreen */
-    fun setLStoShadeProgress(shadeProgress: Float)
-
     /**
      * Returns the number of max Notifications that can be fitted in the given space without
      * clipping their height.
@@ -149,11 +150,24 @@ interface NotificationScrollView {
     /** Sets whether the current scene is lockscreen */
     fun setCurrentSceneLockscreen(isCurrentLockscreen: Boolean)
 
+    /**
+     * Sets which child view types should temporarily bypass normal view clipping to prevent
+     * cropping during transitions.
+     */
+    fun setUnclippedChildTypes(types: Set<@JvmSuppressWildcards NotificationShadeChildType>)
+
     /** Sets whether the view is displayed in doze mode. */
     fun setDozing(dozing: Boolean)
 
     /** Sets whether the view is displayed in pulsing mode. */
     fun setPulsing(pulsing: Boolean, animated: Boolean)
+
+    /**
+     * @param shelfWidthFraction The width fraction to apply to the shelf, in the range [0..1]. 0
+     *   indicates the shelf width should be minimal (fitting up to 4 icons), 1 indicates the shelf
+     *   should be as wide as the notification rows.
+     */
+    fun setShelfWidthFraction(shelfWidthFraction: Float)
 
     /**
      * Signals that any open Notification guts should be closed, as scene container is handling
@@ -181,6 +195,12 @@ interface NotificationScrollView {
 
     /** Sets whether touch and animations on the stack are enabled. */
     fun setAnimationsEnabled(enabled: Boolean)
+
+    /**
+     * Requests an animation for the next stack height update, to animate from the constrained stack
+     * displayed on the lock screen, to the scrollable stack displayed in the expanded shade.
+     */
+    fun animateGoToFullShade()
 
     /** @return a callback to access the ExpandableNotificationRows to be manipulated. */
     fun getExpandHelperCallback(): SwipeToExpandCallback

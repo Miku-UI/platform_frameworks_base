@@ -18,8 +18,10 @@ package android.media.tv;
 
 import android.annotation.FlaggedApi;
 import android.annotation.FloatRange;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
+import android.annotation.RemovedFromApi;
 import android.annotation.RequiresPermission;
 import android.annotation.SystemApi;
 import android.annotation.TestApi;
@@ -217,13 +219,13 @@ public class TvView extends ViewGroup {
      * If handler is not set by this function, TvView will use its default handler.
      *
      * @param handler The handler to handle events.
-     * @hide
      */
+    @Hide
     public void setHandler(@NonNull Handler handler) {
         mHandler = handler;
     }
 
-    /** @hide */
+    @Hide
     public Session getInputSession() {
         return mSession;
     }
@@ -241,7 +243,6 @@ public class TvView extends ViewGroup {
      * <p>First tuned {@link TvView} becomes main automatically, and keeps to be main until either
      * {@link #reset} is called for the main {@link TvView} or {@code setMain()} is called for other
      * {@link TvView}.
-     * @hide
      */
     @SystemApi
     @RequiresPermission(android.Manifest.permission.CHANGE_HDMI_CEC_ACTIVE_SOURCE)
@@ -455,8 +456,8 @@ public class TvView extends ViewGroup {
      *
      * @param unblockedRating A TvContentRating to unblock.
      * @see TvInputService.Session#notifyContentBlocked(TvContentRating)
-     * @removed
      */
+    @RemovedFromApi
     public void requestUnblockContent(TvContentRating unblockedRating) {
         unblockContent(unblockedRating);
     }
@@ -468,7 +469,6 @@ public class TvView extends ViewGroup {
      *
      * @param unblockedRating A TvContentRating to unblock.
      * @see TvInputService.Session#notifyContentBlocked(TvContentRating)
-     * @hide
      */
     @SystemApi
     @RequiresPermission(android.Manifest.permission.MODIFY_PARENTAL_CONTROLS)
@@ -678,6 +678,20 @@ public class TvView extends ViewGroup {
     }
 
     /**
+     * Stops playback of timeshifted content and returns immediately to the live broadcast.
+     * The timeshift buffer will be cleared. This is served as a user/app command to stop
+     * timeshift. Resource management (conflict resolution, etc.) should be handled by the
+     * TvInputService and should not rely on this API.
+     */
+    @Hide
+    public void timeShiftStop() {
+        if (DEBUG) Log.d(TAG, "timeShiftStop()");
+        if (mSession != null) {
+            mSession.timeShiftStop();
+        }
+    }
+
+    /**
      * Stops playback of the Audio, Video, and CC streams, but continue filtering the metadata.
      *
      * <p>The metadata that will continue to be filtered includes the PSI
@@ -730,9 +744,20 @@ public class TvView extends ViewGroup {
     }
 
     /**
-     * Sends TV messages to the session for testing purposes
+     * Sets broadcast video bounds on both source and display.
      *
-     * @hide
+     * @param sourceBound  the source bound of the video.
+     * @param displayBound the display bound of the video.
+     */
+    @Hide
+    public void setVideoBounds(@NonNull Rect sourceBound, @NonNull Rect displayBound) {
+        if (mSession != null) {
+            mSession.setVideoBounds(sourceBound, displayBound);
+        }
+    }
+
+    /**
+     * Sends TV messages to the session for testing purposes
      */
     @TestApi
     public void notifyTvMessage(@TvInputManager.TvMessageType int type,
@@ -1159,9 +1184,8 @@ public class TvView extends ViewGroup {
          * @param inputId The ID of the TV input bound to this view.
          * @param channelUri The URI of a channel.
          * @param arg An optional bundle containing extra information.
-         *
-         * @hide
          */
+        @Hide
         public void onChannelRetuned(String inputId, Uri channelUri, @Nullable Bundle arg) {
         }
 
@@ -1271,8 +1295,6 @@ public class TvView extends ViewGroup {
          * @param eventType The type of the event, see {@link TvInputService.SessionEventType}
          *                  as reference.
          * @param eventArgs Optional arguments of the event.
-         *
-         * @hide
          */
         @SystemApi
         public void onEvent(String inputId, String eventType, Bundle eventArgs) {

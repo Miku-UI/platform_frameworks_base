@@ -19,6 +19,7 @@ package android.service.personalcontext.hint;
 import static java.util.Objects.requireNonNull;
 
 import android.annotation.FlaggedApi;
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.NonNull;
 import android.annotation.SystemApi;
@@ -37,7 +38,6 @@ import java.util.Objects;
  *
  * <p>This data is collected by the Content Capture framework by observing user interactions with
  * input fields.
- * @hide
  */
 @SystemApi
 @FlaggedApi(Flags.FLAG_ENABLE_PERSONAL_CONTEXT_SERVICE)
@@ -51,9 +51,8 @@ public final class UserInputText implements Parcelable {
 
     /**
      * The type of field in which the user wrote the text.
-     *
-     * @hide
      */
+    @Hide
     @IntDef(
             prefix = {"FIELD_TYPE_"},
             value = {FIELD_TYPE_UNKNOWN, FIELD_TYPE_SEARCH_BOX})
@@ -82,9 +81,8 @@ public final class UserInputText implements Parcelable {
 
     /**
      * The source of the user input text.
-     *
-     * @hide
      */
+    @Hide
     @IntDef(
             prefix = {"USER_INPUT_TEXT_SOURCE_"},
             value = {
@@ -101,7 +99,8 @@ public final class UserInputText implements Parcelable {
     @FieldType private final int mFieldType;
     @UserInputTextSource private final int mUserInputTextSource;
 
-    private UserInputText(
+    @Hide
+    public UserInputText(
             @NonNull String text,
             @NonNull Rect viewNodeBoundingBox,
             @FieldType int fieldType,

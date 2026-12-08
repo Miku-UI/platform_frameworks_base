@@ -14,6 +14,8 @@
 
 package com.android.systemui.qs.tiles;
 
+import static com.google.common.truth.Truth.assertThat;
+
 import static junit.framework.Assert.assertTrue;
 import static junit.framework.TestCase.assertEquals;
 
@@ -54,10 +56,12 @@ import com.android.systemui.plugins.ActivityStarter;
 import com.android.systemui.plugins.statusbar.StatusBarStateController;
 import com.android.systemui.qs.QSHost;
 import com.android.systemui.qs.QsEventLogger;
+import com.android.systemui.qs.flags.QsTilesAccessibilityImprovements;
 import com.android.systemui.qs.logging.QSLogger;
 import com.android.systemui.qs.tiles.dialog.CastDetailsViewModel;
 import com.android.systemui.shade.domain.interactor.FakeShadeDialogContextInteractor;
 import com.android.systemui.shade.domain.interactor.ShadeDialogContextInteractor;
+import com.android.systemui.statusbar.phone.SystemUIDialog;
 import com.android.systemui.statusbar.pipeline.shared.data.repository.FakeConnectivityRepository;
 import com.android.systemui.statusbar.policy.CastController;
 import com.android.systemui.statusbar.policy.CastDevice;
@@ -107,6 +111,8 @@ public class CastTileTest extends SysuiTestCase {
     private QsEventLogger mUiEventLogger;
     @Mock
     private CastDetailsViewModel.Factory mCastDetailsViewModelFactory;
+    @Mock
+    private SystemUIDialog.DismissReceiver.Factory mDismissReceiverFactory;
 
     private final TileJavaAdapter mJavaAdapter = new TileJavaAdapter();
     private final FakeConnectivityRepository mConnectivityRepository =
@@ -121,6 +127,8 @@ public class CastTileTest extends SysuiTestCase {
     @Before
     public void setUp() throws Exception {
         MockitoAnnotations.initMocks(this);
+        when(mDismissReceiverFactory.create(any(), org.mockito.ArgumentMatchers.anyBoolean()))
+                .thenReturn(mock(SystemUIDialog.DismissReceiver.class));
         mTestableLooper = TestableLooper.get(this);
 
         when(mHost.getContext()).thenReturn(mContext);
@@ -358,6 +366,53 @@ public class CastTileTest extends SysuiTestCase {
     }
 
     @Test
+    @DisableFlags(QsTilesAccessibilityImprovements.FLAG_NAME)
+    public void testProjectionOnly_secondaryLabel_inStateDescription() {
+        createAndStartTile();
+        CastDevice device = new CastDevice(
+                "id",
+                /* name= */ "Test Projection Device",
+                /* description= */ null,
+                /* state= */ CastDevice.CastState.Connected,
+                /* origin= */ CastDevice.CastOrigin.MediaProjection,
+                /* tag= */ mock(MediaProjectionInfo.class));
+        List<CastDevice> devices = new ArrayList<>();
+        devices.add(device);
+        when(mController.getCastDevices()).thenReturn(devices);
+
+        mConnectivityRepository.setWifiConnected(true);
+        mTestableLooper.processAllMessages();
+
+        String secondaryLabel = mCastTile.getState().secondaryLabel.toString();
+        assertThat(secondaryLabel).isNotEmpty();
+        assertThat(mCastTile.getState().stateDescription.toString()).contains(secondaryLabel);
+    }
+
+    @Test
+    @EnableFlags(QsTilesAccessibilityImprovements.FLAG_NAME)
+    public void testProjectionOnly_secondaryLabel_inContentDescription() {
+        createAndStartTile();
+        CastDevice device = new CastDevice(
+                "id",
+                /* name= */ "Test Projection Device",
+                /* description= */ null,
+                /* state= */ CastDevice.CastState.Connected,
+                /* origin= */ CastDevice.CastOrigin.MediaProjection,
+                /* tag= */ mock(MediaProjectionInfo.class));
+        List<CastDevice> devices = new ArrayList<>();
+        devices.add(device);
+        when(mController.getCastDevices()).thenReturn(devices);
+
+        mConnectivityRepository.setWifiConnected(true);
+        mTestableLooper.processAllMessages();
+
+        String secondaryLabel = mCastTile.getState().secondaryLabel.toString();
+        assertThat(secondaryLabel).isNotEmpty();
+        assertThat(mCastTile.getState().contentDescription.toString()).contains(secondaryLabel);
+        assertThat(mCastTile.getState().stateDescription).isNull();
+    }
+
+    @Test
     public void testUpdateState_castingAndProjection() {
         createAndStartTile();
         CastDevice casting = new CastDevice(
@@ -421,6 +476,7 @@ public class CastTileTest extends SysuiTestCase {
     }
 
     @Test
+    @DisableFlags(com.android.systemui.Flags.FLAG_QS_CAST_TILE_SKIP_WIFI_CHECK)
     public void testExpandView_wifiNotConnected() {
         createAndStartTile();
         mCastTile.refreshState();
@@ -428,6 +484,17 @@ public class CastTileTest extends SysuiTestCase {
 
         assertFalse(mCastTile.getState().forceExpandIcon);
     }
+
+    @Test
+    @EnableFlags(com.android.systemui.Flags.FLAG_QS_CAST_TILE_SKIP_WIFI_CHECK)
+    public void testExpandView_wifiNotConnected_skipWifiCheckEnabled() {
+        createAndStartTile();
+        mCastTile.refreshState();
+        mTestableLooper.processAllMessages();
+
+        assertTrue(mCastTile.getState().forceExpandIcon);
+    }
+
 
     @Test
     public void testExpandView_wifiEnabledNotCasting() {
@@ -618,9 +685,11 @@ public class CastTileTest extends SysuiTestCase {
                 mJavaAdapter,
                 mShadeDialogContextInteractor,
                 mCastDetailsViewModelFactory,
-                mDialogCreator
+                mDialogCreator,
+                mDismissReceiverFactory
         );
         mCastTile.initialize();
+        mCastTile.setTileSpec(CastTile.TILE_SPEC);
 
         // Set the state to RESUMED so that TileJavaAdapter is collecting on flows
         mCastTile.setListening(new Object(), true);

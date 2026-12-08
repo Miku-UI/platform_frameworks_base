@@ -17,15 +17,12 @@
 package android.security.trusttoken;
 
 import android.annotation.CheckResult;
-import android.annotation.IntDef;
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.SystemService;
 import android.content.Context;
 import android.os.RemoteException;
 
-import java.lang.annotation.Retention;
-import java.lang.annotation.RetentionPolicy;
-import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -84,7 +81,7 @@ import java.util.List;
  *   <li><b>Verify the response:</b> Construct a {@link TrustToken} from the encoded bytes and then
  *       use {@link #verifyTrustToken(TrustToken, byte[], byte[])} with the new object, the
  *       signature, and the original challenge you sent. A successful verification ({@link
- *       #VERIFICATION_SUCCESS}) proves that:
+ *       TrustTokenVerificationResult#SUCCESS}) proves that:
  *       <ul>
  *         <li>The prover possesses the private key for the trust token.
  *         <li>The trust token was signed by a party that this device trusts.
@@ -140,38 +137,13 @@ import java.util.List;
  *
  * <p>Anonymous "verified device" trust tokens are managed separately by the system, and {@link
  * #acquireVerifiedDeviceToken()} can be called as needed without prior declaration.
- *
- * @hide
  */
+@Hide
 @SystemService(Context.TRUST_TOKEN_SERVICE)
 public class TrustTokenManager {
     private final ITrustTokenManager mService;
 
-    /** Verification was successful. */
-    public static final int VERIFICATION_SUCCESS = 0;
-
-    /** Verification failed because the signature was invalid. */
-    public static final int VERIFICATION_FAILURE_SIGNATURE_INVALID = 1;
-
-    /** Verification failed because the challenge was incorrect. */
-    public static final int VERIFICATION_FAILURE_CHALLENGE_INCORRECT = 2;
-
-    /** Verification failed for an unknown reason. */
-    public static final int VERIFICATION_FAILURE_UNKNOWN = -1;
-
-    /** @hide */
-    @IntDef(
-            prefix = {"VERIFICATION_"},
-            value = {
-                VERIFICATION_SUCCESS,
-                VERIFICATION_FAILURE_SIGNATURE_INVALID,
-                VERIFICATION_FAILURE_CHALLENGE_INCORRECT,
-                VERIFICATION_FAILURE_UNKNOWN
-            })
-    @Retention(RetentionPolicy.SOURCE)
-    public @interface VerificationResult {}
-
-    /** @hide */
+    @Hide
     public TrustTokenManager(ITrustTokenManager service) {
         mService = service;
     }
@@ -189,13 +161,12 @@ public class TrustTokenManager {
      * the {@link android.Manifest.permission#ACQUIRE_VERIFIED_DEVICE_TOKEN} permissions.
      *
      * @param challenge the challenge from the verifier.
-     * @throws TrustTokenUnavailableException if there's no token.
-     * @throws TrustAnchorUnavailableException if there's no trust anchor.
+     * @throws TrustTokenUnavailableException if tokens are unavailable.
      * @return a token with the challenge response.
      */
     // TODO(b/418280383): Add @RequiresPermission
     public TrustTokenWithChallenge acquireVerifiedDeviceToken(byte[] challenge)
-            throws TrustTokenUnavailableException, TrustAnchorUnavailableException {
+            throws TrustTokenUnavailableException {
         try {
             return mService.acquireVerifiedDeviceToken(challenge);
         } catch (RemoteException e) {
@@ -255,12 +226,12 @@ public class TrustTokenManager {
      * corresponding to the trust token's public key. That signature is provided as the {@code
      * remoteResponse}.
      *
-     * @throw TrustAnchorUnavailableException if there's no trust anchor.
-     * @return a {@link VerificationResult} code.
+     * @throws TrustTokenUnavailableException if the service is unavailable.
+     * @return a {@link TrustTokenVerificationResult}.
      */
     @CheckResult
-    @VerificationResult
-    public int verifyTrustToken(
+    @NonNull
+    public TrustTokenVerificationResult verifyTrustToken(
             @NonNull TrustToken token,
             @NonNull byte[] remoteResponse,
             @NonNull byte[] expectedChallenge)
@@ -292,20 +263,32 @@ public class TrustTokenManager {
      * @param verifiedDeviceToken The device trust token that has already been verified.
      * @param identityTokens A list of identity trust tokens to verify against the device trust
      *     token.
-     * @return a list of {@link VerificationResult} codes, one for each identity trust token
-     *     provided.
+     * @return a list of {@link TrustTokenVerificationResult} objects, one for each identity trust
+     *     token provided.
      */
     @CheckResult
     @NonNull
-    public List<Integer> verifyIdentityTokens(
+    public List<TrustTokenVerificationResult> verifyIdentityTokens(
             @NonNull TrustToken verifiedDeviceToken, @NonNull TrustToken... identityTokens) {
         try {
-            int[] results = mService.verifyIdentityTokens(verifiedDeviceToken, identityTokens);
-            List<Integer> resultList = new ArrayList<>(results.length);
-            for (int result : results) {
-                resultList.add(result);
-            }
-            return resultList;
+            TrustTokenVerificationResult[] results =
+                    mService.verifyIdentityTokens(verifiedDeviceToken, identityTokens);
+            return List.of(results);
+        } catch (RemoteException e) {
+            throw e.rethrowFromSystemServer();
+        }
+    }
+
+    /**
+     * Returns whether the service can verify the tokens from other devices.
+     *
+     * <p>The service may not be able to verify the tokens when the system is too old and there
+     * lacks a mechanism to update the trust configuration.
+     */
+    @CheckResult
+    public boolean canVerifyTokens() {
+        try {
+            return mService.canVerifyTokens();
         } catch (RemoteException e) {
             throw e.rethrowFromSystemServer();
         }

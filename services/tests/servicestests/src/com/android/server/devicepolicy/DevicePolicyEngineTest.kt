@@ -16,6 +16,7 @@
 
 package com.android.server.devicepolicy
 
+import android.app.admin.BooleanPolicyValue
 import android.app.admin.DevicePolicyManager
 import android.app.admin.IntegerPolicyValue
 import android.app.admin.ListOfStringPolicyValue
@@ -24,12 +25,14 @@ import android.app.admin.PackageSetPolicyValue
 import android.app.admin.PolicyUpdateResult
 import android.app.admin.PolicyValue
 import android.app.admin.StringPolicyValue
+import android.app.admin.flags.Flags
 import android.app.usage.UsageStatsManagerInternal
 import android.content.ComponentName
 import android.content.pm.PackageManagerInternal
 import android.os.UserHandle
 import android.os.UserHandle.USER_ALL
 import android.os.UserManager
+import android.platform.test.flag.junit.SetFlagsRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.android.internal.util.test.BroadcastInterceptingContext
@@ -44,6 +47,7 @@ import org.junit.Assert.assertThrows
 import org.junit.Before
 import org.junit.BeforeClass
 import org.junit.ClassRule
+import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
@@ -60,6 +64,8 @@ import org.mockito.kotlin.whenever
 
 @RunWith(AndroidJUnit4::class)
 class DevicePolicyEngineTest {
+    @get:Rule val setFlagsRule = SetFlagsRule()
+
     private val context =
         BroadcastInterceptingContext(InstrumentationRegistry.getInstrumentation().targetContext)
 
@@ -590,6 +596,42 @@ class DevicePolicyEngineTest {
     }
 
     @Test
+    fun persistentPolicyStorage_shouldPersistGenericPolicy() {
+        val someUserId = 100
+        val policyValue = BooleanPolicyValue(true)
+        val policyDefinition = PolicyDefinition.PACKAGE_UNINSTALL_BLOCKED("my.package.name")
+        ensurePolicyIsSetLocally(policyDefinition, policyValue, someUserId)
+
+        resetDevicePolicyEngine()
+
+        val resolvedPolicy = devicePolicyEngine.getResolvedPolicy(policyDefinition, someUserId)
+
+        assertThat(resolvedPolicy).isEqualTo(policyValue.value)
+    }
+
+    @Test
+    fun isGenericDefinition_withDefaultMap_shouldReturnTrueForGenericPolicy() {
+        val policyDefinitionMap = PolicyDefinitionMap()
+        assertThat(
+                policyDefinitionMap.isGenericDefinition(
+                    PolicyDefinition.GENERIC_PACKAGE_UNINSTALL_BLOCKED
+                )
+            )
+            .isTrue()
+    }
+
+    @Test
+    fun isGenericDefinition_withDefaultMap_shouldReturnFalseForNonGenericPolicy() {
+        val policyDefinitionMap = PolicyDefinitionMap()
+        assertThat(
+                policyDefinitionMap.isGenericDefinition(
+                    PolicyDefinition.PACKAGE_UNINSTALL_BLOCKED("my.package.name")
+                )
+            )
+            .isFalse()
+    }
+
+    @Test
     fun setOrRemoveLocalPolicy_withValue_setsPolicy() {
         // Call setOrRemoveLocalPolicy with a non-null value, expecting it to set the policy.
         val result =
@@ -666,6 +708,147 @@ class DevicePolicyEngineTest {
     }
 
     @Test
+    fun setLoginPolicy_flagsEnabled_setsPolicy() {
+        setFlagsRule.enableFlags(Flags.FLAG_POLICY_STREAMLINING_LOGIN_SCREEN)
+
+        val result =
+            devicePolicyEngine.setLoginPolicy(
+                COMMON_CRITERIA_MODE_POLICY,
+                DEVICE_OWNER_ADMIN,
+                COMMON_CRITERIA_MODE_ENABLED,
+            )
+        assertThat(result.get()).isEqualTo(POLICY_SET)
+
+        val resolvedPolicy =
+            devicePolicyEngine.getResolvedPolicy(COMMON_CRITERIA_MODE_POLICY, SYSTEM_USER_ID)
+        assertThat(resolvedPolicy).isEqualTo(COMMON_CRITERIA_MODE_ENABLED.value)
+
+        val policySetByAdmin =
+            devicePolicyEngine.getLoginPolicySetByAdmin(
+                COMMON_CRITERIA_MODE_POLICY,
+                DEVICE_OWNER_ADMIN,
+            )
+        assertThat(policySetByAdmin).isEqualTo(COMMON_CRITERIA_MODE_ENABLED.value)
+    }
+
+    @Test
+    fun removeLoginPolicy_flagsEnabled_removesPolicy() {
+        setFlagsRule.enableFlags(Flags.FLAG_POLICY_STREAMLINING_LOGIN_SCREEN)
+        devicePolicyEngine.setLoginPolicy(
+            COMMON_CRITERIA_MODE_POLICY,
+            DEVICE_OWNER_ADMIN,
+            COMMON_CRITERIA_MODE_ENABLED,
+        )
+
+        val result =
+            devicePolicyEngine.removeLoginPolicy(
+                COMMON_CRITERIA_MODE_POLICY,
+                DEVICE_OWNER_ADMIN,
+            )
+        assertThat(result.get()).isEqualTo(POLICY_CLEARED)
+
+        val resolvedPolicy =
+            devicePolicyEngine.getResolvedPolicy(COMMON_CRITERIA_MODE_POLICY, SYSTEM_USER_ID)
+        assertThat(resolvedPolicy).isNull()
+
+        val policySetByAdmin =
+            devicePolicyEngine.getLoginPolicySetByAdmin(
+                COMMON_CRITERIA_MODE_POLICY,
+                DEVICE_OWNER_ADMIN,
+            )
+        assertThat(policySetByAdmin).isNull()
+    }
+
+    @Test
+    fun setOrRemoveLoginPolicy_withValue_setsPolicy() {
+        setFlagsRule.enableFlags(Flags.FLAG_POLICY_STREAMLINING_LOGIN_SCREEN)
+
+        val result =
+            devicePolicyEngine.setOrRemoveLoginPolicy(
+                COMMON_CRITERIA_MODE_POLICY,
+                DEVICE_OWNER_ADMIN,
+                COMMON_CRITERIA_MODE_ENABLED,
+            )
+        assertThat(result.get()).isEqualTo(POLICY_SET)
+
+        val resolvedPolicy =
+            devicePolicyEngine.getResolvedPolicy(COMMON_CRITERIA_MODE_POLICY, SYSTEM_USER_ID)
+        assertThat(resolvedPolicy).isEqualTo(COMMON_CRITERIA_MODE_ENABLED.value)
+    }
+
+    @Test
+    fun setOrRemoveLoginPolicy_withNull_removesPolicy() {
+        setFlagsRule.enableFlags(Flags.FLAG_POLICY_STREAMLINING_LOGIN_SCREEN)
+        devicePolicyEngine.setLoginPolicy(
+            COMMON_CRITERIA_MODE_POLICY,
+            DEVICE_OWNER_ADMIN,
+            COMMON_CRITERIA_MODE_ENABLED,
+        )
+
+        val result =
+            devicePolicyEngine.setOrRemoveLoginPolicy(
+                COMMON_CRITERIA_MODE_POLICY,
+                DEVICE_OWNER_ADMIN,
+                /* policyValue= */ null,
+            )
+        assertThat(result.get()).isEqualTo(POLICY_CLEARED)
+
+        val resolvedPolicy =
+            devicePolicyEngine.getResolvedPolicy(COMMON_CRITERIA_MODE_POLICY, SYSTEM_USER_ID)
+        assertThat(resolvedPolicy).isNull()
+    }
+
+    @Test
+    fun setLoginPolicy_loginScreenFlagDisabled_throwsException() {
+        setFlagsRule.disableFlags(Flags.FLAG_POLICY_STREAMLINING_LOGIN_SCREEN)
+
+        assertThrows(UnsupportedOperationException::class.java) {
+            devicePolicyEngine.setLoginPolicy(
+                COMMON_CRITERIA_MODE_POLICY,
+                DEVICE_OWNER_ADMIN,
+                COMMON_CRITERIA_MODE_ENABLED,
+            )
+        }
+    }
+
+    @Test
+    fun removeLoginPolicy_loginScreenFlagDisabled_throwsException() {
+        setFlagsRule.disableFlags(Flags.FLAG_POLICY_STREAMLINING_LOGIN_SCREEN)
+
+        assertThrows(UnsupportedOperationException::class.java) {
+            devicePolicyEngine.removeLoginPolicy(
+                COMMON_CRITERIA_MODE_POLICY,
+                DEVICE_OWNER_ADMIN,
+            )
+        }
+    }
+
+    @Test
+    fun setOrRemoveLoginPolicy_loginScreenFlagDisabled_throwsException() {
+        setFlagsRule.disableFlags(Flags.FLAG_POLICY_STREAMLINING_LOGIN_SCREEN)
+
+        assertThrows(UnsupportedOperationException::class.java) {
+            devicePolicyEngine.setOrRemoveLoginPolicy(
+                COMMON_CRITERIA_MODE_POLICY,
+                DEVICE_OWNER_ADMIN,
+                COMMON_CRITERIA_MODE_ENABLED,
+            )
+        }
+    }
+
+    @Test
+    fun getLoginPolicySetByAdmin_loginScreenFlagDisabled_throwsException() {
+        setFlagsRule.disableFlags(Flags.FLAG_POLICY_STREAMLINING_LOGIN_SCREEN)
+
+        assertThrows(UnsupportedOperationException::class.java) {
+            devicePolicyEngine.getLoginPolicySetByAdmin(
+                COMMON_CRITERIA_MODE_POLICY,
+                DEVICE_OWNER_ADMIN,
+            )
+        }
+    }
+
+    @Test
     fun globalPolicy_shouldSentUpdateOnSetAndClear() {
         val testStringValue = StringPolicyValue("testValue")
 
@@ -701,7 +884,7 @@ class DevicePolicyEngineTest {
 
         ensurePolicyIsSetGlobally(stringPolicyDefinition, StringPolicyValue("testValue"))
 
-        verify(mockListener, never()).onPolicyChanged(any(), any(), anyOrNull(), anyOrNull())
+        verify(mockListener, never()).onPolicyChanged(eq(stringPolicyDefinition), any(), anyOrNull(), anyOrNull())
     }
 
     @Test
@@ -743,8 +926,108 @@ class DevicePolicyEngineTest {
 
         ensurePolicyIsSetLocally(stringPolicyDefinition, StringPolicyValue("testValue"), testUserId)
 
-        verify(mockListener, never()).onPolicyChanged(any(), any(), anyOrNull(), anyOrNull())
+        verify(mockListener, never()).onPolicyChanged(eq(stringPolicyDefinition), any(), anyOrNull(), anyOrNull())
     }
+
+    @Test
+    fun setLocalPolicy_withGlobalPolicyActive_updatesMostRecentCorrectly() {
+        usePolicyMap(testingPolicyMap)
+        val adminA = EnforcingAdmin.createSystemEnforcingAdmin("adminA")
+        val adminB = EnforcingAdmin.createSystemEnforcingAdmin("adminB")
+        val globalAdmin = EnforcingAdmin.createSystemEnforcingAdmin("globalAdmin")
+
+        // 1. Set global policy so later local policy set will take it into consideration.
+        ensurePolicyIsSetGlobally(stringPolicyDefinition, StringPolicyValue("global"), globalAdmin)
+        ensurePolicyIsSetLocally(stringPolicyDefinition, StringPolicyValue("valueA"), SYSTEM_USER_ID, adminA)
+        ensurePolicyIsSetLocally(stringPolicyDefinition, StringPolicyValue("valueB"), SYSTEM_USER_ID, adminB)
+
+        // Verifies that B is the resolved policy (as it is the most recent)
+        var resolvedPolicy = devicePolicyEngine.getResolvedPolicy(stringPolicyDefinition, SYSTEM_USER_ID)
+        assertThat(resolvedPolicy).isEqualTo("valueB")
+
+        // 4. Update local policy for admin A
+        ensurePolicyIsSetLocally(stringPolicyDefinition, StringPolicyValue("valueA_updated"), SYSTEM_USER_ID, adminA)
+
+        // Verifies that A_updated is the resolved policy (since it is now the most recent)
+        resolvedPolicy = devicePolicyEngine.getResolvedPolicy(stringPolicyDefinition, SYSTEM_USER_ID)
+        assertThat(resolvedPolicy).isEqualTo("valueA_updated")
+    }
+
+    @Test
+    fun setLocalPolicy_updatesAdminPolicySize() {
+        usePolicyMap(testingPolicyMap)
+        val sizeBeforeSet = devicePolicyEngine.getPolicySizeForAdmin(DEVICE_OWNER_ADMIN)
+
+        ensurePolicyIsSetLocally(stringPolicyDefinition, StringPolicyValue("testValue"))
+
+        val sizeAfterSet = devicePolicyEngine.getPolicySizeForAdmin(DEVICE_OWNER_ADMIN)
+        assertThat(sizeAfterSet).isGreaterThan(sizeBeforeSet)
+    }
+
+    @Test
+    fun removeLocalPolicy_updatesAdminPolicySize() {
+        usePolicyMap(testingPolicyMap)
+        val sizeBefore = devicePolicyEngine.getPolicySizeForAdmin(DEVICE_OWNER_ADMIN)
+        ensurePolicyIsSetLocally(stringPolicyDefinition, StringPolicyValue("testValue"))
+        val sizeAfterSet = devicePolicyEngine.getPolicySizeForAdmin(DEVICE_OWNER_ADMIN)
+        assertThat(sizeAfterSet).isGreaterThan(sizeBefore)
+
+        ensurePolicyIsRemovedLocally(stringPolicyDefinition)
+
+        val sizeAfterRemove = devicePolicyEngine.getPolicySizeForAdmin(DEVICE_OWNER_ADMIN)
+        assertThat(sizeAfterRemove).isEqualTo(sizeBefore)
+    }
+
+    @Test
+    fun setMultipleLocalPolicies_updatesAdminPolicySizeToCumulative() {
+        usePolicyMap(testingPolicyMap)
+        val sizeBefore = devicePolicyEngine.getPolicySizeForAdmin(DEVICE_OWNER_ADMIN)
+
+        // Set policy 1 (String)
+        ensurePolicyIsSetLocally(stringPolicyDefinition, StringPolicyValue("value1"))
+        val sizeAfter1 = devicePolicyEngine.getPolicySizeForAdmin(DEVICE_OWNER_ADMIN)
+        val sizeOfPolicy1 = sizeAfter1 - sizeBefore
+        assertThat(sizeOfPolicy1).isGreaterThan(0)
+
+        // Set policy 2 (StringList)
+        ensurePolicyIsSetLocally(stringListPolicyDefinition, ListOfStringPolicyValue(listOf("value2")))
+        val sizeAfter2 = devicePolicyEngine.getPolicySizeForAdmin(DEVICE_OWNER_ADMIN)
+        val sizeOfPolicy2 = sizeAfter2 - sizeAfter1
+        assertThat(sizeOfPolicy2).isGreaterThan(0)
+
+        // Total size should be cumulative
+        assertThat(sizeAfter2).isEqualTo(sizeBefore + sizeOfPolicy1 + sizeOfPolicy2)
+
+        // Remove policy 1
+        ensurePolicyIsRemovedLocally(stringPolicyDefinition)
+        val sizeAfterRemove1 = devicePolicyEngine.getPolicySizeForAdmin(DEVICE_OWNER_ADMIN)
+        assertThat(sizeAfterRemove1).isEqualTo(sizeBefore + sizeOfPolicy2)
+
+        // Remove policy 2
+        ensurePolicyIsRemovedLocally(stringListPolicyDefinition)
+        val sizeAfterRemove2 = devicePolicyEngine.getPolicySizeForAdmin(DEVICE_OWNER_ADMIN)
+        assertThat(sizeAfterRemove2).isEqualTo(sizeBefore)
+    }
+
+    @Test
+    fun setLocalPolicy_exceedsSizeLimit_returnsError() {
+        usePolicyMap(testingPolicyMap)
+
+        // Set a very small limit to trigger the storage limit reached error
+        devicePolicyEngine.setMaxPolicyStorageLimit(1)
+
+        val result =
+            devicePolicyEngine.setLocalPolicy(
+                stringPolicyDefinition,
+                DEVICE_OWNER_ADMIN,
+                StringPolicyValue("testValue"),
+                SYSTEM_USER_ID,
+            )
+
+        assertThat(result.get()).isEqualTo(PolicyUpdateResult.RESULT_FAILURE_STORAGE_LIMIT_REACHED)
+        assertThat(devicePolicyEngine.getPolicySizeForAdmin(DEVICE_OWNER_ADMIN)).isEqualTo(0)
+    }
+
 
     companion object {
         private const val POLICY_SET = PolicyUpdateResult.RESULT_POLICY_SET

@@ -3,7 +3,6 @@
 adamp@google.com
 aurimas@google.com
 sumir@google.com
-ogunwale@google.com
 jjaggi@google.com
 roosa@google.com
 jreck@google.com
@@ -20,16 +19,19 @@ per-file Display*.aidl = file:/services/core/java/com/android/server/display/OWN
 # Graphics
 per-file Choreographer.java = file:platform/frameworks/native:/services/surfaceflinger/OWNERS
 per-file DisplayEventReceiver.java = file:platform/frameworks/native:/services/surfaceflinger/OWNERS
+per-file FrameWorkloadTracker.java = file:platform/frameworks/native:/services/surfaceflinger/OWNERS
 per-file *SurfaceControl*.java = file:platform/frameworks/native:/services/surfaceflinger/OWNERS
 per-file SurfaceControl*.aidl = file:platform/frameworks/native:/services/surfaceflinger/OWNERS
 
 # Haptics
-per-file HapticFeedbackConstants.java = file:/services/core/java/com/android/server/input/OWNERS
+per-file HapticFeedbackConstants.java = file:/services/core/java/com/android/server/vibrator/OWNERS
+per-file VibrationEffectInflater.java = file:/services/core/java/com/android/server/vibrator/OWNERS
 
 # Ime
 per-file Ime*.java = file:/core/java/android/view/inputmethod/OWNERS
 
 # Input
+per-file AddWindowResult.aidl = file:/services/core/java/com/android/server/input/OWNERS
 per-file IInput*.aidl = file:/services/core/java/com/android/server/input/OWNERS
 per-file Input*.java = file:/services/core/java/com/android/server/input/OWNERS
 per-file Input*.aidl = file:/services/core/java/com/android/server/input/OWNERS
@@ -91,11 +93,13 @@ per-file view_flags.aconfig = file:/services/core/java/com/android/server/wm/OWN
 per-file *Accessibility*.java = file:/services/accessibility/OWNERS
 
 # WindowManager
+per-file AddWindowResult.aidl = file:/services/core/java/com/android/server/wm/OWNERS
 per-file ContentRecordingSession.aidl = file:/media/java/android/media/projection/OWNERS
 per-file ContentRecordingSession.java = file:/media/java/android/media/projection/OWNERS
 per-file DisplayCutout.aidl = file:/services/core/java/com/android/server/wm/OWNERS
 per-file DisplayCutout.java = file:/services/core/java/com/android/server/wm/OWNERS
 per-file IDisplay*.aidl = file:/services/core/java/com/android/server/wm/OWNERS
+per-file IFocusListener.aidl = file:/services/core/java/com/android/server/wm/OWNERS
 per-file *Inset*.java = file:/services/core/java/com/android/server/wm/OWNERS
 per-file *Inset*.aidl = file:/services/core/java/com/android/server/wm/OWNERS
 per-file IPinnedStackListener.aidl = file:/services/core/java/com/android/server/wm/OWNERS

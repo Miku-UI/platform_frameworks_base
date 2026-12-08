@@ -177,6 +177,8 @@ std::unique_ptr<Item> ReferenceLinkerTransformer::ParseValueWithAttribute(
     }
 
     if (transformed) {
+      transformed->SetFlag(value->GetFlag());
+      transformed->SetFlagStatus(value->GetFlagStatus());
       return transformed;
     }
   }

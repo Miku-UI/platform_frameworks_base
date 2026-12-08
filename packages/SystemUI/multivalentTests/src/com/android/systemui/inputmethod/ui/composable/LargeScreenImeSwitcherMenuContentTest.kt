@@ -25,6 +25,7 @@ import androidx.test.filters.SmallTest
 import com.android.systemui.SysuiTestCase
 import com.android.systemui.inputmethod.ui.viewmodel.imeSwitcherMenuViewModel
 import com.android.systemui.kosmos.runTest
+import com.android.systemui.res.R
 import com.android.systemui.testKosmosNew
 import org.junit.Rule
 import org.junit.Test
@@ -33,7 +34,7 @@ import org.junit.runner.RunWith
 /** Tests for [LargeScreenImeSwitcherMenuContent]. */
 @SmallTest
 @RunWith(AndroidJUnit4::class)
-@EnableFlags(Flags.FLAG_IME_SWITCHER_MENU_SYSTEMUI, Flags.FLAG_IME_SWITCHER_MENU_LARGE_SCREEN)
+@EnableFlags(Flags.FLAG_IME_SWITCHER_MENU_LARGE_SCREEN)
 class LargeScreenImeSwitcherMenuContentTest : SysuiTestCase() {
 
     @get:Rule val composeTestRule = createComposeRule()
@@ -42,41 +43,37 @@ class LargeScreenImeSwitcherMenuContentTest : SysuiTestCase() {
 
     /** Verifies that the settings icon is shown when a settings action is provided. */
     @Test
-    fun withSettingsAction_hasSettingsIcon() =
-        kosmos.runTest {
-            val viewModel = kosmos.imeSwitcherMenuViewModel
-            viewModel.settingsButtonAction.value = {}
+    fun withSettingsAction_hasSettingsIcon() = kosmos.runTest {
+        val viewModel = kosmos.imeSwitcherMenuViewModel
+        viewModel.settingsButtonAction.value = {}
 
-            composeTestRule.setContent {
-                LargeScreenImeSwitcherMenuContent(
-                    viewModelFactory = { viewModel },
-                    dismissAction = {},
-                )
-            }
-
-            val settingsButtonDescription =
-                context.getString(com.android.internal.R.string.input_method_language_settings)
-            composeTestRule.onNodeWithContentDescription(settingsButtonDescription).assertExists()
+        composeTestRule.setContent {
+            LargeScreenImeSwitcherMenuContent(
+                viewModelFactory = { viewModel },
+                testTag = "",
+                dismissAction = {},
+            )
         }
+
+        val settingsButtonDescription = context.getString(R.string.input_method_language_settings)
+        composeTestRule.onNodeWithContentDescription(settingsButtonDescription).assertExists()
+    }
 
     /** Verifies that the settings icon is not shown when no settings action is provided. */
     @Test
-    fun withoutSettingsAction_noSettingsIcon() =
-        kosmos.runTest {
-            val viewModel = kosmos.imeSwitcherMenuViewModel
-            viewModel.settingsButtonAction.value = null
+    fun withoutSettingsAction_noSettingsIcon() = kosmos.runTest {
+        val viewModel = kosmos.imeSwitcherMenuViewModel
+        viewModel.settingsButtonAction.value = null
 
-            composeTestRule.setContent {
-                LargeScreenImeSwitcherMenuContent(
-                    viewModelFactory = { viewModel },
-                    dismissAction = {},
-                )
-            }
-
-            val settingsButtonDescription =
-                context.getString(com.android.internal.R.string.input_method_language_settings)
-            composeTestRule
-                .onNodeWithContentDescription(settingsButtonDescription)
-                .assertDoesNotExist()
+        composeTestRule.setContent {
+            LargeScreenImeSwitcherMenuContent(
+                viewModelFactory = { viewModel },
+                testTag = "",
+                dismissAction = {},
+            )
         }
+
+        val settingsButtonDescription = context.getString(R.string.input_method_language_settings)
+        composeTestRule.onNodeWithContentDescription(settingsButtonDescription).assertDoesNotExist()
+    }
 }

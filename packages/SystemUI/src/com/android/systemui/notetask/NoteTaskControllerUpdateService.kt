@@ -19,6 +19,8 @@ package com.android.systemui.notetask
 import android.content.Context
 import android.content.Intent
 import androidx.lifecycle.LifecycleService
+import androidx.lifecycle.lifecycleScope
+import com.android.app.tracing.coroutines.launchTraced
 import javax.inject.Inject
 
 /**
@@ -26,7 +28,8 @@ import javax.inject.Inject
  *
  * The main use is to update shortcuts in different user by launching it using `startServiceAsUser`.
  * The service will open with access to a context from that user, trigger
- * [NoteTaskController.updateNoteTaskAsUser] and [stopSelf] immediately.
+ * [NoteTaskController.updateNoteTaskAsUserInternal], and [stopSelf] after completion. The service
+ * lifecycle is managed asynchronously within [lifecycleScope].
  *
  * The fire and forget approach was created due to its simplicity but may use unnecessary resources
  * by recreating the services. We will investigate its impacts and consider to move to a bounded
@@ -37,15 +40,18 @@ import javax.inject.Inject
 @InternalNoteTaskApi
 class NoteTaskControllerUpdateService
 @Inject
-constructor(
-    val controller: NoteTaskController,
-) : LifecycleService() {
+constructor(private val controller: NoteTaskController) : LifecycleService() {
 
     override fun onCreate() {
         super.onCreate()
         // TODO(b/278729185): Replace fire and forget service with a bounded service.
-        controller.launchUpdateNoteTaskAsUser(user)
-        stopSelf()
+        lifecycleScope.launchTraced("NoteTaskControllerUpdateService#onCreate") {
+            try {
+                controller.updateNoteTaskAsUserInternal(user)
+            } finally {
+                stopSelf()
+            }
+        }
     }
 
     companion object {

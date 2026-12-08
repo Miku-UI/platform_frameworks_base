@@ -26,7 +26,6 @@ import static com.google.common.truth.Truth.assertThat;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
-import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
@@ -53,6 +52,7 @@ import com.android.internal.jank.InteractionJankMonitor.Configuration;
 
 import com.google.common.truth.Expect;
 
+import org.junit.After;
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
@@ -60,6 +60,7 @@ import org.mockito.ArgumentCaptor;
 
 import java.util.HashMap;
 
+@android.platform.test.annotations.DisabledOnRavenwood
 @SmallTest
 public class InteractionJankMonitorTest {
     private ViewAttachTestActivity mActivity;
@@ -84,10 +85,15 @@ public class InteractionJankMonitorTest {
         mSurfaceControl.mNativeObject = 1;
         assertThat(mView.isAttachedToWindow()).isTrue();
 
-        mHandler = spy(new Handler(mActivity.getMainLooper()));
-        doReturn(true).when(mHandler).sendMessageAtTime(any(), anyLong());
-        mWorker = mock(HandlerThread.class);
-        doReturn(mHandler).when(mWorker).getThreadHandler();
+        mHandler = new Handler(mActivity.getMainLooper());
+        mWorker = new HandlerThread("TestWorker");
+    }
+
+    @After
+    public void tearDown() {
+        if (mWorker != null) {
+            mWorker.quitSafely();
+        }
     }
 
     @Test
@@ -201,6 +207,84 @@ public class InteractionJankMonitorTest {
                 "ThisIsTheCujTagThisIsTheCujTagThisIsTheCujTagThisIsTheCujTagThi...");
         assertThat(generateSessionName(cujName, tooLongTag)).isEqualTo(expectedTrimmedName);
     }
+
+    @Test
+    public void testShouldMonitor_debuggable() {
+        // If the build is debuggable, verify that sampling_interval is ignored
+        // and it always monitors.
+        org.junit.Assume.assumeTrue(android.os.Build.IS_DEBUGGABLE);
+
+        InteractionJankMonitor monitor = new InteractionJankMonitor(mWorker);
+        HashMap<String, String> propertiesValues = new HashMap<>();
+        propertiesValues.put("enabled", "true");
+        propertiesValues.put("sampling_interval", "100"); // 1% sampling
+        DeviceConfig.Properties properties = new DeviceConfig.Properties(
+                DeviceConfig.NAMESPACE_INTERACTION_JANK_MONITOR, propertiesValues);
+        monitor.updateProperties(properties);
+
+        for (int i = 0; i < 100; i++) {
+            assertThat(monitor.shouldMonitor()).isTrue();
+        }
+    }
+
+    @Test
+    public void testEnd_doesNotStartThreadIfIdle() {
+        InteractionJankMonitor monitor = new InteractionJankMonitor();
+
+        assertThat(monitor.getWorkerForTesting()).isNull();
+
+        assertThat(monitor.end(Cuj.CUJ_NOTIFICATION_SHADE_EXPAND_COLLAPSE)).isFalse();
+
+        assertThat(monitor.getWorkerForTesting()).isNull();
+    }
+
+    @Test
+    public void testCancel_doesNotStartThreadIfIdle() {
+        InteractionJankMonitor monitor = new InteractionJankMonitor();
+
+        assertThat(monitor.getWorkerForTesting()).isNull();
+
+        assertThat(monitor.cancel(Cuj.CUJ_NOTIFICATION_SHADE_EXPAND_COLLAPSE)).isFalse();
+
+        assertThat(monitor.getWorkerForTesting()).isNull();
+    }
+
+    @Test
+    public void testBegin_doesNotStartThreadIfDisabled() {
+        InteractionJankMonitor monitor = new InteractionJankMonitor();
+        monitor.setEnabledForTesting(false);
+
+        assertThat(monitor.getWorkerForTesting()).isNull();
+
+        assertThat(monitor.begin(mView, Cuj.CUJ_NOTIFICATION_SHADE_EXPAND_COLLAPSE)).isFalse();
+
+        assertThat(monitor.getWorkerForTesting()).isNull();
+    }
+
+    @Test
+    public void testBegin_startsThreadIfEnabled() {
+        InteractionJankMonitor monitor = new InteractionJankMonitor();
+        monitor.setEnabledForTesting(true);
+
+        assertThat(monitor.getWorkerForTesting()).isNull();
+
+        InteractionJankMonitor spyMonitor = spy(monitor);
+        FrameTracker tracker = mock(FrameTracker.class);
+        doReturn(tracker).when(spyMonitor).createFrameTracker(any());
+        doNothing().when(tracker).begin();
+
+        doReturn(true).when(spyMonitor).shouldMonitor();
+
+        assertThat(spyMonitor.begin(mView, Cuj.CUJ_NOTIFICATION_SHADE_EXPAND_COLLAPSE)).isTrue();
+
+        assertThat(spyMonitor.getWorkerForTesting()).isNotNull();
+
+        HandlerThread workerThread = spyMonitor.getWorkerThreadForTesting();
+        if (workerThread != null) {
+            workerThread.quitSafely();
+        }
+    }
+
 
     private InteractionJankMonitor createMockedInteractionJankMonitor() {
         InteractionJankMonitor monitor = spy(new InteractionJankMonitor(mWorker));

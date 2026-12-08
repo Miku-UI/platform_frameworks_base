@@ -35,6 +35,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class CameraGlobalSwitchViewModelTest : SysuiTestCase() {
     private val kosmos = testKosmosNew()
+
     private val Kosmos.underTest by
         Kosmos.Fixture {
             val res = cameraGlobalSwitchViewModelFactory.create()

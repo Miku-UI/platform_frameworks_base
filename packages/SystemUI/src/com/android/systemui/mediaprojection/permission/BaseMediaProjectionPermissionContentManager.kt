@@ -17,6 +17,8 @@
 package com.android.systemui.mediaprojection.permission
 
 import android.content.Context
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -24,6 +26,7 @@ import android.view.ViewStub
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
+import android.widget.ListView
 import android.widget.Spinner
 import android.widget.TextView
 import androidx.annotation.LayoutRes
@@ -43,7 +46,7 @@ open class BaseMediaProjectionPermissionContentManager(
     private lateinit var screenShareModeSpinner: Spinner
     var selectedScreenShareOption: ScreenShareOption =
         screenShareOptions.first { it.mode == defaultSelectedMode }
-    private var shouldLogCancel: Boolean = true
+    var shouldLogCancel: Boolean = true
 
     fun unbind() {
         // unbind can be called multiple times and we only want to log once.
@@ -145,20 +148,48 @@ private class OptionsAdapter(context: Context, private val options: List<ScreenS
         val errorTextView = view.requireViewById<TextView>(android.R.id.text2)
         titleTextView.text = getItem(position)
         errorTextView.text = options[position].spinnerDisabledText
-        if (isEnabled(position)) {
+        val enabled = isEnabled(position)
+        if (enabled) {
             errorTextView.visibility = View.GONE
             titleTextView.isEnabled = true
         } else {
             errorTextView.visibility = View.VISIBLE
-            if (com.android.systemui.Flags.mediaProjectionGreyErrorText()) {
-                errorTextView.isEnabled = false
-                errorTextView.setTextColor(context.getColorStateList(R.color.menu_item_text))
-                errorTextView.setText(
-                    R.string.media_projection_entry_app_permission_dialog_single_app_not_supported
-                )
-            }
+            errorTextView.isEnabled = false
+            errorTextView.setTextColor(context.getColorStateList(R.color.menu_item_text))
+            errorTextView.setText(
+                R.string.media_projection_entry_app_permission_dialog_single_app_not_supported
+            )
             titleTextView.isEnabled = false
         }
+
+        if (parent is ListView) {
+            parent.itemsCanFocus = true
+            // Suppress the generic list selector so it doesn't double-draw over our item
+            // backgrounds
+            parent.selector = ColorDrawable(Color.TRANSPARENT)
+        }
+
+        view.isFocusable = enabled
+        if (enabled) {
+            // When child items are focusable, AbsListView skips default item click and
+            // press handling (!hasExplicitFocusable()). Explicitly attach an OnClickListener
+            // to trigger the touch ripple and forward clicks to ListView.performItemClick.
+            view.setOnClickListener {
+                if (parent is AdapterView<*>) {
+                    parent.performItemClick(view, position, getItemId(position))
+                }
+            }
+        }
+
+        val backgroundDrawable =
+            when {
+                options.size == 1 -> context.getDrawable(R.drawable.settingslib_entry_bg_off)
+                position == 0 -> context.getDrawable(R.drawable.settingslib_entry_bg_off_start)
+                position == options.size - 1 ->
+                    context.getDrawable(R.drawable.settingslib_entry_bg_off_end)
+                else -> context.getDrawable(R.drawable.settingslib_entry_bg_off_middle)
+            }?.mutate()
+        view.background = backgroundDrawable
         return view
     }
 }

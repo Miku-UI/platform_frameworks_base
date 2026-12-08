@@ -15,6 +15,8 @@
  */
 
 package android.os;
+import android.annotation.Hide;
+
 
 /**
  * Tracks who triggered the work currently executed on this thread.
@@ -34,9 +36,8 @@ package android.os;
  * {@link ThreadLocalWorkSource#getUid()} and it will return the UID of foo since the work source is
  * automatically propagated.
  * </ul>
- *
- * @hide Only for use within system server.
  */
+@Hide
 @android.ravenwood.annotation.RavenwoodKeepWholeClass
 public final class ThreadLocalWorkSource {
     public static final int UID_NONE = Message.UID_NONE;
@@ -65,8 +66,9 @@ public final class ThreadLocalWorkSource {
      * @return a token that can be used to restore the state.
      */
     public static long setUid(int uid) {
-        final long token = getToken();
-        sWorkSourceUid.get()[0] = uid;
+        final int[] workSourceUid = sWorkSourceUid.get();
+        final long token = workSourceUid[0];
+        workSourceUid[0] = uid;
         return token;
     }
 
@@ -96,10 +98,6 @@ public final class ThreadLocalWorkSource {
 
     private static int parseUidFromToken(long token) {
         return (int) token;
-    }
-
-    private static long getToken() {
-        return sWorkSourceUid.get()[0];
     }
 
     private ThreadLocalWorkSource() {

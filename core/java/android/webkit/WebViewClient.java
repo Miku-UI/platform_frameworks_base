@@ -16,8 +16,10 @@
 
 package android.webkit;
 
+import android.annotation.Hide;
 import android.annotation.IntDef;
 import android.annotation.Nullable;
+import android.annotation.RemovedFromApi;
 import android.graphics.Bitmap;
 import android.net.http.SslError;
 import android.os.Message;
@@ -291,7 +293,7 @@ public class WebViewClient {
     /** Resource load was canceled by Safe Browsing */
     public static final int ERROR_UNSAFE_RESOURCE = -16;
 
-    /** @hide */
+    @Hide
     @IntDef(prefix = { "SAFE_BROWSING_THREAT_" }, value = {
             SAFE_BROWSING_THREAT_UNKNOWN,
             SAFE_BROWSING_THREAT_MALWARE,
@@ -531,8 +533,8 @@ public class WebViewClient {
      *
      * @param view The WebView that is initiating the callback.
      * @param event The input event.
-     * @removed
      */
+    @RemovedFromApi
     public void onUnhandledInputEvent(WebView view, InputEvent event) {
         if (event instanceof KeyEvent) {
             onUnhandledKeyEvent(view, (KeyEvent) event);

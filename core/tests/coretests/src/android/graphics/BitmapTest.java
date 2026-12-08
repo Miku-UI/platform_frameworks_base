@@ -18,14 +18,22 @@ package android.graphics;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 import android.hardware.HardwareBuffer;
+import android.os.Parcel;
 import android.platform.test.annotations.DisabledOnRavenwood;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.filters.SmallTest;
+import androidx.test.platform.app.InstrumentationRegistry;
+
+import com.android.graphics.hwui.flags.Flags;
 
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -282,6 +290,20 @@ public class BitmapTest {
     }
 
     @Test
+    @DisabledOnRavenwood(blockedBy = HardwareBuffer.class)
+    public void testWrapHardwareBufferDensity() {
+        GraphicBuffer buffer = GraphicBuffer.create(10, 10, PixelFormat.RGBA_8888, GRAPHICS_USAGE);
+        Bitmap hardwareBitmap =
+                Bitmap.wrapHardwareBuffer(HardwareBuffer.createFromGraphicBuffer(buffer), null);
+        if (Flags.wrapHardwareBufferNoDensity()) {
+            assertEquals(Bitmap.DENSITY_NONE, hardwareBitmap.getDensity());
+        } else {
+            assertNotEquals(Bitmap.DENSITY_NONE, hardwareBitmap.getDensity());
+            assertEquals(Bitmap.getDefaultDensity(), hardwareBitmap.getDensity());
+        }
+    }
+
+    @Test
     public void testCopyWithDirectByteBuffer() {
         // Initialize Bitmap
         final int width = 2;
@@ -506,5 +528,108 @@ public class BitmapTest {
         Bitmap bm2 = Bitmap.createBitmap(width, height, Bitmap.Config.RGB_565);
         bm2.copyPixelsFromBuffer(heapBuffer);
         assertTrue(bm2.sameAs(bm1));
+    }
+
+    @Test
+    @DisabledOnRavenwood(reason = "Bitmap parceling not supported on Ravenwood")
+    public void testParceling() {
+        // Verifies correct behavior for parceling and unparceling a Bitmap
+        Bitmap bitmap = Bitmap.createBitmap(100, 100, Bitmap.Config.ARGB_8888);
+        bitmap.eraseColor(Color.RED);
+
+        Parcel parcel = Parcel.obtain();
+        try {
+            bitmap.writeToParcel(parcel, 0);
+            parcel.setDataPosition(0);
+
+            Bitmap unparceled = Bitmap.CREATOR.createFromParcel(parcel);
+
+            assertTrue("Parceled bitmap should be the same as the original",
+                    bitmap.sameAs(unparceled));
+            assertEquals("Config should match", bitmap.getConfig(), unparceled.getConfig());
+            assertEquals("Premultiplied state should match", bitmap.isPremultiplied(),
+                    unparceled.isPremultiplied());
+            assertEquals("Alpha state should match", bitmap.hasAlpha(), unparceled.hasAlpha());
+            assertEquals("ColorSpace should match", bitmap.getColorSpace(),
+                    unparceled.getColorSpace());
+            assertEquals("SharedId/SourceId should match original mId",
+                    bitmap.getSharedId(), unparceled.getSharedId());
+        } finally {
+            parcel.recycle();
+        }
+    }
+
+    @Test
+    public void testCreateScaledAshmemBitmap_software() {
+        Bitmap src = Bitmap.createBitmap(100, 100, Bitmap.Config.ARGB_8888);
+        src.eraseColor(Color.RED);
+        Bitmap dst = Bitmap.createScaledAshmemBitmap(src, 50, 50, true);
+        assertEquals(50, dst.getWidth());
+        assertEquals(50, dst.getHeight());
+        assertEquals(Color.RED, dst.getPixel(25, 25));
+        assertFalse(dst.isMutable());
+    }
+
+    /** Regression test for b/500066499. */
+    @Test
+    @DisabledOnRavenwood(blockedBy = HardwareBuffer.class)
+    public void testCreateScaledAshmemBitmap_hardware() {
+        GraphicBuffer buffer = GraphicBuffer.create(100, 100, PixelFormat.RGBA_8888, GRAPHICS_USAGE);
+        Canvas canvas = buffer.lockCanvas();
+        canvas.drawColor(Color.RED);
+        buffer.unlockCanvasAndPost(canvas);
+        Bitmap hardwareBitmap =
+                Bitmap.wrapHardwareBuffer(HardwareBuffer.createFromGraphicBuffer(buffer), null);
+        assertTrue(hardwareBitmap.getConfig() == Bitmap.Config.HARDWARE);
+
+        Bitmap dst = Bitmap.createScaledAshmemBitmap(hardwareBitmap, 50, 50, true);
+        assertEquals(50, dst.getWidth());
+        assertEquals(50, dst.getHeight());
+        assertEquals(Color.RED, dst.getPixel(25, 25));
+        assertFalse(dst.isMutable());
+    }
+
+    @Test
+    @DisabledOnRavenwood(reason = "Bitmap.isShared() not supported")
+    public void testIsShared() {
+        Bitmap bm = Bitmap.createBitmap(100, 200, Bitmap.Config.ARGB_8888);
+        assertFalse(bm.isShared());
+
+        Bitmap shared = bm.asShared();
+        assertTrue(shared.isShared());
+    }
+
+    @Test
+    public void testRecycle() {
+        // create a bitmap with NinePatch
+        Bitmap bm = BitmapFactory.decodeResource(
+                InstrumentationRegistry.getInstrumentation().getTargetContext().getResources(),
+                com.android.frameworks.coretests.R.drawable.drawable_background);
+
+        bm.setColorSpace(ColorSpace.get(ColorSpace.Named.SRGB));
+        bm.setGainmap(new Gainmap(Bitmap.createBitmap(10, 10, Bitmap.Config.ARGB_8888)));
+
+        assertNotNull("NinePatchChunk should not be null before recycling", bm.getNinePatchChunk());
+        assertNotNull("NinePatchInsets should not be null before recycling",
+                bm.getNinePatchInsets());
+        assertNotNull("ColorSpace should not be null before recycling", bm.getColorSpace());
+        assertNotNull("Gainmap should not be null before recycling", bm.getGainmap());
+
+        assertFalse("Bitmap should not be recycled initially", bm.isRecycled());
+
+        bm.recycle();
+
+        assertTrue("Bitmap should be marked as recycled", bm.isRecycled());
+        assertNull("NinePatchChunk should be null after recycling", bm.getNinePatchChunk());
+        assertNull("NinePatchInsets should be null after recycling", bm.getNinePatchInsets());
+        assertThrows("getGainmap() should throw IllegalStateException after recycling",
+                IllegalStateException.class, () -> bm.getGainmap());
+        assertThrows("getColorSpace() should throw IllegalStateException after recycling",
+                IllegalStateException.class, () -> bm.getColorSpace());
+        assertThrows("getHardwareBuffer() should throw IllegalStateException after recycling",
+                IllegalStateException.class, () -> bm.getHardwareBuffer());
+
+        bm.recycle();
+        assertTrue("Bitmap should remain recycled", bm.isRecycled());
     }
 }

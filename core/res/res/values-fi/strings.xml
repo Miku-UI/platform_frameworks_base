@@ -57,6 +57,11 @@
     <string name="ColpMmi" msgid="4736462893284419302">"Yhteyslinjan tunnus"</string>
     <string name="ColrMmi" msgid="5889782479745764278">"Yhteyslinjan tunnuksen rajoitus"</string>
     <string name="CfMmi" msgid="8390012691099787178">"Soitonsiirto"</string>
+    <string name="CfMmiAlwaysForward" msgid="1250972039439876758">"Soitonsiirto\nSiirrä aina"</string>
+    <string name="CfMmiBusy" msgid="8543644098718124193">"Soitonsiirto\nKun olen varattu"</string>
+    <string name="CfMmiNoReply" msgid="6501880217471427075">"Soitonsiirto\nKun en vastaa"</string>
+    <string name="CfMmiNotReachable" msgid="4433114743506186607">"Soitonsiirto\nKun en ole tavoitettavissa"</string>
+    <string name="CfMmiConditional" msgid="2114292476826966972">"Soitonsiirto\nEhdollinen soitonsiirto"</string>
     <string name="CwMmi" msgid="3164609577675404761">"Koputus"</string>
     <string name="BaMmi" msgid="7205614070543372167">"Puhelujen esto"</string>
     <string name="PwdMmi" msgid="3360991257288638281">"Salasanan vaihto"</string>
@@ -71,17 +76,32 @@
     <string name="CLIRDefaultOnNextCallOff" msgid="5036749051007098105">"Soittajan tunnukseksi muutetaan rajoitettu. Seuraava puhelu: ei rajoitettu"</string>
     <string name="CLIRDefaultOffNextCallOn" msgid="1022781126694885017">"Soittajan tunnukseksi muutetaan rajoittamaton. Seuraava puhelu: rajoitettu"</string>
     <string name="CLIRDefaultOffNextCallOff" msgid="2491576172356463443">"Soittajan tunnukseksi muutetaan rajoittamaton. Seuraava puhelu: ei rajoitettu"</string>
-    <string name="page_size_compat_apk_warning" msgid="2297836366674721648">"Tämä sovellus ei tue 16 kt:tä. APK-sovelluksen yhteensopivuustarkistus epäonnistui. Sovellus käynnistetään sivukoon kanssa yhteensopivan tilan avulla. Parhaan yhteensopivuuden varmistamiseksi kokoa sovellus uudelleen niin, että se tukee 16 kt:tä. Katso lisätietoa osoitteesta &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt; &lt;br&gt;&lt;br&gt; Seuraavia kirjastoja ei ole kohdistettu 16 kilotavuun: &lt;br&gt;&lt;br&gt;"</string>
-    <string name="page_size_compat_elf_warning" msgid="8613720928493005883">"Tämä sovellus ei tue 16 kt:tä. ELF:n yhteensopivuustarkastus epäonnistui. Sovellus käynnistetään sivukoon kanssa yhteensopivan tilan avulla. Parhaan yhteensopivuuden varmistamiseksi kokoa sovellus uudelleen niin, että se tukee 16 kt:tä. Katso lisätietoa osoitteesta &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt; &lt;br&gt;&lt;br&gt; Seuraavia kirjastoja ei ole kohdistettu 16 kilotavuun: &lt;br&gt;&lt;br&gt;"</string>
-    <string name="page_size_compat_apk_and_elf_warning" msgid="9034695801295605229">"Tämä sovellus ei tue 16 kt:tä. APK:n ja ELF:n yhteensopivuustarkastukset epäonnistuivat. Sovellus käynnistetään sivukoon kanssa yhteensopivan tilan avulla. Parhaan yhteensopivuuden varmistamiseksi kokoa sovellus uudelleen niin, että se tukee 16 kt:tä. Katso lisätietoa osoitteesta &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt; &lt;br&gt;&lt;br&gt; Seuraavia kirjastoja ei ole kohdistettu 16 kilotavuun: &lt;br&gt;&lt;br&gt;"</string>
-    <string name="page_size_compat_apk_warning_4kb" msgid="5676451039424864495">"Varoitus näkyy, koska tämä on virheenkorjausta tukeva sovellus, jota testataan parhaillaan. Jos et ole sovelluksen kehittäjä, ilmoita hänelle asiasta ja pyydä sovellus, joka ei tue virheenkorjausta. &lt;br&gt;&lt;br&gt; Sovellus ei tue 16 kt:tä. APK-sovelluksen yhteensopivuustarkistus epäonnistui. Seuraa näitä ohjeita: &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt; &lt;br&gt;&lt;br&gt; Seuraavia kirjastoja ei ole kohdistettu 16 kilotavuun: &lt;br&gt;&lt;br&gt;"</string>
-    <string name="page_size_compat_elf_warning_4kb" msgid="5005239480522831311">"Varoitus näkyy, koska tämä on virheenkorjausta tukeva sovellus, jota testataan parhaillaan. Jos et ole sovelluksen kehittäjä, ilmoita hänelle asiasta ja pyydä sovellus, joka ei tue virheenkorjausta. &lt;br&gt;&lt;br&gt; Sovellus ei tue 16 kt:tä. ELF:n yhteensopivuustarkastus epäonnistui. Seuraa näitä ohjeita: &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt; &lt;br&gt;&lt;br&gt; Seuraavia kirjastoja ei ole kohdistettu 16 kilotavuun: &lt;br&gt;&lt;br&gt;"</string>
-    <string name="page_size_compat_apk_and_elf_warning_4kb" msgid="997926487776340721">"Varoitus näkyy, koska tämä on virheenkorjausta tukeva sovellus, jota testataan parhaillaan. Jos et ole sovelluksen kehittäjä, ilmoita hänelle asiasta ja pyydä sovellus, joka ei tue virheenkorjausta. &lt;br&gt;&lt;br&gt; Sovellus ei tue 16 kt:tä. APK:n ja ELF:n yhteensopivuustarkastukset epäonnistuivat. Seuraa näitä ohjeita: &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt;. &lt;br&gt;&lt;br&gt; Seuraavia kirjastoja ei ole kohdistettu 16 kilotavuun: &lt;br&gt;&lt;br&gt;"</string>
+    <string name="page_size_compat_prefix" msgid="1999553663223109323">"Tämä sovellus ei tue 16 kt:tä.\n"</string>
+    <string name="page_size_compat_common_explanation" msgid="6274547928180676246">"Sovellus käynnistetään sivukoon kanssa yhteensopivan tilan avulla. Parhaan yhteensopivuuden varmistamiseksi kokoa sovellus uudelleen niin, että se tukee 16 kt:tä. Katso lisätietoa osoitteesta &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt; &lt;br&gt;&lt;br&gt; Seuraavia kirjastoja ei ole synkronoitu 16 kilotavuun: &lt;br&gt;&lt;br&gt;"</string>
+    <string name="page_size_compat_common_explanation_4kb" msgid="8911939503501387192">"Varoitus näkyy, koska tämä on virheenkorjausta tukeva sovellus, jota testataan parhaillaan. Jos et ole sovelluksen kehittäjä, ilmoita hänelle asiasta ja pyydä sovellus, joka ei tue virheenkorjausta. &lt;br&gt;&lt;br&gt; Sovellus ei tue 16 kt:tä. Seuraa näitä ohjeita: &lt;a href=\"https://developer.android.com/16kb-page-size\"&gt;https://developer.android.com/16kb-page-size&lt;/a&gt;. &lt;br&gt;&lt;br&gt; Seuraavia kirjastoja ei ole synkronoitu 16 kilotavuun: &lt;br&gt;&lt;br&gt;"</string>
+    <string name="page_size_compat_apk_warning" msgid="6862669603583208412">"APK:n yhteensopivuustarkastus epäonnistui.\n\n"</string>
+    <string name="page_size_compat_load_warning" msgid="1235582717794947281">"LOAD-segmentin yhteensopivuustarkastus epäonnistui.\n\n"</string>
+    <string name="page_size_compat_apk_and_load_warning" msgid="3355363890086372207">"APK:n ja LOAD-segmentin yhteensopivuustarkastukset epäonnistuivat.\n\n"</string>
+    <string name="page_size_compat_relro_warning" msgid="1261545497373235163">"RELRO:n yhteensopivuustarkastus epäonnistui.\n\n"</string>
+    <string name="page_size_compat_apk_and_relro_warning" msgid="2999273389278262911">"APK:n ja RELRO:n yhteensopivuustarkastukset epäonnistuivat.\n\n"</string>
+    <string name="page_size_compat_load_and_relro_warning" msgid="8071900174833663065">"LOAD-segmentin ja RELRO-segmentin yhteensopivuustarkastukset epäonnistuivat.\n\n"</string>
+    <string name="page_size_compat_apk_load_and_relro_warning" msgid="2325651063951300698">"APK:n, LOAD-segmentin ja RELRO-segmentin yhteensopivuustarkastukset epäonnistuivat.\n\n"</string>
+    <string name="page_size_compat_apk_warning_4kb" msgid="8924255751741476697">"APK:n yhteensopivuustarkastus epäonnistui.\n\n"</string>
+    <string name="page_size_compat_load_warning_4kb" msgid="7757065007089022281">"LOAD-segmentin yhteensopivuustarkastus epäonnistui.\n\n"</string>
+    <string name="page_size_compat_apk_and_load_warning_4kb" msgid="2511747738703103456">"APK:n ja LOAD-segmentin yhteensopivuustarkastukset epäonnistuivat.\n\n"</string>
+    <string name="page_size_compat_relro_warning_4kb" msgid="7152736009664506501">"RELRO:n yhteensopivuustarkastus epäonnistui.\n\n"</string>
+    <string name="page_size_compat_apk_and_relro_warning_4kb" msgid="2463178229347300472">"APK:n ja RELRO:n yhteensopivuustarkastukset epäonnistuivat.\n\n"</string>
+    <string name="page_size_compat_load_and_relro_warning_4kb" msgid="2085430022537823228">"LOAD-segmentin ja RELRO-segmentin yhteensopivuustarkastukset epäonnistuivat.\n\n"</string>
+    <string name="page_size_compat_apk_load_and_relro_warning_4kb" msgid="4316987855378851972">"APK:n, LOAD-segmentin ja RELRO-segmentin yhteensopivuustarkastukset epäonnistuivat.\n\n"</string>
     <string name="page_size_compat_never_show" msgid="3391282612422783097">"Älä näytä uudelleen"</string>
     <string name="page_size_compat_title" msgid="6497719153872572204">"Android-sovellusten yhteensopivuus"</string>
-    <string name="page_size_compat_elf_not_aligned" msgid="4404128993555194313">"&amp;#8226; %1$s : LOAD-segmenttiä ei ole synkronoitu&lt;br&gt;"</string>
+    <string name="page_size_compat_load_not_aligned" msgid="4813359134489756641">"&amp;#8226; %1$s : LOAD-segmenttiä ei ole synkronoitu&lt;br&gt;"</string>
     <string name="page_size_compat_apk_not_aligned" msgid="1434875607880657092">"&amp;#8226; %1$s : Pakkaamatonta kirjastoa ei ole synkronoitu&lt;br&gt;"</string>
-    <string name="page_size_compat_apk_and_elf_not_aligned" msgid="7140216083697701972">"&amp;#8226; %1$s : LOAD-segmenttiä ja pakkaamatonta kirjastoa ei ole synkronoitu&lt;br&gt;"</string>
+    <string name="page_size_compat_relro_not_aligned" msgid="1660018249706443534">"&amp;#8226; %1$s : RELRO-segmenttiä ei ole synkronoitu&lt;br&gt;"</string>
+    <string name="page_size_compat_apk_and_load_not_aligned" msgid="5537823891248452057">"&amp;#8226; %1$s : LOAD-segmenttiä ja pakkaamatonta kirjastoa ei ole synkronoitu&lt;br&gt;"</string>
+    <string name="page_size_compat_apk_and_relro_not_aligned" msgid="4058715443494230011">"&amp;#8226; %1$s : RELRO-segmenttiä ja pakkaamatonta kirjastoa ei ole synkronoitu&lt;br&gt;"</string>
+    <string name="page_size_compat_load_and_relro_not_aligned" msgid="8699826364780345787">"&amp;#8226; %1$s : LOAD-segmenttiä ja RELRO-segmenttiä ei ole synkronoitu&lt;br&gt;"</string>
+    <string name="page_size_compat_apk_load_and_relro_not_aligned" msgid="7365638393631290287">"&amp;#8226; %1$s : LOAD-segmenttiä, RELRO-segmenttiä ja pakkaamatonta kirjastoa ei ole synkronoitu&lt;br&gt;"</string>
     <string name="page_size_compat_unknown" msgid="5183026525148169891">"&amp;#8226; %1$s : Tuntematon virhe&lt;br&gt;"</string>
     <string name="serviceNotProvisioned" msgid="8289333510236766193">"Palvelua ei tarjota."</string>
     <string name="CLIRPermanent" msgid="166443681876381118">"Et voi muuttaa soittajan tunnuksen asetusta."</string>
@@ -106,6 +126,8 @@
     <string name="notification_channel_voice_mail" msgid="8457433203106654172">"Vastaajaviestit"</string>
     <string name="notification_channel_wfc" msgid="9048240466765169038">"Wi-Fi-puhelut"</string>
     <string name="notification_channel_sim" msgid="5098802350325677490">"SIM-kortin tila"</string>
+    <string name="notification_channel_sim_desc" msgid="6372496391263317063">"Kanavaa käytetään SIM-kortin tilan muutosilmoituksiin."</string>
+    <string name="sim_notifications_substitute_app_name" msgid="5157017916100785498">"Tietoturva ja yksityisyys"</string>
     <string name="notification_channel_sim_high_prio" msgid="642361929452850928">"Tärkeät SIM-ilmoitukset"</string>
     <string name="peerTtyModeFull" msgid="337553730440832160">"Toinen käyttäjä vaihtoi TTY-tilaksi TÄYSI"</string>
     <string name="peerTtyModeHco" msgid="5626377160840915617">"Toinen käyttäjä vaihtoi TTY-tilaksi HCO"</string>
@@ -210,6 +232,7 @@
     <string name="low_memory" product="tablet" msgid="5557552311566179924">"Tablet-laitteen tallennustila on täynnä. Vapauta tilaa poistamalla tiedostoja."</string>
     <string name="low_memory" product="watch" msgid="3479447988234030194">"Kellon tallennustila on täynnä. Vapauta tilaa poistamalla tiedostoja."</string>
     <string name="low_memory" product="tv" msgid="6663680413790323318">"Android TV ‑laitteen laitetallennustila on täynnä. Vapauta tilaa poistamalla tiedostoja."</string>
+    <string name="low_memory" product="desktop" msgid="461904490546137284">"Laitteen tallennustila on täynnä. Vapauta tilaa poistamalla tiedostoja."</string>
     <string name="low_memory" product="default" msgid="2539532364144025569">"Puhelimen tallennustila on täynnä. Vapauta tilaa poistamalla tiedostoja."</string>
     <string name="ssl_ca_cert_warning" msgid="7233573909730048571">"{count,plural, =1{Varmenteen myöntäjä on asennettu}other{Varmenteen myöntäjiä on asennettu}}"</string>
     <string name="ssl_ca_cert_noti_by_unknown" msgid="4961102218216815242">"Valvoja on tuntematon kolmas osapuoli."</string>
@@ -226,6 +249,8 @@
     <string name="network_logging_notification_text" msgid="1327373071132562512">"Organisaatiosi hallinnoi tätä laitetta ja voi tarkkailla verkkoliikennettä. Katso lisätietoja napauttamalla."</string>
     <string name="location_changed_notification_title" msgid="3620158742816699316">"Sovelluksilla on pääsy sijaintiisi"</string>
     <string name="location_changed_notification_text" msgid="7158423339982706912">"Saat lisätietoja järjestelmänvalvojalta."</string>
+    <string name="wifi_tethering_minimum_security_level_changed_title" msgid="370633363481145980">"Wi-Fi-hotspotin suojaus päivitetty"</string>
+    <string name="wifi_tethering_minimum_security_level_changed_text" msgid="6433733317151938652">"IT-järjestelmänvalvoja on päivittänyt Wi-Fi-hotspotin suojausvaatimukset."</string>
     <string name="geofencing_service" msgid="3826902410740315456">"Aluerajauspalvelu"</string>
     <string name="country_detector" msgid="7023275114706088854">"Maan tunnistin"</string>
     <string name="location_service" msgid="2439187616018455546">"Sijaintipalvelu"</string>
@@ -267,6 +292,7 @@
     <string name="shutdown_confirm" product="tablet" msgid="2872769463279602432">"Tablet-laitteesi sammutetaan."</string>
     <string name="shutdown_confirm" product="tv" msgid="7975942887313518330">"Android TV ‑laite sammuu."</string>
     <string name="shutdown_confirm" product="watch" msgid="2977299851200240146">"Kello sammutetaan."</string>
+    <string name="shutdown_confirm" product="desktop" msgid="5371770487023111130">"Laite sammuu."</string>
     <string name="shutdown_confirm" product="default" msgid="136816458966692315">"Puhelin suljetaan."</string>
     <string name="shutdown_confirm_question" msgid="796151167261608447">"Haluatko sammuttaa?"</string>
     <string name="reboot_safemode_title" msgid="5853949122655346734">"Käynnistä vikasietotilassa"</string>
@@ -284,6 +310,7 @@
     <string name="global_action_bug_report" msgid="5127867163044170003">"Virheraportti"</string>
     <string name="global_action_feedback" msgid="3480836834202300036">"Palaute"</string>
     <string name="global_action_logout" msgid="6093581310002476511">"Lopeta käyttökerta"</string>
+    <string name="global_action_exit_guest" msgid="1245754306782828426">"Poistu vierastilasta"</string>
     <string name="global_action_screenshot" msgid="2610053466156478564">"Kuvakaappaus"</string>
     <string name="global_action_standby" msgid="6786920589970257642">"Säästötila"</string>
     <string name="bugreport_title" msgid="8549990811777373050">"Virheraportti"</string>
@@ -394,6 +421,8 @@
     <string name="capability_desc_canTakeScreenshot" msgid="7762297374317934052">"Voi ottaa kuvakaappauksen näytöstä."</string>
     <string name="dream_preview_title" msgid="5570751491996100804">"Esikatselu, <xliff:g id="DREAM_NAME">%1$s</xliff:g>"</string>
     <string name="dream_accessibility_action_click" msgid="7392398629967797805">"ohita"</string>
+    <string name="permlab_startActivitiesOnLoginScreen" msgid="6582886820903958481">"käynnistää toimintoja kirjautumisnäytöllä"</string>
+    <string name="permdesc_startActivitiesOnLoginScreen" msgid="597018434377314126">"Sallii sovelluksen käynnistää toimintoja kirjautumisnäytöllä (neutraali tila, jossa on erillinen kirjautumisvalikko; tämä on eri asia kuin lukitusnäyttö tai käyttäjän vaihtaja)."</string>
     <string name="permlab_statusBar" msgid="8798267849526214017">"poista tilapalkki käytöstä tai muokkaa tilapalkkia"</string>
     <string name="permdesc_statusBar" msgid="5809162768651019642">"Antaa sovelluksen poistaa tilapalkin käytöstä ja lisätä tai poistaa järjestelmäkuvakkeita."</string>
     <string name="permlab_statusBarService" msgid="2523421018081437981">"sijaita tilapalkissa"</string>
@@ -657,6 +686,10 @@
     <string name="permdesc_ranging" msgid="6703905535621521710">"Sallii sovelluksen määrittää lähellä olevien laitteiden sijainnin suhteessa toisiinsa"</string>
     <string name="permlab_preferredPaymentInfo" msgid="5274423844767445054">"Ensisijaiset NFC-maksupalvelutiedot"</string>
     <string name="permdesc_preferredPaymentInfo" msgid="8583552469807294967">"Sallii sovelluksen noutaa tietoja rekisteröidyistä sovellustunnuksista, maksureitin kohteesta ja muita ensisijaisia NFC-maksupalvelutietoja."</string>
+    <string name="permlab_nfcPaymentAidCE" msgid="5958691119762675031">"NFC-maksukortin emulointi"</string>
+    <string name="permdesc_nfcPaymentAidCE" msgid="2795659963268074056">"Sallii sovellusten rekisteröidä kortin emulointipalveluita. Jos jokin rekisteröity AID on suojattu maksu-AID, koko rekisteröinti hylätään, ellei sovelluksella ole tätä lupaa."</string>
+    <string name="permlab_nfcPaymentAidReader" msgid="7198223649424474259">"NFC-maksukortin lukeminen"</string>
+    <string name="permdesc_nfcPaymentAidReader" msgid="8755321263842707354">"Sallii sovellusten lukea ulkoisia NFC-kortteja. Suojattuja maksu-AID-tunnuksia vastaavat SELECT-komennot estetään, mikä aiheuttaa SecurityException-virheen."</string>
     <string name="permlab_nfc" msgid="1904455246837674977">"hallitse Near Field Communication -tunnistusta"</string>
     <string name="permdesc_nfc" msgid="8352737680695296741">"Antaa sovelluksen kommunikoida NFC (Near Field Communication) -tagien, -korttien ja -lukijoiden kanssa."</string>
     <string name="permlab_nfcTransactionEvent" msgid="5868209446710407679">"Secure Element ‑maksutapahtuma"</string>
@@ -671,6 +704,8 @@
     <string name="permdesc_turnScreenOn" msgid="4394606875897601559">"Salli sovelluksen laittaa näyttö päälle."</string>
     <string name="permlab_useBiometric" msgid="6314741124749633786">"käytä biometristä laitteistoa"</string>
     <string name="permdesc_useBiometric" msgid="7502858732677143410">"Sallii sovelluksen käyttää biometristä laitteistoa todennukseen"</string>
+    <string name="permlab_useNpu" msgid="1723737211459148266">"käyttää neuroverkkosuorittimen laitteistoa"</string>
+    <string name="permdesc_useNpu" msgid="1052940579188453079">"Sallii sovelluksen käyttää neuroverkkosuorittimen laitteistoa"</string>
     <string name="permlab_manageFingerprint" msgid="7432667156322821178">"sormenjälkilaitteiston hallinnointi"</string>
     <string name="permdesc_manageFingerprint" msgid="2025616816437339865">"Sallii sovelluksen käyttää menetelmiä, joilla voidaan lisätä tai poistaa sormenjälkimalleja."</string>
     <string name="permlab_useFingerprint" msgid="1001421069766751922">"sormenjälkilaitteiston käyttö"</string>
@@ -701,6 +736,8 @@
     <string name="permdesc_xr_tracking_in_background" msgid="3151744132692357005">"Sallii sovellukselle pääsyn XR-dataan taustalla."</string>
     <string name="permlab_capture_keyboard" msgid="4076894823382693032">"näppäinten kaappaus"</string>
     <string name="permdesc_capture_keyboard" msgid="4192269470684407219">"Antaa sovelluksen kaapata näppäimiä ennen kuin järjestelmä voi käsitellä järjestelmän pikanäppäimiä ja toimintoja."</string>
+    <string name="permlab_readHomeTimeZone" msgid="3237629359936018181">"lukee kodin aikavyöhykkeen"</string>
+    <string name="permdesc_readHomeTimeZone" msgid="1617639728302246672">"Antaa sovelluksen lukea kodin aikavyöhykkeen."</string>
     <string name="biometric_app_setting_name" msgid="3339209978734534457">"Käytä biometriikkaa"</string>
     <string name="biometric_or_screen_lock_app_setting_name" msgid="5348462421758257752">"Käytä biometriikkaa tai näytön lukitusta"</string>
     <string name="biometric_dialog_default_title" msgid="55026799173208210">"Vahvista henkilöllisyytesi"</string>
@@ -781,16 +818,16 @@
     <string name="face_acquired_too_far" product="default" msgid="2922278214231064859">"Tuo puhelin lähemmäs"</string>
     <string name="face_acquired_too_far" product="desktop" msgid="6590730829823321223">"Siirrä laitetta lähemmäs"</string>
     <string name="face_acquired_too_high" product="default" msgid="8278815780046368576">"Siirrä puhelinta ylemmäs"</string>
-    <string name="face_acquired_too_high" product="desktop" msgid="717393614154504299">"Siirrä laitetta ylemmäs"</string>
+    <string name="face_acquired_too_high" product="desktop" msgid="7189212263592102228">"Siirrä kasvoja alemmas"</string>
     <string name="face_acquired_too_low" product="default" msgid="4075391872960840081">"Siirrä puhelinta alemmas"</string>
-    <string name="face_acquired_too_low" product="desktop" msgid="7695733281069538045">"Siirrä laitetta alemmas"</string>
+    <string name="face_acquired_too_low" product="desktop" msgid="1607383169899152946">"Siirrä kasvoja ylemmäs"</string>
     <string name="face_acquired_too_right" product="default" msgid="6245286514593540859">"Siirrä puhelinta vasemmalle"</string>
     <string name="face_acquired_too_right" product="desktop" msgid="4058756237538843740">"Siirrä laitetta vasemmalle"</string>
     <string name="face_acquired_too_left" product="default" msgid="9201762240918405486">"Siirrä puhelinta oikealle"</string>
     <string name="face_acquired_too_left" product="desktop" msgid="5804819007366973778">"Siirrä laitetta oikealle"</string>
     <string name="face_acquired_poor_gaze" msgid="6746437451436776485">"Katso suoremmin kameraan"</string>
     <string name="face_acquired_not_detected" product="default" msgid="1057966913397548150">"Kasvoja ei näy. Pidä puhelinta silmien korkeudella."</string>
-    <string name="face_acquired_not_detected" product="desktop" msgid="1047701586390904260">"Kasvojasi ei näy. Pidä laitetta silmien korkeudella."</string>
+    <string name="face_acquired_not_detected" product="desktop" msgid="7610347433522934361">"Kasvoja ei havaittu. Tarkista kameran yksityisyyskytkin."</string>
     <string name="face_acquired_too_much_motion" product="default" msgid="8199691445085189528">"Laite liikkui liikaa. Pidä puhelin vakaana."</string>
     <string name="face_acquired_too_much_motion" product="desktop" msgid="7135563968992659161">"Laite liikkui liikaa. Pidä se paikoillaan."</string>
     <string name="face_acquired_recalibrate" msgid="8724013080976469746">"Rekisteröi kasvot uudelleen."</string>
@@ -1089,7 +1126,7 @@
     <string name="lockscreen_pattern_correct" msgid="8050630103651508582">"Oikein!"</string>
     <string name="lockscreen_pattern_wrong" msgid="2940138714468358458">"Yritä uudelleen"</string>
     <string name="lockscreen_password_wrong" msgid="8605355913868947490">"Yritä uudelleen"</string>
-    <string name="lockscreen_click_to_unlock_hint" msgid="6056691847669178119">"Avaa lukitus klikkaamalla"</string>
+    <string name="lockscreen_click_to_unlock_hint" msgid="5512503138583163339">"Avaa lukitus klikkaamalla tai pyyhkäisemällä"</string>
     <string name="lockscreen_enter_to_unlock_hint" msgid="4248057180339112937">"Avaa painamalla Enter"</string>
     <string name="lockscreen_key_to_unlock_hint" msgid="9042402393653798264">"Avaa lukitus painamalla mitä tahansa näppäintä"</string>
     <string name="lockscreen_storage_locked" msgid="634993789186443380">"Käytä kaikkia ominaisuuksia avaamalla lukitus."</string>
@@ -1281,6 +1318,7 @@
     <string name="undo" msgid="3175318090002654673">"Kumoa"</string>
     <string name="redo" msgid="7231448494008532233">"Toista"</string>
     <string name="autofill" msgid="511224882647795296">"Automaattinen täyttö"</string>
+    <string name="lookUp" msgid="2415826305167260229">"Katso ylös"</string>
     <string name="textSelectionCABTitle" msgid="5151441579532476940">"Tekstin valinta"</string>
     <string name="addToDictionary" msgid="8041821113480950096">"Lisää sanakirjaan"</string>
     <string name="deleteText" msgid="4200807474529938112">"Poista"</string>
@@ -1291,9 +1329,8 @@
     <string name="input_method_nav_back_button_desc" msgid="3655838793765691787">"Takaisin"</string>
     <string name="input_method_ime_switch_button_desc" msgid="2736542240252198501">"Vaihda syöttötapaa"</string>
     <string name="input_method_ime_switch_long_click_action_desc" msgid="3161942124116646998">"Avaa syöttötavan valinta"</string>
-    <string name="input_method_switcher_settings_button" msgid="5609835654697108485">"Asetukset"</string>
-    <string name="low_internal_storage_view_title" msgid="9024241779284783414">"Tallennustila loppumassa"</string>
-    <string name="low_internal_storage_view_text" msgid="8172166728369697835">"Kaikki järjestelmätoiminnot eivät välttämättä toimi"</string>
+    <string name="low_internal_storage_view_title" msgid="7505905627564357615">"Tallennustila lähes täynnä"</string>
+    <string name="low_internal_storage_view_text" msgid="7103471019175367818">"Napauta, niin voit ylläpitää tallennustilaa ja poistaa käyttämättömiä sovelluksia tai tiedostoja"</string>
     <string name="low_internal_storage_view_text_no_boot" msgid="7368968163411251788">"Tallennustila ei riitä. Varmista, että vapaata tilaa on 250 Mt, ja käynnistä uudelleen."</string>
     <string name="app_running_notification_title" msgid="8985999749231486569">"<xliff:g id="APP_NAME">%1$s</xliff:g> on käynnissä"</string>
     <string name="app_running_notification_text" msgid="5120815883400228566">"Hanki lisätietoja tai sulje sovellus napauttamalla."</string>
@@ -1341,6 +1378,7 @@
     <string name="alwaysUse" msgid="3153558199076112903">"Käytä oletuksena tälle toiminnolle."</string>
     <string name="use_a_different_app" msgid="4987790276170972776">"Käytä toista sovellusta"</string>
     <string name="clearDefaultHintMsg" msgid="1325866337702524936">"Poista oletusasetus kohdassa Järjestelmäasetukset &gt; Sovellukset &gt; Ladattu."</string>
+    <string name="clearDefaultHintMsg_accessibility" msgid="8076003088615543746">"Poista oletusasetus kohdasta \"Järjestelmäasetukset\", sitten \"Sovellukset\" ja \"Ladattu\"."</string>
     <string name="chooseActivity" msgid="8563390197659779956">"Valitse toiminto"</string>
     <string name="chooseUsbActivity" msgid="2096269989990986612">"Valitse USB-laitetta käyttävä sovellus"</string>
     <string name="noApplications" msgid="1186909265235544019">"Yksikään sovellus ei voi suorittaa tätä toimintoa."</string>
@@ -1471,6 +1509,10 @@
     <string name="sms_short_code_confirm_never_allow" msgid="2688828813521652079">"Älä koskaan salli"</string>
     <string name="sim_removed_title" msgid="1349026474932481037">"SIM-kortti poistettu"</string>
     <string name="sim_removed_message" msgid="8469588437451533845">"Mobiiliverkko ei ole käytettävissä ennen kuin käynnistät uudelleen kelvollisella SIM-kortilla."</string>
+    <string name="sim_protection_title" msgid="1157118234001018076">"SIM-kortti (<xliff:g id="CARRIER">%1$s</xliff:g>) lukittu"</string>
+    <string name="sim_protection_title_no_carrier" msgid="6363386608119013784">"SIM-kortti lukittu"</string>
+    <string name="sim_protection_notification_text" msgid="2869735217400160800">"SIM-kortti on lukittu. Tarvitset SIM-kortin PIN-koodin, jotta voit käyttää sitä toisella laitteella."</string>
+    <string name="sim_protection_view_pin" msgid="7225702397892970166">"Näytä PIN-koodi"</string>
     <string name="sim_done_button" msgid="6464250841528410598">"Valmis"</string>
     <string name="sim_added_title" msgid="2976783426741012468">"SIM-kortti lisätty"</string>
     <string name="sim_added_message" msgid="6602906609509958680">"Muodosta mobiiliverkkoyhteys käynnistämällä laite uudelleen."</string>
@@ -1482,10 +1524,19 @@
     <string name="carrier_app_notification_title" msgid="5815477368072060250">"Uusi SIM-kortti asetettu"</string>
     <string name="carrier_app_notification_text" msgid="6567057546341958637">"Määritä se napauttamalla"</string>
     <string name="time_zone_change_notification_title" msgid="5232503069219193218">"Aikavyöhykkeesi on muuttunut"</string>
-    <string name="time_zone_change_notification_body" msgid="6135793674904665585">"Olet nyt aikavyöhykkeellä <xliff:g id="TIME_ZONE_DISPLAY_NAME">%1$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET">%2$s</xliff:g>)"</string>
+    <string name="time_zone_change_notification_body" msgid="6135793674904665585">"Tämänhetkinen aikavyöhyke: <xliff:g id="TIME_ZONE_DISPLAY_NAME">%1$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET">%2$s</xliff:g>)"</string>
+    <string name="time_zone_change_notification_body_htz_ahead" msgid="1214396672676464908">"Olet nyt aikavyöhykkeellä <xliff:g id="TIME_ZONE_DISPLAY_NAME">%1$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET">%2$s</xliff:g>), joka on <xliff:g id="HOME_TIME_ZONE_DIFFERENCE">%3$s</xliff:g> edellä kotiaikavyöhykettäsi."</string>
+    <string name="time_zone_change_notification_body_htz_behind" msgid="5135809327764818348">"Olet nyt aikavyöhykkeellä <xliff:g id="TIME_ZONE_DISPLAY_NAME">%1$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET">%2$s</xliff:g>), joka on <xliff:g id="HOME_TIME_ZONE_DIFFERENCE">%3$s</xliff:g> kotiaikavyöhykettäsi jäljessä."</string>
+    <string name="time_zone_change_notification_body_htz_same" msgid="6424001289927214386">"Olet nyt aikavyöhykkeellä <xliff:g id="TIME_ZONE_DISPLAY_NAME">%1$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET">%2$s</xliff:g>), joka on sama kuin kotiaikavyöhykkeesi."</string>
     <string name="time_zone_offset_change_notification_title" msgid="8232305835199459588">"Kellonajan muutos"</string>
     <string name="time_zone_offset_change_notification_body_forward" msgid="1299493962341887576">"Kelloa on siirretty eteenpäin <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g>. Olet nyt aikavyöhykkeellä <xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>)."</string>
+    <string name="time_zone_offset_change_notification_body_forward_htz_ahead" msgid="3034962734997775542">"Kellot siirtyivät eteenpäin <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g>. Olet nyt aikavyöhykkeellä <xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>), joka on <xliff:g id="HOME_TIME_ZONE_DIFFERENCE">%4$s</xliff:g> edellä kotiaikavyöhykettäsi."</string>
+    <string name="time_zone_offset_change_notification_body_forward_htz_behind" msgid="7272996230798608154">"Kellot siirtyivät eteenpäin <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g>. Olet nyt aikavyöhykkeellä <xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>), joka on <xliff:g id="HOME_TIME_ZONE_DIFFERENCE">%4$s</xliff:g> kotiaikavyöhykettä jäljessä."</string>
+    <string name="time_zone_offset_change_notification_body_forward_htz_same" msgid="1421082512973096156">"Kellot siirtyivät eteenpäin <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g>. Olet nyt aikavyöhykkeellä <xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>), joka on sama kuin kotiaikavyöhykkeesi."</string>
     <string name="time_zone_offset_change_notification_body_backward" msgid="6643532078142642118">"Kellot siirtyivät taaksepäin <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g>. Olet nyt aikavyöhykkeellä <xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>)."</string>
+    <string name="time_zone_offset_change_notification_body_backward_htz_ahead" msgid="6061882476270879824">"Kellot siirtyivät taaksepäin <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g>. Olet nyt aikavyöhykkeellä <xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>), joka on <xliff:g id="HOME_TIME_ZONE_DIFFERENCE">%4$s</xliff:g> edellä kotiaikavyöhykettäsi."</string>
+    <string name="time_zone_offset_change_notification_body_backward_htz_behind" msgid="6088026766836598451">"Kellot siirtyivät taaksepäin <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g>. Olet nyt aikavyöhykkeellä <xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>), joka on <xliff:g id="HOME_TIME_ZONE_DIFFERENCE">%4$s</xliff:g> kotiaikavyöhykettä jäljessä."</string>
+    <string name="time_zone_offset_change_notification_body_backward_htz_same" msgid="5509755376590231799">"Kellot siirtyivät taaksepäin <xliff:g id="TIME_ZONE_OFFSET_DURATION">%1$s</xliff:g>. Olet nyt aikavyöhykkeellä <xliff:g id="TIME_ZONE_DISPLAY_NAME">%2$s</xliff:g> (<xliff:g id="TIME_ZONE_OFFSET_0">%3$s</xliff:g>), joka on sama kuin kotiaikavyöhykkeesi."</string>
     <string name="time_picker_dialog_title" msgid="9053376764985220821">"Aseta aika"</string>
     <string name="date_picker_dialog_title" msgid="5030520449243071926">"Aseta päivämäärä"</string>
     <string name="date_time_set" msgid="4603445265164486816">"Aseta"</string>
@@ -1539,8 +1590,6 @@
     <string name="share_remote_bugreport_notification_message_finished" msgid="7325635795739260135">"Järjestelmänvalvoja pyysi virheraporttia voidakseen auttaa laitteen vianetsinnässä. Sovelluksia ja tietoja voidaan jakaa."</string>
     <string name="share_remote_bugreport_action" msgid="7630880678785123682">"JAA"</string>
     <string name="decline_remote_bugreport_action" msgid="4040894777519784346">"HYLKÄÄ"</string>
-    <string name="select_input_method" msgid="3971267998568587025">"Valitse syöttötapa"</string>
-    <string name="input_method_language_settings" msgid="8069089418056819437">"Kieliasetukset"</string>
     <string name="select_keyboard_layout_notification_title" msgid="5823199895322205589">"Määritä <xliff:g id="DEVICE_NAME">%s</xliff:g>"</string>
     <string name="select_multiple_keyboards_layout_notification_title" msgid="6999491025126641938">"Määritä fyysiset näppäimistöt"</string>
     <string name="select_keyboard_layout_notification_message" msgid="8835158247369158154">"Valitse kieli ja asettelu koskettamalla."</string>
@@ -1786,6 +1835,7 @@
     <string name="media_route_chooser_title" msgid="6646594924991269208">"Yhdistä laitteeseen"</string>
     <string name="media_route_chooser_title_for_remote_display" msgid="3105906508794326446">"Striimaa näyttö laitteeseen"</string>
     <string name="media_route_chooser_searching" msgid="6119673534251329535">"Etsitään laitteita…"</string>
+    <string name="media_route_chooser_consent_description" android:featureFlag="android.companion.virtualdevice.flags.support_single_app_mirroring" msgid="7672920648733818495">"Striimauksen aikana näyttö ja laitteen audio jaetaan, lukuun ottamatta arkaluontoisia ilmoituksia. Ole varovainen henkilökohtaisten tietojen näyttämisessä."</string>
     <string name="media_route_chooser_extended_settings" msgid="2506352159381327741">"Asetukset"</string>
     <string name="media_route_controller_disconnect" msgid="7362617572732576959">"Katkaise yhteys"</string>
     <string name="media_route_status_scanning" msgid="8045156315309594482">"Etsitään..."</string>
@@ -1798,6 +1848,7 @@
     <string name="display_manager_overlay_display_name" msgid="5306088205181005861">"Peittokuva # <xliff:g id="ID">%1$d</xliff:g>"</string>
     <string name="display_manager_overlay_display_title" msgid="1480158037150469170">"<xliff:g id="NAME">%1$s</xliff:g>: <xliff:g id="WIDTH">%2$d</xliff:g> x <xliff:g id="HEIGHT">%3$d</xliff:g>, <xliff:g id="DPI">%4$d</xliff:g> dpi"</string>
     <string name="display_manager_overlay_display_secure_suffix" msgid="2810034719482834679">", suojattu"</string>
+    <string name="secure_content_cannot_be_displayed" msgid="855155065511248571">"Osaa suojatusta sisällöstä ei voi näyttää näytöllä"</string>
     <string name="kg_forgot_pattern_button_text" msgid="406145459223122537">"Unohtunut kuvio"</string>
     <string name="kg_wrong_pattern" msgid="1342812634464179931">"Väärä kuvio"</string>
     <string name="kg_wrong_password" msgid="2384677900494439426">"Väärä salasana"</string>
@@ -1861,7 +1912,7 @@
     <string name="accessibility_dialog_button_deny" msgid="4129575637812472671">"Estä"</string>
     <string name="accessibility_dialog_button_uninstall" msgid="2952465517671708108">"Poista"</string>
     <string name="accessibility_dialog_touch_filtered_warning" msgid="3741940116597822451">"Sovellus peittää lupapyynnön, joten vastaustasi ei voi vahvistaa."</string>
-    <string name="accessibility_select_shortcut_menu_title" msgid="6002726538854613272">"Aloita ominaisuuden käyttö napauttamalla sitä:"</string>
+    <string name="accessibility_select_shortcut_menu_title" msgid="4586794159698060268">"Aloita ominaisuuden käyttö valitsemalla se:"</string>
     <string name="accessibility_edit_shortcut_menu_button_title" msgid="239446795930436325">"Valitse ominaisuudet, joita käytetään esteettömyyspainikkeella"</string>
     <string name="accessibility_edit_shortcut_menu_volume_title" msgid="2245540598834891500">"Valitse ominaisuudet, joita käytetään äänenvoimakkuuspikanäppäimillä"</string>
     <string name="accessibility_shortcut_label_button" msgid="6473341300585254821">"saavutettavuuspainike"</string>
@@ -1881,7 +1932,10 @@
     <string name="reduce_bright_colors_feature_name" msgid="3222994553174604132">"Erittäin himmeä"</string>
     <string name="hearing_aids_feature_name" msgid="1125892105105852542">"Kuulolaitteet"</string>
     <string name="autoclick_feature_name" msgid="4056260617171267864">"Automaattiklikkaukset (viiveaika)"</string>
+    <string name="bounce_keys_feature_name" msgid="3046311724915540868">"Toistuvien painallusten ohitus"</string>
     <string name="mouse_keys_feature_name" msgid="3362643216513384542">"Hiirenohjausnäppäimet"</string>
+    <string name="sticky_keys_feature_name" msgid="323974774323834008">"Päälle jäävät näppäimet"</string>
+    <string name="slow_keys_feature_name" msgid="6745468238017597743">"Hitaat näppäimet"</string>
     <string name="hearing_device_status_disconnected" msgid="497547752953543832">"Yhteys katkaistu"</string>
     <string name="hearing_device_status_connected" msgid="2149385149669918764">"Yhdistetty"</string>
     <string name="hearing_device_status_active" msgid="4770378695482566032">"Aktiivinen"</string>
@@ -1903,6 +1957,8 @@
     <string name="hearing_device_notification_switch_button" msgid="3619524619430941300">"Vaihda"</string>
     <string name="hearing_device_notification_settings_button" msgid="6673651052880279178">"Asetukset"</string>
     <string name="user_switching_message" msgid="1912993630661332336">"Siirry kohteeseen <xliff:g id="NAME">%1$s</xliff:g>…"</string>
+    <string name="user_switching_message_new_user" msgid="4618393752161559104">"Vaihdan uuteen käyttäjään…"</string>
+    <string name="user_switching_message_guest_user" msgid="8365344503261246007">"Vaihdetaan vierailija-käyttökertaan…"</string>
     <string name="user_logging_out_message" msgid="2968888364742643174">"Kirjaudutaan ulos…"</string>
     <string name="owner_name" msgid="8713560351570795743">"Omistaja"</string>
     <string name="guest_name" msgid="8502103277839834324">"Vieras"</string>
@@ -2150,38 +2206,48 @@
     <string name="app_suspended_default_message" msgid="6451215678552004172">"<xliff:g id="APP_NAME_0">%1$s</xliff:g> ei ole juuri nyt saatavilla. Tästä vastaa <xliff:g id="APP_NAME_1">%2$s</xliff:g>."</string>
     <string name="app_suspended_more_details" msgid="211260942831587014">"Lue lisää"</string>
     <string name="app_suspended_unsuspend_message" msgid="1665438589450555459">"Peru keskeytys"</string>
+    <string name="app_lock_feature_label" msgid="5968670905558721666">"Sovelluslukitus"</string>
     <string name="app_lock_add_screen_lock_button_text" msgid="9209013414563206600">"Lisää näytön lukitus"</string>
     <string name="app_lock_add_screen_lock_message" msgid="6107009360675769892">"Näytön lukitus voi olla PIN-koodi, kuvio tai salasana. Tätä käytetään laitteen lukituksen avaamiseen ja lukittujen sovellusten käyttöön."</string>
     <string name="app_lock_add_screen_lock_title" msgid="6905612843620128689">"Lisää ensin näytön lukitus"</string>
     <string name="enable_app_lock_success_toast_message" msgid="3339622779190529987">"<xliff:g id="APP_NAME">%1$s</xliff:g> on lukittu"</string>
-    <string name="enable_app_lock_failure_toast_message" msgid="1055838896510445566">"<xliff:g id="APP_NAME">%1$s</xliff:g> ei ole lukittavissa"</string>
-    <string name="disable_app_lock_success_toast_message" msgid="360172251656799346">"Sovelluslukitus poistettu"</string>
+    <string name="enable_app_lock_failure_toast_message" msgid="1345949774115256643">"<xliff:g id="APP_NAME">%1$s</xliff:g> ei ole lukittavissa"</string>
+    <string name="disable_app_lock_success_toast_message" msgid="2311589241958773549">"Sovelluslukitus poistettu"</string>
     <string name="enable_app_lock_biometric_prompt_subtitle" msgid="8215241065630017088">"Sovelluslukitus lisätään: <xliff:g id="APP_NAME">%1$s</xliff:g>"</string>
     <string name="disable_app_lock_biometric_prompt_subtitle" msgid="3963064765974508170">"Sovelluslukitus poistetaan: <xliff:g id="APP_NAME">%1$s</xliff:g>"</string>
-    <string name="locked_app_biometric_prompt_description" msgid="5892653396104581919">"Sovellus on suojattu sovelluslukituksella"</string>
+    <string name="locked_app_biometric_prompt_desc_one_app" msgid="8866403918321403469">"Sovellus on suojattu sovelluslukituksella"</string>
+    <string name="locked_app_biometric_prompt_desc_two_apps" msgid="7882184246013717905">"<xliff:g id="APP1">%1$s</xliff:g> ja <xliff:g id="APP2">%2$s</xliff:g> on suojattu sovelluslukituksella"</string>
+    <string name="locked_app_biometric_prompt_desc_three_apps" msgid="3590677738674355237">"<xliff:g id="APP1">%1$s</xliff:g>, <xliff:g id="APP2">%2$s</xliff:g> ja <xliff:g id="APP3">%3$s</xliff:g> on suojattu sovelluslukituksella"</string>
+    <string name="locked_app_biometric_prompt_desc_four_or_more_apps" msgid="4843581760325558789">"{count,plural, =1{{app1}, {app2}, {app3} ja # muu sovellus on suojattu sovelluslukituksella}other{{app1}, {app2}, {app3} ja # muuta sovellusta on suojattu sovelluslukituksella}}"</string>
     <string name="locked_app_external_display_message" msgid="5483884799685545338">"Jos haluat käyttää sovellusta tällä näytöllä, vahvista ensin henkilöllisyytesi toisella laitteella"</string>
     <string name="app_lock_edu_dialog_enable_app_lock_title" msgid="283314042336592322">"Lisätäänkö sovelluslukitus tälle: <xliff:g id="APP_NAME">%1$s</xliff:g>?"</string>
-    <string name="app_lock_edu_dialog_description_template" msgid="8563718120753342530">"Turvallisuussyistä vain sinä voit käyttää sovellusta näillä: %1$s tai %2$s"</string>
-    <string name="app_lock_edu_dialog_description_template_no_biometrics" msgid="7122017109150633691">"Turvallisuussyistä vain sinä voit käyttää sovellusta tällä: %1$s"</string>
+    <string name="app_lock_edu_dialog_description_pin" msgid="6561261301540234148">"Turvallisuussyistä vain sinä voit saada pääsyn sovellukseen PIN-koodilla"</string>
+    <string name="app_lock_edu_dialog_description_pattern" msgid="1813379457398697107">"Turvallisuussyistä vain sinä voit saada pääsyn sovellukseen kuviolla"</string>
+    <string name="app_lock_edu_dialog_description_password" msgid="8776011963037122426">"Turvallisuussyistä vain sinä voit saada pääsyn sovellukseen salasanalla"</string>
+    <string name="app_lock_edu_dialog_description_fp_pin" msgid="3128610132062211915">"Turvallisuussyistä vain sinä voit saada pääsyn sovellukseen sormenjälkiavauksella tai PIN-koodilla"</string>
+    <string name="app_lock_edu_dialog_description_fp_pattern" msgid="2684581392130952175">"Turvallisuussyistä vain sinä voit saada pääsyn sovellukseen sormenjälkiavauksella tai kuviolla"</string>
+    <string name="app_lock_edu_dialog_description_fp_password" msgid="9154097862396581891">"Turvallisuussyistä vain sinä voit saada pääsyn sovellukseen sormenjälkiavauksella tai salasanalla"</string>
+    <string name="app_lock_edu_dialog_description_face_pin" msgid="7723225023988178848">"Turvallisuussyistä vain sinä voit saada pääsyn sovellukseen kasvojentunnistusavauksella tai PIN-koodilla"</string>
+    <string name="app_lock_edu_dialog_description_face_pattern" msgid="991945997847600388">"Turvallisuussyistä vain sinä voit saada pääsyn sovellukseen kasvojentunnistusavauksella tai kuviolla"</string>
+    <string name="app_lock_edu_dialog_description_face_password" msgid="2434099066579499816">"Turvallisuussyistä vain sinä voit saada pääsyn sovellukseen kasvojentunnistusavauksella tai salasanalla"</string>
+    <string name="app_lock_edu_dialog_description_fp_face_pin" msgid="3624186809422457314">"Turvallisuussyistä vain sinä voit saada pääsyn sovellukseen sormenjälki- ja kasvojentunnistusavauksella tai PIN-koodilla"</string>
+    <string name="app_lock_edu_dialog_description_fp_face_pattern" msgid="6237245460440371430">"Turvallisuussyistä vain sinä voit saada pääsyn sovellukseen sormenjälki- ja kasvojentunnistusavauksella tai kuviolla"</string>
+    <string name="app_lock_edu_dialog_description_fp_face_password" msgid="7583567753308871471">"Turvallisuussyistä vain sinä voit saada pääsyn sovellukseen sormenjälki- ja kasvojentunnistusavauksella tai salasanalla"</string>
     <string name="app_lock_edu_dialog_info_header" msgid="5876120209204270990">"Sovelluslukituksella"</string>
     <string name="app_lock_edu_dialog_info_notifications" msgid="1124438392204873305">"Ilmoitusten sisältö piilotetaan"</string>
     <string name="app_lock_edu_dialog_info_widgets" msgid="8809009414650740872">"Widgetit ja pikakuvakkeet poistetaan"</string>
     <string name="app_lock_edu_dialog_info_ai_disclaimer" msgid="5623615653703542050">"Tekoälyagentit ja ‑palvelut, joille olet sallinut pääsyn (%1$s) voivat edelleen käyttää sen dataa"</string>
-    <string name="app_lock_edu_dialog_button_lock" msgid="3914687128135704801">"Lisää sovellusluk."</string>
-    <string name="app_lock_edu_dialog_biometric_description_has_face" product="default" msgid="1348151645996748654">"Kasvojentunnistusav."</string>
-    <string name="app_lock_edu_dialog_biometric_description_has_face" product="desktop" msgid="380233309639495358">"Avaa kasvoilla"</string>
-    <string name="app_lock_edu_dialog_biometric_description_has_fingerprint" msgid="5206107469561561455">"Sormenjälkiavaus"</string>
-    <string name="app_lock_edu_dialog_biometric_description_has_fingerprint_and_face" product="default" msgid="6551410616110497401">"Sormenjälkiavaus, kasvojentunnistusavaus"</string>
-    <string name="app_lock_edu_dialog_biometric_description_has_fingerprint_and_face" product="desktop" msgid="4797005135507921547">"Sormenjälkiavaus, avaa lukitus kasvoilla"</string>
-    <string name="app_lock_edu_dialog_lockscreen_password_name" msgid="6019284267033007445">"salasana"</string>
-    <string name="app_lock_edu_dialog_lockscreen_pattern_name" msgid="2370939002644936965">"kuvio"</string>
-    <string name="app_lock_edu_dialog_lockscreen_pin_name" msgid="6458607126966304795">"PIN-koodi"</string>
+    <string name="app_lock_edu_dialog_button_lock" msgid="3914687128135704801">"Lisää sovelluslukitus"</string>
     <string name="app_lock_permission_review_dialog_title_photos" msgid="6193222920123912729">"Kuvat voivat edelleen näkyä muissa sovelluksissa"</string>
     <string name="app_lock_permission_review_dialog_subtitle_photos" msgid="1854948251386976703">"Kuviisi pääsevät sovellukset"</string>
     <string name="app_lock_permission_review_dialog_title_files" msgid="8820759644609198515">"Tiedostot voivat edelleen näkyä muissa sovelluksissa"</string>
     <string name="app_lock_permission_review_dialog_subtitle_files" msgid="2999447193189851364">"Tiedostoihisi pääsevät sovellukset"</string>
+    <string name="app_lock_permission_review_dialog_title_messages" msgid="4581796875253576995">"Viestit voivat edelleen näkyä muissa sovelluksissa"</string>
+    <string name="app_lock_permission_review_dialog_subtitle_messages" msgid="199947617572335069">"Sovellukset, joilla on pääsy viesteihisi"</string>
     <string name="app_lock_permission_review_expand_app_list_button" msgid="3214809707125223273">"Näytä kaikki"</string>
     <string name="app_lock_permission_review_continue_button" msgid="4045066724173414043">"Jatka"</string>
+    <string name="app_lock_settings_promo_dialog_title" msgid="1734484532709325836">"Voit nyt lisätä sovelluslukituksen useisiin sovelluksiin kerralla"</string>
+    <string name="app_lock_settings_promo_dialog_description" msgid="5765163155407037532">"<xliff:g id="APP_NAME">%1$s</xliff:g> on lukittu. Voit muuttaa sovelluslukitusta milloin tahansa asetuksista. Voit myös parantaa turvallisuutta rajoittamalla pääsyä sovelluksiin niin, että pääsy edellyttää vain biometriikkaa."</string>
     <string name="work_mode_off_title" msgid="6367463960165135829">"Laita työsovellukset päälle?"</string>
     <string name="work_mode_turn_on" msgid="5316648862401307800">"Laita päälle"</string>
     <string name="work_mode_emergency_call_button" msgid="6818855962881612322">"Hätätilanne"</string>
@@ -2191,6 +2257,8 @@
     <string name="private_space_set_up_screen_lock_for_reset" msgid="7817091386408432097">"Jos haluat poistaa yksityisen tilan, lisää laitteelle näytön lukitus"</string>
     <string name="app_blocked_title" msgid="7353262160455028160">"Sovellus ei ole käytettävissä"</string>
     <string name="app_blocked_message" msgid="542972921087873023">"<xliff:g id="APP_NAME">%1$s</xliff:g> ei ole nyt käytettävissä."</string>
+    <string name="content_safety_dialog_message" msgid="8029972338303936392">"<xliff:g id="APP_NAME">%1$s</xliff:g> on estänyt sisällön käytännön perusteella"</string>
+    <string name="content_safety_dialog_message_generic" msgid="7010863965077427850">"Sisältö on estetty käytännön perusteella"</string>
     <string name="app_streaming_blocked_title" msgid="6090945835898766139">"<xliff:g id="ACTIVITY">%1$s</xliff:g> ei käytettävissä"</string>
     <string name="app_streaming_blocked_title_for_permission_dialog" msgid="3805704317624448487">"Lupapyyntö estetty"</string>
     <string name="app_streaming_blocked_title_for_camera_dialog" msgid="3935701653713853065">"Kamera ei käytettävissä"</string>
@@ -2255,6 +2323,7 @@
     <string name="time_picker_text_input_mode_description" msgid="4761160667516611576">"Vaihda ajan syöttämiseen tekstitilassa."</string>
     <string name="time_picker_radial_mode_description" msgid="1222342577115016953">"Vaihda ajan syöttämiseen kellotilassa."</string>
     <string name="autofill_picker_accessibility_title" msgid="4425806874792196599">"Automaattisen täytön asetukset"</string>
+    <string name="autofill_inline_suggestion_accessibility_title" msgid="3171291379447577972">"Automaattisen täytön ehdotus"</string>
     <string name="autofill_save_accessibility_title" msgid="1523225776218450005">"Tallenna automaattista täyttöä varten"</string>
     <string name="autofill_error_cannot_autofill" msgid="6528827648643138596">"Sisältöä ei voi täyttää automaattisesti."</string>
     <string name="autofill_picker_no_suggestions" msgid="1076022650427481509">"Ei automaattisen täytön ehdotuksia"</string>
@@ -2678,6 +2747,7 @@
     <string name="bg_user_sound_notification_button_switch_user" msgid="3091969648572788946">"Vaihda käyttäjää"</string>
     <string name="bg_user_sound_notification_button_mute" msgid="4942158515665615243">"Mykistä"</string>
     <string name="bg_user_sound_notification_message" msgid="8613881975316976673">"Mykistä äänet napauttamalla"</string>
+    <string name="notification_channel_background_user_sound" msgid="3501021969604982424">"Muiden käyttäjien äänet"</string>
     <string name="keyboard_shortcut_group_applications_browser" msgid="6535007304687100909">"Selain"</string>
     <string name="keyboard_shortcut_group_applications_contacts" msgid="2750702518068326356">"Yhteystiedot"</string>
     <string name="keyboard_shortcut_group_applications_email" msgid="4229037666415353683">"Sähköposti"</string>
@@ -2705,12 +2775,21 @@
     <string name="fingerprint_frr_notification_msg" msgid="2162966846624639252">"Katso napauttamalla vinkkejä lukituksen avaamiseen"</string>
     <string name="no_blink_accessibility_text_cursor_blink_label" msgid="223072797385428874">"Lopeta vilkkuminen"</string>
     <string name="long_press_power_to_turn_off_tv_toast" msgid="2231397748028498986">"Sammuta TV painamalla virtapainiketta pitkään"</string>
-    <string name="supervision_blocked_app_title" msgid="5546803865875383588">"Päivitys vanhemmalta"</string>
+    <string name="supervision_policy_update_title" msgid="2830968628290430982">"Päivitys vanhemmalta"</string>
     <string name="supervision_blocked_app_content" msgid="4125452996088641559">"<xliff:g id="APP_NAME">%1$s</xliff:g> poistettiin toistaiseksi"</string>
     <string name="supervision_unblocked_app_content" msgid="8282985265957852278">"<xliff:g id="APP_NAME">%1$s</xliff:g> on nyt saatavilla"</string>
-    <string name="media_route_chooser_share_cast_others" msgid="8797886650999355673">"Striimaa muille"</string>
+    <string name="supervision_suspended_app_dialog_title" msgid="1681184677123826389">"Sovellus keskeytetty"</string>
+    <string name="supervision_suspended_app_time_limits_dialog_message" msgid="6447609892556201965">"Olet saavuttanut sovelluksen <xliff:g id="APP_NAME">%1$s</xliff:g> aikarajan tänään tällä laitteella. Vanhempasi on asettanut tämän rajoituksen, ja aika alkaa alusta huomenna."</string>
+    <string name="supervision_suspended_app_time_limits_dialog_button" msgid="5302357979362417185">"Näytä sovellusrajoitukset"</string>
+    <string name="supervision_app_time_limit_set_content_v2" msgid="7964822132050978964">"Rajoitus (<xliff:g id="TIME_LIMIT">%1$s</xliff:g>) asetettu sovellukselle <xliff:g id="APP_NAME">%2$s</xliff:g>"</string>
+    <string name="supervision_app_time_limit_warning_title" msgid="5671402052323218939">"<xliff:g id="APP_NAME">%1$s</xliff:g> keskeytetään pian"</string>
+    <string name="supervision_app_time_limit_warning_content" msgid="6291401493077231670">"<xliff:g id="TIME_LEFT">%1$d</xliff:g> min jäljellä"</string>
+    <string name="media_route_chooser_share_cast_others" android:featureFlag="com.android.media.flags.enable_share_cast_in_media_chooser_dialog" msgid="8797886650999355673">"Striimaa muille"</string>
+    <string name="usb_rndis_unsupported_title" msgid="5667647503209349403">"USB-jakamislaite ei toimi"</string>
+    <string name="usb_rndis_unsupported_message" msgid="6094658236970352062">"Yhdistetty laite käyttää USB-jakamisen standardia, jota ei tueta. Käytä sen sijaan Wi-Fi-yhteyttä."</string>
     <string name="activity_embedding_divider_drag_handle_description" msgid="4922243158119077780">"vedettävä jakaja"</string>
     <string name="brightness_unable_adjust_msg" msgid="739363986705194491">"Kirkkautta ei voi säätää, koska ensisijainen sovellus ohjaa sitä"</string>
+    <string name="brightness_unsupported_for_connected_display" msgid="6649035893449926822">"Näytön kirkkautta ei voi säätää"</string>
     <string name="airplane_mode_sync_notification_channel_name" msgid="474278137226432576">"Synkronointi lentokonetilassa"</string>
     <string name="airplane_mode_sync_notification_title" msgid="1093374489486832486">"Lentokonetila"</string>
     <string name="airplane_mode_sync_notification_content" msgid="300807352375759726">"Lentokonetila synkronoidaan nyt puhelimen ja kellon välillä.\n\nVoit muuttaa tilojen synkronointiasetuksia kellon ja puhelimen asetuksista."</string>
@@ -2718,4 +2797,27 @@
     <string name="do_not_disturb_sync_notification_channel_name" msgid="8652220979613037381">"Älä häiritse ‑tilan synkronointi"</string>
     <string name="do_not_disturb_sync_notification_title" msgid="6732475150089465528">"Älä häiritse"</string>
     <string name="do_not_disturb_sync_notification_content" msgid="2755604717509797896">"Synkronoitu lähellä olevasta laitteesta"</string>
+    <string name="computer_control_text_disconnected" msgid="1387340843566753727">"Yhteys katkesi: <xliff:g id="DEVICE_NAME">%1$s</xliff:g>. Tehtävä on vielä kesken."</string>
+    <string name="universal_clipboard_transferred_to_nearby_devices" msgid="4726662646979595769">"Kopioitu synkronoiduille laitteille"</string>
+    <string name="universal_clipboard_clip_accessed_by_user_from_remote_devices" msgid="7183775322380893469">"Liitetty leikepöydältä laitteella <xliff:g id="DEVICE_NAME">%1$s</xliff:g>"</string>
+    <string name="universal_clipboard_clip_accessed_by_app_from_remote_devices" msgid="2599148200087721234">"<xliff:g id="APP_NAME">%1$s</xliff:g> liitti leikepöydältäsi täällä: <xliff:g id="DEVICE_NAME">%2$s</xliff:g>"</string>
+    <string name="ras_lost_dialog_title" msgid="5056602887283291569">"Kaupan tila on muuttunut"</string>
+    <string name="ras_lost_dialog_message" msgid="4483047268411285105">"Tämä sovelluskauppa ei ole enää rekisteröity Androidiin. &lt;a href=%1$s&gt;Lue lisää&lt;/a&gt;"</string>
+    <string name="ras_lost_dialog_message_generic" msgid="2741853490425317804">"Tämä sovelluskauppa ei ole enää rekisteröity Androidiin."</string>
+    <string name="ras_dialog_keep_in_mind_header" msgid="4955714328807260858">"Muistettavaa"</string>
+    <string name="ras_lost_detail_permission" msgid="4647153747796911344">"Sovelluksella on lupa asentaa ja hallinnoida sovelluksia laitteellasi. Voit muuttaa valintoja "<annotation id="settings_link">"asetuksista"</annotation></string>
+    <string name="ras_dialog_button_close" msgid="6580479460250255405">"Sulje"</string>
+    <string name="ras_gained_dialog_title" msgid="9073994846175809375">"Tämä sovellus on nyt rekisteröity sovelluskauppa"</string>
+    <string name="ras_gained_detail_registered" msgid="2103955040136686714">"Tämä sovelluskauppa on rekisteröity Androidiin, ja se voi asentaa ja hallinnoida sovelluksia laitteellasi"</string>
+    <string name="ras_gained_detail_developer" msgid="7091704935206399760">"Kehittäjä (%1$s) vastaa kaikista sovellusten arvosteluista, latauksista ja päivityksistä."</string>
+    <string name="ras_gained_detail_developer_generic" msgid="118057759583989699">"Kehittäjä vastaa kaikista sovellusten arvosteluista, latauksista ja päivityksistä."</string>
+    <string name="ras_gained_detail_learn_more" msgid="5915291346809102775">"&lt;a href=%1$s&gt;Lue lisää&lt;/a&gt; rekisteröidyistä sovelluskaupoista"</string>
+    <string name="ras_gained_detail_terms" msgid="295051606305630418">"Katso kaupan ehdot, käytännöt ja tuki"</string>
+    <string name="ras_dialog_button_got_it" msgid="6416230444775430621">"Selvä"</string>
+    <string name="pcc_egress_reminder_substitute_app_name" msgid="8799975020136166683">"Tietoturva ja yksityisyys"</string>
+    <string name="pcc_egress_reminder_title" msgid="8547233548180520254">"Proaktiivinen avustus on päällä"</string>
+    <string name="pcc_egress_reminder_text" msgid="4155170086972454448">"Saat personoituja ehdotuksia proaktiivisen avustuksen käyttämien tietojen (esimerkiksi näytön sisällön, ilmoitusten ja sijainnin) perusteella"</string>
+    <string name="pcc_egress_reminder_action_do_not_show_again" msgid="1855877441764827510">"Älä näytä uudelleen"</string>
+    <string name="cross_device_trust_title" msgid="1529536332528805913">"Laitteidenvälinen luottamus"</string>
+    <string name="cross_device_trust_summary" msgid="1056357265098044705">"Laitteidenvälinen luotettava taho"</string>
 </resources>

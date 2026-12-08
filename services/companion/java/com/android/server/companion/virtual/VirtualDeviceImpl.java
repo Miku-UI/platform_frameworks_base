@@ -33,14 +33,17 @@ import static android.companion.virtual.VirtualDeviceParams.POLICY_TYPE_CAMERA;
 import static android.companion.virtual.VirtualDeviceParams.POLICY_TYPE_CLIPBOARD;
 import static android.companion.virtual.VirtualDeviceParams.POLICY_TYPE_RECENTS;
 import static android.companion.virtual.VirtualDeviceParams.POLICY_TYPE_THERMAL;
+import static android.companion.virtualdevice.flags.Flags.supportSingleAppMirroring;
 import static android.media.AudioManager.AUDIO_SESSION_ID_GENERATE;
 
+import android.Manifest;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.StringRes;
 import android.annotation.UserIdInt;
 import android.app.Activity;
 import android.app.ActivityOptions;
+import android.app.AppOpsManager;
 import android.app.PendingIntent;
 import android.app.admin.DevicePolicyManager;
 import android.app.compat.CompatChanges;
@@ -72,6 +75,7 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.IntentSender;
 import android.content.pm.ActivityInfo;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.hardware.display.DisplayManager;
@@ -79,6 +83,9 @@ import android.hardware.display.DisplayManagerGlobal;
 import android.hardware.display.DisplayManagerInternal;
 import android.hardware.display.IVirtualDisplayCallback;
 import android.hardware.display.VirtualDisplayConfig;
+import android.hardware.input.AidlVirtualKeyboardConfig;
+import android.hardware.input.BaseVirtualInputDeviceConfig;
+import android.hardware.input.BaseVirtualTouchDeviceConfig;
 import android.hardware.input.IVirtualDpad;
 import android.hardware.input.IVirtualKeyboard;
 import android.hardware.input.IVirtualMouse;
@@ -86,13 +93,6 @@ import android.hardware.input.IVirtualNavigationTouchpad;
 import android.hardware.input.IVirtualRotaryEncoder;
 import android.hardware.input.IVirtualStylus;
 import android.hardware.input.IVirtualTouchscreen;
-import android.hardware.input.VirtualDpadConfig;
-import android.hardware.input.VirtualKeyboardConfig;
-import android.hardware.input.VirtualMouseConfig;
-import android.hardware.input.VirtualNavigationTouchpadConfig;
-import android.hardware.input.VirtualRotaryEncoderConfig;
-import android.hardware.input.VirtualStylusConfig;
-import android.hardware.input.VirtualTouchscreenConfig;
 import android.media.AudioManager;
 import android.media.audiopolicy.AudioMix;
 import android.media.permission.ClearCallingIdentityContext;
@@ -131,6 +131,7 @@ import com.android.internal.annotations.Initializer;
 import com.android.internal.annotations.SystemServerLock;
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.app.BlockedAppStreamingActivity;
+import com.android.internal.util.ArrayUtils;
 import com.android.internal.util.NamedLock;
 import com.android.modules.expresslog.Counter;
 import com.android.server.LocalServices;
@@ -140,11 +141,15 @@ import com.android.server.companion.virtual.audio.VirtualAudioController;
 import com.android.server.companion.virtual.camera.VirtualCameraController;
 import com.android.server.inputmethod.InputMethodManagerInternal;
 import com.android.server.power.thermal.ThermalManagerInternal;
+import com.android.server.wm.ActivityTaskManagerInternal;
+import com.android.server.wm.WindowManagerInternal;
 
 import dalvik.annotation.optimization.FastNative;
 
 import java.io.FileDescriptor;
 import java.io.PrintWriter;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -212,7 +217,12 @@ final class VirtualDeviceImpl extends IVirtualDevice.Stub implements IBinder.Dea
     private final VirtualDeviceManagerService mService;
     @NonNull
     private final PendingTrampolineCallback mPendingTrampolineCallback;
+    // UID of the creator and owner of this virtual device.
     private final int mOwnerUid;
+    // AttributionSource of the client on whose behalf the virtual device is created
+    // (defaults to mAttributionSource).
+    @NonNull
+    private final AttributionSource mClientAttributionSource;
     @NonNull
     private final VirtualDeviceLog mVirtualDeviceLog;
     @NonNull
@@ -268,6 +278,11 @@ final class VirtualDeviceImpl extends IVirtualDevice.Stub implements IBinder.Dea
     @NonNull
     private final ThermalManagerInternal mThermalManagerInternal;
     @NonNull
+    private final ActivityTaskManagerInternal mActivityTaskManagerInternal;
+    @NonNull
+    private final WindowManagerInternal mWmInternal;
+
+    @NonNull
     private final PowerManager mPowerManager;
     @NonNull
     private final IWindowManager mWindowManager;
@@ -282,6 +297,13 @@ final class VirtualDeviceImpl extends IVirtualDevice.Stub implements IBinder.Dea
             new SparseArray<>();
     @GuardedBy("mVirtualDeviceLock")
     private ArraySet<Pair<Integer, String>> mAllRunningUidPackagePairs = new ArraySet<>();
+    @GuardedBy("mVirtualDeviceLock")
+    private ArraySet<Integer> mRunningUids = new ArraySet<>();
+    @GuardedBy("mVirtualDeviceLock")
+    private final IntArray mRestrictedAppOps = new IntArray();
+    private final AppOpsManager mAppOps;
+    private boolean mRestoreSystemAlertWindow = false;
+    private boolean mRestoreSystemApplicationOverlay = false;
 
     // The default setting for showing the pointer on new displays.
     @GuardedBy("mVirtualDeviceLock")
@@ -438,6 +460,8 @@ final class VirtualDeviceImpl extends IVirtualDevice.Stub implements IBinder.Dea
         public void onRunningAppsChanged(int displayId,
                 @NonNull ArraySet<Pair<Integer, String>> uidPackagePairs) {
             final ArraySet<Pair<Integer, String>> newAllRunningUidPackagePairs;
+            final ArraySet<Integer> changedUids = new ArraySet<>();
+            final ArraySet<Integer> runningUids = new ArraySet<>();
             synchronized (mVirtualDeviceLock) {
                 if (Objects.equals(uidPackagePairs,
                         mRunningUidPackagePairsPerDisplay.get(displayId))) {
@@ -457,28 +481,49 @@ final class VirtualDeviceImpl extends IVirtualDevice.Stub implements IBinder.Dea
                 if (newAllRunningUidPackagePairs.equals(mAllRunningUidPackagePairs)) {
                     return;
                 }
+                for (int i = 0; i < newAllRunningUidPackagePairs.size(); i++) {
+                    runningUids.add(newAllRunningUidPackagePairs.valueAt(i).first);
+                }
+
+                if (mRestrictedAppOps.size() > 0) {
+                    for (int i = 0; i < runningUids.size(); i++) {
+                        int uid = runningUids.valueAt(i);
+                        if (!mRunningUids.contains(uid)) {
+                            changedUids.add(uid);
+                        }
+                    }
+                    for (int i = 0; i < mRunningUids.size(); i++) {
+                        int uid = mRunningUids.valueAt(i);
+                        if (!runningUids.contains(uid)) {
+                            changedUids.add(uid);
+                        }
+                    }
+                }
                 mAllRunningUidPackagePairs = newAllRunningUidPackagePairs;
+                mRunningUids = runningUids;
             }
 
-            final ArraySet<Integer> runningUids = new ArraySet<>();
-            for (int i = 0; i < newAllRunningUidPackagePairs.size(); i++) {
-                runningUids.add(newAllRunningUidPackagePairs.valueAt(i).first);
+            if (!changedUids.isEmpty()) {
+                mService.updateRestrictedAppOpsForUids(changedUids);
             }
+
+            ArraySet<Integer> runningUidsSet = new ArraySet<>(runningUids);
+
             mService.onRunningAppsChanged(
-                    mDeviceId, mOwnerPackageName, runningUids, newAllRunningUidPackagePairs);
+                    mDeviceId, mOwnerPackageName, runningUidsSet, newAllRunningUidPackagePairs);
             if (mVirtualAudioController != null) {
-                mVirtualAudioController.onRunningAppsChanged(runningUids);
+                mVirtualAudioController.onRunningAppsChanged(runningUidsSet);
             }
             if (mCameraAccessController != null) {
-                mCameraAccessController.blockCameraAccessIfNeeded(runningUids);
+                mCameraAccessController.blockCameraAccessIfNeeded(runningUidsSet);
             }
         }
 
         @Override
         public void onActivityLaunchRequested(int displayId, @NonNull ComponentName componentName,
-                @UserIdInt int userId) {
+                @NonNull UserHandle user) {
             try {
-                mActivityListener.onActivityLaunchRequested(displayId, componentName, userId);
+                mActivityListener.onActivityLaunchRequested(displayId, componentName, user);
             } catch (RemoteException e) {
                 Slog.w(TAG, "Unable to call mActivityListener for activity launch request: "
                         + componentName, e);
@@ -560,6 +605,10 @@ final class VirtualDeviceImpl extends IVirtualDevice.Stub implements IBinder.Dea
         mActivityListener = activityListener;
         mSoundEffectListener = soundEffectListener;
         mOwnerUid = attributionSource.getUid();
+        mClientAttributionSource =
+                mOwnerUid == Process.SYSTEM_UID && params.getClientAttributionSource() != null
+                        ? params.getClientAttributionSource()
+                        : attributionSource;
         mDeviceId = deviceId;
         mDeviceProfile = deviceProfile;
         mAppToken = token;
@@ -569,10 +618,13 @@ final class VirtualDeviceImpl extends IVirtualDevice.Stub implements IBinder.Dea
         mWindowManager = windowManager;
         mDisplayManagerInternal = LocalServices.getService(DisplayManagerInternal.class);
         mUiModeManagerInternal = LocalServices.getService(UiModeManagerInternal.class);
+        mActivityTaskManagerInternal = LocalServices.getService(ActivityTaskManagerInternal.class);
         mThermalManagerInternal = LocalServices.getService(ThermalManagerInternal.class);
+        mWmInternal = LocalServices.getService(WindowManagerInternal.class);
         mPowerManager = Objects.requireNonNull(context.getSystemService(PowerManager.class));
         mAudioManager = context.getSystemService(AudioManager.class);
         mDisplayManager = Objects.requireNonNull(context.getSystemService(DisplayManager.class));
+        mAppOps = Objects.requireNonNull(context.getSystemService(AppOpsManager.class));
 
         if (mDevicePolicies.get(POLICY_TYPE_CLIPBOARD, DEVICE_POLICY_DEFAULT)
                 != DEVICE_POLICY_DEFAULT) {
@@ -618,11 +670,12 @@ final class VirtualDeviceImpl extends IVirtualDevice.Stub implements IBinder.Dea
             throw e.rethrowFromSystemServer();
         }
         Slog.d(TAG, "Creating virtual device with deviceId: " + deviceId);
-        mVirtualDeviceLog.logCreated(deviceId, mOwnerUid, mDeviceProfile);
+        mVirtualDeviceLog.logCreated(deviceId, mClientAttributionSource.getUid(), mDeviceProfile);
 
         mPublicVirtualDeviceObject = new VirtualDevice(
-                this, getDeviceId(), getDeviceProfile(), getPersistentDeviceId(),
-                mParams.getName(), getDisplayName());
+                this, getDeviceId(),
+                Flags.publicDeviceProfile() ? mDeviceProfile : VirtualDevice.DEVICE_PROFILE_UNKNOWN,
+                getPersistentDeviceId(), mParams.getName(), getDisplayName());
 
         mActivityPolicyExemptions = new ArraySet<>(
                 mParams.getDevicePolicy(POLICY_TYPE_ACTIVITY) == DEVICE_POLICY_DEFAULT
@@ -639,8 +692,14 @@ final class VirtualDeviceImpl extends IVirtualDevice.Stub implements IBinder.Dea
         // VirtualDevices can have either custom external handling of the audio DAPs or through the
         // internal VirtualAudioDevice. If the playback audio policies are handled externally,
         // create the audio focus environment with the VirtualDevice
-        if (Flags.audioFocusEnvironments() && hasCustomAudioOutputSession()) {
+        if (hasCustomAudioOutputSession()) {
             createAudioFocusEnvironment(token);
+        }
+        final long appOpsToken = Binder.clearCallingIdentity();
+        try {
+            grantTemporaryOverlayAppOpsIfNeeded();
+        } finally {
+            Binder.restoreCallingIdentity(appOpsToken);
         }
     }
 
@@ -669,6 +728,39 @@ final class VirtualDeviceImpl extends IVirtualDevice.Stub implements IBinder.Dea
         if (mViewConfigurationController != null) {
             mViewConfigurationController.applyViewConfigurationParamsForUser(userId, mDeviceId,
                     mParams.getViewConfigurationParams());
+        }
+    }
+
+    void monitor() {
+        synchronized (mVirtualDeviceLock) { /* no-op */ }
+        synchronized (mPowerLock) { /* no-op */ }
+        synchronized (mIntentInterceptors) { /* no-op */ }
+        mInputController.monitor();
+        mSensorController.monitor();
+        if (mCameraAccessController != null) {
+            mCameraAccessController.monitor();
+        }
+        if (mViewConfigurationController != null) {
+            mViewConfigurationController.monitor();
+        }
+        if (mVirtualCameraController != null) {
+            mVirtualCameraController.monitor();
+        }
+        VirtualAudioController audioController;
+        synchronized (mVirtualDeviceLock) {
+            audioController = mVirtualAudioController;
+        }
+        if (audioController != null) {
+            audioController.monitor();
+        }
+        final List<VirtualDisplayWrapper> virtualDisplaysSnapshot = new ArrayList<>();
+        synchronized (mVirtualDeviceLock) {
+            for (int i = 0; i < mVirtualDisplays.size(); i++) {
+                virtualDisplaysSnapshot.add(mVirtualDisplays.valueAt(i));
+            }
+        }
+        for (int i = 0; i < virtualDisplaysSnapshot.size(); i++) {
+            virtualDisplaysSnapshot.get(i).getWindowPolicyController().monitor();
         }
     }
 
@@ -730,6 +822,7 @@ final class VirtualDeviceImpl extends IVirtualDevice.Stub implements IBinder.Dea
     @Override // Binder call
     public void setListeners(@NonNull IVirtualDeviceActivityListener activityListener,
             @NonNull IVirtualDeviceSoundEffectListener soundEffectListener) {
+        checkCallerIsDeviceOwner();
         mActivityListener = Objects.requireNonNull(activityListener);
         mSoundEffectListener = Objects.requireNonNull(soundEffectListener);
     }
@@ -742,23 +835,58 @@ final class VirtualDeviceImpl extends IVirtualDevice.Stub implements IBinder.Dea
         }
     }
 
-    public @VirtualDeviceParams.DevicePolicy int getDevicePolicyForDisplayId(
-            int displayId, @VirtualDeviceParams.PolicyType int policyType) {
-        synchronized (mVirtualDeviceLock) {
-            switch (policyType) {
-                case POLICY_TYPE_RECENTS:
-                    return mVirtualDisplays.get(displayId).getWindowPolicyController()
-                            .canShowTasksInHostDeviceRecents()
-                            ? DEVICE_POLICY_DEFAULT : DEVICE_POLICY_CUSTOM;
-                case POLICY_TYPE_ACTIVITY:
-                    return mVirtualDisplays.get(displayId).getWindowPolicyController()
-                            .isActivityLaunchAllowedByDefault()
-                            ? DEVICE_POLICY_DEFAULT : DEVICE_POLICY_CUSTOM;
-                default:
-                    // fallback to device-level policy
-                    return mDevicePolicies.get(policyType, DEVICE_POLICY_DEFAULT);
-            }
+    @Override // Binder call
+    public void transferTasksFromVirtualDisplay(int fromDisplayId, int toDisplayId) {
+        if (!supportSingleAppMirroring()) {
+            throw new UnsupportedOperationException("Task transfer is not supported.");
         }
+        if (fromDisplayId == toDisplayId) {
+            return;
+        }
+        checkCallerIsDeviceOwner();
+        synchronized (mVirtualDeviceLock) {
+            checkDisplayOwnedByVirtualDeviceLocked(fromDisplayId);
+        }
+
+        if (mDisplayManager.getDisplay(toDisplayId) == null) {
+            throw new IllegalArgumentException("Invalid destination displayId " + toDisplayId);
+        }
+
+        final int callingPid = Binder.getCallingPid();
+        final int callingUid = Binder.getCallingUid();
+
+        Binder.withCleanCallingIdentity(
+                () -> {
+                    mActivityTaskManagerInternal.moveAllTasks(fromDisplayId, toDisplayId,
+                            callingPid, callingUid);
+                });
+    }
+
+    @Override // Binder call
+    public void transferMirroredTasksToVirtualDisplay(int displayId) {
+        if (!supportSingleAppMirroring()) {
+            throw new UnsupportedOperationException("Task transfer is not supported.");
+        }
+        checkCallerIsDeviceOwner();
+        synchronized (mVirtualDeviceLock) {
+            checkDisplayOwnedByVirtualDeviceLocked(displayId);
+        }
+
+        if (!mWmInternal.isRecordingContentTask(displayId)) {
+            throw new IllegalArgumentException(
+                    "Target display "
+                            + displayId
+                            + " must be configured for single-app mirroring.");
+        }
+
+        final int callingPid = Binder.getCallingPid();
+        final int callingUid = Binder.getCallingUid();
+
+        Binder.withCleanCallingIdentity(
+                () -> {
+                    mActivityTaskManagerInternal.moveRecordedTask(displayId,
+                            callingPid, callingUid);
+                });
     }
 
     /** Returns device-specific audio session id for playback. */
@@ -949,6 +1077,7 @@ final class VirtualDeviceImpl extends IVirtualDevice.Stub implements IBinder.Dea
 
     @Override // Binder call
     public void close() {
+        checkCallerIsDeviceOwner();
         // Remove about-to-be-closed virtual device from the service before butchering it.
         if (!mService.removeVirtualDevice(mDeviceId)) {
             // Device is already closed.
@@ -956,10 +1085,11 @@ final class VirtualDeviceImpl extends IVirtualDevice.Stub implements IBinder.Dea
         }
 
         Slog.d(TAG, "Closing virtual device with deviceId: " + mDeviceId);
-        mVirtualDeviceLog.logClosed(mDeviceId, mOwnerUid, mDeviceProfile);
+        mVirtualDeviceLog.logClosed(mDeviceId, mClientAttributionSource.getUid(), mDeviceProfile);
 
         final long ident = Binder.clearCallingIdentity();
         try {
+            revokeTemporaryOverlayAppOpsIfNeeded();
             VirtualDisplayWrapper[] virtualDisplaysToBeReleased;
             synchronized (mVirtualDeviceLock) {
                 if (mVirtualAudioController != null) {
@@ -1005,9 +1135,7 @@ final class VirtualDeviceImpl extends IVirtualDevice.Stub implements IBinder.Dea
         } finally {
             Binder.restoreCallingIdentity(ident);
         }
-        if (Flags.audioFocusEnvironments()) {
-            destroyAudioFocusEnvironment();
-        }
+        destroyAudioFocusEnvironment();
         if (mVirtualCameraController != null) {
             mVirtualCameraController.close();
         }
@@ -1042,7 +1170,7 @@ final class VirtualDeviceImpl extends IVirtualDevice.Stub implements IBinder.Dea
         }
         // create an audio focus stack for the internal audio session if not already done
         // for the custom external audio playback policies
-        if (Flags.audioFocusEnvironments() && !hasCustomAudioOutputSession()) {
+        if (!hasCustomAudioOutputSession()) {
             createAudioFocusEnvironment(mAppToken);
         }
     }
@@ -1058,7 +1186,7 @@ final class VirtualDeviceImpl extends IVirtualDevice.Stub implements IBinder.Dea
         }
         // destroy an audio focus stack for the internal audio session if not needed by the
         // custom external audio playback policies
-        if (Flags.audioFocusEnvironments() && !hasCustomAudioOutputSession()) {
+        if (!hasCustomAudioOutputSession()) {
             destroyAudioFocusEnvironment();
         }
     }
@@ -1152,82 +1280,86 @@ final class VirtualDeviceImpl extends IVirtualDevice.Stub implements IBinder.Dea
     }
 
     @Override // Binder call
-    public IVirtualDpad createVirtualDpad(@NonNull VirtualDpadConfig config,
-            @NonNull IBinder deviceToken) {
+    public IVirtualDpad createVirtualDpad(
+            @NonNull BaseVirtualInputDeviceConfig config, @NonNull IBinder deviceToken) {
         checkCallerIsDeviceOwner();
         Objects.requireNonNull(config);
         Objects.requireNonNull(deviceToken);
-        checkVirtualInputDeviceDisplayIdAssociation(config.getAssociatedDisplayId());
+        checkVirtualInputDeviceDisplayIdAssociation(config.associatedDisplayId);
         return Binder.withCleanCallingIdentity(() ->
                 mInputController.createDpad(deviceToken, config));
     }
 
     @Override // Binder call
-    public IVirtualKeyboard createVirtualKeyboard(@NonNull VirtualKeyboardConfig config,
+    public IVirtualKeyboard createVirtualKeyboard(@NonNull AidlVirtualKeyboardConfig config,
             @NonNull IBinder deviceToken) {
         checkCallerIsDeviceOwner();
         Objects.requireNonNull(config);
+        Objects.requireNonNull(config.baseConfig);
         Objects.requireNonNull(deviceToken);
-        checkVirtualInputDeviceDisplayIdAssociation(config.getAssociatedDisplayId());
+        checkVirtualInputDeviceDisplayIdAssociation(config.baseConfig.associatedDisplayId);
         IVirtualKeyboard device = Binder.withCleanCallingIdentity(() ->
                 mInputController.createKeyboard(deviceToken, config));
         synchronized (mVirtualDeviceLock) {
-            mLocaleList = LocaleList.forLanguageTags(config.getLanguageTag());
+            mLocaleList = LocaleList.forLanguageTags(config.languageTag);
         }
         return device;
     }
 
     @Override // Binder call
-    public IVirtualMouse createVirtualMouse(@NonNull VirtualMouseConfig config,
-            @NonNull IBinder deviceToken) {
+    public IVirtualMouse createVirtualMouse(
+            @NonNull BaseVirtualInputDeviceConfig config, @NonNull IBinder deviceToken) {
         checkCallerIsDeviceOwner();
         Objects.requireNonNull(config);
         Objects.requireNonNull(deviceToken);
-        checkVirtualInputDeviceDisplayIdAssociation(config.getAssociatedDisplayId());
+        checkVirtualInputDeviceDisplayIdAssociation(config.associatedDisplayId);
         return Binder.withCleanCallingIdentity(() ->
                 mInputController.createMouse(deviceToken, config));
     }
 
     @Override // Binder call
-    public IVirtualTouchscreen createVirtualTouchscreen(@NonNull VirtualTouchscreenConfig config,
-            @NonNull IBinder deviceToken) {
+    public IVirtualTouchscreen createVirtualTouchscreen(
+            @NonNull BaseVirtualTouchDeviceConfig config, @NonNull IBinder deviceToken) {
         checkCallerIsDeviceOwner();
         Objects.requireNonNull(config);
+        Objects.requireNonNull(config.baseConfig);
         Objects.requireNonNull(deviceToken);
-        checkVirtualInputDeviceDisplayIdAssociation(config.getAssociatedDisplayId());
+        checkVirtualInputDeviceDisplayIdAssociation(config.baseConfig.associatedDisplayId);
         return Binder.withCleanCallingIdentity(() ->
                 mInputController.createTouchscreen(deviceToken, config));
     }
 
     @Override // Binder call
     public IVirtualNavigationTouchpad createVirtualNavigationTouchpad(
-            @NonNull VirtualNavigationTouchpadConfig config, @NonNull IBinder deviceToken) {
+            @NonNull BaseVirtualTouchDeviceConfig config, @NonNull IBinder deviceToken) {
         checkCallerIsDeviceOwner();
         Objects.requireNonNull(config);
+        Objects.requireNonNull(config.baseConfig);
         Objects.requireNonNull(deviceToken);
-        checkVirtualInputDeviceDisplayIdAssociation(config.getAssociatedDisplayId());
+        checkVirtualInputDeviceDisplayIdAssociation(config.baseConfig.associatedDisplayId);
         return Binder.withCleanCallingIdentity(() ->
                 mInputController.createNavigationTouchpad(deviceToken, config));
     }
 
     @Override // Binder call
-    public IVirtualStylus createVirtualStylus(@NonNull VirtualStylusConfig config,
-            @NonNull IBinder deviceToken) {
+    public IVirtualStylus createVirtualStylus(
+            @NonNull BaseVirtualTouchDeviceConfig config, @NonNull IBinder deviceToken) {
         checkCallerIsDeviceOwner();
         Objects.requireNonNull(config);
+        Objects.requireNonNull(config.baseConfig);
         Objects.requireNonNull(deviceToken);
-        checkVirtualInputDeviceDisplayIdAssociation(config.getAssociatedDisplayId());
+        checkVirtualInputDeviceDisplayIdAssociation(config.baseConfig.associatedDisplayId);
         return Binder.withCleanCallingIdentity(() ->
                 mInputController.createStylus(deviceToken, config));
     }
 
     @Override // Binder call
     public IVirtualRotaryEncoder createVirtualRotaryEncoder(
-            @NonNull VirtualRotaryEncoderConfig config, @NonNull IBinder deviceToken) {
+            @NonNull BaseVirtualInputDeviceConfig config, @NonNull IBinder deviceToken) {
         checkCallerIsDeviceOwner();
         Objects.requireNonNull(config);
         Objects.requireNonNull(deviceToken);
-        checkVirtualInputDeviceDisplayIdAssociation(config.getAssociatedDisplayId());
+        checkVirtualInputDeviceDisplayIdAssociation(config.associatedDisplayId);
         return Binder.withCleanCallingIdentity(() ->
                 mInputController.createRotaryEncoder(deviceToken, config));
     }
@@ -1394,6 +1526,7 @@ final class VirtualDeviceImpl extends IVirtualDevice.Stub implements IBinder.Dea
     @Override // Binder call
     public String getVirtualCameraId(@NonNull VirtualCameraConfig cameraConfig)
             throws RemoteException {
+        checkCallerIsDeviceOwner();
         Objects.requireNonNull(cameraConfig);
         if (mVirtualCameraController == null) {
             throw new UnsupportedOperationException("Virtual camera controller is not available");
@@ -1412,9 +1545,61 @@ final class VirtualDeviceImpl extends IVirtualDevice.Stub implements IBinder.Dea
         mVirtualCameraController.closeVirtualCameraSession(cameraConfig);
     }
 
+    @Override // Binder call
+    public void notifyVirtualCameraRequestError(@NonNull VirtualCameraConfig cameraConfig,
+            long frameId) throws RemoteException {
+        checkCallerIsDeviceOwner();
+        Objects.requireNonNull(cameraConfig);
+        if (mVirtualCameraController == null) {
+            throw new UnsupportedOperationException("Virtual camera controller is not available");
+        }
+        mVirtualCameraController.notifyCameraRequestError(cameraConfig, frameId);
+    }
+
     @Override
     public boolean hasCustomAudioInputSupport() throws RemoteException {
         return hasCustomAudioInputSupportInternal();
+    }
+
+    IntArray getRestrictedAppOps() {
+        synchronized (mVirtualDeviceLock) {
+            return mRestrictedAppOps.clone();
+        }
+    }
+
+    ArraySet<Integer> getRunningUids() {
+        synchronized (mVirtualDeviceLock) {
+            return new ArraySet<>(mRunningUids);
+        }
+    }
+
+    void setAppOpsRestricted(int[] opCodes, boolean restricted) {
+        if (!Flags.vdmAppOps()) {
+            return;
+        }
+        boolean changed = false;
+        synchronized (mVirtualDeviceLock) {
+            for (int opCode : opCodes) {
+                int index = mRestrictedAppOps.indexOf(opCode);
+                if (restricted) {
+                    if (index < 0) {
+                        mRestrictedAppOps.add(opCode);
+                        changed = true;
+                    }
+                } else {
+                    if (index >= 0) {
+                        mRestrictedAppOps.remove(index);
+                        changed = true;
+                    }
+                }
+            }
+            Slog.d(TAG, "setAppOpsRestricted: opCodes=" + Arrays.toString(opCodes)
+                    + " restricted=" + restricted + " changed=" + changed
+                    + " new restricted ops: " + mRestrictedAppOps);
+        }
+        if (changed) {
+            mService.updateRestrictedAppOpsForUids(getRunningUids());
+        }
     }
 
     @Override
@@ -1428,6 +1613,92 @@ final class VirtualDeviceImpl extends IVirtualDevice.Stub implements IBinder.Dea
 
         // If the VDM owner app targets B or earlier, we rely on the role instead of the permission.
         return DEVICE_PROFILES_ALLOWING_MIRROR_DISPLAYS.contains(mDeviceProfile);
+    }
+
+    /**
+     * Temporarily elevates {@link AppOpsManager#OP_SYSTEM_ALERT_WINDOW} and
+     * {@link AppOpsManager#OP_SYSTEM_APPLICATION_OVERLAY} to {@link AppOpsManager#MODE_ALLOWED}
+     * during mirroring session initialization.
+     *
+     * <p>This ensures that virtual device owner applications (such as recording or streaming apps)
+     * can display system alert windows or receive Trusted Overlay status on primary display layers,
+     * explicitly matching {@link com.android.server.media.projection.MediaProjectionManagerService}
+     * screen capture behavior.
+     *
+     * <p>Note: This method requires that you are inside a
+     * {@link Binder#clearCallingIdentity()} / {@link Binder#restoreCallingIdentity()} block
+     * (as is done in the constructor), because elevating AppOps for another UID requires
+     * system identity.
+     */
+    private void grantTemporaryOverlayAppOpsIfNeeded() {
+        if (!Flags.supportSingleAppMirroring() || !canCreateMirrorDisplays()) {
+            return;
+        }
+        try {
+            final PackageManager pm = mContext.getPackageManager();
+            final PackageInfo packageInfo = pm.getPackageInfoAsUser(
+                    mOwnerPackageName, PackageManager.GET_PERMISSIONS,
+                    UserHandle.getUserId(mOwnerUid));
+            // Elevate SYSTEM_ALERT_WINDOW only if declared in the application manifest
+            // and currently in the default state.
+            if (ArrayUtils.contains(packageInfo.requestedPermissions,
+                    Manifest.permission.SYSTEM_ALERT_WINDOW)) {
+                final int currentMode = mAppOps.unsafeCheckOpRawNoThrow(
+                        AppOpsManager.OP_SYSTEM_ALERT_WINDOW, mOwnerUid, mOwnerPackageName);
+                if (currentMode == AppOpsManager.MODE_DEFAULT) {
+                    mAppOps.setMode(AppOpsManager.OP_SYSTEM_ALERT_WINDOW, mOwnerUid,
+                            mOwnerPackageName, AppOpsManager.MODE_ALLOWED);
+                    mRestoreSystemAlertWindow = true;
+                }
+            }
+            // Elevate SYSTEM_APPLICATION_OVERLAY unconditionally for mirroring sessions
+            // to allow Trusted Overlay status on primary display layers.
+            final int appOverlayMode = mAppOps.unsafeCheckOpRawNoThrow(
+                    AppOpsManager.OP_SYSTEM_APPLICATION_OVERLAY, mOwnerUid, mOwnerPackageName);
+            if (appOverlayMode == AppOpsManager.MODE_DEFAULT) {
+                mAppOps.setUidMode(AppOpsManager.OP_SYSTEM_APPLICATION_OVERLAY, mOwnerUid,
+                        AppOpsManager.MODE_ALLOWED);
+                mRestoreSystemApplicationOverlay = true;
+            }
+        } catch (PackageManager.NameNotFoundException e) {
+            Slog.w(TAG, "Package not found when assessing overlay permissions: "
+                    + mOwnerPackageName, e);
+        }
+    }
+
+    /**
+     * Revokes temporary overlay AppOp elevations granted during session initialization, restoring
+     * them to {@link AppOpsManager#MODE_DEFAULT}.
+     *
+     * <p>Note: This method requires that you are inside a
+     * {@link Binder#clearCallingIdentity()} / {@link Binder#restoreCallingIdentity()} block
+     * (as is done in {@link #close()}), because revoking AppOps for another UID requires
+     * system identity.
+     */
+    private void revokeTemporaryOverlayAppOpsIfNeeded() {
+        if (!Flags.supportSingleAppMirroring()) {
+            return;
+        }
+        // Restore SYSTEM_ALERT_WINDOW back to MODE_DEFAULT if we previously elevated it.
+        if (mRestoreSystemAlertWindow) {
+            final int currentMode = mAppOps.unsafeCheckOpRawNoThrow(
+                    AppOpsManager.OP_SYSTEM_ALERT_WINDOW, mOwnerUid, mOwnerPackageName);
+            if (currentMode == AppOpsManager.MODE_ALLOWED) {
+                mAppOps.setMode(AppOpsManager.OP_SYSTEM_ALERT_WINDOW, mOwnerUid,
+                        mOwnerPackageName, AppOpsManager.MODE_DEFAULT);
+            }
+            mRestoreSystemAlertWindow = false;
+        }
+        // Restore SYSTEM_APPLICATION_OVERLAY back to MODE_DEFAULT if we previously elevated it.
+        if (mRestoreSystemApplicationOverlay) {
+            final int appOverlayMode = mAppOps.unsafeCheckOpRawNoThrow(
+                    AppOpsManager.OP_SYSTEM_APPLICATION_OVERLAY, mOwnerUid, mOwnerPackageName);
+            if (appOverlayMode == AppOpsManager.MODE_ALLOWED) {
+                mAppOps.setUidMode(AppOpsManager.OP_SYSTEM_APPLICATION_OVERLAY, mOwnerUid,
+                        AppOpsManager.MODE_DEFAULT);
+            }
+            mRestoreSystemApplicationOverlay = false;
+        }
     }
 
     // MODIFY_AUDIO_ROUTING is used, though not mandated
@@ -1491,8 +1762,7 @@ final class VirtualDeviceImpl extends IVirtualDevice.Stub implements IBinder.Dea
     }
 
     private boolean hasCustomAudioInputSupportInternal() {
-        if (!android.media.audiopolicy.Flags.recordAudioDeviceAwarePermission()
-                || mAudioManager == null) {
+        if (mAudioManager == null) {
             return false;
         }
 
@@ -1523,6 +1793,7 @@ final class VirtualDeviceImpl extends IVirtualDevice.Stub implements IBinder.Dea
         fout.println(indent + "mDeviceProfile: "
                 + VirtualDeviceLog.deviceProfileToString(mDeviceProfile));
         fout.println(indent + "mOwnerPackageName: " + mOwnerPackageName);
+        fout.println(indent + "mClientAttributionSource: " + mClientAttributionSource);
         fout.println(indent + "mParams: ");
         mParams.dump(fout, indent + indent);
         synchronized (mVirtualDeviceLock) {
@@ -1649,18 +1920,36 @@ final class VirtualDeviceImpl extends IVirtualDevice.Stub implements IBinder.Dea
         return getDevicePolicy(POLICY_TYPE_BLOCKED_ACTIVITY) == DEVICE_POLICY_DEFAULT;
     }
 
-    private ArraySet<UserHandle> getAllowedUserHandles() {
+    @VisibleForTesting
+    ArraySet<UserHandle> getAllowedUserHandles() {
         ArraySet<UserHandle> result = new ArraySet<>();
         final long token = Binder.clearCallingIdentity();
         try {
-            DevicePolicyManager dpm = mContext.getSystemService(DevicePolicyManager.class);
-            UserManager userManager = mContext.getSystemService(UserManager.class);
-            for (UserHandle profile : userManager.getAllProfiles()) {
-                if (isInAllowedUsers(profile)
-                        && isAllowedByNearbyAppStreamingPolicy(
-                                dpm.getNearbyAppStreamingPolicy(profile.getIdentifier()),
-                                profile)) {
-                    result.add(profile);
+            List<Context> contexts = new ArrayList<>();
+            contexts.add(mContext);
+            if (mOwnerUid == Process.SYSTEM_UID
+                    && mClientAttributionSource.getUid() != mOwnerUid) {
+                // For the specific case where the system is creating a device on behalf of
+                // another client (e.g. ComputerControl session), ensure the client's user
+                // is also allowed access when it's different from the system user.
+                final UserHandle clientUser =
+                        UserHandle.getUserHandleForUid(mClientAttributionSource.getUid());
+                if (!mContext.getUser().equals(clientUser)) {
+                    contexts.add(mContext.createContextAsUser(clientUser, 0));
+                }
+            }
+            for (Context context : contexts) {
+                DevicePolicyManager dpm = context.getSystemService(DevicePolicyManager.class);
+                UserManager userManager = context.getSystemService(UserManager.class);
+                if (userManager != null && dpm != null) {
+                    for (UserHandle profile : userManager.getAllProfiles()) {
+                        if (isInAllowedUsers(profile)
+                                && isAllowedByNearbyAppStreamingPolicy(
+                                        dpm.getNearbyAppStreamingPolicy(profile.getIdentifier()),
+                                        profile)) {
+                            result.add(profile);
+                        }
+                    }
                 }
             }
         } finally {
@@ -1779,9 +2068,13 @@ final class VirtualDeviceImpl extends IVirtualDevice.Stub implements IBinder.Dea
 
     private void checkCallerIsDeviceOwner() {
         final int callingUid = Binder.getCallingUid();
-        if (callingUid != mOwnerUid && callingUid != Process.SYSTEM_UID) {
+        checkUidIsDeviceOwner(callingUid);
+    }
+
+    private void checkUidIsDeviceOwner(int uid) {
+        if (uid != mOwnerUid && uid != Process.SYSTEM_UID) {
             throw new SecurityException(
-                "Caller is not the owner of this virtual device");
+                    "Caller is not the owner of this virtual device");
         }
     }
 
@@ -1967,6 +2260,11 @@ final class VirtualDeviceImpl extends IVirtualDevice.Stub implements IBinder.Dea
     }
 
     void playSoundEffect(int effectType) {
+        final int callingUid = Binder.getCallingUid();
+        // Allow virtual device owner and apps running on the virtual device to play sound effects.
+        if (!isAppRunningOnVirtualDevice(callingUid)) {
+            checkUidIsDeviceOwner(callingUid);
+        }
         if (mSoundEffectListener == null) {
             return;
         }

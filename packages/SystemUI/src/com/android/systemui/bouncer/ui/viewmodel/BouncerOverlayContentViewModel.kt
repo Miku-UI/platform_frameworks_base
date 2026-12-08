@@ -20,11 +20,13 @@ import android.app.admin.DevicePolicyManager
 import android.app.admin.DevicePolicyResources
 import android.content.Context
 import android.graphics.Bitmap
-import android.security.Flags.enableWeaverWarmup
+import android.security.Flags.secureLockDevice
+import android.security.Flags.secureLockDeviceFlexiglass
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -35,27 +37,33 @@ import com.android.systemui.Flags
 import com.android.systemui.authentication.domain.interactor.AuthenticationInteractor
 import com.android.systemui.authentication.shared.model.AuthenticationMethodModel
 import com.android.systemui.authentication.shared.model.AuthenticationWipeModel
+import com.android.systemui.biometrics.domain.interactor.FacePropertyInteractor
 import com.android.systemui.bouncer.domain.interactor.BouncerActionButtonInteractor
 import com.android.systemui.bouncer.domain.interactor.BouncerInteractor
 import com.android.systemui.bouncer.shared.model.BouncerActionButtonModel
 import com.android.systemui.bouncer.shared.model.BouncerInputSide
-import com.android.systemui.bouncer.ui.BouncerColors.surfaceColor
 import com.android.systemui.bouncer.ui.helper.BouncerHapticPlayer
 import com.android.systemui.common.shared.model.Icon
 import com.android.systemui.common.shared.model.Text
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.dagger.qualifiers.Background
 import com.android.systemui.deviceentry.domain.interactor.DeviceEntryFaceAuthInteractor
+import com.android.systemui.fold.ui.viewmodel.FoldPostureViewModel
+import com.android.systemui.inputdevice.domain.interactor.PointerDeviceInteractor
 import com.android.systemui.keyguard.domain.interactor.KeyguardDismissActionInteractor
 import com.android.systemui.keyguard.domain.interactor.KeyguardMediaKeyInteractor
 import com.android.systemui.lifecycle.HydratedActivatable
 import com.android.systemui.res.R
-import com.android.systemui.scene.domain.interactor.SceneInteractor
+import com.android.systemui.scene.domain.interactor.LegacySceneInteractor
 import com.android.systemui.scene.shared.model.Overlays
+import com.android.systemui.securelockdevice.domain.interactor.SecureLockDeviceInteractor
+import com.android.systemui.securelockdevice.ui.viewmodel.SecureLockDeviceBiometricAuthContentViewModel
+import com.android.systemui.statusbar.policy.domain.interactor.DeviceProvisioningInteractor
 import com.android.systemui.user.domain.interactor.UserLockedInteractor
 import com.android.systemui.user.domain.interactor.UserLogoutInteractor
 import com.android.systemui.user.ui.viewmodel.UserSwitcherViewModel
 import com.android.systemui.window.domain.interactor.WindowRootViewBlurInteractor
+import dagger.Lazy
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.CoroutineDispatcher
@@ -69,8 +77,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
@@ -93,13 +100,19 @@ constructor(
     private val keyguardMediaKeyInteractor: KeyguardMediaKeyInteractor,
     private val bouncerActionButtonInteractor: BouncerActionButtonInteractor,
     private val keyguardDismissActionInteractor: KeyguardDismissActionInteractor,
-    private val sceneInteractor: SceneInteractor,
+    private val sceneInteractor: LegacySceneInteractor,
     private val windowRootViewBlurInteractor: WindowRootViewBlurInteractor,
     private val faceAuthInteractor: DeviceEntryFaceAuthInteractor,
     private val userLockedInteractor: UserLockedInteractor,
     private val userLogoutInteractor: UserLogoutInteractor,
     @Background private val backgroundDispatcher: CoroutineDispatcher,
-) : HydratedActivatable(enableEnqueuedActivations = enableWeaverWarmup()) {
+    private val secureLockDeviceInteractor: Lazy<SecureLockDeviceInteractor>,
+    val secureLockDeviceViewModelFactory: SecureLockDeviceBiometricAuthContentViewModel.Factory,
+    val foldPostureViewModelFactory: FoldPostureViewModel.Factory,
+    private val deviceProvisioningInteractor: DeviceProvisioningInteractor,
+    pointerDeviceInteractor: PointerDeviceInteractor,
+    facePropertyInteractor: FacePropertyInteractor,
+) : HydratedActivatable(enableEnqueuedActivations = true) {
     private val _selectedUserImage = MutableStateFlow<Bitmap?>(null)
     val selectedUserImage: StateFlow<Bitmap?> = _selectedUserImage.asStateFlow()
 
@@ -142,6 +155,13 @@ constructor(
      */
     val dialogViewModel: StateFlow<DialogViewModel?> = _dialogViewModel.asStateFlow()
 
+    /** Whether to show the "Forgot Password" button. */
+    val showForgetPasswordButton: Boolean
+        get() =
+            (authenticationMethod == AuthenticationMethodModel.Pin ||
+                authenticationMethod == AuthenticationMethodModel.Password) &&
+                android.app.lskfreset.flags.Flags.enableLskfResetManager()
+
     /**
      * The bouncer action button (Return to Call / Emergency Call). If `null`, the button should not
      * be shown.
@@ -151,7 +171,6 @@ constructor(
             initialValue = bouncerActionButtonInteractor.currentActionButton
         )
 
-    private val _isOneHandedModeSupported = MutableStateFlow(false)
     /**
      * Whether the one-handed mode is supported.
      *
@@ -160,15 +179,11 @@ constructor(
      * side-by-side layout; these need to be shown with the standard layout so they can take up as
      * much width as possible.
      */
-    val isOneHandedModeSupported: StateFlow<Boolean> = _isOneHandedModeSupported.asStateFlow()
+    val isOneHandedModeSupported: StateFlow<Boolean> = bouncerInteractor.isOneHandedModeSupported
 
-    /**
-     * Whether to show a "back" button on bouncer. This is enabled for large screen interaction as
-     * these typically don't rely on touch gestures to go back.
-     */
-    val showBackButton =
-        (Flags.backButtonOnBouncerFix() || Flags.backButtonOnBouncerFix2()) &&
-            bouncerInteractor.isImproveLargeScreenInteractionEnabled
+    /** Whether to show a "back" button on bouncer. */
+    val showBackButton: Boolean
+        get() = bouncerInteractor.isBackButtonOnBouncerEnabled
 
     /** Whether to show the accessibility button on the bouncer. */
     val showAccessibilityButton =
@@ -190,24 +205,31 @@ constructor(
     private val _isInputPreferredOnLeftSide = MutableStateFlow(false)
     val isInputPreferredOnLeftSide = _isInputPreferredOnLeftSide.asStateFlow()
 
-    /** How much the bouncer UI should be scaled. */
-    val scale: StateFlow<Float> = bouncerInteractor.scale
+    /** Whether window blur is supported. */
+    val isBlurCurrentlySupported by
+        windowRootViewBlurInteractor.isBlurCurrentlySupported.hydratedStateOf(
+            "isBlurCurrentlySupported",
+            windowRootViewBlurInteractor.isBlurCurrentlySupported.value,
+        )
 
-    /** Bouncer background color */
-    val backgroundColor by
-        windowRootViewBlurInteractor.isBlurCurrentlySupported
-            .map { Color(applicationContext.surfaceColor(it)) }
+    /** Whether to add a shadow to the bouncer overlay. */
+    val addShadow by
+        combine(
+                sceneInteractor.currentOverlays,
+                windowRootViewBlurInteractor.isBlurCurrentlySupported,
+            ) { overlays, isBlurSupported ->
+                (Overlays.NotificationsShade in overlays ||
+                    Overlays.QuickSettingsShade in overlays) && !isBlurSupported
+            }
             .hydratedStateOf(
-                "backgroundColor",
-                Color(
-                    applicationContext.surfaceColor(
-                        windowRootViewBlurInteractor.isBlurCurrentlySupported.value
-                    )
-                ),
+                initialValue =
+                    (Overlays.NotificationsShade in sceneInteractor.currentOverlays.value ||
+                        Overlays.QuickSettingsShade in sceneInteractor.currentOverlays.value) &&
+                        !windowRootViewBlurInteractor.isBlurCurrentlySupported.value
             )
 
-    private val _isInputEnabled = MutableStateFlow(authenticationInteractor.lockoutEndTime == null)
-    private val isInputEnabled: StateFlow<Boolean> = _isInputEnabled.asStateFlow()
+    private var isInputEnabled: Boolean by
+        mutableStateOf(authenticationInteractor.lockoutEndTime == null)
 
     private val authenticationMethod: AuthenticationMethodModel? by
         authenticationInteractor.authenticationMethod
@@ -228,13 +250,16 @@ constructor(
     val showSignInButton: Boolean
         get() = showSignInButton(authMethodViewModel)
 
-    val isSignInButtonEnabled: Boolean by
-        snapshotFlow { authMethodViewModel }
-            .filterNotNull()
-            .flatMapLatest { it.readyToTryAuthenticate }
-            .hydratedStateOf(
-                initialValue = authMethodViewModel?.readyToTryAuthenticate?.value ?: false
-            )
+    val isSignInButtonEnabled: Boolean
+        get() = authMethodViewModel?.readyToTryAuthenticate ?: false
+
+    val shouldShowSecureLockDeviceBiometricAuth: Boolean by
+        if (secureLockDevice() && secureLockDeviceFlexiglass()) {
+                secureLockDeviceInteractor.get().shouldShowBiometricAuth
+            } else {
+                flowOf(false)
+            }
+            .hydratedStateOf("shouldShowSecureLockDeviceBiometricAuth", false)
 
     /**
      * Whether the splitting the UI around the fold seam (where the hinge is on a foldable device)
@@ -243,8 +268,27 @@ constructor(
     val isFoldSplitRequired: Boolean
         get() = isFoldSplitRequired(authMethodViewModel)
 
+    /** Whether `FaceAuthRetryButton` should be composed. */
+    val isFaceAuthRetryButtonSupported: Boolean by
+        if (Flags.faceUnlockRetryButtonOnBouncer())
+                combine(
+                    pointerDeviceInteractor.isAnyPointerDeviceConnected,
+                    faceAuthInteractor.isFaceAuthEnabledAndEnrolledFlow,
+                    facePropertyInteractor.isSensorLocatedOnDisplay,
+                ) {
+                    isAnyPointerDeviceConnected,
+                    isFaceAuthEnabledAndEnrolled,
+                    isSensorLocatedOnDisplay ->
+                    isAnyPointerDeviceConnected &&
+                        !isSensorLocatedOnDisplay &&
+                        isFaceAuthEnabledAndEnrolled
+                }
+            else {
+                flowOf(false)
+            }
+            .hydratedStateOf("isRetryFaceAuthButtonSupported", false)
+
     override suspend fun onActivated(): Nothing {
-        bouncerInteractor.resetScale()
         coroutineScope {
             launch { message.activate() }
             launch {
@@ -275,6 +319,7 @@ constructor(
                             UserSwitcherDropdownItemViewModel(
                                 icon = Icon.Loaded(user.image, contentDescription = null),
                                 text = user.name,
+                                isSelected = user.isSelectionMarkerVisible,
                                 onClick = user.onClicked ?: {},
                             )
                         } +
@@ -309,7 +354,6 @@ constructor(
                         ::Pair,
                     )
                     .collect { (isOneHandedModeSupported, lastRecordedNotificationTouchPosition) ->
-                        _isOneHandedModeSupported.value = isOneHandedModeSupported
                         if (
                             isOneHandedModeSupported &&
                                 lastRecordedNotificationTouchPosition != null
@@ -343,7 +387,7 @@ constructor(
             launch {
                 message.isLockoutMessagePresent
                     .map { lockoutMessagePresent -> !lockoutMessagePresent }
-                    .collect { _isInputEnabled.value = it }
+                    .collect { isInputEnabled = it }
             }
 
             awaitCancellation()
@@ -366,26 +410,26 @@ constructor(
                 pinViewModelFactory.create(
                     authenticationMethod = authenticationMethod,
                     onIntentionalUserInput = ::onIntentionalUserInput,
-                    isInputEnabled = isInputEnabled,
+                    isInputEnabled = { isInputEnabled },
                     bouncerHapticPlayer = bouncerHapticPlayer,
                 )
             is AuthenticationMethodModel.Sim ->
                 pinViewModelFactory.create(
                     authenticationMethod = authenticationMethod,
                     onIntentionalUserInput = ::onIntentionalUserInput,
-                    isInputEnabled = isInputEnabled,
+                    isInputEnabled = { isInputEnabled },
                     bouncerHapticPlayer = bouncerHapticPlayer,
                 )
             is AuthenticationMethodModel.Password ->
                 passwordViewModelFactory.create(
                     onIntentionalUserInput = ::onIntentionalUserInput,
-                    isInputEnabled = isInputEnabled,
+                    isInputEnabled = { isInputEnabled },
                     bouncerHapticPlayer = bouncerHapticPlayer,
                 )
             is AuthenticationMethodModel.Pattern ->
                 patternViewModelFactory.create(
                     onIntentionalUserInput = ::onIntentionalUserInput,
-                    isInputEnabled = isInputEnabled,
+                    isInputEnabled = { isInputEnabled },
                     bouncerHapticPlayer = bouncerHapticPlayer,
                 )
             else -> null
@@ -394,9 +438,7 @@ constructor(
 
     private fun onIntentionalUserInput() {
         message.showDefaultMessage()
-        if (enableWeaverWarmup()) {
-            enqueueOnActivatedScope { authenticationInteractor.triggerAuthWarmUp() }
-        }
+        enqueueOnActivatedScope { authenticationInteractor.triggerAuthWarmUp() }
         bouncerInteractor.onIntentionalUserInput()
     }
 
@@ -490,9 +532,7 @@ constructor(
     }
 
     fun backgroundTap() {
-        if (!bouncerInteractor.isFalseBackgroundTap()) {
-            bouncerInteractor.onIntentionalUserInput()
-        }
+        bouncerInteractor.onBackgroundTap()
     }
 
     /*
@@ -511,6 +551,15 @@ constructor(
         if (keyguardMediaKeyInteractor.processMediaKeyEvent(keyEvent.nativeKeyEvent)) return true
         return authMethodViewModel?.onKeyEvent(keyEvent.type, keyEvent.nativeKeyEvent.keyCode)
             ?: false
+    }
+
+    fun onBouncerContentFocusChanged(hasFocus: Boolean) {
+        authMethodViewModel?.onBouncerContentFocusChanged(hasFocus)
+    }
+
+    fun onForgetPasswordClicked() {
+        // TODO b/529851384 Implement the opening pop up
+        onIntentionalUserInput()
     }
 
     fun onActionButtonClicked(actionButtonModel: BouncerActionButtonModel) {
@@ -541,11 +590,11 @@ constructor(
 
     /**
      * Handles back button clicks. Signs out the user or navigates back based on
-     * `shouldSignOutOnGoBack()`.
+     * `shouldSignOutOnGoBack`.
      */
     fun onGoBack() {
         enqueueOnActivatedScope {
-            if (shouldSignOutOnGoBack()) {
+            if (shouldSignOutOnGoBack) {
                 userLogoutInteractor.logOutToSystemUser()
             } else {
                 navigateBack()
@@ -556,14 +605,13 @@ constructor(
     /**
      * Checks if the user should be signed out when going back.
      *
-     * True if the user logged in, but not yet unlocked.
+     * True if logout is enabled, the device is provisioned, but the user's CE storage is not yet
+     * unlocked.
      *
      * @return True to sign out, false otherwise.
      */
-    suspend private fun shouldSignOutOnGoBack(): Boolean {
-        return userLogoutInteractor.isLogoutToSystemUserEnabled.value &&
-            userLockedInteractor.isCurrentUserStorageLocked()
-    }
+    val shouldSignOutOnGoBack: Boolean by
+        bouncerInteractor.shouldSignOutOnBouncerBack.hydratedStateOf(initialValue = false)
 
     private fun navigateBack() {
         sceneInteractor.hideOverlay(Overlays.Bouncer, "back button clicked")
@@ -587,6 +635,7 @@ constructor(
     data class UserSwitcherDropdownItemViewModel(
         val icon: Icon,
         val text: Text,
+        val isSelected: Boolean = false,
         val onClick: () -> Unit,
     )
 

@@ -16,6 +16,7 @@
 
 package android.window;
 
+import android.annotation.Hide;
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.annotation.TestApi;
@@ -23,18 +24,19 @@ import android.os.Binder;
 import android.os.IBinder;
 import android.os.Parcel;
 import android.os.Parcelable;
+import android.ravenwood.annotation.RavenwoodKeepWholeClass;
 
 /**
  * Interface for a window container to communicate with the window manager. This also acts as a
  * token.
- * @hide
  */
 @TestApi
+@RavenwoodKeepWholeClass
 public final class WindowContainerToken implements Parcelable {
 
     private final IWindowContainerToken mRealToken;
 
-    /** @hide */
+    @Hide
     public WindowContainerToken(IWindowContainerToken realToken) {
         mRealToken = realToken;
     }
@@ -42,8 +44,8 @@ public final class WindowContainerToken implements Parcelable {
     /**
      * Creates a token to represent a container-like entity that isn't backed by an
      * actual WM window (eg. a SCVH that should be animated as part of a transition).
-     * @hide
      */
+    @Hide
     public static WindowContainerToken createProxy(@NonNull String name) {
         final Binder tmp = new Binder(name);
         return new WindowContainerToken(new IWindowContainerToken() {
@@ -58,7 +60,7 @@ public final class WindowContainerToken implements Parcelable {
         mRealToken = IWindowContainerToken.Stub.asInterface(in.readStrongBinder());
     }
 
-    /** @hide */
+    @Hide
     public IBinder asBinder() {
         return mRealToken.asBinder();
     }

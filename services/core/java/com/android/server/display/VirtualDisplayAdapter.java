@@ -64,7 +64,6 @@ import android.view.SurfaceControl;
 import com.android.internal.R;
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.server.display.brightness.BrightnessUtils;
-import com.android.server.display.feature.DisplayManagerFlags;
 import com.android.server.display.feature.flags.Flags;
 import com.android.server.display.utils.DebugTransactionDetails;
 
@@ -109,13 +108,14 @@ public class VirtualDisplayAdapter extends DisplayAdapter {
 
     // Called with SyncRoot lock held.
     public VirtualDisplayAdapter(DisplayManagerService.SyncRoot syncRoot,
-            Context context, Handler handler, Listener listener, DisplayManagerFlags featureFlags) {
+            Context context, Handler handler, Listener listener) {
         this(syncRoot, context, handler, listener, new SurfaceControlDisplayFactory() {
             @Override
             public IBinder createDisplay(String name, boolean secure, boolean optimizeForPower,
-                    String uniqueId, int ownerUid, float requestedRefreshRate) {
+                    String uniqueId, int ownerUid, boolean includeContentFromAllUids,
+                    float requestedRefreshRate) {
                 return DisplayControl.createVirtualDisplay(name, secure, optimizeForPower, uniqueId,
-                        ownerUid, requestedRefreshRate);
+                        ownerUid, includeContentFromAllUids, requestedRefreshRate);
             }
 
             @Override
@@ -127,15 +127,14 @@ public class VirtualDisplayAdapter extends DisplayAdapter {
             public void setDisplayPowerMode(IBinder displayToken, int mode) {
                 SurfaceControl.setDisplayPowerMode(displayToken, mode);
             }
-        }, featureFlags);
+        });
     }
 
     @VisibleForTesting
     VirtualDisplayAdapter(DisplayManagerService.SyncRoot syncRoot,
             Context context, Handler handler, Listener listener,
-            SurfaceControlDisplayFactory surfaceControlDisplayFactory,
-            DisplayManagerFlags featureFlags) {
-        super(syncRoot, context, handler, listener, TAG, featureFlags);
+            SurfaceControlDisplayFactory surfaceControlDisplayFactory) {
+        super(syncRoot, context, handler, listener, TAG);
         mHandler = handler;
         mSurfaceControlDisplayFactory = surfaceControlDisplayFactory;
 
@@ -153,6 +152,7 @@ public class VirtualDisplayAdapter extends DisplayAdapter {
 
     /**
      * Create a virtual display
+     *
      * @param callback The callback
      * @param projection The media projection
      * @param ownerUid The UID of the package creating a display
@@ -161,11 +161,14 @@ public class VirtualDisplayAdapter extends DisplayAdapter {
      * @param surface The surface
      * @param flags The flags
      * @param virtualDisplayConfig The config
+     * @param includeContentFromAllUids The flag that controls whether the content from
+     *                               another app should be included in the display.
      * @return The display device created
      */
     public DisplayDevice createVirtualDisplayLocked(IVirtualDisplayCallback callback,
             IMediaProjection projection, int ownerUid, String ownerPackageName, String uniqueId,
-            Surface surface, int flags, VirtualDisplayConfig virtualDisplayConfig) {
+            Surface surface, int flags, VirtualDisplayConfig virtualDisplayConfig,
+            boolean includeContentFromAllUids) {
         IBinder appToken = callback.asBinder();
         if (mVirtualDisplayDevices.containsKey(appToken)) {
             Slog.wtfStack(TAG,
@@ -195,7 +198,8 @@ public class VirtualDisplayAdapter extends DisplayAdapter {
         // As a result, such displays should optimize for power instead of performance when it is
         // powered on.
         IBinder displayToken = mSurfaceControlDisplayFactory.createDisplay(name, secure, neverBlank,
-                uniqueId, ownerUid, virtualDisplayConfig.getRequestedRefreshRate());
+                uniqueId, ownerUid, includeContentFromAllUids,
+                virtualDisplayConfig.getRequestedRefreshRate());
         MediaProjectionCallback mediaProjectionCallback =  null;
         if (projection != null) {
             mediaProjectionCallback = new MediaProjectionCallback(appToken);
@@ -296,12 +300,14 @@ public class VirtualDisplayAdapter extends DisplayAdapter {
      * <p>The unique index is incremented for every virtual display unique ID generation and serves
      * for differentiating between displays with the same name created by the same owner.</p>
      */
+    // LINT.IfChange(generate_display_unique_id)
     static String generateDisplayUniqueId(String packageName, int uid,
             VirtualDisplayConfig config) {
         return UNIQUE_ID_PREFIX + packageName + ((config.getUniqueId() != null)
                 ? (":" + config.getUniqueId())
                 : ("," + uid + "," + config.getName() + "," + sNextUniqueIndex.getAndIncrement()));
     }
+    // LINT.ThenChange(/packages/apps/Settings/src/com/android/settings/connecteddevice/display/WirelessDisplaysPreferenceViewModel.kt:is_matching_wireless_display)
 
     private void handleMediaProjectionStoppedLocked(IBinder appToken) {
         VirtualDisplayDevice device = mVirtualDisplayDevices.get(appToken);
@@ -403,7 +409,10 @@ public class VirtualDisplayAdapter extends DisplayAdapter {
                 mDisplayState = Display.STATE_UNKNOWN;
             }
             mPendingChanges |= PENDING_SURFACE_CHANGE;
-            mDisplayIdToMirror = virtualDisplayConfig.getDisplayIdToMirror();
+            VirtualDisplayConfig.MirroringDisplayConfig mirroringConfig =
+                    virtualDisplayConfig.getMirroringDisplayConfig();
+            mDisplayIdToMirror = mirroringConfig != null ? mirroringConfig.getDisplayIdToMirror()
+                    : Display.DEFAULT_DISPLAY;
             mIsWindowManagerMirroring = virtualDisplayConfig.isWindowManagerMirroringEnabled();
             mHasUniqueId = virtualDisplayConfig.getUniqueId() != null;
         }
@@ -624,8 +633,11 @@ public class VirtualDisplayAdapter extends DisplayAdapter {
                 if ((mFlags & VIRTUAL_DISPLAY_FLAG_PUBLIC) == 0) {
                     mInfo.flags |= DisplayDeviceInfo.FLAG_PRIVATE;
                 }
-                if ((mFlags & VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR) == 0
-                        && (mFlags & VIRTUAL_DISPLAY_FLAG_ALLOWS_CONTENT_MODE_SWITCH) == 0) {
+                if ((mFlags & VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR) != 0) {
+                    if (Flags.showLockScreenOnPrivateMirrorDisplays()) {
+                        mInfo.flags |= DisplayDeviceInfo.FLAG_AUTO_MIRROR;
+                    }
+                } else if ((mFlags & VIRTUAL_DISPLAY_FLAG_ALLOWS_CONTENT_MODE_SWITCH) == 0) {
                     mInfo.flags |= DisplayDeviceInfo.FLAG_OWN_CONTENT_ONLY;
                 }
                 if ((mFlags & VIRTUAL_DISPLAY_FLAG_ALLOWS_CONTENT_MODE_SWITCH) != 0) {
@@ -814,6 +826,8 @@ public class VirtualDisplayAdapter extends DisplayAdapter {
          *                         performance when it is on.
          * @param uniqueId The unique ID for the display.
          * @param ownerUid The owner Uid for the display.
+         * @param includeContentFromAllUids The flag that controls whether the content that is
+         *                              owned by another app is included in the display.
          * @param requestedRefreshRate
          *     The refresh rate, frames per second, to request on the virtual display.
          *     It should be a divisor of refresh rate of the leader physical display
@@ -823,7 +837,8 @@ public class VirtualDisplayAdapter extends DisplayAdapter {
          * @return The token reference for the display in SurfaceFlinger.
          */
         IBinder createDisplay(String name, boolean secure, boolean optimizeForPower,
-                String uniqueId, int ownerUid, float requestedRefreshRate);
+                String uniqueId, int ownerUid, boolean includeContentFromAllUids,
+                float requestedRefreshRate);
 
         /**
          * Destroy a display in SurfaceFlinger.

@@ -27,21 +27,28 @@ import static org.junit.Assert.assertThrows;
 import android.app.AppInteractionAttribution;
 import android.app.Notification;
 import android.app.PendingIntent;
-import android.companion.DeviceId;
-import android.companion.virtual.CompanionDeviceId;
+import android.companion.virtualdevice.flags.Flags;
 import android.content.Intent;
 import android.graphics.Color;
 import android.os.Parcel;
+import android.platform.test.annotations.DisableFlags;
+import android.platform.test.annotations.EnableFlags;
+import android.platform.test.flag.junit.SetFlagsRule;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 
+import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
 import java.util.List;
 
+@android.platform.test.annotations.DisabledOnRavenwood
 @RunWith(AndroidJUnit4.class)
 public class ComputerControlSessionParamsTest {
+
+    @Rule
+    public final SetFlagsRule mSetFlagsRule = new SetFlagsRule();
 
     private static final String SESSION_NAME = "ComputerControlSessionName";
     private static final String TARGET_PACKAGE_1 = "com.android.foo";
@@ -52,15 +59,11 @@ public class ComputerControlSessionParamsTest {
             new AppInteractionAttribution.Builder(
                     AppInteractionAttribution.INTERACTION_TYPE_USER_QUERY)
                     .build();
-    private static final DeviceId DEVICE_ID = new DeviceId.Builder()
-            .setCustomId(SESSION_NAME)
-            .build();
-    private static final CompanionDeviceId COMPANION_DEVICE_ID = new CompanionDeviceId(DEVICE_ID);
     private static final String NOTIFICATION_CHANNEL_ID = "TEST_CHANNEL_ID";
     private static final int NOTIFICATION_ID = 5;
     private static final String NOTIFICATION_TAG = "TEST_NOTIFICATION_TAG";
-    private static final ComputerControlSessionParams.NotificationParams NOTIFICATION_PARAMS =
-            new ComputerControlSessionParams.NotificationParams.Builder(
+    private static final ComputerControlNotificationParams NOTIFICATION_PARAMS =
+            new ComputerControlNotificationParams.Builder(
                     new Notification.Builder(getApplicationContext(), NOTIFICATION_CHANNEL_ID)
                             .setOngoing(true)
                             .setContentTitle("Hello")
@@ -71,24 +74,22 @@ public class ComputerControlSessionParamsTest {
                     .setNotificationTag(NOTIFICATION_TAG)
                     .build();
 
+    private static final PendingIntent PREVIEW_INTENT = PendingIntent.getActivity(
+            getApplicationContext(),
+            0,
+            new Intent("PREVIEW"),
+            PendingIntent.FLAG_IMMUTABLE);
+
     @Test
     public void parcelable_shouldRecreateSuccessfully() {
-        PendingIntent previewIntent =
-                PendingIntent.getActivity(
-                        getApplicationContext(),
-                        0,
-                        new Intent("PREVIEW"),
-                        PendingIntent.FLAG_IMMUTABLE);
-
         ComputerControlSessionParams originalParams =
                 new ComputerControlSessionParams.Builder()
                         .setName(SESSION_NAME)
                         .setTargetComputerControlVersion(
                                 MIN_COMPUTER_CONTROL_VERSION_FOR_ANDROID_17)
                         .setTargetPackageNames(TARGET_PACKAGE_NAMES)
-                        .setPreviewIntent(previewIntent)
+                        .setPreviewIntent(PREVIEW_INTENT)
                         .setAppInteractionAttribution(APP_INTERACTION_ATTRIBUTION)
-                        .setCompanionDeviceId(COMPANION_DEVICE_ID)
                         .setNotificationParams(NOTIFICATION_PARAMS)
                         .build();
         Parcel parcel = Parcel.obtain();
@@ -101,10 +102,9 @@ public class ComputerControlSessionParamsTest {
         assertThat(params.getTargetComputerControlVersion())
                 .isEqualTo(MIN_COMPUTER_CONTROL_VERSION_FOR_ANDROID_17);
         assertThat(params.getTargetPackageNames()).containsExactlyElementsIn(TARGET_PACKAGE_NAMES);
-        assertThat(params.getPreviewIntent()).isEqualTo(previewIntent);
+        assertThat(params.getPreviewIntent()).isEqualTo(PREVIEW_INTENT);
         assertThat(params.getAppInteractionAttribution()).isEqualTo(APP_INTERACTION_ATTRIBUTION);
-        assertThat(params.getCompanionDeviceId().getDeviceId()).isEqualTo(DEVICE_ID);
-        ComputerControlSessionParams.NotificationParams notificationParams =
+        ComputerControlNotificationParams notificationParams =
                 params.getNotificationParams();
         assertThat(notificationParams.getNotificationId()).isEqualTo(NOTIFICATION_ID);
         assertThat(notificationParams.getNotificationTag()).isEqualTo(NOTIFICATION_TAG);
@@ -130,22 +130,15 @@ public class ComputerControlSessionParamsTest {
         assertThat(params.getName()).isEqualTo(SESSION_NAME);
         assertThat(params.getTargetPackageNames()).containsExactlyElementsIn(TARGET_PACKAGE_NAMES);
         assertThat(params.getPreviewIntent()).isNull();
-        assertThat(params.getCompanionDeviceId()).isNull();
     }
 
     @Test
     public void parcelable_unsetAppInteractionAttribution_shouldRecreateSuccessfully() {
-        PendingIntent previewIntent =
-                PendingIntent.getActivity(
-                        getApplicationContext(),
-                        0,
-                        new Intent("PREVIEW"),
-                        PendingIntent.FLAG_IMMUTABLE);
         ComputerControlSessionParams originalParams =
                 new ComputerControlSessionParams.Builder()
                         .setName(SESSION_NAME)
                         .setTargetPackageNames(TARGET_PACKAGE_NAMES)
-                        .setPreviewIntent(previewIntent)
+                        .setPreviewIntent(PREVIEW_INTENT)
                         .setAppInteractionAttribution(null)
                         .build();
         Parcel parcel = Parcel.obtain();
@@ -156,23 +149,17 @@ public class ComputerControlSessionParamsTest {
                 ComputerControlSessionParams.CREATOR.createFromParcel(parcel);
         assertThat(params.getName()).isEqualTo(SESSION_NAME);
         assertThat(params.getTargetPackageNames()).containsExactlyElementsIn(TARGET_PACKAGE_NAMES);
-        assertThat(params.getPreviewIntent()).isEqualTo(previewIntent);
+        assertThat(params.getPreviewIntent()).isEqualTo(PREVIEW_INTENT);
         assertThat(params.getAppInteractionAttribution()).isNull();
     }
 
     @Test
     public void parcelable_unsetNotificationParams_shouldRecreateSuccessfully() {
-        PendingIntent previewIntent =
-                PendingIntent.getActivity(
-                        getApplicationContext(),
-                        0,
-                        new Intent("PREVIEW"),
-                        PendingIntent.FLAG_IMMUTABLE);
         ComputerControlSessionParams originalParams =
                 new ComputerControlSessionParams.Builder()
                         .setName(SESSION_NAME)
                         .setTargetPackageNames(TARGET_PACKAGE_NAMES)
-                        .setPreviewIntent(previewIntent)
+                        .setPreviewIntent(PREVIEW_INTENT)
                         .build();
         Parcel parcel = Parcel.obtain();
         originalParams.writeToParcel(parcel, 0);
@@ -182,7 +169,7 @@ public class ComputerControlSessionParamsTest {
                 ComputerControlSessionParams.CREATOR.createFromParcel(parcel);
         assertThat(params.getName()).isEqualTo(SESSION_NAME);
         assertThat(params.getTargetPackageNames()).containsExactlyElementsIn(TARGET_PACKAGE_NAMES);
-        assertThat(params.getPreviewIntent()).isEqualTo(previewIntent);
+        assertThat(params.getPreviewIntent()).isEqualTo(PREVIEW_INTENT);
         assertThat(params.getNotificationParams()).isNull();
     }
 
@@ -199,6 +186,7 @@ public class ComputerControlSessionParamsTest {
                         .setTargetPackageNames(
                                 List.of("com.app1", "com.app2", "com.app3", "com.app4", "com.app5",
                                         "com.app6", "com.app7"))
+                        .setPreviewIntent(PREVIEW_INTENT)
                         .build());
     }
 
@@ -232,9 +220,10 @@ public class ComputerControlSessionParamsTest {
     }
 
     @Test
-    public void build_withNullPreviewIntent_setsPreviewIntentToNull() {
-        ComputerControlSessionParams params =
-                new ComputerControlSessionParams.Builder()
+    public void build_withNullPreviewIntent_throwsException() {
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> new ComputerControlSessionParams.Builder()
                         .setName(SESSION_NAME)
                         .setTargetComputerControlVersion(
                                 MIN_COMPUTER_CONTROL_VERSION_FOR_ANDROID_17)
@@ -242,9 +231,7 @@ public class ComputerControlSessionParamsTest {
                         .setAppInteractionAttribution(APP_INTERACTION_ATTRIBUTION)
                         .setNotificationParams(NOTIFICATION_PARAMS)
                         .setPreviewIntent(null)
-                        .build();
-
-        assertThat(params.getPreviewIntent()).isNull();
+                        .build());
     }
 
     @Test
@@ -260,22 +247,6 @@ public class ComputerControlSessionParamsTest {
 
         // Ensure this doesn't throw for backwards compatibility with v4
         assertThat(params.getAppInteractionAttribution()).isNull();
-    }
-
-    @Test
-    public void build_withNullCompanionDeviceId_setsCompanionDeviceIdToNull() {
-        ComputerControlSessionParams params =
-                new ComputerControlSessionParams.Builder()
-                        .setName(SESSION_NAME)
-                        .setTargetComputerControlVersion(
-                                MIN_COMPUTER_CONTROL_VERSION_FOR_ANDROID_17)
-                        .setTargetPackageNames(TARGET_PACKAGE_NAMES)
-                        .setCompanionDeviceId(null)
-                        .setNotificationParams(NOTIFICATION_PARAMS)
-                        .setAppInteractionAttribution(APP_INTERACTION_ATTRIBUTION)
-                        .build();
-
-        assertThat(params.getCompanionDeviceId()).isNull();
     }
 
     @Test
@@ -301,6 +272,7 @@ public class ComputerControlSessionParamsTest {
                                 .setNotificationParams(NOTIFICATION_PARAMS)
                                 .setTargetComputerControlVersion(
                                         MIN_COMPUTER_CONTROL_VERSION_FOR_ANDROID_17)
+                                .setPreviewIntent(PREVIEW_INTENT)
                                 .build());
     }
 
@@ -315,20 +287,7 @@ public class ComputerControlSessionParamsTest {
                                 .setAppInteractionAttribution(APP_INTERACTION_ATTRIBUTION)
                                 .setTargetComputerControlVersion(
                                         MIN_COMPUTER_CONTROL_VERSION_FOR_ANDROID_17)
-                                .build());
-    }
-
-    @Test
-    public void build_withCompanionDeviceId_targetComputerControlVersionUnder5_throwsException() {
-        assertThrows(
-                IllegalArgumentException.class,
-                () ->
-                        new ComputerControlSessionParams.Builder()
-                                .setName(SESSION_NAME)
-                                .setTargetPackageNames(TARGET_PACKAGE_NAMES)
-                                .setTargetComputerControlVersion(
-                                        MIN_COMPUTER_CONTROL_VERSION_FOR_ANDROID_17 - 1)
-                                .setCompanionDeviceId(COMPANION_DEVICE_ID)
+                                .setPreviewIntent(PREVIEW_INTENT)
                                 .build());
     }
 
@@ -337,7 +296,7 @@ public class ComputerControlSessionParamsTest {
         assertThrows(
                 IllegalArgumentException.class,
                 () ->
-                        new ComputerControlSessionParams.NotificationParams.Builder(
+                        new ComputerControlNotificationParams.Builder(
                                 new Notification.Builder(getApplicationContext(),
                                         NOTIFICATION_CHANNEL_ID)
                                         .setSmallIcon(android.R.drawable.sym_def_app_icon)
@@ -350,7 +309,67 @@ public class ComputerControlSessionParamsTest {
         assertThrows(
                 NullPointerException.class,
                 () ->
-                        new ComputerControlSessionParams.NotificationParams.Builder(null,
+                        new ComputerControlNotificationParams.Builder(null,
                                 NOTIFICATION_ID));
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_COMPUTER_CONTROL_CROSS_DEVICE_AUTHENTICATION)
+    public void build_withRemoteDeviceAuthToken_flagEnabled_version6_succeeds() {
+        byte[] payload = new byte[]{1, 2, 3};
+        ComputerControlSessionParams params =
+                new ComputerControlSessionParams.Builder()
+                        .setName(SESSION_NAME)
+                        .setTargetComputerControlVersion(6)
+                        .setTargetPackageNames(TARGET_PACKAGE_NAMES)
+                        .setPreviewIntent(PREVIEW_INTENT)
+                        .setAppInteractionAttribution(APP_INTERACTION_ATTRIBUTION)
+                        .setNotificationParams(NOTIFICATION_PARAMS)
+                        .setRemoteDeviceAuthToken(payload)
+                        .build();
+
+        assertThat(params.getRemoteDeviceAuthToken()).isEqualTo(payload);
+
+        Parcel parcel = Parcel.obtain();
+        params.writeToParcel(parcel, 0);
+        parcel.setDataPosition(0);
+
+        ComputerControlSessionParams recreatedParams =
+                ComputerControlSessionParams.CREATOR.createFromParcel(parcel);
+        assertThat(recreatedParams.getRemoteDeviceAuthToken()).isEqualTo(payload);
+    }
+
+    @Test
+    @EnableFlags(Flags.FLAG_COMPUTER_CONTROL_CROSS_DEVICE_AUTHENTICATION)
+    public void build_withRemoteDeviceAuthToken_flagEnabled_version5_throwsException() {
+        byte[] payload = new byte[]{1, 2, 3};
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> new ComputerControlSessionParams.Builder()
+                        .setName(SESSION_NAME)
+                        .setTargetComputerControlVersion(5)
+                        .setTargetPackageNames(TARGET_PACKAGE_NAMES)
+                        .setPreviewIntent(PREVIEW_INTENT)
+                        .setAppInteractionAttribution(APP_INTERACTION_ATTRIBUTION)
+                        .setNotificationParams(NOTIFICATION_PARAMS)
+                        .setRemoteDeviceAuthToken(payload)
+                        .build());
+    }
+
+    @Test
+    @DisableFlags(Flags.FLAG_COMPUTER_CONTROL_CROSS_DEVICE_AUTHENTICATION)
+    public void build_withRemoteDeviceAuthToken_flagDisabled_version6_throwsException() {
+        byte[] payload = new byte[]{1, 2, 3};
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> new ComputerControlSessionParams.Builder()
+                        .setName(SESSION_NAME)
+                        .setTargetComputerControlVersion(6)
+                        .setTargetPackageNames(TARGET_PACKAGE_NAMES)
+                        .setPreviewIntent(PREVIEW_INTENT)
+                        .setAppInteractionAttribution(APP_INTERACTION_ATTRIBUTION)
+                        .setNotificationParams(NOTIFICATION_PARAMS)
+                        .setRemoteDeviceAuthToken(payload)
+                        .build());
     }
 }
