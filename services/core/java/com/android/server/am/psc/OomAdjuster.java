@@ -1309,13 +1309,13 @@ public abstract class OomAdjuster {
                 numBServices++;
                 for (int s = psr.numberOfRunningServices() - 1; s >= 0; s--) {
                     ServiceRecordInternal sr = psr.getRunningServiceInternalAt(s);
-                    if (DEBUG_OOM_ADJ) Slog.d(TAG,"app.processName = " + app.processName
+                    if (DEBUG) Slog.d(TAG,"app.processName = " + app.processName
                             + " serviceb = " + app.isServiceB() + " s = " + s + " sr.lastActivity = "
                             + sr.getLastActivity() + " packageName = " + app.getPackageName()
                             + " IsolationHostProcessName = " + sr.getIsolationHostProcess().processName);
                     if (SystemClock.uptimeMillis() - sr.getLastActivity()
                             < mMinBServiceAgingTime) {
-                        if (DEBUG_OOM_ADJ) {
+                        if (DEBUG) {
                             Slog.d(TAG,"Not aged enough!!!");
                         }
                         continue;
@@ -1329,7 +1329,7 @@ public abstract class OomAdjuster {
                     }
                 }
             }
-            if (DEBUG_OOM_ADJ && selectedAppRecord != null) Slog.d(TAG,
+            if (DEBUG && selectedAppRecord != null) Slog.d(TAG,
                     "Identified app.processName = " + selectedAppRecord.processName
                     + " app.pid = " + selectedAppRecord.getPid());
             // final ProcessRecordInternal app = lruList.get(i);
@@ -1449,10 +1449,10 @@ public abstract class OomAdjuster {
         }
         if ((numBServices > mBServiceAppThreshold) && mCallback.allowLowerMemLevelLocked()
                 && (selectedAppRecord != null)) {
-            ProcessList.setOomAdj(selectedAppRecord.getPid(), selectedAppRecord.uid,
-                    CACHED_APP_MAX_ADJ);
+            mCallback.setOomAdj(selectedAppRecord.getPid(), selectedAppRecord.uid,
+                    CACHED_APP_MAX_ADJ, /* forLmkdOnly= */ false);
             selectedAppRecord.setSetAdj(selectedAppRecord.getCurAdj());
-            if (DEBUG_OOM_ADJ) Slog.d(TAG,"app.processName = " + selectedAppRecord.processName
+            if (DEBUG) Slog.d(TAG,"app.processName = " + selectedAppRecord.processName
                         + " app.pid = " + selectedAppRecord.getPid() + " is moved to higher adj");
         }
 
