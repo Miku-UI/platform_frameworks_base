@@ -29,6 +29,7 @@
 
 package android.util;
 
+import android.annotation.Hide;
 import android.app.ActivityThread;
 import android.content.Context;
 import android.graphics.BLASTBufferQueue;
@@ -40,7 +41,7 @@ import dalvik.system.PathClassLoader;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
 
-/** @hide */
+@Hide
 public class BoostFramework {
 
     private static final String TAG = "BoostFramework";
@@ -55,7 +56,7 @@ public class BoostFramework {
     public final int board_first_api_lvl = SystemProperties.getInt("ro.board.first_api_level", 0);
     public final int board_api_lvl = SystemProperties.getInt("ro.board.api_level", 0);
 
-/** @hide */
+    @Hide
     private static boolean sIsLoaded = false;
     private static Class<?> sPerfClass = null;
     private static Method sAcquireFunc = null;
@@ -83,7 +84,7 @@ public class BoostFramework {
 
     private static boolean sIsSupported = false;
 
-/** @hide */
+    @Hide
     private Object mPerf = null;
     private Object mUxPerf = null;
 
@@ -175,7 +176,7 @@ public class BoostFramework {
         public static final int PREPROAPP = 4;
     };
 
-/** @hide */
+    @Hide
     public BoostFramework() {
         initFunctions(ActivityThread.currentActivityThread().getSystemContext());
 
@@ -192,12 +193,12 @@ public class BoostFramework {
         }
     }
 
-/** @hide */
+    @Hide
     public BoostFramework(Context context) {
         this(context, false);
     }
 
-/** @hide */
+    @Hide
     public BoostFramework(Context context, boolean isTrusted) {
         initFunctions(context);
 
@@ -222,7 +223,7 @@ public class BoostFramework {
         }
     }
 
-/** @hide */
+    @Hide
     public BoostFramework(boolean isUntrustedDomain) {
         initFunctions(ActivityThread.currentActivityThread().getSystemContext());
 
@@ -336,7 +337,7 @@ public class BoostFramework {
         }
     }
 
-/** @hide */
+    @Hide
     public int perfLockAcquire(int duration, int... list) {
         int ret = -1;
         if (!sIsSupported){
@@ -353,7 +354,7 @@ public class BoostFramework {
         return ret;
     }
 
-/** @hide */
+    @Hide
     public int perfLockRelease() {
         int ret = -1;
         if (!sIsSupported){
@@ -370,7 +371,7 @@ public class BoostFramework {
         return ret;
     }
 
-/** @hide */
+    @Hide
     public int perfLockReleaseHandler(int handle) {
         int ret = -1;
         if (!sIsSupported){
@@ -387,17 +388,17 @@ public class BoostFramework {
         return ret;
     }
 
-/** @hide */
+    @Hide
     public int perfHint(int hint, String userDataStr) {
         return perfHint(hint, userDataStr, -1, -1);
     }
 
-/** @hide */
+    @Hide
     public int perfHint(int hint, String userDataStr, int userData) {
         return perfHint(hint, userDataStr, userData, -1);
     }
 
-/** @hide */
+    @Hide
     public int perfHint(int hint, String userDataStr, int userData1, int userData2) {
         int ret = -1;
         if (!sIsSupported){
@@ -414,7 +415,7 @@ public class BoostFramework {
         return ret;
     }
 
-/** @hide */
+    @Hide
     public double getPerfHalVersion() {
         double retVal = PERF_HAL_V22;
         if (!sIsSupported){
@@ -431,7 +432,7 @@ public class BoostFramework {
         return retVal;
     }
 
-/** @hide */
+    @Hide
     public int perfGetFeedback(int req, String pkg_name) {
         int ret = -1;
         if (!sIsSupported){
@@ -448,7 +449,7 @@ public class BoostFramework {
         return ret;
     }
 
-/** @hide */
+    @Hide
     public int perfGetFeedbackExtn(int req, String pkg_name, int numArgs, int... list) {
         int ret = -1;
         if (!sIsSupported){
@@ -465,7 +466,7 @@ public class BoostFramework {
         return ret;
     }
 
-/** @hide */
+    @Hide
     public int perfIOPrefetchStart(int pid, String pkgName, String codePath) {
         int ret = -1;
         if (!sIsSupported){
@@ -487,7 +488,7 @@ public class BoostFramework {
         return ret;
     }
 
-/** @hide */
+    @Hide
     public int perfIOPrefetchStop() {
         int ret = -1;
         if (!sIsSupported){
@@ -502,12 +503,12 @@ public class BoostFramework {
         return ret;
     }
 
-/** @hide */
+    @Hide
     public int perfUXEngine_events(int opcode, int pid, String pkgName, int lat) {
         return perfUXEngine_events(opcode, pid, pkgName, lat, null);
      }
 
-/** @hide */
+    @Hide
     public int perfUXEngine_events(int opcode, int pid, String pkgName, int lat, String codePath) {
         int ret = -1;
         if (!sIsSupported){
@@ -527,7 +528,7 @@ public class BoostFramework {
     }
 
 
-/** @hide */
+    @Hide
     public String perfUXEngine_trigger(int opcode) {
         String ret = null;
         if (!sIsSupported){
@@ -545,7 +546,7 @@ public class BoostFramework {
         return ret;
     }
 
-/** @hide */
+    @Hide
     public String perfSyncRequest(int opcode) {
         String ret = null;
         if (!sIsSupported){
@@ -563,7 +564,7 @@ public class BoostFramework {
         return ret;
     }
 
-/** @hide */
+    @Hide
     public String perfGetProp(String prop_name, String def_val) {
         String ret = "";
         if (!sIsSupported){
@@ -582,7 +583,7 @@ public class BoostFramework {
         return ret;
     }
 
-/** @hide */
+    @Hide
     public int perfLockAcqAndRelease(int handle, int duration, int numArgs,int reserveNumArgs, int... list) {
         int ret = -1;
         if (!sIsSupported){
@@ -599,12 +600,12 @@ public class BoostFramework {
         return ret;
     }
 
-/** @hide */
+    @Hide
     public void perfEvent(int eventId, String pkg_name) {
         perfEvent(eventId, pkg_name, 0);
     }
 
-/** @hide */
+    @Hide
     public void perfEvent(int eventId, String pkg_name, int numArgs, int... list) {
         if (!sIsSupported){
             return;
@@ -618,22 +619,22 @@ public class BoostFramework {
         }
     }
 
-/** @hide */
+    @Hide
     public int perfHintAcqRel(int handle, int hint, String pkg_name) {
         return perfHintAcqRel(handle, hint, pkg_name, -1, -1, 0);
     }
 
-/** @hide */
+    @Hide
     public int perfHintAcqRel(int handle, int hint, String pkg_name, int duration) {
         return perfHintAcqRel(handle, hint, pkg_name, duration, -1, 0);
     }
 
-/** @hide */
+    @Hide
     public int perfHintAcqRel(int handle, int hint, String pkg_name, int duration, int hintType) {
         return perfHintAcqRel(handle, hint, pkg_name, duration, hintType, 0);
     }
 
-/** @hide */
+    @Hide
     public int perfHintAcqRel(int handle, int hint, String pkg_name, int duration,
                               int hintType, int numArgs, int... list) {
         int ret = -1;
@@ -652,22 +653,22 @@ public class BoostFramework {
         return ret;
     }
 
-/** @hide */
+    @Hide
     public int perfHintRenew(int handle, int hint, String pkg_name) {
         return perfHintRenew(handle, hint, pkg_name, -1, -1, 0);
     }
 
-/** @hide */
+    @Hide
     public int perfHintRenew(int handle, int hint, String pkg_name, int duration) {
         return perfHintRenew(handle, hint, pkg_name, duration, -1, 0);
     }
 
-/** @hide */
+    @Hide
     public int perfHintRenew(int handle, int hint, String pkg_name, int duration, int hintType) {
         return perfHintRenew(handle, hint, pkg_name, duration, hintType, 0);
     }
 
-/** @hide */
+    @Hide
     public int perfHintRenew(int handle, int hint, String pkg_name, int duration,
                              int hintType, int numArgs, int... list) {
         int ret = -1;
@@ -686,11 +687,11 @@ public class BoostFramework {
         return ret;
     }
 
-    /** @hide */
+    @Hide
     public static class ScrollOptimizer {
-        /** @hide */
+        @Hide
         public static final int FLING_START = 1;
-        /** @hide */
+        @Hide
         public static final int FLING_END = 0;
         private static final String SCROLL_OPT_PROP = "ro.vendor.perf.scroll_opt";
         private static final String QXPERFORMANCE_JAR =
@@ -766,7 +767,7 @@ public class BoostFramework {
             }
         }
 
-        /** @hide */
+        @Hide
         public static void setFrameInterval(long frameIntervalNanos) {
             if (!sIsSupported){
                 return;
@@ -801,7 +802,7 @@ public class BoostFramework {
             initThread.start();
         }
 
-        /** @hide */
+        @Hide
         public static void disableOptimizer(boolean disabled) {
             if (!sIsSupported){
                 return;
@@ -815,7 +816,7 @@ public class BoostFramework {
             }
         }
 
-        /** @hide */
+        @Hide
         public static void setBLASTBufferQueue(BLASTBufferQueue blastBufferQueue) {
             if (!sIsSupported){
                 return;
@@ -829,7 +830,7 @@ public class BoostFramework {
             }
         }
 
-        /** @hide */
+        @Hide
         public static void setMotionType(int eventType) {
             if (!sIsSupported){
                 return;
@@ -843,7 +844,7 @@ public class BoostFramework {
             }
         }
 
-        /** @hide */
+        @Hide
         public static void setVsyncTime(long vsyncTimeNanos) {
             if (!sIsSupported){
                 return;
@@ -857,7 +858,7 @@ public class BoostFramework {
             }
         }
 
-        /** @hide */
+        @Hide
         public static void setUITaskStatus(boolean running) {
             if (!sIsSupported){
                 return;
@@ -871,7 +872,7 @@ public class BoostFramework {
             }
         }
 
-        /** @hide */
+        @Hide
         public static void setFlingFlag(int flag) {
             if (!sIsSupported){
                 return;
@@ -885,7 +886,7 @@ public class BoostFramework {
             }
         }
 
-        /** @hide */
+        @Hide
         public static boolean shouldUseVsync(boolean defaultVsyncFlag) {
             boolean useVsync = defaultVsyncFlag;
             if (!sIsSupported){
@@ -902,7 +903,7 @@ public class BoostFramework {
             return useVsync;
         }
 
-        /** @hide */
+        @Hide
         public static long getFrameDelay(long defaultDelay, long lastFrameTimeNanos) {
             long frameDelay = defaultDelay;
             if (!sIsSupported){
@@ -919,7 +920,7 @@ public class BoostFramework {
             return frameDelay;
         }
 
-        /** @hide */
+        @Hide
         public static long getAdjustedAnimationClock(long frameTimeNanos) {
             long newFrameTimeNanos = frameTimeNanos;
             if (!sIsSupported){

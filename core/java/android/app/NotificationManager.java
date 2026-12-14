@@ -3690,7 +3690,7 @@ public class NotificationManager {
         }
     }
 
-    /** @hide */
+    @Hide
     public void forceShowLedLight(int color) {
         final INotificationManager service = getService();
         try {
@@ -3808,7 +3808,7 @@ public class NotificationManager {
         });
     }
 
-    /** @hide */
+    @Hide
     public void forcePulseLedLight(int color, int onTime, int offTime) {
         final INotificationManager service = getService();
         try {

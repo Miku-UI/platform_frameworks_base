@@ -29,6 +29,7 @@
 
 package com.android.internal.app;
 
+import android.annotation.Hide;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
@@ -39,17 +40,17 @@ public class ActivityTrigger
 {
     private static final String TAG = "ActivityTrigger";
 
-    /** @hide */
+    @Hide
     public ActivityTrigger() {
         //Log.d(TAG, "ActivityTrigger initialized");
     }
 
-    /** @hide */
+    @Hide
     protected void finalize() {
         native_at_deinit();
     }
 
-    /** @hide */
+    @Hide
     public void activityStartTrigger(ApplicationInfo appInfo, int pid) {
         int reserved =0;
         String activity = null;
@@ -58,7 +59,7 @@ public class ActivityTrigger
         native_at_startApp(activity, reserved);
     }
 
-    /** @hide */
+    @Hide
     public void activityResumeTrigger(Intent intent, ActivityInfo acInfo,
             ApplicationInfo appInfo, boolean IsInFullScreen) {
         ComponentName cn = intent.getComponent();

@@ -1686,7 +1686,7 @@ public class Typeface {
         }
     }
 
-    /** @hide */
+    @Hide
     public static void updateDefaultFont(Resources res) {
         synchronized (SYSTEM_FONT_MAP_LOCK) {
             String familyName = res.getString(com.android.internal.R.string.config_bodyFontFamily);

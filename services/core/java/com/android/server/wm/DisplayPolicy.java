@@ -239,9 +239,7 @@ public class DisplayPolicy {
     private static boolean SILKY_SCROLLS_ENABLE = false;
     private static boolean isLowRAM = false;
 
-    /*
-     * @hide
-     */
+    @Hide
     BoostFramework mPerfBoostDrag = null;
     BoostFramework mPerfBoostFling = null;
     BoostFramework mPerfBoostPrefling = null;

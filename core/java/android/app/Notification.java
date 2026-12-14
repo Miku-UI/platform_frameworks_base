@@ -761,14 +761,14 @@ public class Notification implements Parcelable
 
     /**
      * Always show this notification as a ticker (used by status-bar lyric).
-     * @hide
      */
+    @Hide
     public static final int FLAG_ALWAYS_SHOW_TICKER = 0x01000000;
 
     /**
      * Update only the ticker of an existing notification (used by status-bar lyric).
-     * @hide
      */
+    @Hide
     public static final int FLAG_ONLY_UPDATE_TICKER = 0x02000000;
 
     /**

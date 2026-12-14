@@ -230,8 +230,8 @@ public class DynamicSystemClient {
 
     /**
      * Intent key: the Uri is a system image (.img), sparse or raw, not a gzip or zip payload.
-     * @hide
      */
+    @Hide
     public static final String KEY_SYSTEM_IMAGE = "KEY_SYSTEM_IMAGE";
 
     /**

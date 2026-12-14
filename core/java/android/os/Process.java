@@ -1389,10 +1389,10 @@ public class Process {
 
     /**
      * Sets the CPU affinity of the given thread.
-     * @hide
      * @param tid The identifier of the thread to change.
      * @param group The target group for this thread from THREAD_GROUP_*.
      */
+    @Hide
     public static final native void setThreadAffinity(int tid, int group);
 
     /**
@@ -1485,7 +1485,6 @@ public class Process {
 
     /**
      * Sets the scheduling group for processes in the same cgroup.procs of uid and pid
-     * @hide
      * @param uid The user identifier of the process to change.
      * @param pid The identifier of the process to change.
      * @param group The target group for this process from THREAD_GROUP_*.
@@ -1505,6 +1504,7 @@ public class Process {
      *
      * Always sets cpusets.
      */
+    @Hide
     public static final native void setCgroupProcsProcessGroup(int uid, int pid, int group, boolean dex2oat_only)
             throws IllegalArgumentException, SecurityException;
 

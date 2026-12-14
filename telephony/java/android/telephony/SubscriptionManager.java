@@ -3160,9 +3160,8 @@ public class SubscriptionManager {
      * @param slotIndex Logical SIM slot index.
      *
      * @see TelephonyManager.SimState
-     *
-     * @hide
      */
+    @Hide
     @TelephonyManager.SimState
     public static int getSimStateForSlotIndex(int slotIndex) {
         return TelephonyManager.getSimStateForSlotIndex(slotIndex);

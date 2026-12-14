@@ -6837,26 +6837,26 @@ public final class Settings {
 
         /**
          * Whether to enable Smart Pixels
-         * @hide
          */
+        @Hide
         public static final String SMART_PIXELS_ENABLE = "smart_pixels_enable";
 
         /**
          * Smart Pixels pattern
-         * @hide
          */
+        @Hide
         public static final String SMART_PIXELS_PATTERN = "smart_pixels_pattern";
 
         /**
          * Smart Pixels Shift Timeout
-         * @hide
          */
+        @Hide
         public static final String SMART_PIXELS_SHIFT_TIMEOUT = "smart_pixels_shift_timeout";
 
         /**
          * Whether Smart Pixels should enable on power saver mode
-         * @hide
          */
+        @Hide
         public static final String SMART_PIXELS_ON_POWER_SAVE = "smart_pixels_on_power_save";
 
         /**
@@ -6872,39 +6872,39 @@ public final class Settings {
 
         /**
          * Three Finger Gesture from Oppo
-         * @hide
          */
+        @Hide
         public static final String THREE_FINGER_GESTURE = "three_finger_gesture";
 
         /**
          * Whether StatusBar icons should use app icon
-         * @hide
          */
+        @Hide
         public static final String STATUSBAR_COLORED_ICONS = "statusbar_colored_icons";
 
         /**
          * Whether the QS / control-center header uses a user-selected image.
          * 0 = default art, 1 = custom image.
-         * @hide
          */
+        @Hide
         public static final String MIKU_QS_HEADER_CUSTOM = "miku_qs_header_custom";
 
         /**
          * Opacity of the QS header art, 0 (transparent) through 100 (opaque). Default 100.
-         * @hide
          */
+        @Hide
         public static final String MIKU_QS_HEADER_ALPHA = "miku_qs_header_alpha";
 
         /**
          * Bumped when the custom QS header image file changes so observers reload it.
-         * @hide
          */
+        @Hide
         public static final String MIKU_QS_HEADER_REVISION = "miku_qs_header_revision";
 
         /**
          * Absolute path of the published custom QS header image.
-         * @hide
          */
+        @Hide
         public static final String MIKU_QS_HEADER_PATH = "miku_qs_header_path";
 
         /**
@@ -13998,17 +13998,15 @@ public final class Settings {
         /**
          *  Enable statusbar double tap gesture on to put device to sleep
          *  0 = 0ff, 1 = on
-         *
-         * @hide
          */
+        @Hide
         @Readable
         public static final String DOUBLE_TAP_SLEEP_GESTURE = "double_tap_sleep_gesture";
 
         /**
          * Enable performance mode
-         *
-         * @hide
          */
+        @Hide
         @Readable
         public static final String CPU_PERFORMANCE_MODE = "cpu_performance_mode";
 
@@ -14018,24 +14016,23 @@ public final class Settings {
          *    <li> 0 = disabled </li>
          *    <li> 1 = enabled </li>
          * </ul>
-         *
-         * @hide
          */
+        @Hide
         @Readable
         public static final String STATUS_BAR_SHOW_LYRIC = "status_bar_show_lyric";
 
         /**
          * Whether to show media art on lockscreen.
          * Boolean setting. 0 = off, 1 = on.
-         * @hide
          */
+        @Hide
         @Readable
         public static final String LOCKSCREEN_MEDIA_METADATA = "lockscreen_media_metadata";
         
         /**
          * boolean value. toggles swipe up hint in gestural nav mode
-         * @hide
          */
+        @Hide
         public static final String NAVIGATION_BAR_HINT = "navigation_bar_hint";
 
         /**
