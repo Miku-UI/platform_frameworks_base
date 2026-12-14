@@ -2492,8 +2492,6 @@ public class CachedAppOptimizer {
 
         private boolean shouldOomAdjThrottleCompaction(ProcessRecord proc, int setAdj) {
             final String name = proc.processName;
-            final ProcessCachedOptimizerRecord opt = proc.mOptRecord;
-            CompactSource compactSource = opt.getReqCompactSource();
 
             // don't compact if the process has returned to perceptible
             // and this is only a cached/home/prev compaction
