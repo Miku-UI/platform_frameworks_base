@@ -21,7 +21,7 @@ import android.graphics.RectF
 import android.util.AttributeSet
 import android.view.Surface
 import android.widget.FrameLayout
-import com.android.systemui.biometrics.UdfpsDisplayModeProvider
+import com.android.systemui.auth.biometrics.fingerprint.udfps.UdfpsDisplayModeProvider
 import com.android.systemui.biometrics.UdfpsSurfaceView
 import com.android.systemui.res.R
 
