@@ -447,7 +447,12 @@ private fun ContentScope.SingleShade(
                 Box {
                     MikuQsHeaderArt(
                         viewModel = headerViewModel,
-                        modifier = Modifier.align(Alignment.TopCenter),
+                        modifier =
+                            Modifier.align(Alignment.TopCenter).drawPunchHole {
+                                notificationsPlaceholderViewModel.singleShadeRoundedRect(
+                                    with(density) { animatedScrimCornerRadius.toPx() }
+                                )
+                            },
                     )
                     MediaAndQqsLayout(
                     modifier =

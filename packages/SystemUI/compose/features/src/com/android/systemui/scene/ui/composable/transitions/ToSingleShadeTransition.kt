@@ -52,6 +52,7 @@ fun TransitionBuilder.toSingleShadeTransition(
         fade(QuickSettings.Elements.SplitShadeQuickSettings)
         fade(QuickSettings.Elements.FooterActions)
         if (isLargeScreenPortrait) {
+            fade(ShadeHeader.Elements.MikuQsHeaderArt)
             fade(QuickSettings.Elements.QuickQuickSettingsAndMedia)
             fade(Notifications.Elements.NotificationScrim)
             fade(Notifications.Elements.StackPlaceholder)
@@ -59,8 +60,10 @@ fun TransitionBuilder.toSingleShadeTransition(
     }
 
     fade(Shade.Elements.BackgroundScrim)
+    translate(ShadeHeader.Elements.MikuQsHeaderArt, Edge.Top)
 
     if (!isLargeScreenPortrait) {
+        fade(ShadeHeader.Elements.MikuQsHeaderArt)
         translate(Notifications.Elements.NotificationScrim, Edge.Top, false)
         fractionRange(start = .42f, easing = Easings.Legacy) {
             fade(Notifications.Elements.StackPlaceholder)

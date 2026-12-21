@@ -38,6 +38,7 @@ fun TransitionBuilder.quickSettingsToAlwaysOnDisplayTransition() {
         fade(ShadeHeader.Elements.AgentIcon)
         fade(ShadeHeader.Elements.Clock)
         fade(ShadeHeader.Elements.ShadeCarrierGroup)
+        fade(ShadeHeader.Elements.MikuQsHeaderArt)
         fade(QuickSettings.Elements.BrightnessSlider)
 
         // Fade out content in both read-only and edit modes

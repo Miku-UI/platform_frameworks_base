@@ -22,6 +22,7 @@ import com.android.compose.animation.scene.TransitionBuilder
 import com.android.systemui.notifications.ui.composable.Notifications
 import com.android.systemui.qs.shared.ui.QuickSettings
 import com.android.systemui.shade.ui.composable.Shade
+import com.android.systemui.shade.ui.composable.ShadeHeader
 import kotlin.time.Duration.Companion.milliseconds
 
 fun TransitionBuilder.shadeToAlwaysOnDisplayTransition() {
@@ -33,6 +34,7 @@ fun TransitionBuilder.shadeToAlwaysOnDisplayTransition() {
     // Fade out the shade elements first.
     fractionRange(end = 0.15f) {
         fade(Shade.Elements.ShadeHeader)
+        fade(ShadeHeader.Elements.MikuQsHeaderArt)
         fade(Shade.Elements.BackgroundScrim)
         fade(Notifications.Elements.StackPlaceholder)
         fade(QuickSettings.Elements.QuickQuickSettingsAndMedia)

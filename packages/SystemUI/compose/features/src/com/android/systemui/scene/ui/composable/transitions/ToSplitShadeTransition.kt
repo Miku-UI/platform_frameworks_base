@@ -17,6 +17,7 @@
 package com.android.systemui.scene.ui.composable.transitions
 
 import androidx.compose.animation.core.tween
+import com.android.compose.animation.scene.Edge
 import com.android.compose.animation.scene.TransitionBuilder
 import com.android.compose.animation.scene.UserActionDistance
 import com.android.systemui.media.remedia.ui.compose.Media
@@ -35,6 +36,8 @@ fun TransitionBuilder.toSplitShadeTransition(durationScale: Double = 1.0) {
 
     fractionRange(end = .33f) { fade(Shade.Elements.BackgroundScrim) }
 
+    translate(ShadeHeader.Elements.MikuQsHeaderArt, Edge.Top)
+
     fractionRange(start = .33f) {
         fade(Media.Elements.MediaCarousel)
         fade(ShadeHeader.Elements.AgentIcon)
@@ -42,6 +45,7 @@ fun TransitionBuilder.toSplitShadeTransition(durationScale: Double = 1.0) {
         fade(ShadeHeader.Elements.CollapsedContentStart)
         fade(ShadeHeader.Elements.CollapsedContentEnd)
         fade(ShadeHeader.Elements.PrivacyChip)
+        fade(ShadeHeader.Elements.MikuQsHeaderArt)
         fade(QuickSettings.Elements.SplitShadeQuickSettings)
         fade(QuickSettings.Elements.FooterActions)
         fade(Notifications.Elements.NotificationScrim)
