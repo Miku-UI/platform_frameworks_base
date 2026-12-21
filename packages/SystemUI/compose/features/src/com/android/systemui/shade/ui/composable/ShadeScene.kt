@@ -416,7 +416,17 @@ private fun ContentScope.SingleShade(
             }
 
         ShadePanelScrim(viewModel.isTransparencyEnabled)
-        SingleShadeNestedScrollLayout(
+        Box(Modifier.fillMaxSize()) {
+            MikuQsHeaderArt(
+                viewModel = headerViewModel,
+                modifier =
+                    Modifier.align(Alignment.TopCenter).drawPunchHole {
+                        notificationsPlaceholderViewModel.singleShadeRoundedRect(
+                            with(density) { animatedScrimCornerRadius.toPx() }
+                        )
+                    },
+            )
+            SingleShadeNestedScrollLayout(
             shadeSession = shadeSession,
             viewModel = notificationsPlaceholderViewModel,
             contentScrollState = scrollState,
@@ -444,17 +454,7 @@ private fun ContentScope.SingleShade(
                             isTransitioning && isMediaHunActive
                         }
                     }
-                Box {
-                    MikuQsHeaderArt(
-                        viewModel = headerViewModel,
-                        modifier =
-                            Modifier.align(Alignment.TopCenter).drawPunchHole {
-                                notificationsPlaceholderViewModel.singleShadeRoundedRect(
-                                    with(density) { animatedScrimCornerRadius.toPx() }
-                                )
-                            },
-                    )
-                    MediaAndQqsLayout(
+                MediaAndQqsLayout(
                     modifier =
                         Modifier.element(QuickSettings.Elements.QuickQuickSettingsAndMedia)
                             .offset {
@@ -678,8 +678,7 @@ private fun ContentScope.SingleShade(
                     },
                     ordering = shadeComponentsViewModel?.qsShadeComponents,
                     mediaInRow = mediaInRow,
-                    )
-                }
+                )
             },
             scrollableScrim = { onContentHeightChanged, isScrimAtRest ->
                 NestedScrollingNotificationPanel(
@@ -754,6 +753,7 @@ private fun ContentScope.SingleShade(
                 }
             },
         )
+        }
         Spacer(
             modifier =
                 Modifier.align(Alignment.BottomCenter)
@@ -863,7 +863,14 @@ private fun ContentScope.SplitShade(
     ) {
         ShadePanelScrim(viewModel.isTransparencyEnabled)
 
-        Column(modifier = Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize()) {
+            if (viewModel.isQsEnabled && !qsContainerViewModel.isEditing) {
+                MikuQsHeaderArt(
+                    viewModel = headerViewModel,
+                    modifier = Modifier.align(Alignment.TopStart).fillMaxWidth(0.5f),
+                )
+            }
+            Column(modifier = Modifier.fillMaxSize()) {
             CollapsedShadeHeader(
                 viewModel = headerViewModel,
                 isSplitShade = true,
@@ -945,44 +952,38 @@ private fun ContentScope.SplitShade(
                                 }
 
                                 Element(QS.rootElementKey, Modifier) {
-                                    Box(Modifier.fillMaxSize()) {
-                                        MikuQsHeaderArt(
-                                            viewModel = headerViewModel,
-                                            modifier = Modifier.align(Alignment.TopCenter),
-                                        )
-                                        Column(Modifier.fillMaxSize()) {
-                                            Box(
-                                                Modifier.weight(1f)
-                                                    .sysuiResTag("expanded_qs_scroll_view")
-                                                    .verticalScroll(rememberScrollState())
-                                                    .wrapContentHeight(
-                                                        align = Alignment.Top,
-                                                        unbounded = true,
-                                                    )
-                                            ) {
-                                                QuickSettingsContent(
-                                                    qsContainerViewModel,
-                                                    mediaInRow = false,
-                                                    mediaSquishiness =
-                                                        if (TileRevealFlag.isEnabledInSingleShade) {
-                                                            { 1f }
-                                                        } else {
-                                                            { tileSquishiness }
-                                                        },
-                                                    // In Split Shade, the notification scrim does not
-                                                    // slide down from the top of the screen.
-                                                    enableRevealEffect = false,
+                                    Column(Modifier.fillMaxSize()) {
+                                        Box(
+                                            Modifier.weight(1f)
+                                                .sysuiResTag("expanded_qs_scroll_view")
+                                                .verticalScroll(rememberScrollState())
+                                                .wrapContentHeight(
+                                                    align = Alignment.Top,
+                                                    unbounded = true,
                                                 )
-                                            }
-                                            FooterActionsWithAnimatedVisibility(
-                                                viewModel = footerActionsViewModel,
-                                                isCustomizing = false,
-                                                customizingAnimationDuration = 0,
-                                                modifier =
-                                                    Modifier.align(Alignment.CenterHorizontally)
-                                                        .sysuiResTag("qs_footer_actions"),
+                                        ) {
+                                            QuickSettingsContent(
+                                                qsContainerViewModel,
+                                                mediaInRow = false,
+                                                mediaSquishiness =
+                                                    if (TileRevealFlag.isEnabledInSingleShade) {
+                                                        { 1f }
+                                                    } else {
+                                                        { tileSquishiness }
+                                                    },
+                                                // In Split Shade, the notification scrim does not
+                                                // slide down from the top of the screen.
+                                                enableRevealEffect = false,
                                             )
                                         }
+                                        FooterActionsWithAnimatedVisibility(
+                                            viewModel = footerActionsViewModel,
+                                            isCustomizing = false,
+                                            customizingAnimationDuration = 0,
+                                            modifier =
+                                                Modifier.align(Alignment.CenterHorizontally)
+                                                    .sysuiResTag("qs_footer_actions"),
+                                        )
                                     }
                                 }
                             }
@@ -1083,6 +1084,7 @@ private fun ContentScope.SplitShade(
                     },
                 )
             }
+        }
         }
     }
 }

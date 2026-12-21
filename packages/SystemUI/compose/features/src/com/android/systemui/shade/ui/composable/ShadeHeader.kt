@@ -1303,6 +1303,7 @@ fun MikuQsHeaderArt(art: QsHeaderArt, modifier: Modifier = Modifier) {
         Image(
             bitmap = custom.asImageBitmap(),
             contentDescription = null,
+            alignment = Alignment.TopCenter,
             contentScale = ContentScale.Crop,
             alpha = art.alpha,
             modifier = imageModifier,
@@ -1311,6 +1312,7 @@ fun MikuQsHeaderArt(art: QsHeaderArt, modifier: Modifier = Modifier) {
         Image(
             painter = painterResource(id = R.drawable.statusbar_miku),
             contentDescription = null,
+            alignment = Alignment.TopCenter,
             contentScale = ContentScale.Inside,
             alpha = art.alpha,
             modifier = imageModifier,

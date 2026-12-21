@@ -420,12 +420,7 @@ private fun ContentScope.QuickSettingsContent(
             { navigationBarsPaddings.calculateBottomPadding().roundToPx() }
         }
 
-    Box(
-        modifier =
-            modifier.fillMaxSize().thenIf(cutoutLocation != CutoutLocation.CENTER) {
-                Modifier.displayCutoutPadding()
-            }
-    ) {
+    Box(modifier = modifier.fillMaxSize()) {
         val lifecycleOwner = LocalLifecycleOwner.current
         val footerActionsViewModel =
             remember(lifecycleOwner, viewModel) {
@@ -451,18 +446,21 @@ private fun ContentScope.QuickSettingsContent(
             }
         }
 
+        MikuQsHeaderArt(
+            viewModel = headerViewModel,
+            modifier = Modifier.align(Alignment.TopCenter),
+        )
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier =
                 Modifier.fillMaxSize()
+                    .thenIf(cutoutLocation != CutoutLocation.CENTER) {
+                        Modifier.displayCutoutPadding()
+                    }
                     .overscroll(verticalOverscrollEffect)
                     .padding(bottom = paddingBottomPx),
         ) {
             Box(modifier = Modifier.fillMaxSize().weight(1f)) {
-                MikuQsHeaderArt(
-                    viewModel = headerViewModel,
-                    modifier = Modifier.align(Alignment.TopCenter),
-                )
                 Column(
                     modifier =
                         Modifier.disableSwipesWhenScrolling()
