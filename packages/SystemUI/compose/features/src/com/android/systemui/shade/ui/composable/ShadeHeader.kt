@@ -75,7 +75,6 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -129,6 +128,7 @@ import com.android.systemui.scene.shared.model.DualShadeEducationElement
 import com.android.systemui.scene.shared.model.Scenes
 import com.android.systemui.scene.ui.composable.ShadeDimens
 import com.android.systemui.shade.data.repository.QsHeaderArt
+import com.android.systemui.shade.data.repository.QsHeaderArtRepository
 import com.android.systemui.shade.ui.composable.ShadeHeader.Values.ClockScale
 import com.android.systemui.shade.ui.viewmodel.ShadeHeaderViewModel
 import com.android.systemui.statusbar.phone.StatusBarLocation
@@ -1297,26 +1297,23 @@ fun ContentScope.MikuQsHeaderArt(
 @Composable
 fun MikuQsHeaderArt(art: QsHeaderArt, modifier: Modifier = Modifier) {
     val custom = art.customBitmap
+    val defaultArt = art.defaultBitmap
     // zIndex keeps the illustration under tiles/buttons in the same Box.
-    val imageModifier = modifier.fillMaxWidth().height(200.dp).zIndex(-1f)
-    if (custom != null) {
+    val imageModifier =
+        modifier.fillMaxWidth().height(QsHeaderArtRepository.HEADER_HEIGHT_DP.dp).zIndex(-1f)
+    val bitmap = custom ?: defaultArt
+    if (bitmap != null) {
+        val imageBitmap = remember(bitmap) { bitmap.asImageBitmap() }
         Image(
-            bitmap = custom.asImageBitmap(),
+            bitmap = imageBitmap,
             contentDescription = null,
             alignment = Alignment.TopCenter,
-            contentScale = ContentScale.Crop,
+            contentScale = if (custom != null) ContentScale.Crop else ContentScale.Inside,
             alpha = art.alpha,
             modifier = imageModifier,
         )
     } else {
-        Image(
-            painter = painterResource(id = R.drawable.statusbar_miku),
-            contentDescription = null,
-            alignment = Alignment.TopCenter,
-            contentScale = ContentScale.Inside,
-            alpha = art.alpha,
-            modifier = imageModifier,
-        )
+        Spacer(modifier = imageModifier)
     }
 }
 

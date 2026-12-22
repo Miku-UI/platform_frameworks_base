@@ -17,6 +17,8 @@
 package com.android.systemui.shade.data.repository
 
 import android.content.applicationContext
+import android.content.res.mainResources
+import com.android.systemui.common.ui.data.repository.configurationRepository
 import com.android.systemui.kosmos.Kosmos
 import com.android.systemui.kosmos.Kosmos.Fixture
 import com.android.systemui.kosmos.applicationCoroutineScope
@@ -28,6 +30,8 @@ val Kosmos.qsHeaderArtRepository: QsHeaderArtRepository by
     Fixture {
         QsHeaderArtRepository(
             context = applicationContext,
+            shadeResources = mainResources,
+            configurationRepository = configurationRepository,
             systemSettings = systemSettingsRepository,
             systemSettingsProxy = fakeSettings,
             backgroundDispatcher = testDispatcher,
